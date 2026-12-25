@@ -101,7 +101,7 @@ export function MakeTaskDialog(p: MakeTaskProps) {
           <summary>Notes</summary>
           <TextArea ariaLabel="Notes" rows={3} value={fields.notes} maxLength={NOTES_MAX} disabled={busy} onInput={(v) => set({ notes: v })} />
         </details>
-        <p>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>
+        <p data-tells>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>
         {taken && <p role="status">{taken.state === "made" ? `${taken.mine ? "You" : taken.name} already made a task from this ${p.from}.` : `${taken.mine ? "You are" : `${taken.name} is`} making a task from this ${p.from} right now.`}</p>}
         {p.gone && !taken && <p role="status">This {p.from} is no longer on the board, so a task cannot be linked to it. Copy the words you want to keep.</p>}
         <ErrorNote error={problem} />

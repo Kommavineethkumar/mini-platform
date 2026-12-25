@@ -12,7 +12,7 @@ export interface Clock {
 }
 export const realClock: Clock = { now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
-interface Entry { id: string; every: number; load: () => Promise<void>; lastStart: number; lastOk: boolean; fails: number; nextAt: number; running: boolean; hasRun: boolean; rerun: boolean }
+interface Entry { id: string; every: number; load: () => Promise<void>; lastStart: number; lastOk: boolean; fails: number; nextAt: number; running: boolean; hasRun: boolean; rerun: boolean; kept: boolean }
 
 /** A load that only came too early says how soon to try again (`retryMs`); anything else that throws is a failure and backs off. */
 const retryMsOf = (err: unknown): number | undefined => {
@@ -20,12 +20,18 @@ const retryMsOf = (err: unknown): number | undefined => {
   return typeof ms === "number" && ms > 0 ? ms : undefined;
 };
 const SOON_MAX = 60_000;
+/** Time enough away to have changed something in another app. A shorter look elsewhere reads nothing again. */
+const AWAY_MS = 3_000;
+/** Mini starts on what is due as the Dashboard shows, and a read that finds it at that gets what was there before: look once more. */
+const LOOK_AGAIN_MS = 1_500;
 
 export interface SchedulerOptions { clock?: Clock; concurrency?: number; maxBackoffMs?: number }
 
 export class Scheduler {
   private entries = new Map<string, Entry>();
   private paused = false;
+  private pausedAt = 0;
+  private again: unknown = null;
   private handle: unknown = null;
   private active = 0;
   private queue: string[] = [];
@@ -39,11 +45,12 @@ export class Scheduler {
     this.maxBackoff = opts.maxBackoffMs ?? 15 * 60_000;
   }
 
-  /** Start tracking a widget: it loads right away (unless paused), then every `refreshSec` (at least 30 s). `refreshSec` 0 = load once. */
-  add(id: string, refreshSec: number, load: () => Promise<void>): void {
+  /** Start tracking a widget: it loads right away (unless paused), then every `refreshSec` (at least 30 s). `refreshSec` 0 = load once.
+   * `kept`: Mini keeps the answer and knows when its app changed something, so a look on coming back costs next to nothing. */
+  add(id: string, refreshSec: number, load: () => Promise<void>, kept = false): void {
     this.remove(id);
     const every = refreshSec > 0 ? Math.max(MIN_REFRESH, refreshSec) * 1000 : 0;
-    const e: Entry = { id, every, load, lastStart: 0, lastOk: true, fails: 0, nextAt: this.clock.now(), running: false, hasRun: false, rerun: false };
+    const e: Entry = { id, every, load, lastStart: 0, lastOk: true, fails: 0, nextAt: this.clock.now(), running: false, hasRun: false, rerun: false, kept };
     this.entries.set(id, e);
     if (!this.paused) this.enqueue(id); else this.arm();
   }
@@ -70,28 +77,38 @@ export class Scheduler {
 
   refreshAll(): void { for (const id of this.entries.keys()) this.refresh(id); }
 
-  /** The Dashboard got focus or came back to view: refresh what is older than its interval (or half of it, at least 15 s). */
-  onFocus(): void {
+  /**
+   * The Dashboard got focus or came back to view: refresh what is older than its interval (or half of it, at least 15 s). What
+   * Mini keeps is asked for after any time away: the person may just have changed it in its app, and "Nothing due" would be untrue.
+   */
+  onFocus(away = false): void {
     if (this.paused) return;
     const now = this.clock.now();
     for (const e of this.entries.values()) {
       if (e.running) continue;
       const age = now - e.lastStart;
-      const threshold = e.every ? Math.max(15_000, e.every / 2) : Infinity;
+      const threshold = away && e.kept ? 0 : e.every ? Math.max(15_000, e.every / 2) : Infinity;
       if (e.rerun || !e.hasRun || age >= threshold || !e.lastOk) this.enqueue(e.id);
     }
   }
 
   pause(): void {
+    if (!this.paused) this.pausedAt = this.clock.now();
     this.paused = true;
     if (this.handle !== null) { this.clock.clearTimer(this.handle); this.handle = null; }
+    if (this.again !== null) { this.clock.clearTimer(this.again); this.again = null; }
     this.queue = [];
   }
 
   resume(): void {
     if (!this.paused) return;
     this.paused = false;
-    this.onFocus();
+    const away = this.clock.now() - this.pausedAt >= AWAY_MS;
+    this.onFocus(away);
+    if (away && [...this.entries.values()].some((e) => e.kept)) this.again = this.clock.setTimer(() => {
+      this.again = null;
+      for (const e of this.entries.values()) if (e.kept) this.enqueue(e.id);
+    }, LOOK_AGAIN_MS);
     this.arm();
   }
 

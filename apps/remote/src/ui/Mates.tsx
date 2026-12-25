@@ -20,7 +20,7 @@ export interface MatesProps {
 }
 
 /** It was paired with less than full access. */
-const MAY_NOT = "This phone may not do that. Pair it again with full access to reach your team from it.";
+const MAY_NOT = "This phone may not do that. Connect it again with full access to reach your team from it.";
 /** With more people than this, a name is quicker to type than to look for. */
 const FIND_FROM = 8;
 

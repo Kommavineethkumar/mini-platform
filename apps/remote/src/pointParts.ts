@@ -13,7 +13,7 @@ export const REMOTE_POINT_PARTS: Readonly<Record<string, PointPartDef>> = {
   rail: { label: "Apps to control", section: "settings", row: "followActiveByDefault" },
   "bar/alerts": { label: "Top-bar alerts", section: "settings", row: "showTopbarActivities" },
   topbar: { label: "Top bar and system", section: "settings", row: "showTopbarActivities" },
-  "bar/pair": { label: "Phone pairing", section: "settings", row: "hapticFeedback", rows: ["requestDetails", "showTopbarActivities", "labsPocket"] },
+  "bar/pair": { label: "Connect a phone", section: "settings", row: "hapticFeedback", rows: ["requestDetails", "showTopbarActivities", "labsPocket"] },
 };
 
 /** Name Remote's parts for pointing. Harmless with an SDK or shell that has no pointing: nothing is asked, nothing is sent. */

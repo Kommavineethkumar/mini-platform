@@ -51,12 +51,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("teammates are asked, answer for the rev
     await vic.says("You can see the answers here, but not give one.");
     expect(vic.all(".looks button")).toEqual([]);
 
-    // Ben writes an answer in Chen's name, straight to the Portal: nobody counts it.
+    // The Portal takes no answer from Ben in Chen's name.
     const sha = (x: Uint8Array) => createHash("sha256").update(x).digest("hex");
-    await look.update(`answer:${t.of("Chen").id}:${review.id}`, { v: 1, name: "Chen", answers: [{ rev: 1, hash: sha(PDF), says: "good" }] });
-    await new Promise((r) => setTimeout(r, 1200));
+    await expect(look.update(`answer:${t.of("Chen").id}:${review.id}`, { v: 1, name: "Chen", answers: [{ rev: 1, hash: sha(PDF), says: "good" }] })).rejects.toThrow("not_yours");
     for (const p of [asha, vic]) expect(p.root.querySelector(".look-sum")?.textContent).toContain("1 of 2 looked");
-    await look.remove(`answer:${t.of("Chen").id}:${review.id}`);
 
     // A new revision asks again; what was said about the first one is still there.
     await a.portal.request(account, "POST", `/document-reviews/${review.id}/revisions`, { baseRevision: 1, ...upload(synthPdf([{ lines: ["The launch is on Tuesday."] }]), ["The launch is on Tuesday."]) });

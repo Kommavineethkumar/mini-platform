@@ -5,7 +5,7 @@ import { keysOf, NUMBER, once } from "../cells";
 import { canAdd, canAverage } from "../fits";
 import { MONEY_ROW, ROW } from "../lexicon";
 import { Line, plain } from "../line";
-import { isId, isLevel, isLostMoney, isMoneyColumn, isWho, single, splitName, spread } from "../names";
+import { isId, isLevel, isLostMoney, isMoneyColumn, isRowNumber, isWho, single, splitName, spread } from "../names";
 import { namedInFull } from "../vocabulary";
 
 export class Draft {
@@ -114,7 +114,7 @@ export class Draft {
       if (whole.size < sheet.rows) this.doubt = true;
       return { of: "rows" };
     }
-    const ids = ref.cols.filter((i) => isId(sheet, i) && this.kind(i) !== "date"), things = ref.cols.filter((i) => this.kind(i) === "text" && !ids.includes(i));
+    const ids = ref.cols.filter((i) => isRowNumber(sheet, i) && this.kind(i) !== "date"), things = ref.cols.filter((i) => this.kind(i) === "text" && !ids.includes(i));
     const pool = ref.part && !ids.length ? [] : ids.length ? ids : things;
     if (!pool.length) return ref.part ? { of: "rows" } : null;
     if (pool.length > 1 || ref.doubt) this.doubt = true;
