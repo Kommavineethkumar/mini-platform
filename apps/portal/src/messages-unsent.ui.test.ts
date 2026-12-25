@@ -146,17 +146,44 @@ it("still keeps them between conversations where nothing can be stored", async (
   expect(box().value).toBe("Friday");
 });
 
-it("forgets what is old or not readable, keeps accounts apart, and puts what comes back before newer words", async () => {
+it("forgets what is old and not what it cannot read, keeps accounts apart, and puts what comes back before newer words", async () => {
   const key = (w: string, id: string) => `unsent/${encodeURIComponent(w)}/${id}`, w = (draft: string, at: number) => ({ draft, subject: "", picked: [], items: [], at });
   world.kv.set(key(who, "a"), w("Now", Date.now())).set(key(who, "b"), w("Long ago", 5)).set(key(who, "c"), "?").set(key("other", "d"), w("Theirs", Date.now()));
   const book = unsentBook(who);
   await book.ready;
   await settle();
   expect([...book.all().keys()]).toEqual(["a"]);
-  expect([...world.kv.keys()]).toEqual([key(who, "a"), key("other", "d")]);
+  expect([...world.kv.keys()]).toEqual([key(who, "a"), key(who, "c"), key("other", "d")]);
   book.giveBack("a", w("First", 0));
   expect(book.of("a")?.draft).toBe("First\n\nNow");
   book.sent("a", w("Something else", 0));
   expect(book.of("a")).toBeDefined();
   expect(unsentWords({ draft: " ", subject: "", picked: [], items: [{ kind: "task", id: "t1", label: "Book the hall" }] as never })).toBe("Book the hall");
+});
+
+it("copies what it cannot read before new words are written there, and writes nothing without the copy", async () => {
+  const at = `unsent/${encodeURIComponent(who)}/`, aside = () => [...world.kv].filter(([k]) => k.startsWith("unsent-aside/")).map(([, v]) => v);
+  const later = { draft: { rich: ["Bring the plans"] }, at: Date.now(), picked: [], items: [] };
+  // The second one is read, all but the message it answers.
+  const partly = { draft: "Yes", subject: "", picked: [], items: [], at: Date.now(), to: { id: "c2-m1", seq: "one" } };
+  world.kv.set(`${at}c1`, later).set(`${at}c2`, partly);
+  await mount();
+  expect(aside()).toEqual([]);
+  world.broken = true;
+  await write("Friday");
+  window.dispatchEvent(new Event("pagehide"));
+  await settle();
+  expect(world.kv.get(`${at}c1`)).toEqual(later);
+  world.broken = false;
+  await write("Friday then");
+  window.dispatchEvent(new Event("pagehide"));
+  await settle();
+  expect(aside()).toEqual([later]);
+  expect(world.kv.get(`${at}c1`)).toMatchObject({ draft: "Friday then" });
+  await press(row("c2"));
+  expect(box().value).toBe("Yes");
+  await write("Yes, at nine");
+  window.dispatchEvent(new Event("pagehide"));
+  await settle();
+  expect(aside()).toEqual([later, partly]);
 });
