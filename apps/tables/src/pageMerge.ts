@@ -178,6 +178,15 @@ export function follow(page: PageRows, took: readonly number[], names: readonly 
   return { v: 1, columns, header: page.header, all: apart, rows, gone: 0, key: key?.length ? [...key] : keyOf(columns.map((c) => c.page), rows), names: [...names], out: [] };
 }
 
+/** Whether a file is the one that follows the page, for one the person points at: its columns by their names, and at least half of the rows. */
+export function holds(sheet: FileSheet, was: Followed): boolean {
+  const names = sheet.columns.map((c) => fold(c.name)), at = was.columns.map((c) => names.indexOf(fold(c.file)));
+  if (was.key.some((k) => at[k] < 0) || (at.length > was.key.length && at.every((c, i) => c < 0 || was.key.includes(i)))) return false;
+  const keys = (rows: readonly (readonly string[])[]): Set<string> => { const points = was.columns.map((_, c) => pointsOf(column(rows, c))); return new Set(rows.map((r) => keyFor(r, was.key, points)).filter(Boolean)); };
+  const there = keys(Array.from({ length: sheet.rows }, (_, r) => at.map((c) => (c < 0 ? "" : sheet.text(r, c))))), had = [...keys(was.rows)].filter((k) => !was.out.includes(k)), found = had.filter((k) => there.has(k)).length;
+  return found > 0 && found * 2 >= had.length;
+}
+
 /**
  * One update. `stamp` is "2026-12-24 16:58", what the marks of this update begin with. `anyway`: the person saw why it was paused and
  * wants the page as it is now; what cannot be found is then no longer followed.

@@ -8,7 +8,7 @@ import type { Watch } from "../core/types";
 import { DOWN_SCRIPT } from "../load";
 import { TICK_ACTION, watchActions } from "../worker";
 import { PAGE, time, useWorldTime, world } from "../world.fixture";
-import { goOn, putTableBack, type TableLink, tableOf } from "./link";
+import { goOn, pointAt, putTableBack, type TableLink, tableOf } from "./link";
 import { refOf, type TableRef } from "./ref";
 
 useWorldTime();
@@ -138,6 +138,20 @@ describe("when it cannot go on", () => {
     await w.later();
     expect(body(w)[1]).toMatch(/^Dollar,80\.00/);
     expect(w.toasts.filter((t) => TELLS.test(t.text))).toEqual([]);
+  });
+  it("goes on in the file the person points at after it was renamed", async () => {
+    const w = world(grid(ROWS)), next = grid(but((r) => { r[0]![1] = "80.00"; }));
+    await keep(w);
+    const id = (await list(w))[0]!.id, file = w.files.get(FILE)!;
+    w.files.delete(FILE); w.files.set("Money for May.csv", file); w.files.set("Other.csv", { bytes: new TextEncoder().encode("a,b\n1,2\n"), mtime: 1 });
+    await w.later(next);
+    expect((await linkOf(w))?.held).toMatchObject({ lost: true, wait: false });
+    expect(await pointAt(w.person, id, "Other.csv")).toBe("Other.csv does not hold the rows of this table. Choose the file that followed the page.");
+    expect(await linkOf(w)).toMatchObject({ path: FILE, held: { lost: true } });
+    expect(await pointAt(w.person, id, "Money for May.csv")).toMatchObject({ path: "Money for May.csv", said: { changed: 1 } });
+    expect([body(w, "Money for May.csv")[1], (await linkOf(w))?.held]).toEqual([expect.stringMatching(/^Dollar,80\.00/), undefined]);
+    await w.later(grid(but((r) => { r[0]![1] = "70.00"; })));
+    expect(body(w, "Money for May.csv")[1]).toMatch(/^Dollar,70\.00/);
   });
   it("writes once when Tables' answer is lost", async () => {
     const w = world(grid(ROWS)), next = grid(but((r) => { r.push(["Krona", "7.90", "8.30"]); }));

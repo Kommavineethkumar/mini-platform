@@ -112,7 +112,8 @@ export function WatchLog({ watch, first, ctx = live }: { watch: Watch; /** No li
 interface Row { key: string; title: string; sub?: string; choice: LogChoice }
 const SHOWN = 40;
 
-function Choose({ what, ctx, onPick }: { what: "tables" | "notes"; ctx: LogCtx; onPick: (c: LogChoice) => void }) {
+/** The tables or notes a person has, to press one. `about`: what is so of any table here, and `none`: what to say when there is none. */
+export function Choose({ what, ctx = live, onPick, about, none: noneHere }: { what: "tables" | "notes"; ctx?: LogCtx; onPick: (c: LogChoice) => void; about?: string; none?: string }) {
   const [words, setWords] = useState("");
   /** Null while they are on their way, "failed" when the other app did not answer, "no folder" where the workspace has none. */
   const [rows, setRows] = useState<Row[] | null | "failed" | "no folder">(null);
@@ -126,14 +127,14 @@ function Choose({ what, ctx, onPick }: { what: "tables" | "notes"; ctx: LogCtx; 
     return () => { on = false; clearTimeout(t); };
   }, [what, asked, ctx]);
   const typed = words.trim().toLowerCase(), list = Array.isArray(rows) ? (what === "tables" && typed ? rows.filter((r) => `${r.sub ?? ""}/${r.title}`.toLowerCase().includes(typed)) : rows).slice(0, SHOWN) : [];
-  const app = what === "tables" ? "Tables" : "Notes", none = what === "tables" ? "No CSV table in this workspace yet. Start a new one instead." : "No notes yet. Start a new one instead.";
+  const app = what === "tables" ? "Tables" : "Notes", none = noneHere ?? (what === "tables" ? "No CSV table in this workspace yet. Start a new one instead." : "No notes yet. Start a new one instead.");
   return (
     <div class="wl-choose">
       <Field ariaLabel={what === "tables" ? "Search tables" : "Search notes"} placeholder={what === "tables" ? "Search tables" : "Search notes"} icon="search" value={words} onInput={setWords} />
       <ul class="wl-list" aria-label={what === "tables" ? "Your tables" : "Your notes"}>
         {list.map((r) => <li key={r.key}><button type="button" class="wl-row" onClick={() => onPick(r.choice)}><span class="wl-name">{r.title}</span>{r.sub && <span class="wl-sub">{r.sub}</span>}</button></li>)}
       </ul>
-      <p class="wl-said" role="status">{rows === null ? <Spinner size={12} /> : rows === "failed" ? `${app} did not answer. Try again.` : rows === "no folder" ? "This workspace has no folder yet. Start a new table to set one up." : list.length ? (what === "tables" ? "Your own columns stay. Time, Value and Page are added if they are missing." : "The log gets a heading of its own at the end.") : typed ? "Nothing has these words." : none}</p>
+      <p class="wl-said" role="status">{rows === null ? <Spinner size={12} /> : rows === "failed" ? `${app} did not answer. Try again.` : rows === "no folder" ? "This workspace has no folder yet. Start a new table to set one up." : list.length ? (what === "tables" ? about ?? "Your own columns stay. Time, Value and Page are added if they are missing." : "The log gets a heading of its own at the end.") : typed ? "Nothing has these words." : none}</p>
     </div>
   );
 }
