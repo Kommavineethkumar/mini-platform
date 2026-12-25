@@ -31,9 +31,10 @@ import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
   removeOps, staleTalk, talkProblem, tickId, type LastTime, type Link, type Meeting, type Place, type Point, type TalkEntry, type TalkOp, type TalkPoint, type TalkValue,
 } from "./talk";
+import { begunProblem, isBegunId, staleBegun, type Begun } from "./begun";
 import { countedLinks, isTurnsId, readTurns, staleTurns, turnsProblem, type TurnsValue } from "./turns";
 
-type Kept = TalkValue | LeftValue | TurnsValue;
+type Kept = TalkValue | LeftValue | TurnsValue | Begun;
 export type TalkRoom = CollabRoom<Kept, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
 const NO_WRITE = "Your role can see the points here, but not change them.";
@@ -41,7 +42,7 @@ const CHANGED = "This schedule changed. Open the event again.";
 const GONE = "That point was removed a moment ago.";
 const NONE: readonly TalkEntry[] = [];
 /** One room holds all of it; each kind of entry is checked by the module that knows it. */
-const keptProblem = (id: string, value: unknown): string | null => (isLeftId(id) ? leftProblem(id, value) : isTurnsId(id) ? turnsProblem(id, value) : talkProblem(id, value));
+const keptProblem = (id: string, value: unknown): string | null => (isLeftId(id) ? leftProblem(id, value) : isTurnsId(id) ? turnsProblem(id, value) : isBegunId(id) ? begunProblem(id, value) : talkProblem(id, value));
 /** A task is given up before its place is free for someone else, so an approval that comes late makes no second one. */
 const CREATE_MS = 150_000;
 /** Somebody else wrote an outcome first: whose words are there now, so the person can choose. */
@@ -177,7 +178,7 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
     pruned.current.add(mine);
     const all = mine.entries() as TalkEntry[], exists = (id: string) => room.get(id) !== undefined;
     const turns = readTurns(all, events, { now: Date.now() }), counted = countedLinks(all, turns);
-    const ids = [...staleTalk(all, self.id, Date.now(), events, exists).filter((id) => !counted.has(id)), ...staleLeft(all, self.id, Date.now(), homesOf(all, events), exists), ...staleTurns(all, self.id, Date.now(), turns, exists)].slice(0, BATCH_MAX);
+    const ids = [...staleTalk(all, self.id, Date.now(), events, exists).filter((id) => !counted.has(id)), ...staleLeft(all, self.id, Date.now(), homesOf(all, events), exists), ...staleTurns(all, self.id, Date.now(), turns, exists), ...staleBegun(all, self.id, Date.now(), exists)].slice(0, BATCH_MAX);
     if (ids.length > 0) mine.batch(ids.map((id) => ({ op: "del" as const, id }))).catch(() => { /* they go another time */ });
   }, [mine, room, self?.id, rs.status, rs.readOnly, settled]);
 

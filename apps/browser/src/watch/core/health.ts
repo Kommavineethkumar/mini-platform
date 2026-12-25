@@ -44,6 +44,11 @@ const SCRIPT_ONLY = /(enable|requires?|needs?|turn on|without) (your )?javascrip
 const GONE = /\b(404|410)\b|\b(page|item|listing|product|article|content) (was |is |could )?(not|no longer|cannot|can't) (be )?(found|available|exist)|\bnot found\b|\bno longer (exists|available)\b|nicht gefunden|introuvable|no encontrada|non trovata|não encontrada/i;
 const DOWN = /\b50[0234]\b|\b(down for|under|scheduled) maintenance\b|\btemporarily unavailable\b|\bservice unavailable\b|\bbad gateway\b|\binternal server error\b|wartungsarbeiten/i;
 
+/** A line that is only there until the page is: "Loading…", "Please wait". The whole line, whatever dots, bars or per cents stand around it. Two of the words mean something else without their dots (a shop, a download). */
+const LOADING = /^[\s\p{P}\p{S}\d]*(?:(?:still |now )?loading(?: (?:page|content|data|results|your \p{L}+))?|please wait|one moment(?: please)?|hang on|wird geladen|l[äa]dt|(?:einen )?moment bitte|bitte warten|chargement(?: en cours)?|veuillez patienter|cargando|(?:por favor,? )?espere(?: por favor)?|caricamento(?: in corso)?|attendere(?: prego)?|carregando|a carregar|(?:por favor,? )?aguarde|laden(?=\s*(?:…|\.\.))|(?:even geduld|een ogenblik)(?: a\.?u\.?b| alstublieft)?|लोड हो रहा है|(?:कृपया )?प्रतीक्षा करें|(?:कृपया )?रुकें|ஏற்றுகிறது|ஏற்றப்படுகிறது|(?:தயவுசெய்து )?காத்திருக்கவும்|లోడ్ అవుతోంది|লোড হচ্ছে|लोड होत आहे|読み込み中(?:です)?|ロード中|(?:正在)?加载中?|(?:正在)?載入中?|로딩 ?중|불러오는 중(?:입니다)?|(?:идёт |идет )загрузка|загрузка(?=\s*(?:…|\.\.))|подождите)[\s\p{P}\p{S}\d]*$/iu;
+/** Whether a line of the page says that something of it is still to come. */
+export const saysLoading = (lines: readonly string[]): boolean => lines.some((l) => l.length < 80 && LOADING.test(l.normalize("NFC")));
+
 interface At { host: string; path: string; front: boolean }
 const at = (url: string): At | null => {
   try {
@@ -82,7 +87,7 @@ export function readingProblem(r: Reading, asked = r.url, before?: Memory): Prob
     if (GONE.test(r.title) || GONE_ELSE.test(title)) return "gone";
     if (DOWN.test(r.title) || DOWN_ELSE.test(title)) return "site_error";
   }
-  if (words === 0 || (words < FEW && (SCRIPT_ONLY.test(`${all}\n${r.extra.join("\n")}`) || SCRIPT_ELSE.test(`${all}\n${r.extra.join("\n")}`) || r.via === "fetch"))) return "empty";
+  if (words === 0 || (words < FEW && (SCRIPT_ONLY.test(`${all}\n${r.extra.join("\n")}`) || SCRIPT_ELSE.test(`${all}\n${r.extra.join("\n")}`) || r.via === "fetch" || saysLoading(r.lines)))) return "empty";
   return null;
 }
 
@@ -92,11 +97,14 @@ export function readingProblem(r: Reading, asked = r.url, before?: Memory): Prob
  */
 export const worthOpening = (p: ProblemCode): boolean => p === "empty" || p === "refused" || p === "sign_in";
 
-/** Far less on the page than last time: half loaded, a notice in its place, or truly emptied. A second look decides. */
+/**
+ * Far less on the page than last time: half loaded, a notice in its place, or truly emptied. A second look decides. Also when it was read
+ * in another way than last time: what is kept of it now is what the next look is held against.
+ */
 export function muchLess(before: Memory | undefined, now: Reading): boolean {
-  if (!before || before.via !== now.via) return false;
+  if (!before) return false;
   const was = sizeOf(before.lines);
-  return was >= 600 && sizeOf(now.lines) < was * 0.25;
+  return was >= 300 && sizeOf(now.lines) < was * 0.25;
 }
 
 const LASTING: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["gone", "moved", "sign_in", "human_check", "refused", "unsafe", "too_large", "not_a_page", "part_gone", "table_gone", "not_public", "never_kept", "blocked", "not_allowed", "no_model"]);

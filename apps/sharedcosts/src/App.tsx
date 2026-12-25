@@ -161,7 +161,11 @@ export function App() {
     try {
       const r = await costs.call("sharedcosts.cost.add.v1", { group: made.id, ...v.cost });
       tell(`Added ${r.entry.what} to a group with ${v.group.name}.`, undo);
-    } catch (e) { fail(e); } // the group is there, and the cost can be added in it
+    } catch (e) {
+      // The group is there. The cost waits in its form as it was typed.
+      fail(e);
+      setDialog({ kind: "add", start: { what: v.cost.what ?? "", amount: String(v.cost.amount), paidBy: v.cost.paidBy, currency: v.group.currency } });
+    }
     show(made.id);
   }
 

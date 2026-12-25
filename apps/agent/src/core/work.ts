@@ -81,7 +81,7 @@ export const MAX_TAG = 40;
 export function normTag(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const t = v.trim().replace(/^#/, "").toLowerCase();
-  return t.length > 0 && t.length <= MAX_TAG && /^[\p{L}\p{N}_-]+$/u.test(t) ? t : null;
+  return t.length > 0 && t.length <= MAX_TAG && /^[\p{L}\p{M}\p{N}_-]+$/u.test(t) ? t : null;
 }
 /** A limit on board tasks at once (a whole number from 1 to {@link MAX_AT_ONCE_LIMIT}), or `null`. */
 export const atOnceOf = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_AT_ONCE_LIMIT ? v : null);
@@ -89,7 +89,7 @@ export const atOnceOf = (v: unknown): number | null => (typeof v === "number" &&
 export function taskHasTag(t: { title?: string | null; notes?: string | null }, tag: string): boolean {
   const want = normTag(tag);
   if (!want) return true;
-  const words = `${t.title ?? ""}\n${t.notes ?? ""}`.match(/#[\p{L}\p{N}_-]+/gu) ?? [];
+  const words = `${t.title ?? ""}\n${t.notes ?? ""}`.match(/#[\p{L}\p{M}\p{N}_-]+/gu) ?? [];
   return words.some((w) => w.slice(1).toLowerCase() === want);
 }
 const limitsOf = (r: BoardLimits | undefined): BoardLimits => {

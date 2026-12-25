@@ -78,6 +78,22 @@ const goa = async (people = ["Ana", "Ben", "Carla"], name = "Goa"): Promise<stri
 describe("first run", () => {
   /** Enter in the first cost. */
   const keep = async (): Promise<void> => { await act(async () => { all<HTMLFormElement>(".first-cost")[0]?.requestSubmit(); }); await settle(); };
+  it("keeps the cost in its form when its group was made and the cost could not be saved", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
+    await open();
+    await type("Shared with", "Ana and Ben"); await type("What for", "Dinner"); await type("Amount (₹)", "840"); await press("Ana");
+    const through = shell.call;
+    shell.call = async (action, input) => { if (action === "sharedcosts.cost.add.v1") throw new Error("This device is full."); return through?.(action, input); };
+    await keep();
+    expect(document.querySelector("h1")?.textContent).toBe("Ana and Ben");
+    expect(told()).toContain("This device is full.");
+    const box = (name: string): string => (control(name) as HTMLInputElement).value;
+    expect([box("What for"), box("Amount (₹)")]).toEqual(["Dinner", "840"]);
+    expect(all('.mini-dialog [data-at="paid"] [aria-pressed="true"]').map(nameOf)).toEqual(["Ana"]);
+    shell.call = through;
+    await press("Add cost");
+    expect(rows()).toEqual(["DinnerAna paid, for everyone₹840"]);
+  });
   it("says who owes whom while the first cost is typed, and keeps it as a group", async () => {
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
     await open();
