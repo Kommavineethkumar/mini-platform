@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The words selected in the open PDF and the pages they run over (selectionPages.ts), and how the Reader cites them.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pagesWords, rangeText, selectedPages, selectionOn, selectWholeWords, wholeWords } from "../src/selectionPages";
+import { pagesWords, rangeText, selectedPages, selectionOn, selectParagraph, selectWholeWords, wholeWords } from "../src/selectionPages";
 import { citation } from "../src/reading/queries";
 import { passageSource } from "../src/notesHandoff";
 import { modelOf, must } from "./labs-kit";
@@ -101,5 +101,23 @@ describe("whole words", () => {
     selection.setBaseAndExtent(text, 8, text, 2);
     selectWholeWords(stage);
     expect([selection.anchorOffset, selection.focusOffset]).toEqual([8, 0]);
+  });
+});
+
+describe("selectParagraph", () => {
+  beforeEach(() => { stage.innerHTML = '<h2 data-block-id="a">Title</h2><p data-block-id="b">One <em>two</em></p><p data-block-id="c"> </p><p data-block-id="d">Three</p>'; });
+  it("takes the first one in sight, then the next, from its first letter to its last", () => {
+    expect(selectParagraph(stage)).toBe(true);
+    expect(String(window.getSelection())).toBe("Title");
+    expect(selectParagraph(stage)).toBe(true);
+    expect(String(window.getSelection())).toBe("One two");
+    // An empty one is passed over, and the last one stays selected.
+    expect(selectParagraph(stage)).toBe(true);
+    expect(selectParagraph(stage)).toBe(false);
+    expect(String(window.getSelection())).toBe("Three");
+  });
+  it("does nothing where there is no text", () => {
+    stage.innerHTML = "";
+    expect(selectParagraph(stage)).toBe(false);
   });
 });

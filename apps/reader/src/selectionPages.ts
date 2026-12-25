@@ -81,3 +81,24 @@ export function selectWholeWords(stage: HTMLElement | null): void {
   const start = [whole.startContainer, whole.startOffset] as const, end = [whole.endContainer, whole.endOffset] as const;
   if (back) selection.setBaseAndExtent(...end, ...start); else selection.setBaseAndExtent(...start, ...end);
 }
+
+/** Selects a paragraph of the reading view for a person without a mouse: the one after the selection, else the first that starts in
+ *  sight. From there Shift and the arrows take more or less. False when there is none. */
+export function selectParagraph(stage: HTMLElement | null, top = 0): boolean {
+  const selection = stage?.ownerDocument.getSelection();
+  if (!stage || !selection) return false;
+  const blocks = [...stage.querySelectorAll<HTMLElement>("[data-block-id]")].filter((b) => b.textContent?.trim());
+  const from = selection.rangeCount && !selection.isCollapsed && stage.contains(selection.focusNode) ? selection.getRangeAt(0).endContainer : null;
+  const edge = stage.getBoundingClientRect().top + top;
+  const at = from ? blocks.findIndex((b) => b.contains(from)) + 1 : blocks.findIndex((b) => b.getBoundingClientRect().top >= edge);
+  const block = blocks[at];
+  if (!block) return false;
+  // From the first letter to the last, so that Shift and an arrow go on from there and not from the block around them.
+  const texts = stage.ownerDocument.createTreeWalker(block, 4);
+  let first: Node | null = null, last: Node | null = null;
+  for (let t = texts.nextNode(); t; t = texts.nextNode()) { first ??= t; last = t; }
+  if (!first || !last) return false;
+  selection.setBaseAndExtent(first, 0, last, last.nodeValue?.length ?? 0);
+  block.scrollIntoView({ block: "nearest" });
+  return true;
+}

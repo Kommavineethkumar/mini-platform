@@ -47,6 +47,17 @@ describe("key table", () => {
     expect(matchKey(k("f"), ctx)).toBeNull();
   });
   it("lets Shift through on plain keys", () => expect(matchKey(k("+", { shiftKey: true }), ctx)).toBe("sizeUp"));
+  it("with words selected, Shift with an arrow, Home or End is left to take more of them", () => {
+    for (const key of ["ArrowRight", "ArrowLeft", "Home", "End"]) {
+      expect(matchKey(k(key, { shiftKey: true }), { ...ctx, selecting: true })).toBeNull();
+      expect(matchKey(k(key), { ...ctx, selecting: true })).not.toBeNull();
+      expect(matchKey(k(key, { shiftKey: true }), ctx)).not.toBeNull();
+    }
+  });
+  it("M selects a paragraph in the reading view only", () => {
+    expect(matchKey(k("m"), { ...ctx, view: "reflow" })).toBe("selectText");
+    expect(matchKey(k("m"), ctx)).toBeNull();
+  });
   it("only Escape works while presenting", () => {
     const p = { ...ctx, presenting: true };
     expect(matchKey(k("r"), p)).toBeNull(); expect(matchKey(k("s"), p)).toBeNull(); expect(matchKey(k("Escape"), p)).toBe("escape");
@@ -84,7 +95,7 @@ describe("key table", () => {
 const EVERY_COMMAND: Record<CommandId, true> = {
   next: true, prev: true, first: true, last: true, gotoPage: true, goBack: true, toggleView: true, cycleMode: true, toggleHdr: true,
   sizeUp: true, sizeDown: true, bookmark: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
-  toggleSidebar: true, find: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
+  toggleSidebar: true, find: true, selectText: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
 };
 
 describe("presenting key (Task 18)", () => {
