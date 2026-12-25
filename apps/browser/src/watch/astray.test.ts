@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { READ_SCRIPT } from "./core/page";
 import { NEVER_KV_KEY } from "../core/lookAgain";
 import { loadPage } from "./load";
@@ -40,6 +40,10 @@ describe("a page that leads elsewhere", () => {
   });
 });
 
+/** The clock runs this many times as fast, so that nobody waits for a page that takes its time. */
+const fast = (times: number) => { const now = Date.now, from = now(); vi.spyOn(Date, "now").mockImplementation(() => from + (now() - from) * times); };
+afterEach(() => { vi.restoreAllMocks(); });
+
 describe("a page opened out of sight", () => {
   /** An engine that keeps the page where it was: it reads as the shell its script left, and `list` says why. */
   function heldBack(stayedOut: string | undefined, text = "") {
@@ -69,7 +73,22 @@ describe("a page opened out of sight", () => {
     }
   });
   it.each([["site", "blocked"], ["ownNetwork", "not_public"], [undefined, "empty"]])("that was kept from an address (%s) and shows nothing says why: %s", async (why, problem) => {
+    fast(20);
     expect(await loadPage(heldBack(why), PAGE)).toMatchObject({ ok: false, problem });
+  });
+  it("is given time while it is bare or says that it is loading, and is not read before", async () => {
+    fast(10);
+    const m = heldBack(undefined), cap = m.cap, menu = Array.from({ length: 30 }, (_, i) => `Menu ${i}`).join("\n"), at = Date.now();
+    for (const until of [["", TEXT], ["Shop\nHome\nAbout us\nImprint", TEXT], ["Loading…", TEXT], [`${menu}\nLoading…`, `${menu}\n${TEXT}`]] as const) {
+      const from = Date.now(), slow = async (c: string, op: string, args: any) => { const r: any = await cap(c, op, args); return op === "eval" && r.result ? { result: { ...r.result, text: until[Date.now() - from < 6_000 ? 0 : 1] } } : r; };
+      expect(await loadPage({ cap: slow }, PAGE)).toMatchObject({ ok: true, reading: { lines: expect.arrayContaining(["Sold out"]) } });
+    }
+    expect(Date.now() - at).toBeLessThan(80_000);
+  });
+  it("that never gets further is read as it stands when it is a page all the same", async () => {
+    fast(20);
+    expect(await loadPage(heldBack(undefined, `${TEXT}\nLoading…`), PAGE)).toMatchObject({ ok: true });
+    expect(await loadPage(heldBack(undefined, "Loading…"), PAGE)).toMatchObject({ ok: false, problem: "empty" });
   });
   it("whose own connection was refused never answers, and is not waited for until its time is up", async () => {
     const m = heldBack("ownNetwork"), cap = m.cap, from = Date.now();

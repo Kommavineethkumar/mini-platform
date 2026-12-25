@@ -9,7 +9,6 @@ import type { ActionInfo } from "./types";
 
 /** Actions whose answer names an undo while their output does not say so yet. New ones say so in their app's manifest instead. */
 const UNSAID: ReadonlySet<string> = new Set([
-  ..."add complete delete restore update".split(" ").map((n) => `capital.backlog.${n}.v1`), ..."close delete done plan restore".split(" ").map((n) => `capital.hour.${n}.v1`),
   "creative.idea.add.v1", "files.bookmark.add.v1", "files.bookmark.remove.v1", "focus.together.start.v1", "people.add.v1", "tables.forget.v1",
 ]);
 /** They name an undo for what they wrote down, but a run may do anything. */

@@ -2,6 +2,7 @@
 // what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
 import { mineId } from "@mini/sdk/linked";
+import { isTeamWorkspace } from "@mini/types";
 import { asksFirstStep, Button, EmptyPanel, ErrorNote, SearchField, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
@@ -18,6 +19,8 @@ import { invoiceText, reminderText, overdueSum, waitingText } from "./words";
 import type { Changed, Did } from "./worker";
 
 const TITLE = "Invoices";
+/** Said where a team works together: what other apps keep there is for everyone, and these are not. */
+const ONLY_YOU = "Only you see these invoices, on this device.";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
 const TOAST_MS = 8000;
 /** From this many on there is a box to find one. */
@@ -130,6 +133,7 @@ export function App() {
   const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={openMenu} />;
 
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
+  const inTeam = isTeamWorkspace(mini.context);
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>
@@ -145,6 +149,7 @@ export function App() {
             {!setup.invoices ? (
               <EmptyPanel fill level={2} icon="doc" title="Write an invoice in a minute" body="Say who it is for and what it costs, then print it or save it as a PDF. Invoices never sends anything itself." action={{ label: "New invoice", icon: "plus", onClick: () => toForm() }}>
                 <p class="muted plain">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" haspopup="dialog" onClick={() => setDialog({ kind: "details" })}>Your details and currency</LinkButton></p>
+                {inTeam && <p class="muted plain">{ONLY_YOU}</p>}
               </EmptyPanel>
             ) : <>
               <header class="head">
@@ -157,6 +162,7 @@ export function App() {
               <p class="sr-only" role="status">{!typed || !query ? "" : list.invoices.length ? `${list.count} found` : "No invoice has those words"}</p>
               {list.invoices.length ? <InvoiceList rows={list.invoices} more={list.more} onOpen={toOne} onPaid={(of: RowOut) => setDialog({ kind: "pay", of })} onMore={() => setLimit((n) => n + STEP)} />
                 : <EmptyPanel size="compact" icon="search" title="No invoice has those words" body="Try the client's name or the number." secondary={{ label: "Show all", onClick: showAll }} />}
+              {inTeam && <p class="muted plain">{ONLY_YOU}</p>}
             </>}
           </div>
         )}

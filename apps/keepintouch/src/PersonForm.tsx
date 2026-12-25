@@ -1,5 +1,7 @@
 // Adding someone, and changing what is kept about them. Only the name is needed; what few people fill in waits under "More details".
 import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus, useListMotion, textPx } from "@mini/kit";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
 import { CIRCLE_MAX, dateOfParts, fold, leapText, STARTER_CIRCLES, type OtherDate } from "./core";
 import { MONTHS, monthDayOf, RHYTHMS, yearOf } from "./days";
@@ -69,6 +71,10 @@ export function PersonForm({ person, start = "", toBirthday, known, names, today
   const [email, setEmail] = useState(person?.contact?.email ?? "");
   const [address, setAddress] = useState(person?.contact?.address ?? "");
   const nextKey = useRef(dates.length), dateRows = useRef<HTMLDivElement>(null);
+  const kept = useKeptForm(mini, person ? `edit:${person.id}` : "add", name.trim(), { name, circles, birthday, every, last, how, dates, phone, email, address }, (v) => {
+    setName(v.name); setCircles(v.circles); setBirthday(v.birthday); setEvery(v.every); setLast(v.last); setHow(v.how); setDates(v.dates); setPhone(v.phone); setEmail(v.email); setAddress(v.address);
+    nextKey.current = Math.max(0, ...v.dates.map((d) => d.key + 1));
+  }, person ? {} : { name: "" });
   useKeepFocus(dateRows);
   useListMotion(dateRows, dates.map((d) => String(d.key)));
 
@@ -83,6 +89,7 @@ export function PersonForm({ person, start = "", toBirthday, known, names, today
   return (
     <FormDialog title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} first={toBirthday ? '[aria-label="Birthday: day"]' : undefined} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
       {(wrong) => <>
+      <TypedBack kept={kept} />
       <Field label="Name" {...wrong} invalid={wrong.invalid && !name.trim()} value={name} onInput={setName} autoFocus={!toBirthday} hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
       <CirclePicker value={circles} known={known} fresh={fresh} onFresh={setFresh} onChange={setCircles} />
       <DateParts legend="Birthday" value={birthday} onInput={setBirthday} />
@@ -91,7 +98,7 @@ export function PersonForm({ person, start = "", toBirthday, known, names, today
         {every !== "none" && <p class="hint">When that time has passed, they show under “Say hello”.</p>}
       </div>
       {!person && every !== "none" && <DateField label="Last talked (optional)" value={last} max={today} onInput={setLast} width={textPx(170)} />}
-      <Disclosure title="More details" defaultOpen={!!(how || dates.length || phone || email || address)}>
+      <Disclosure key={String(kept.back)} title="More details" defaultOpen={!!(how || dates.length || phone || email || address)}>
         <div class="kt-form">
           <Field label="How you know them" value={how} onInput={setHow} placeholder="From the climbing club" />
           <div ref={dateRows} class="kt-field">

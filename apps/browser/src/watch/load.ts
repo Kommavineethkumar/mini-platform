@@ -11,7 +11,7 @@ import { type PageTable, readTables } from "../core/pageTables";
 import { tablesOfHtml } from "../core/pageTablesHtml";
 import { pageTablesScript } from "../core/pageTablesScript";
 import { retryAfterMs } from "./core/cadence";
-import { errorProblem, readingProblem, statusProblem, worthOpening } from "./core/health";
+import { errorProblem, mayFill, readingProblem, statusProblem, worthOpening } from "./core/health";
 import { checkIn, READ_SCRIPT, readAnswer, readHtml, watchUrl } from "./core/page";
 import { onlyPart, saysAsPicked } from "./core/part";
 import { asSeen, findTable, tableLines, type TableRef } from "./table/ref";
@@ -138,7 +138,12 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
         last = want.rules.never(r.url) ? { ...r, title: "", lines: [], extra: [], data: [] } : r;
         if (r.ready && !readyAt) readyAt = now;
       }
-      // Loaded, and its text has held still for a second; or it had its time to draw itself.
+      // Loaded, and its text has held still for a second; or it had its time to draw itself. "Loading…" holds still too, and is not the page.
+      if (readyAt && last && now - readyAt < BACKGROUND_LIMITS.bareMs && !over && !want.rules.never(last.url) && mayFill(last, url, !part && !table)) {
+        no = ++silent % 4 === 0 ? await keptFrom() : undefined; // bare for good, when the engine kept it from where it was going
+        if (no) break;
+        continue;
+      }
       if (readyAt && ((still(2) && last && (want.drawn?.(last) ?? true)) || now - readyAt >= BACKGROUND_LIMITS.settleMs)) break;
       // Closed before it was done. Text that has long held still is the page's, however long the rest of it takes; else it is half a page.
       if (over) { if (!still(over === "data" ? 2 : 20)) cut = over; break; }

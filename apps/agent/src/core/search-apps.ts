@@ -230,6 +230,26 @@ export const APP_SOURCES: readonly AppSource[] = [
     rows: (o) => list(o, "results").map((r) => ({ title: str(r.page), text: str(r.excerpt), read: { title: str(r.page) } })) },
   { app: "dev.mini.capital", action: "capital.backlog.list.v1", calls: () => [{}],
     rows: (o) => list(o, "backlog").map((b) => ({ title: str(b.title), text: said(str(b.status), str(b.expectedOutput)) })) },
+  { app: "dev.mini.capital", action: "capital.hour.list.v1", kind: "Planned hours", calls: () => [{}],
+    rows: (o) => list(o, "hours").map((h) => ({ title: str(h.intention), text: said(str(h.startTime), str(h.category), str(h.status), str(h.expectedOutput)), ...at(h.date) })) },
+  { app: "dev.mini.invoices", action: "invoices.list.v1", every: true, calls: (query) => [{ query, limit: ROWS }], read: "invoices.get.v1",
+    rows: (o) => list(o, "invoices").map((i) => ({ title: said(str(i.client), str(i.number)), text: said(i.total, str(i.currency), str(i.stands), str(i.due) && `due ${str(i.due)}`), ...at(i.date), read: { id: str(i.id) } })) },
+  { app: "dev.mini.countdowns", action: "countdowns.list.v1", calls: () => [{}],
+    rows: (o) => list(o, "countdowns").map((c) => ({ title: str(c.name), text: said(str(c.when), str(c.note)), ...at(c.day) })) },
+  { app: "dev.mini.watchread", action: "watchread.list.v1", every: true, calls: (query) => [{ query, limit: ROWS }],
+    rows: (o) => list(o, "titles").map((t) => ({ title: str(t.name), text: said(str(t.line), str(t.state), str(t.from) && `from ${str(t.from)}`, str(t.where), str(t.notes)), ...at(t.ended ?? t.began ?? t.added) })) },
+  { app: "dev.mini.vehicles", action: "vehicles.list.v1", calls: () => [{}], read: "vehicles.get.v1",
+    rows: (o) => list(o, "vehicles").map((v) => ({ title: str(v.name), text: said(str(v.kind), list(o, "coming").filter((c) => c.vehicle === v.name || c.vehicle === v.id).map((c) => str(c.text))), read: { vehicle: str(v.id) } })),
+    inside: { action: "vehicles.get.v1", calls: (o) => list(o, "vehicles").map((v) => ({ vehicle: str(v.id) })), rows: (o) => {
+      const v = isObj(o) && isObj(o.vehicle) ? o.vehicle : {};
+      return [...list(o, "works"), ...list(o, "papers")].map((w) => ({ title: str(w.what), text: said(str(v.name), str(w.text), str(w.note)), ...at(w.day ?? w.until), read: { vehicle: str(v.id) } }));
+    } } },
+  { app: "dev.mini.workouts", action: "workouts.recent.v1", calls: () => [{ limit: 200 }], read: "workouts.get.v1",
+    rows: (o) => list(o, "workouts").map((w) => ({ title: str(w.title) || str(w.name), text: said(list(w, "exercises").map((e) => `${str(e.name)} ${str(e.text)}`), str(w.note)), ...at(w.date), read: { id: str(w.id) } })) },
+  { app: "dev.mini.workouts", action: "workouts.plan.list.v1", kind: "Workout plans", calls: () => [{}],
+    rows: (o) => list(o, "plans").map((p) => ({ title: str(p.name), text: str(p.text) })) },
+  { app: "dev.mini.qrcodes", action: "qrcodes.list.v1", every: true, calls: (query) => [{ query }],
+    rows: (o) => list(o, "codes").map((c) => ({ title: str(c.name), text: str(c.detail) })) },
   { app: "dev.mini.recipes", action: "recipes.find.v1", calls: (want) => [{ want, limit: 5 }],
     rows: (o) => list(o, "recipes").map((r) => ({ title: str(r.title), text: str(r.description) })) },
   { app: "dev.mini.builder", action: "builder.apps.list.v1", calls: () => [{}],
@@ -249,7 +269,7 @@ const NOT_REACHED: Readonly<Record<string, string>> = {
   "dev.mini.vault": "the Vault (never searched)",
 };
 /** Apps with nothing in them to look for: tools, screens and looks. */
-const NOTHING_IN = new Set(["dev.mini.dashboard", "dev.mini.island", "dev.mini.remote", "dev.mini.sysmon", "dev.mini.terminal", "dev.mini.testing", "dev.mini.editor", "dev.mini.tables", "dev.mini.focus", "dev.mini.checkin", "dev.mini.reader", "dev.mini.browser-chromium", "mcp"]);
+const NOTHING_IN = new Set(["dev.mini.dashboard", "dev.mini.island", "dev.mini.remote", "dev.mini.sysmon", "dev.mini.terminal", "dev.mini.testing", "dev.mini.editor", "dev.mini.tables", "dev.mini.focus", "dev.mini.checkin", "dev.mini.reader", "dev.mini.browser-chromium", "dev.mini.texttools", "mcp"]);
 
 /** An app Mini does not know, with a search of its own that takes only words: asked the same way as the others. */
 function guessed(a: ActionInfo): AppSource | undefined {
@@ -305,9 +325,9 @@ function sourcesFor(offered: readonly ActionInfo[]): { s: AppSource; a: ActionIn
   for (const a of offered) if (!taken.has(a.appId) && !others.has(a.appId)) { const s = guessed(a); if (s) others.set(a.appId, { s, a }); }
   return [...known, ...others.values()];
 }
-/** Is there anything here to search? */
 /** The actions one search asks, of the ones on offer. */
 export const searchedBy = (offered: readonly ActionInfo[]): string[] => sourcesFor(offered).map(({ a }) => a.id);
+/** Is there anything here to search? */
 export const canSearchApps = (offered: readonly ActionInfo[]): boolean => sourcesFor(offered).length > 1;
 
 export interface SearchDeps { offered: readonly ActionInfo[]; installed: readonly ActionInfo[]; ask: AskApp; now: number; /** Minutes east of UTC where the person is. */ tz?: number }

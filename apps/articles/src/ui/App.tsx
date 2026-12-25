@@ -428,7 +428,7 @@ const Welcome = ({ onAdd, onBring }: { onAdd: () => void; onBring: () => void })
     <h1>A quiet place to read</h1>
     <p>Follow the sites you like, and their new posts come here. When you have read them, that is all: the list ends.</p>
     <p>You can also save any page with its pictures, and read it later without a connection.</p>
-    <Button kind="primary" size="lg" icon="plus" onClick={onAdd}>Add your first site</Button>
+    <Button kind="primary" size="lg" icon="plus" onClick={onAdd}>Add a site or a page</Button>
     <Button kind="ghost" onClick={onBring}>Bring sites from another reader</Button>
   </div>
 );
