@@ -54,9 +54,9 @@ describe("key table", () => {
       expect(matchKey(k(key, { shiftKey: true }), ctx)).not.toBeNull();
     }
   });
-  it("M selects a paragraph in the reading view only", () => {
+  it("M selects a paragraph in both views", () => {
     expect(matchKey(k("m"), { ...ctx, view: "reflow" })).toBe("selectText");
-    expect(matchKey(k("m"), ctx)).toBeNull();
+    expect(matchKey(k("m"), ctx)).toBe("selectText");
   });
   it("only Escape works while presenting", () => {
     const p = { ...ctx, presenting: true };
