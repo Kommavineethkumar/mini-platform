@@ -76,7 +76,7 @@ const RENAMED: Readonly<Record<string, string>> = {
   // renamed-end
 };
 /** An old name finds its setting, but the result shows the name it has now ("Tab Zero" → "To do layout"). */
-const NAME_NOW: ReadonlyMap<string, string> = new Map([...Object.entries(RENAMED), ...LAYOUTS.flatMap((l) => (l.aka ?? []).map((old) => [old, `${l.label} layout`] as const))]);
+const NAME_NOW: ReadonlyMap<string, string> = new Map([...Object.entries(RENAMED), ...LAYOUTS.flatMap((l) => (l.aka ?? []).map((old) => [old, `${l.label} layout`] as const)), ["12 hour clock", "12-hour clock"], ["24 hour clock", "24-hour clock"]]);
 const LAYOUT_WORDS: readonly string[] = LAYOUTS.flatMap((l) => (l.aka?.length ? [`${l.label} layout`, ...l.aka] : []));
 
 /**
