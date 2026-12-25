@@ -317,7 +317,7 @@ impl HostBuilder {
         std::fs::create_dir_all(&self.profile_dir)?;
         restrict_dir(&self.profile_dir);
         let profile_lock = ProfileLock::acquire(&self.profile_dir)?;
-        let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
+        let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(NotStarted)?);
         let keystore = self.os_keystore.take().unwrap_or_else(|| protect::keystore_from_env(&self.profile_dir.join("keys")));
         let keystore: Arc<dyn mini_seal::OsKeyStore> = Arc::from(keystore);
         // The desktop's remote environments: records only until one is opened (no port, no dial, no keystore read).
@@ -347,9 +347,9 @@ impl HostBuilder {
         }
         // Shell, CLI and app tokens are valid for one host run.
         for k in [TokenKind::Shell, TokenKind::Cli, TokenKind::App, TokenKind::AgentRun] {
-            store.tokens_delete_kind(k).map_err(|e| anyhow::anyhow!(e.message))?;
+            store.tokens_delete_kind(k).map_err(NotStarted)?;
         }
-        store.tokens_delete_expired().map_err(|e| anyhow::anyhow!(e.message))?;
+        store.tokens_delete_expired().map_err(NotStarted)?;
         let (events, _) = broadcast::channel(1024);
         // Each page has at most `FRAME_WINDOW` frames unacknowledged, so a few pages' worth is plenty; a small ring also
         // bounds the pictures a slow socket keeps alive.
@@ -391,7 +391,7 @@ impl HostBuilder {
                     created_at: mini_contract::now_ms(),
                     expires_at: None,
                 })
-                .map_err(|e| anyhow::anyhow!(e.message))?;
+                .map_err(NotStarted)?;
             Ok(t)
         };
         let shell_token = session_token(TokenKind::Shell, "msh")?;
@@ -459,7 +459,7 @@ impl HostBuilder {
             token_changed: tokio::sync::Notify::new(),
             caches: Default::default(),
         });
-        state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
+        state.current_context().map_err(NotStarted)?;
         // A harness line appeared, was struck or ended with its agent: the ledger changed (TRUST-HOST.md Part 3).
         let me = Arc::downgrade(&state);
         state.acp_sessions.harness().on_change(move |line| {
@@ -507,6 +507,18 @@ impl HostBuilder {
         Ok(Host { state, profile_lock, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
     }
 }
+
+/// The profile's data could not be opened: what the store said, with its `reason`, for the desktop to put in plain words.
+#[derive(Debug)]
+pub struct NotStarted(pub mini_contract::MiniError);
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.message)
+    }
+}
+
+impl std::error::Error for NotStarted {}
 
 struct ProfileLock(std::fs::File);
 
