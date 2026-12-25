@@ -59,7 +59,7 @@ it("says how Mini reminds, when the line asks to be reminded", async () => {
   await start();
   const field = need(root.querySelector<HTMLInputElement>('[aria-label="Type an event"]'), "line");
   await act(async () => { field.value = "Call the plumber Friday 1pm, remind me 10 minutes before"; field.dispatchEvent(new Event("input", { bubbles: true })); });
-  expect(line()?.textContent).toContain("Mini reminds you 5 minutes before an event. Turn that on in More.");
+  expect(line()?.textContent).toContain("Mini reminds you 5 minutes before an event, when “Remind me” is on in More.");
 });
 
 it("says when what was typed will repeat", async () => {

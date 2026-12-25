@@ -65,7 +65,7 @@ const HOUR = "h|hrs?|hours?", MIN = "mins?|minutes?";
 /** "Remind me 10 minutes before": no part of the title, and its minutes are not how long the event is. "Remind me to call Sam" stays. */
 const REMIND = `(?:[,;]\\s*)?(?:\\b(?:and|with)\\s+)?\\b(?:remind\\s+me|(?:a\\s+)?reminder)\\s+(?:about\\s+(?:it|this)\\s+)?(?:(?:\\d{1,3}|an?|half\\s+an)\\s*(?:${HOUR}|${MIN}|days?)\\s+)?(?:before(?:hand)?|earlier|ahead|in\\s+advance)\\s*(?=$|[,.;])`;
 /** Said wherever a line is read, so that a wish to be reminded is never dropped in silence. */
-const REMIND_NOTE = `Mini reminds you ${LEAD_MIN} minutes before an event. Turn that on in More.`;
+const REMIND_NOTE = `Mini reminds you ${LEAD_MIN} minutes before an event, when “Remind me” is on in More.`;
 /** What to add about a wish to be reminded that a line had, or "". */
 export const remindNote = (line: string): string => (new RegExp(REMIND, "i").test(line) ? REMIND_NOTE : "");
 const UNITS = `(?!\\s*-?\\s*(?:${HOUR}|${MIN}|m|days?|weeks?|months?|people|guests?|pages?|items?)\\b)`;

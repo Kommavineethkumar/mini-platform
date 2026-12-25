@@ -25,7 +25,7 @@ describe("the lines the lab is for", () => {
   });
   it.each(["Call the plumber today 5pm, remind me 10 minutes before", "Call the plumber 5pm with a reminder 1 hour before", "Remind me 10 min before, call the plumber 5pm", "Call the plumber 5pm and remind me beforehand"])("takes a wish to be reminded for no title and no length: %s", (line) => {
     const t = read(line);
-    expect(t).toMatchObject({ start: 1020, length: null, notes: ["Mini reminds you 5 minutes before an event. Turn that on in More."] });
+    expect(t).toMatchObject({ start: 1020, length: null, notes: ["Mini reminds you 5 minutes before an event, when “Remind me” is on in More."] });
     expect(t.title.toLowerCase()).toBe("call the plumber");
   });
   it("keeps a reminder that is the event itself", () => {
