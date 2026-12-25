@@ -1379,6 +1379,21 @@ describe("new conversations", () => {
     expect(calls()).toHaveLength(2);
   });
 
+  it("says who was picked for a mail, and who was taken off, in a line that was there before", async () => {
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to"), said = to?.closest(".msg-field")?.querySelector('[role="status"]');
+    if (!to || !said) throw new Error("No line beside the To box");
+    expect(said.textContent).toBe("");
+    await act(() => to.focus());
+    await type(to, "bea");
+    await key(to, "Enter");
+    await vi.waitFor(() => expect(said.textContent).toBe("Bea Lund added"));
+    await key(to, "Backspace");
+    await vi.waitFor(() => expect(said.textContent).toBe("Bea Lund removed"));
+  });
+
   it.each(["Subject","Message"] as const)("waits for finished %s composition in new mail", async field => {
     await mount();
     await newOne();

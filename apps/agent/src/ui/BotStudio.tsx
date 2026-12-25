@@ -3,7 +3,7 @@
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
 import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, TimeField, Toggle, useFieldId, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
 import { parseModelKey } from "../core/tools";
@@ -28,7 +28,7 @@ import { BotCreate } from "./bots/Create";
 import { errText } from "./bots/actions";
 import { useChangeCheck } from "./bots/useChangeCheck";
 import { Confirm } from "./bots/Confirm";
-import { useKeepFocus } from "./keyFocus";
+import { firstControl, messageBox, useKeepFocus, useKeepFocusRef } from "./keyFocus";
 import { LoadFailed } from "./bots/LoadFailed";
 import { BLANK_TEMPLATE, templateSeed } from "./bots/draft";
 import { FleetHome } from "./bots/Fleet";
@@ -499,13 +499,15 @@ function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conv
   const [stop, setStop] = useState("");
   const [missed, setMissed] = useState<"skip" | "run_once" | "each">("run_once");
   const [limit, setLimit] = useState<"wait" | "skip">("wait");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ box: "topic" | "filter"; text: string }>();
+  const errorId = useFieldId("bs-trigger");
+  const wrong = (box: "topic" | "filter") => (error?.box === box ? { "aria-invalid": true, "aria-describedby": errorId } : {});
   const usesTopic = kind === "event" || kind === "webhook";
   const add = () => {
-    setError("");
+    setError(undefined);
     const f = parseFilter(filter);
-    if (!f.ok) { setError(f.error); return; }
-    if (kind === "event" && !topic.trim()) { setError("Enter the event topic this trigger listens for."); return; }
+    if (!f.ok) { setError({ box: "filter", text: f.error }); return; }
+    if (kind === "event" && !topic.trim()) { setError({ box: "topic", text: "Enter the event topic this trigger listens for." }); return; }
     const t: BotTrigger = {
       id: newId("trg"), kind, label: label.trim() || `${TRIGGER_KIND[kind]} trigger`, enabled: true, missedPolicy: missed, limitPolicy: limit,
       ...(usesTopic && topic.trim() ? { eventTopic: topic.trim() } : {}),
@@ -527,8 +529,8 @@ function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conv
         <div class="bs-fields">
           <Select label="Trigger kind" value={kind} options={NEW_TRIGGER_KINDS} onChange={setKind} />
           <div><label class="lbl">Label<input class="inp" aria-label="Trigger label" value={label} maxLength={BOT_LIMITS.triggerLabel} placeholder={`${TRIGGER_KIND[kind]} trigger`} onInput={(e) => setLabel(e.currentTarget.value)} /></label></div>
-          {usesTopic && <div><label class="lbl">Event topic<input class="inp" aria-label="Event topic" value={topic} maxLength={BOT_LIMITS.eventTopic} placeholder={kind === "webhook" ? "deploy.finished (optional)" : "teamboard.card.created"} onInput={(e) => setTopic(e.currentTarget.value)} /></label></div>}
-          {usesTopic && <div><label class="lbl">Only when it contains<input class="inp" aria-label="Only when it contains" value={filter} placeholder="status=failed, branch=main" onInput={(e) => setFilter(e.currentTarget.value)} /></label></div>}
+          {usesTopic && <div><label class="lbl">Event topic<input class="inp" aria-label="Event topic" {...wrong("topic")} value={topic} maxLength={BOT_LIMITS.eventTopic} placeholder={kind === "webhook" ? "deploy.finished (optional)" : "teamboard.card.created"} onInput={(e) => setTopic(e.currentTarget.value)} /></label></div>}
+          {usesTopic && <div><label class="lbl">Only when it contains<input class="inp" aria-label="Only when it contains" {...wrong("filter")} value={filter} placeholder="status=failed, branch=main" onInput={(e) => setFilter(e.currentTarget.value)} /></label></div>}
           <Select label="If a firing was missed" value={missed} options={[{ value: "skip", label: "Skip it" }, { value: "run_once", label: "Run the newest once" }, { value: "each", label: "Run each (up to 10)" }]} onChange={setMissed} />
           <Select label="If over the run limit" value={limit} options={[{ value: "wait", label: "Wait for a slot" }, { value: "skip", label: "Skip it" }]} onChange={setLimit} />
         </div>
@@ -536,7 +538,7 @@ function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conv
         <input class="inp" aria-label="Stop condition" value={stop} maxLength={BOT_LIMITS.stopCondition} placeholder="Stop firing when… (optional, in words)" onInput={(e) => setStop(e.currentTarget.value)} />
         <div class="bs-row"><Button size="sm" icon="plus" disabled={busy || list.length >= BOT_LIMITS.triggers} onClick={add}>Add trigger</Button>{list.length >= BOT_LIMITS.triggers && <span class="muted">A bot holds at most {BOT_LIMITS.triggers} triggers.</span>}</div>
       </fieldset>
-      {error && <div role="alert" class="bs-error">{error}</div>}
+      {error && <div id={errorId} role="alert" class="bs-error">{error.text}</div>}
     </section>
   );
 }
@@ -779,8 +781,8 @@ function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiSt
         </div>
         <div>
           <label class="lbl" for={payloadId}>Sample event or webhook data (optional JSON)</label>
-          <textarea id={payloadId} class="inp bs-payload" rows={4} spellcheck={false} value={payload} aria-invalid={!!payloadError || undefined} placeholder={'{ "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
-          {payloadError && <div class="bs-error" role="alert">{payloadError}</div>}
+          <textarea id={payloadId} class="inp bs-payload" rows={4} spellcheck={false} value={payload} aria-invalid={!!payloadError || undefined} aria-describedby={payloadError ? `${payloadId}-wrong` : undefined} placeholder={'{ "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
+          {payloadError && <div id={`${payloadId}-wrong`} class="bs-error" role="alert">{payloadError}</div>}
         </div>
         <Checkbox checked={dry} onChange={setDry} label="Dry run (read-only, no writes)" sub="Writes and sends are simulated; what the bot keeps between runs and its memory stay as they were." />
         {!dry && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} />Live test: the bot really acts, within its mode and scopes.</div>}
@@ -1291,6 +1293,14 @@ export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
+/** A panel in the bot's chat whose buttons go once pressed: the keyboard stays in it, or goes on to the message box when it goes too. */
+function useOnToChat(): (el: HTMLElement | null) => void {
+  const box = useRef<HTMLElement | null>(null);
+  // In Bot settings the message box is behind the sheet, which looks after the keyboard itself.
+  const keep = useKeepFocusRef<HTMLElement>(() => firstControl([box.current?.isConnected ? box.current : null]) ?? (document.querySelector(".mini-sheet") ? null : messageBox()));
+  return useCallback((el: HTMLElement | null) => { if (el) box.current = el; keep(el); }, [keep]);
+}
+
 /**
  * Shown only when something is stuck: a message whose sending was interrupted, a hold an earlier run never released, or
  * an interrupted deletion. Each says what happened in plain words and keeps the explicit check before anything is cleared.
@@ -1309,6 +1319,7 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
   const [busy, setBusy] = useState(false);
   useEffect(() => { setChecked(false); setDeleteChecked(false); setResolved([]); setReconciled(false); }, [JSON.stringify(s.botStatus?.locked ?? null), JSON.stringify(s.botStatus?.deletion ?? null)]);
   useEffect(() => { setNotSentChecked(false); }, [s.failedSend?.id]);
+  const keyboard = useOnToChat();
   const log = s.botStatus?.convId === conv.id ? s.botStatus.reconcileLog ?? [] : [];
   const logView = log.length ? <ReconcileLog log={log} /> : null;
   if (!v.lock && !v.send && v.deletion === "none") {
@@ -1352,7 +1363,7 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
   // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
   const quote = q && <blockquote class="br-quote" tabIndex={0} aria-label={`Your message to ${name}`}>“{q.text}”{q.attachments?.length ? <span class="muted"> · {q.attachments.length} attachment{q.attachments.length === 1 ? "" : "s"}</span> : null}</blockquote>;
   return (
-    <section class="bot-recovery" aria-label={`${name} needs a check`}>
+    <section ref={keyboard} class="bot-recovery" aria-label={`${name} needs a check`}>
       {v.send && q?.admitted && (
         <div class="br-part" role="alert">
           <div class="br-title"><Icon name="info" size={14} />A message to {name} may already have been sent</div>
@@ -1476,11 +1487,12 @@ export function Responsibilities({ c, s, conv, quiet }: { c: Controller; s: UiSt
   const manage = () => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines" } });
   const shown = list.slice(0, 3);
   const active = list.filter((x) => x.enabled).length;
+  const keyboard = useOnToChat();
   // The bot's own schedules, which Mini runs itself, beside the ones Recipes keeps: a bot with one is never "None yet".
   const own = (conv.botTriggers ?? []).filter((t) => t.kind === "schedule");
   if (quiet && !list.length && !own.length && !suggestion && !r?.notice && !r?.error) return null;
   return (
-    <section class="bot-duties" aria-label="Responsibilities">
+    <section ref={keyboard} class="bot-duties" aria-label="Responsibilities">
       <div class="bd-head">
         <Icon name="clock" size={14} />
         <b>Responsibilities</b>

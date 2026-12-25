@@ -111,7 +111,10 @@ describe("a long list", () => {
     expect(all).toBeTruthy();
     await act(async () => { all?.click(); });
     expect(buttons().filter((b) => b.getAttribute("aria-label")?.startsWith("Try /")).length).toBe(11);
-    expect(root.querySelector("input[type=text], input:not([type])")).toBeTruthy();
+    const filter = root.querySelector<HTMLInputElement>("input[type=text], input:not([type])");
+    expect(filter).toBeTruthy();
+    await act(async () => { if (filter) { filter.value = "needle"; filter.dispatchEvent(new Event("input", { bubbles: true })); } });
+    expect([...root.querySelectorAll('[role="status"]')].map((x) => x.textContent)).toContain("1 skill found");
   });
 
   it("has no filter field for eight or fewer", async () => {

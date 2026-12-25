@@ -2,6 +2,7 @@
 // (`people.pick.v1`), and the app under it gets the pressed name and nothing else.
 import { Avatar, Button, Icon, Popover } from "@mini/kit";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { SaidWhenSettled } from "../pages/common/said";
 import { api } from "../api/client";
 import { appById, openView } from "../state/store";
 import { contactPick, type ContactPickAt, handOver, PEOPLE, PICK_WIDTH } from "./contactPickFrames";
@@ -58,6 +59,7 @@ function ContactPick({ at }: { at: ContactPickAt }) {
             <input type="text" role="combobox" aria-expanded="true" aria-controls={list} aria-activedescendant={people[at0] ? `${list}-${at0}` : undefined} aria-label="Find someone in People" placeholder="Find someone" autocomplete="off" spellcheck={false}
               value={query} maxLength={200} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onKey} />
           </div>
+          <SaidWhenSettled text={!query.trim() || found?.query !== query ? "" : people.length ? `${people.length} found` : "No one found."} />
           <div ref={rows} id={list} role="listbox" aria-label="People" class="cp-rows" data-wait={!found && !error ? "" : undefined} aria-busy={!found && !error}>
             {people.map((p, i) => (
               // biome-ignore lint/a11y/useKeyWithClickEvents: every key is handled on the field, which keeps the focus
@@ -66,7 +68,7 @@ function ContactPick({ at }: { at: ContactPickAt }) {
                 <Avatar name={p.name} size={24} /><span class="cp-text"><bdi class="cp-name">{p.name}</bdi>{p.under && <bdi class="cp-under">{p.under}</bdi>}</span>
               </div>
             ))}
-            {found && !people.length && <p class="cp-said" role="status">No one found.</p>}
+            {found && !people.length && <p class="cp-said">No one found.</p>}
           </div>
           {error && <p class="cp-said" role="alert">{error}</p>}
           <p class="cp-foot">{appName} gets only the name you pick.</p>

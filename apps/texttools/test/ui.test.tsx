@@ -63,6 +63,8 @@ describe("changing a text", () => {
     await press("Try an example");
     expect(result()).toMatch(/^Shopping for Saturday\n\nmilk/);
     expect(has("Take off Tidy spaces")).toBe(true);
+    // The button is gone, and the keyboard is in the text it filled.
+    expect(nameOf(document.activeElement as Element)).toBe("Your text");
   });
   it("stacks steps, follows the typing, and takes one off again with the focus kept", async () => {
     await open();

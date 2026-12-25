@@ -168,6 +168,22 @@ it("goes through what is not certain with Enter, and types where nothing was fou
   expect(sheet()?.querySelector(".ft-bar")?.textContent).toContain("Nothing left to check");
 });
 
+it("marks where typed words stand in the file, as pressing them there does", async () => {
+  await mount(BILLS);
+  await open();
+  await tap(cell("a.txt", "total"));
+  expect(sheet()?.querySelector(".ft-source mark")?.textContent).toBe("£120.00");
+  await type(field(), "100");
+  await key(field(), "Enter");
+  expect(says("a.txt", "total")).toBe("100.00");
+  expect(sheet()?.querySelector(".ft-source mark")?.textContent).toBe("£100.00");
+  // Words of a longer line too.
+  await tap(cell("c.txt", "from"));
+  await type(field(), "Owen");
+  await key(field(), "Enter");
+  expect(sheet()?.querySelector(".ft-source mark")?.textContent).toBe("Owen");
+});
+
 it("keeps corrections, and reads only what is new or has changed", async () => {
   await mount(BILLS);
   await open();

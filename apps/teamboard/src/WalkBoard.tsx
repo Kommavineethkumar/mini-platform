@@ -269,7 +269,7 @@ function Summary({ stops, seen, away, today, since, elapsed, where, heading, nam
         {stops.length > 0 && <Button kind="primary" icon="copy" onClick={copy}>Copy summary</Button>}
       </div>
       {failed && <div class="wb-copy">
-        <p class="wb-sec-hint" role="status">Copying is not available here. Select the text below and copy it.</p>
+        <p class="wb-sec-hint" role="alert">Copying is not available here. Select the text below and copy it.</p>
         <textarea class="inp notes" aria-label="Summary to copy" rows={8} readOnly value={text} onFocus={(e) => e.currentTarget.select()} />
       </div>}
       {checkin}

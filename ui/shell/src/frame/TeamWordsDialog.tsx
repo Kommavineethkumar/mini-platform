@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, Skeleton, TextArea, ago } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { SaidWhenSettled } from "../pages/common/said";
 import { connection, toast } from "../state/store";
 import { MEANS_MAX, WORD_MAX, already, countWords, explained, findWords, readPasted, sortPasted, waiting, type TeamWord } from "../state/teamWords";
 import { addWords, askWord, closeWords, keepWord, lookWords, marksWords, setMarksWords, takeOut, teamWords, undoWords, wordsFailed, wordsSheet, type Changed } from "../state/teamWordsStore";
@@ -64,6 +65,7 @@ function List({ scope, all, q, onQ, onWrite, onPaste }: { scope: CollabScope; al
       : <Empty icon="chat" title="No words yet" sub="Someone who can change this workspace can write down what its short names mean." />;
   }
   // Nothing goes by exactly this word: it can be asked or added, also while the list shows others that come near it.
+  const near = shown.wait.length + shown.known.length;
   const missing = asked && !already(all, asked) && [...asked].length <= WORD_MAX;
   return <>
     <Field ariaLabel="Look up a word" placeholder="Look up a word" icon="search" value={q} onInput={(v) => { onQ(v); setError(undefined); }} autoFocus />
@@ -89,7 +91,8 @@ function List({ scope, all, q, onQ, onWrite, onPaste }: { scope: CollabScope; al
         ))}</ul>
       </section>
     )}
-    {asked && !shown.wait.length && !shown.known.length && <p class="team-words-none" role="status">Nothing here is about “{cut(asked, WORD_MAX)}”.</p>}
+    <SaidWhenSettled text={!asked ? "" : near ? `${near} found` : `Nothing here is about “${cut(asked, WORD_MAX)}”.`} />
+    {asked && !near && <p class="team-words-none">Nothing here is about “{cut(asked, WORD_MAX)}”.</p>}
     {missing && may && (
       <div class="team-words-miss">
         <Button size="sm" kind={shown.known.length ? undefined : "primary"} disabled={busy} onClick={() => void act(() => askWord(scope, asked), "Your team is asked. You hear when somebody has explained it")}>{busy ? "Asking…" : `Ask your team what “${asked}” means`}</Button>

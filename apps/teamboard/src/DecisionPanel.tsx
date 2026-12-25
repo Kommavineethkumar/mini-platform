@@ -281,14 +281,15 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
                       onClick={() => void previewImpact(exactScope, binding)}>Preview affected work</Button>}
                   </div>
                 )}
-                {ownImpact && <section class="dr-work" aria-label="Affected work preview">
-                  {ownImpact.state === "waiting" ? <p role="status">Checking affected work…</p> :
+                {/* The whole of it is the status: the work that was found took the place of the line that said "Checking". */}
+                {ownImpact && <section class="dr-work" aria-label="Affected work preview" aria-live="polite">
+                  {ownImpact.state === "waiting" ? <p>Checking affected work…</p> :
                     ownImpact.state === "ready" ? <>
                       <p>Approving version {ownImpact.request.binding.version} would supersede version {ownImpact.request.binding.base}.</p>
                       {ownImpact.rows.length ? <ul>{ownImpact.rows.map(row => <li key={row.id}>{row.title}</li>)}</ul>
                         : <p>No visible task reviews on this version.</p>}
                       <p class="muted">Read-only preview. Nothing was changed.</p>
-                    </> : <p role="status">Affected work is unavailable for this suggestion.</p>}
+                    </> : <p>Affected work is unavailable for this suggestion.</p>}
                   <Button size="sm" onClick={() => { if (impactRequest.current === ownImpact.request) closeImpact(); }}>Close preview</Button>
                 </section>}
               </li>;

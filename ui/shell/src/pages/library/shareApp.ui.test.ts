@@ -75,6 +75,15 @@ it("shares with chosen people only, and not before someone is chosen", async () 
   expect(publish.mock.calls[0]?.[0]).toMatchObject({ people: ["u_r"] });
 });
 
+it("reads out how many people a search leaves, and when it leaves nobody", async () => {
+  members = [...PEOPLE, ...Array.from({ length: 9 }, (_, i) => ({ userId: `u_${i}`, name: `Person ${i}`, email: `p${i}@x` }))];
+  await open(); await choose("Only people I choose");
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Search people"]')!, said = field.closest(".sha-people")!.querySelector('[role="status"]');
+  const type = (v: string) => act(() => { field.value = v; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  type("Ravi"); await vi.waitFor(() => expect(said?.textContent).toBe("1 found"), 2000);
+  type("zzz"); await vi.waitFor(() => expect(said?.textContent).toBe("Nobody here matches that."), 2000);
+});
+
 it("a member shares without asking where the Portal lets them", async () => {
   mayShare = true;
   await open(tree("member"));
