@@ -164,6 +164,22 @@ describe("the trips", () => {
     expect(text()).toContain("Some time in May");
     expect(text()).toContain("Add the dates to plan day by day.");
   });
+  it("finds the list as it was left on the way back from a past trip", async () => {
+    await tuscany();
+    await run("trips.add.v1", { name: "Kyoto", from: "2025-04-01", to: "2025-04-09" });
+    await mount();
+    await press("Past trips (1)");
+    const page = root.querySelector("main") as HTMLElement;
+    page.scrollTop = 900;
+    await press("Kyoto");
+    expect(page.scrollTop).toBe(0);
+    await press("All trips");
+    expect([button("Past trips (1)").getAttribute("aria-expanded"), page.scrollTop, focused()]).toEqual(["true", 900, expect.stringMatching(/^Kyoto/)]);
+    // The next page starts at its top, as each one does.
+    await press("In 9 days"); await press("All trips");
+    expect(button("Past trips (1)").getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("shows the next one large, and folds past ones away", async () => {
     const id = await tuscany();
     await run("trips.add.v1", { name: "Lisbon", from: "2027-08-01", to: "2027-08-03" });
