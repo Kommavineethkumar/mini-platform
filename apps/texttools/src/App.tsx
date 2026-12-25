@@ -1,6 +1,7 @@
 // One screen: the text, what to do with it, and the result, which follows every change at once.
 import { Button, Chip, ChipGroup, Disclosure, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { SEND_TO, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call, copyText, words } from "./api";
 import { CompareView } from "./CompareView";
@@ -14,6 +15,11 @@ const EXAMPLE = "Shopping   for   Saturday\n\nmilk\nBread\n10 lemons\n2 onions\n
 const LANG = typeof navigator === "undefined" ? undefined : navigator.language;
 type Menu = { of: Group | "more"; x: number; y: number };
 let ids = 0;
+/** A text another app or the launcher gave: by "Send to…", or as it is. */
+function givenText(params: unknown): string {
+  const p = params as { text?: unknown; intent?: unknown; data?: { text?: unknown } | null } | undefined, t = p?.intent === "share.text" ? p.data?.text : p?.text;
+  return typeof t === "string" && t.trim() ? t : "";
+}
 
 export function App() {
   const [tab, setTab] = useState<"change" | "compare">("change");
@@ -21,7 +27,8 @@ export function App() {
   const [keep, setKeep] = useState(false), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
   const [menu, setMenu] = useState<Menu | null>(null), [asking, setAsking] = useState<"replace" | "keep" | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
-  const root = useRef<HTMLElement>(null);
+  const root = useRef<HTMLElement>(null), now = useRef({ text, steps });
+  now.current = { text, steps };
 
   const drop = (id: StackToast["id"]) => setToasts((l) => l.filter((t) => t.id !== id));
   const tell = (said: string, undo?: () => void) => {
@@ -32,8 +39,10 @@ export function App() {
   useEffect(() => {
     let given = false;
     const off = mini.onViewParams((p) => {
-      const t = (p as { text?: unknown } | undefined)?.text;
-      if (typeof t === "string" && t) { given = true; setTab("change"); setText(t); setSteps([]); }
+      const t = givenText(p), was = now.current;
+      if (!t) return;
+      given = true; setTab("change"); setText(t); setSteps([]);
+      if (was.text.trim() && was.text !== t) tell("The new text took the place of the one that was here.", () => { setText(was.text); setSteps(was.steps); });
     });
     call("texttools.kept.get.v1", {}).then((k) => { setKeep(k.keep); if (!given) { setText((t) => t || k.text); setSteps((s) => (s.length ? s : k.steps)); } else if (k.text) tell("The new text took the place of the one you kept.", () => { setText(k.text); setSteps(k.steps); }); }, (e) => setError(words(e))).finally(() => setLoaded(true));
     return off;
@@ -66,6 +75,10 @@ export function App() {
     requestAnimationFrame(() => root.current?.querySelector("textarea")?.focus());
   };
   const copy = async () => { tell((await copyText(result)) ? "Copied." : "This window could not copy. Select the result and copy it yourself."); };
+  const send = (from: HTMLElement) => {
+    const req = sendTextRequest({ text: result, title: result.trim().split("\n")[0] ?? "" });
+    if (req) void sendTo(mini, req, () => from.focus());
+  };
   const toggleKeep = async () => {
     setMenu(null);
     try {
@@ -118,6 +131,7 @@ export function App() {
             <TextBox label="Result" value={steps.length ? result : ""} placeholder={text ? "Pick what to do above, such as Tidy. The result shows here." : "The result shows here"}
               head={steps.length > 0 && text && <>
                 <Button size="sm" kind="ghost" disabled={same} onClick={() => replaceWith(result, "The result is your text now.")}>Use as text</Button>
+                <Button size="sm" icon="send" disabled={!result.trim()} onClick={(e) => send(e.currentTarget as HTMLElement)}>{SEND_TO}</Button>
                 <Button size="sm" kind="primary" icon="copy" onClick={() => void copy()}>Copy</Button>
               </>}>
               <p class="count muted" role="status">{!text || !steps.length ? "" : same ? "This changes nothing in your text" : !result ? "Nothing is left of the text" : counted(result.split("\n").length, "line")}</p>
