@@ -1339,3 +1339,26 @@ it("shows a worked example in the empty boxes until the first check-in, never as
   expect(host.textContent).not.toContain("Only you can see what you post here.");
   expect(boxes()[1]?.placeholder).toBe("What you will work on next");
 });
+
+it("reads a project's earlier check-ins when asked, and says so when there are more than it can show", async () => {
+  const post = (i: number) => ({ id: `u${i}`, health: "on_track", body: `### Completed\nStep ${i}`, createdAt: 1_760_000_000_000 - i * 60_000, author: { id: "u_1", name: "Ben" } });
+  const all = Array.from({ length: 300 }, (_, i) => post(i));
+  let seen = 0;
+  mocks.portalRequest.mockImplementation(async (_account, method, path: string) => {
+    if (method === "GET" && path.includes("/updates")) return { updates: all.slice(0, Number(path.match(/limit=(\d+)/)?.[1] ?? 50)) };
+    if (method === "POST" && path.endsWith("/seen")) { seen++; return {}; }
+    throw new Error("Unexpected request");
+  });
+  await act(async () => { render(<App />, host); });
+  await act(async () => { listeners.get("context")?.({ account: "fixture", org: "org", workspace: "workspace", project: "long" }); });
+  const box = () => must(host.querySelector<HTMLInputElement>('[aria-label="Search check-ins"]'), "search");
+  await vi.waitFor(() => expect(host.querySelector(".entry")).toBeTruthy());
+  const search = async (words: string) => { await act(async () => { box().value = words; box().dispatchEvent(new Event("input", { bubbles: true })); }); };
+  await search("Step 120");
+  expect(host.textContent).toContain("No check-ins match");
+  expect(host.textContent).toContain("The newest 50 check-ins were searched.");
+  await act(async () => { [...host.querySelectorAll("button")].find(b => b.textContent === "Search earlier ones too")?.click(); });
+  await vi.waitFor(() => expect(host.querySelector(".entry")?.textContent).toContain("Step 120"));
+  expect(host.textContent).toContain("The newest 200 check-ins were searched. Older ones are still in the project.");
+  expect(seen).toBe(50); // only what is met first counts as seen
+});
