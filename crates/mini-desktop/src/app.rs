@@ -502,8 +502,8 @@ fn join_host(start: HostStart) -> anyhow::Result<RunningHost> {
     start.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// Run the desktop app. Blocks on the main thread until the window is closed. A start that fails says why in a message box
-/// ([`crate::start_message`]) and is still returned.
+/// Run the desktop app. Blocks on the main thread until the window is closed. On Linux, a start that fails says why in a
+/// message box ([`crate::start_message`]); it is returned everywhere.
 pub fn run(builder: HostBuilder, opts: DesktopOptions) -> anyhow::Result<()> {
     use std::io::IsTerminal as _;
     let folder = builder.profile_dir.clone();
@@ -511,7 +511,8 @@ pub fn run(builder: HostBuilder, opts: DesktopOptions) -> anyhow::Result<()> {
     run_with(builder, opts, |_| {}).inspect_err(|e| {
         // Before the box, which stays up until the person closes it.
         tracing::error!("Mini did not start: {e:#}");
-        if crate::start_message::shown(std::io::stderr().is_terminal(), &std::env::args().collect::<Vec<_>>()) {
+        // Linux for now: nobody has seen it on macOS or Windows yet.
+        if cfg!(target_os = "linux") && crate::start_message::shown(std::io::stderr().is_terminal(), &std::env::args().collect::<Vec<_>>()) {
             crate::satellite::message_box("Mini", &crate::start_message::words(e, &folder));
         }
     })
