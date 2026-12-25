@@ -1329,7 +1329,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const rest = `${text.slice(0, at.start)}${text.slice(at.end)}`.replace(/[ \t]{2,}/g, " ");
     let next = rest.replace(/^\s+/, "");
     if (it.kind === "bot") c.attachBotMention(it.id);
-    else if (it.kind === "memory") void c.attachMemory(it.id).catch((e) => c.set({ error: e instanceof Error ? e.message : String(e) }));
+    else if (it.kind === "memory") {
+      const scopeKey = () => {
+        const { account, org, workspace, project } = c.mini?.context ?? {};
+        return JSON.stringify([account, org, workspace, project]);
+      };
+      const scope = scopeKey(), slot = c.state?.newChatKey;
+      void c.attachMemory(it.id).catch((e) => {
+        if (!ta.current || draftTargetNow.current !== draftTarget || !sameDraftChat() || c.state?.newChatKey !== slot || scopeKey() !== scope) return;
+        c.set({ error: e instanceof Error ? e.message : String(e) });
+      });
+    }
     // Restore a failed mention only to the original, still-untouched draft visit.
     else if (it.kind === "chat") {
       const typed = text;

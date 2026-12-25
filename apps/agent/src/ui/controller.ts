@@ -8044,7 +8044,16 @@ export class Controller {
 
   /** Attach one memory note to the next message. */
   async attachMemory(itemId: string): Promise<void> {
-    const item = this.state.memory.items.find((m) => m.id === itemId) ?? (await this.memory.items(this.memoryContext(), { all: true })).find((m) => m.id === itemId);
+    const current = this.attachmentTarget();
+    if (!current()) return;
+    let item = this.state.memory.items.find((m) => m.id === itemId);
+    try {
+      item ??= (await this.memory.items(this.memoryContext(), { all: true })).find((m) => m.id === itemId);
+    } catch (e) {
+      if (current()) throw e;
+      return;
+    }
+    if (!current()) return;
     if (!item) throw new Error("That memory is no longer kept.");
     const label = item.text.length > 40 ? `${item.text.slice(0, 39)}…` : item.text;
     const text = item.detail ? `${item.text}\n${item.detail}` : item.text;

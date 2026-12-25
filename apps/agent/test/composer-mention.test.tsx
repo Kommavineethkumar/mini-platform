@@ -167,7 +167,7 @@ const base = (o: Record<string, unknown> = {}) => ({ conv: { id: "a" }, session:
 function stub(o: { tabs?: () => Promise<OpenTab[]>; attach?: () => Promise<void>; plain?: boolean; sources?: typeof sources } = {}) {
   const c: Record<string, unknown> = {
     followUpDefault: () => "queue", todoItems: () => [], attachSources: () => o.sources ?? sources, contextMeter: () => null,
-    loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}),
+    loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}), attachMemory: vi.fn(async () => {}),
     attach: vi.fn(o.attach ?? (async () => {})), attachTabGroup: vi.fn(async () => {}), send: vi.fn(async () => {}), set: vi.fn(), mini: { ui: { toast: () => {} } },
   };
   if (!o.plain) c.openTabs = vi.fn(o.tabs ?? (async () => [tab("t1", "Morning news", "news.example"), tab("t2", "Birch quotes", "birch.example")]));
@@ -801,4 +801,67 @@ describe("@chat: the composer", () => {
       } finally { fail(); }
     },
   );
+});
+
+
+describe("@memory: attachment ownership", () => {
+  const fake = { id: "fixture-note", text: "Fixture memory", detail: "Fictional detail" };
+  // The lazy engine is a Proxy: mocking its property would not intercept the get trap.
+  const memoryItems = (c: Controller, items: Controller["memory"]["items"]) => Object.defineProperty(c, "memory", { value: { items } });
+
+  it("attaches a current memory receipt", async () => {
+    const { c } = start(async () => { throw new Error("Unexpected host call"); });
+    memoryItems(c, async () => [fake as never]);
+    await c.attachMemory(fake.id);
+    expect(chips(c)).toEqual([{ kind: "memory", label: fake.text, refId: fake.id, text: fake.text + "\n" + fake.detail }]);
+  });
+
+  it("does not attach a deferred memory receipt in a replacement chat", async () => {
+    const { c } = start(async () => { throw new Error("Unexpected host call"); });
+    let release: (items: Awaited<ReturnType<typeof c.memory.items>>) => void = () => {};
+    memoryItems(c, () => new Promise((resolve) => { release = resolve; }));
+    const reading = c.attachMemory(fake.id);
+    c.newChat();
+    release([fake as never]);
+    await reading;
+    expect(chips(c)).toEqual([]);
+    expect(c.state.error).toBeUndefined();
+  });
+
+  it("does not reject a retired memory request into the replacement chat", async () => {
+    const { c } = start(async () => { throw new Error("Unexpected host call"); });
+    let fail: (e: Error) => void = () => {};
+    memoryItems(c, () => new Promise((_, reject) => { fail = reject; }));
+    const reading = c.attachMemory(fake.id);
+    c.newChat();
+    fail(new Error("Fixture refused"));
+    await expect(reading).resolves.toBeUndefined();
+    expect(chips(c)).toEqual([]);
+  });
+
+  const withMemory = () => base({ memory: { items: [fake] } });
+
+  it("says a current memory rejection in the composer", async () => {
+    const c = stub({ plain: true });
+    c.attachMemory.mockRejectedValueOnce(new Error("Fixture refused"));
+    await show(c, withMemory());
+    await type("@memory:fixture");
+    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+    expect(c.attachMemory).toHaveBeenCalledExactlyOnceWith(fake.id);
+    expect(c.set).toHaveBeenCalledWith({ error: "Fixture refused" });
+  });
+
+  it("does not paint a deferred memory rejection in another draft destination", async () => {
+    const c = stub({ plain: true });
+    let fail: (e: Error) => void = () => {};
+    c.attachMemory.mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }));
+    await show(c, withMemory());
+    await type("@memory:fixture");
+    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
+    expect(c.attachMemory).toHaveBeenCalledExactlyOnceWith(fake.id);
+    await show(c, { ...withMemory(), conv: { id: "destination-b" } });
+    c.set.mockClear();
+    await act(async () => { fail(new Error("Fixture refused")); });
+    expect(c.set).not.toHaveBeenCalled();
+  });
 });
