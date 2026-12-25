@@ -103,6 +103,21 @@ describe("the verdict", () => {
     expect(O.blockFor("https://notbad.example/", {}, p)).toBeNull();
   });
 
+  it.each(["https://bad.example/", "http://Bad.example/sale?x=1", "bad.example.", "bad.example:443", "*.bad.example.", "https://*.bad.example"])("blocks a site that the list names as %s", (entry) => {
+    const q = O.parsePolicy(pol({ blockedDomains: [entry] }));
+    for (const url of ["https://bad.example/x", "https://www.bad.example/x", "https://bad.example./x"]) expect(O.blockFor(url, {}, q)?.why, url).toBe("blocked_domain");
+    for (const url of ["https://good.example/", "https://notbad.example/"]) expect(O.blockFor(url, {}, q), url).toBeNull();
+  });
+  it("blocks a site with letters outside English, however the address spells them", () => {
+    const q = O.parsePolicy(pol({ blockedDomains: ["münchen.example"] }));
+    for (const url of ["https://münchen.example/", "https://xn--mnchen-3ya.example/", "https://www.münchen.example/"]) expect(O.blockFor(url, {}, q)?.why, url).toBe("blocked_domain");
+  });
+  it("leaves an entry that is no site as it was, and never reads more into the agent's list", () => {
+    const odd = ["bad.example:8443", "not a site", "*", "*.", "https://"];
+    expect(O.parsePolicy(pol({ blockedDomains: odd })).blockedDomains).toEqual(odd);
+    const q = O.parsePolicy(pol({}, { domains: ["https://shop.example/", "shop.example."] }));
+    expect(O.blockFor("https://shop.example/", { agent: true }, q)?.why).toBe("agent_domain");
+  });
   it("refuses http except on this computer, and offers the https address", () => {
     expect(O.blockFor("http://plain.example/a?b=1", {}, p)).toMatchObject({ why: "https_only", upgrade: "https://plain.example/a?b=1" });
     expect(O.blockFor("http://localhost:3000/", {}, p)).toBeNull();
