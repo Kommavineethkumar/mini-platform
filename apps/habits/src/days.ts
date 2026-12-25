@@ -1,5 +1,6 @@
 // Calendar days, as whole numbers. A day is counted from 1 January 1970 in the calendar, not in hours, so stepping by one never
-// skips or repeats a day when the clocks change. Stored and sent as `YYYY-MM-DD`. Weeks start on Monday. Pure.
+// skips or repeats a day when the clocks change. Stored and sent as `YYYY-MM-DD`. A week starts on the day the person's
+// weeks do (weekOf), and on Monday for what a team counts together (mondayOf). Pure.
 
 const MS = 86_400_000;
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
@@ -32,6 +33,8 @@ export function parseDate(v: unknown): number | null {
 /** 0 for Monday to 6 for Sunday. */
 export const weekdayOf = (day: number): number => (((day + 3) % 7) + 7) % 7;
 export const mondayOf = (day: number): number => day - weekdayOf(day);
+/** The first day of the week `day` is in, for weeks that start on `first`: 1 for Monday to 7 for Sunday. */
+export const weekOf = (day: number, first: number): number => day - ((weekdayOf(day) + 8 - first) % 7);
 
 export const weekdayName = (weekday: number): string => WEEKDAYS[weekday] ?? "";
 export const shortWeekday = (weekday: number): string => weekdayName(weekday).slice(0, 3);

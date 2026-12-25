@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ago } from "./components";
 import { wgAgo } from "./widgets";
 
 // Local-time dates, so the test reads the same in every time zone.
@@ -25,5 +26,14 @@ describe("wgAgo", () => {
     const twoDaysBack = at(8, 20); // 30 hours ago, but the 8th
     expect(wgAgo(twoDaysBack, now)).toBe(new Date(twoDaysBack).toLocaleDateString(undefined, { month: "short", day: "numeric" }));
     expect(wgAgo(twoDaysBack, now)).not.toBe("Yesterday");
+  });
+
+  it("gives the year of a day that could be taken for a newer one", () => {
+    const now = new Date(2026, 11, 25, 12).getTime(), lastYear = new Date(2025, 11, 28, 12).getTime(), spring = new Date(2026, 0, 5, 12).getTime();
+    for (const say of [ago, wgAgo]) {
+      expect(say(lastYear, now)).toBe(new Date(lastYear).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
+      expect(say(spring, now)).not.toContain("2026"); // this year needs no year
+      expect(say(lastYear, new Date(2026, 0, 3, 12).getTime())).not.toContain("2025"); // six days ago, over New Year
+    }
   });
 });

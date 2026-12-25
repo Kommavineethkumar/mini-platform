@@ -1,9 +1,11 @@
 // The view's copy of the habits: read through the actions, patched the moment something is pressed, and read again when the data
 // changed elsewhere, when the day turns, and when the view comes back on screen.
 import { mini } from "@mini/sdk";
+import { homeWeek } from "@mini/types/region";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, localDay } from "./days";
+import { WEEK, weekIn } from "./store";
 import type { Actions } from "./worker";
 
 const actions = mini.typed<Actions>();
@@ -18,6 +20,12 @@ type Change = "habits.tick.v1" | "habits.skip.v1" | "habits.update.v1";
 const SETTLE_MS = 120;
 const DAY_CHECK_MS = 20_000;
 
+/** Keeps the day this person's weeks begin on where the worker finds it, so a week starts there as it does in Schedule. */
+async function keepWeek(): Promise<void> {
+  const { first } = homeWeek(), { value } = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: WEEK });
+  if (weekIn({ first }) !== weekIn(value)) await mini.cap("storage.kv", "set", { key: WEEK, value: { v: 1, first } });
+}
+
 export function useHabits() {
   const [lists, setLists] = useState<Lists | null>(null);
   const [unread, setUnread] = useState(""), [refused, setRefused] = useState("");
@@ -29,6 +37,8 @@ export function useHabits() {
   const load = useCallback(async (): Promise<void> => {
     const at = started.current;
     try {
+      // The list matters more than the day its weeks begin on.
+      await keepWeek().catch(() => {});
       const out = await actions.call("habits.list.v1", {});
       // Something was pressed while this was read: what is on screen is newer, so read once more after it.
       if (running.current) { again.current = true; return; }

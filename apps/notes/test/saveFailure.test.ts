@@ -10,6 +10,9 @@ describe("noteSaveFailureKind", () => {
   it("reads the host's codes and the worker's and store's own words", () => {
     expect(noteSaveFailureKind(err("internal", "storage error: database or disk is full"))).toBe("full");
     expect(noteSaveFailureKind(err("internal", "storage error: attempt to write a readonly database"))).toBe("readonly");
+    // What the store says today (`db_err` in crates/mini-store).
+    expect(noteSaveFailureKind(err("internal", "Mini could not save because the disk is full. Free some space and try again."))).toBe("full");
+    expect(noteSaveFailureKind(err("internal", "Mini could not save because its data folder is read-only."))).toBe("readonly");
     expect(noteSaveFailureKind(err("worker_error", '"text" is too long (max 200000 characters)'))).toBe("tooLong");
     expect(noteSaveFailureKind(err("invalid_input", "value is larger than 1 MB"))).toBe("tooBig");
     expect(noteSaveFailureKind(err("capability_not_granted", "storage.kv not granted"))).toBe("noStorage");
