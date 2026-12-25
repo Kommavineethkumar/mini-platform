@@ -55,7 +55,7 @@ const actions: Record<string, (input: never) => unknown> = {
     state.people = state.people.filter((x) => x.id !== drop).map((x) => (x.id === keep ? c : x));
     return { contact: c, change: mark("Merged", 2, before) };
   },
-  "people.notsame.v1": ({ a, b }: { a: string; b: string }) => { state.apart = [...state.apart, [a, b].sort().join("|")]; return { ok: true }; },
+  "people.notsame.v1": ({ a, b, again }: { a: string; b: string; again?: boolean }) => { const p = [a, b].sort().join("|"); state.apart = again ? state.apart.filter((x) => x !== p) : [...state.apart, p]; return { ok: true }; },
   "people.undo.v1": ({ change }: { change: string }) => { const c = state.log.find((x) => x.id === change); if (c) { state.people = c.before; state.log = state.log.filter((x) => x !== c); } return { undone: 1, kept: 0 }; },
 };
 const other = (action: string, input: unknown): Promise<unknown> => state.other ? state.other(action, input) : Promise.reject(Object.assign(new Error(`No installed app provides ${action} here.`), { code: "not_found" }));

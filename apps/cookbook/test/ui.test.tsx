@@ -10,12 +10,13 @@ import worker from "../src/worker";
 
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, title: "" as string | undefined, params: {} as Record<string, unknown>, listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
-  apps: [] as unknown, notes: [] as { text: string }[], opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
+  apps: [] as unknown, notes: [] as { text: string }[], timers: [] as { name: string; minutes: number }[], opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
 }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
     if (h.refuse && action.includes(h.refuse)) throw new Error("Mini is not answering. Try again in a moment.");
     if (action === "notes.create.v1") { await h.answer; h.notes.push(input as { text: string }); return { id: `n_${h.notes.length}` }; }
+    if (action === "platform.timer.start.v1") { const t = input as { name: string; minutes: number }; h.timers.push(t); return { id: "t", nextAt: Date.now() + t.minutes * 60_000 }; }
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input)));
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
@@ -228,6 +229,20 @@ describe("cooking", () => {
     expect(text()).toContain("1 of 2 ticked"); expect(controls().filter((e) => nameOf(e) === "Finish")).toHaveLength(1);
     await press("Finish"); expect(h1()).toBe("Dal");
     await press("Cook"); expect(text()).not.toContain("ticked"); expect(text()).toContain("Step 1 of 3");
+  });
+  it("starts a timer for a time a step names, and says when it is up, also after going to another step", async () => {
+    h.timers = [];
+    const dal = await add("Dal", ["1 cup dal"]);
+    await open({ dish: dal, cook: true }); await press("Next step");
+    expect(text()).toContain("Fry for 10 minutes."); expect(has("Start a timer for 10 minutes")).toBe(false);
+    await press("Stop cooking"); await act(async () => { render(null, root); }); h.apps = [{ id: "dev.mini.platform", enabled: true }];
+    await open({ dish: dal, cook: true });
+    h.refuse = "timer"; await press("Start a timer for 10 minutes");
+    expect(text()).toContain("Mini is not answering."); expect(h.timers).toEqual([]);
+    h.refuse = null; await press("Start a timer for 10 minutes");
+    expect(h.timers).toEqual([{ name: "Dal, step 2", minutes: 10 }]); expect(text()).toContain("Timer for 10 minutes is up at"); expect(text()).not.toContain("not answering");
+    await press("Next step"); expect(text()).not.toContain("is up at"); await press("All steps");
+    expect(text()).toContain("Timer for 10 minutes is up at"); expect(has("Start a timer for 10 minutes")).toBe(false);
   });
   it("shows the person's own notes beside the steps, and nothing where there are none", async () => {
     await open({ dish: await add("Dal", ["1 cup dal"], { notes: "Less salt than it says.\nSoak it overnight." }), cook: true });

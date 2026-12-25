@@ -12,10 +12,10 @@ afterEach(() => { for (const r of roots.splice(0)) { render(null, r); r.remove()
 
 const TERMINAL = { id: "pty_1", appId: "dev.mini.terminal", title: "zsh", kind: "terminal", status: "running", startedAt: 1 };
 
-function mount(over: { sessions?: unknown[]; lifecycle?: string; pending?: boolean } = {}) {
+function mount(over: { apps?: unknown[]; sessions?: unknown[]; lifecycle?: string; pending?: boolean } = {}) {
   let resolve: (v: { ok: boolean }) => void = () => {};
   const send = vi.fn(() => (over.pending ? new Promise<{ ok: boolean }>((r) => { resolve = r; }) : Promise.resolve({ ok: true })));
-  const snapshot = { ...emptySnapshot(), sessions: over.sessions ?? [] };
+  const snapshot = { ...emptySnapshot(), sessions: over.sessions ?? [], ...(over.apps ? { apps: over.apps } : {}) } as ReturnType<typeof emptySnapshot>;
   const ctl = { snapshot, send, haptic: vi.fn(), source: {}, commandLifecycle: over.lifecycle ?? "" } as unknown as RemoteCtl;
   const root = document.createElement("div");
   document.body.append(root);
@@ -43,6 +43,15 @@ describe("send to your desktop", () => {
     await typePrompt(root, "hello");
     await act(async () => { sendButton(root).click(); await Promise.resolve(); });
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ op: "invoke_action", action: "agent.ask.v1", input: { prompt: "hello" } }), expect.anything());
+  });
+
+  it("says once, under the box, that the Agent is not there, and keeps the words", async () => {
+    const { root, send } = mount({ apps: [{ id: "dev.mini.notes", name: "Notes", actions: [{ id: "notes.sync.v1", title: "Sync notes" }] }] });
+    await typePrompt(root, "Book a table");
+    await act(async () => { sendButton(root).click(); await Promise.resolve(); });
+    expect(send).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="status"]')?.textContent).toMatch(/^The Agent is not in Mini on your computer, or it is turned off\./);
+    expect(root.querySelector("textarea")?.value).toBe("Book a table");
   });
 
   it("shows the Send to picker in plain words once a terminal is running", () => {
