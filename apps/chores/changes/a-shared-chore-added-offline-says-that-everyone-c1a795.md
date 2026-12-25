@@ -1,1 +1,1 @@
-patch: A shared chore added offline says that everyone sees it once you are back online
+patch: A shared chore added offline says that it is sent once you are back online

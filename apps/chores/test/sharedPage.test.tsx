@@ -158,7 +158,7 @@ describe("whose chores", () => {
     await press("Add shared chore");
     await type("What needs doing", "Water the plants");
     await press("Add chore");
-    expect(document.body.textContent).toContain("Everyone in Flat 4 sees it once you are back online.");
+    expect(document.body.textContent).toContain("It is sent once you are back online.");
   });
   it("starts the shared list from ideas in one go, and takes them all back", async () => {
     await put("asha", factsId("bins1"), { ...bins(), name: "Wash the car" });

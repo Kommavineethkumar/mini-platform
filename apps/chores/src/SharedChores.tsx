@@ -107,7 +107,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   const edit = async (was: SharedChore, changed: Parameters<Shared["edit"]>[1]) => {
     try { return await shared.edit(was, changed); } catch (e) { const id = was.chore.id, now = find(id); if (now) setDialog({ kind: "edit", id, was: now }); throw e; }
   };
-  async function add(v: FormValues) { const r = await shared.add(v); setDialog(null); setAdded(r.id); say(`Added: ${r.name}`, `Everyone in ${shared.place} sees it${nowShared.current.offline ? " once you are back online" : ""}.`, r.back); }
+  async function add(v: FormValues) { const r = await shared.add(v); setDialog(null); setAdded(r.id); say(`Added: ${r.name}`, nowShared.current.offline ? "It is sent once you are back online." : `Everyone in ${shared.place} sees it.`, r.back); }
   async function addIdeas(ideas: Idea[]) {
     const r = await shared.addMany(ideas);
     setDialog(null); setAdded(r.ids[0] ?? "");
