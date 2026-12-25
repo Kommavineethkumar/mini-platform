@@ -480,6 +480,12 @@ describe("who may do what", () => {
   });
 });
 
+it("says when a rule runs together with the choice of what starts it", async () => {
+  await open(); await click(button("Add a rule")); await choose("What starts the rule", "late");
+  const start = must(dialog()?.querySelector('select[aria-label="What starts the rule"]')), says = document.getElementById(start.getAttribute("aria-describedby") ?? "");
+  expect(says?.textContent).toMatch(/^The Mini of whoever has the task sees to it, once the day it was due has passed/);
+});
+
 describe("what is so already", () => {
   const late = (id: string, title: string) => ({ id, title, column: "todo", assignee: "user:u_priya", due: "2020-01-02", updatedAt: 1, commentCount: 0 });
   const fill = (tasks: object[]) => { (portal.answers["workspaces/ws/board"] as { tasks: object[] }).tasks = tasks; for (const t of tasks as { id: string }[]) portal.answers[`tasks/${t.id}`] = { task: t, comments: [], standing: { done: false, columnName: "To do" } }; };
