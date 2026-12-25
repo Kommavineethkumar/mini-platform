@@ -216,7 +216,7 @@ const CHANGE_PASSWORD_ERROR_ID = "change-password-error";
 
 /** The fields a failure points at: a wrong password is "email or password", so both; other errors name one field. */
 const atFault = (field: ConnectFailure["field"]): ReadonlyArray<"portal" | "email" | "password" | "invite"> => (field === "password" ? ["email", "password"] : field ? [field] : []);
-/** The message under the form; each field at fault points at it. */
+/** The message under the (last) field at fault, or under the form; each field at fault points at it. */
 export const CONNECT_ERROR_ID = "connect-error";
 
 /** Form state and submit for connecting an account; shared by the dialog and onboarding. */
@@ -321,6 +321,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     const el = root.current?.querySelector<HTMLInputElement>(q) ?? root.current?.querySelector<HTMLInputElement>("input");
     el?.focus();
     if (focusReq.field === "password") el?.select();
+    root.current?.querySelector(".mini-error-note")?.scrollIntoView?.({ block: "nearest" });
   }, [focusReq]);
   return { f, set, errs, go, busy, stopped, cancel, root, editVersion, composing, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
 }
@@ -341,26 +342,39 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
   const { f, set, errs } = c;
   const go = onSubmit ?? c.go;
   const inv = parseInvite(f.invite);
+  // What went wrong stands under the field it is about, which takes the keyboard: at the end of the form it was out of
+  // sight in a small window, and pressing Join seemed to do nothing.
+  const named = c.atFault[c.atFault.length - 1];
+  const last = named === "invite" && f.mode !== "invite" ? undefined : named;
+  const said = (
+    <>
+      <ErrorNote id={CONNECT_ERROR_ID} error={c.error} />
+      {c.error && c.detail && <details class="muted set-disc" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono" style={{ overflowWrap: "anywhere" }}>{c.detail}</span></details>}
+    </>
+  );
   return (
     <div ref={c.root} style={{ display: "contents" }}
       onCompositionStart={() => { c.composing.current = true; }}
       onCompositionEnd={() => { c.composing.current = false; }}>
       <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }, { value: "recover", label: "Recover account" }]} />
       {f.mode === "invite" && <Field label="Invite link or code" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => set(inviteFields(v))} placeholder="https://acme.mini.host/invite/…" error={errs.invite} mono autoFocus />}
+      {last === "invite" && said}
       <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />
+      {last === "portal" && said}
       {f.mode === "invite" && !labDoor.value && <InviteCardView invite={inv} portal={f.portal} />}
       {(f.mode === "create" || f.mode === "invite") && <Field label="Your name" name="name" onEnter={go} value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
+      {last === "email" && said}
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Mini keeps you signed in. Your sign-in is sealed on this computer.</span>} />
+      {last === "password" && said}
       {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your password? Ask whoever runs your organisation's portal for a recovery code, then choose Recover account. A work account's password is reset where you sign in to work.</div>}
       {f.mode === "recover" && <Field label="One-time recovery code" name="recoveryCode" type="password" value={f.recoveryCode ?? ""} onInput={(v) => set({ recoveryCode: v })} onEnter={go} error={errs.recoveryCode} hint="The operator gives this to you privately. It expires in 15 minutes. If sign-in fails after a reset, sign in with your new password instead of retrying the code." />}
       {f.mode === "create" && <Field label="Setup code (optional)" name="setupCode" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
         hint="Only the first account on a new portal needs it. It is printed in the terminal where the portal started, and works once within 24 hours. If sign-up is closed, ask for an invite." />}
       {c.busy && <ConnectProgress onCancel={c.cancel} />}
-      <ErrorNote id={CONNECT_ERROR_ID} error={c.error} />
-      {c.error && c.detail && <details class="muted set-disc" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono" style={{ overflowWrap: "anywhere" }}>{c.detail}</span></details>}
+      {!last && said}
     </div>
   );
 }
