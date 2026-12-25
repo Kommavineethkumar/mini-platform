@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import { chromePath } from "../chrome-path.mjs";
 import { check, done, setup, snap } from "./lib.mjs";
 
+// Bills keeps its amounts in the money of the computer's time zone, and the bill's page here is priced in dollars.
+process.env.TZ = "UTC";
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url))), from = join(root, "packages/.local"), APP = "dev.mini.browser", CHROMIUM = "dev.mini.engine.chromium", SITE = "http://hall.example";
 const APPS = ["dev.mini.trips", "dev.mini.schedule", "dev.mini.bills"];
 if (!process.env.MINI_DEV_UI || ![CHROMIUM, APP, ...APPS].every((a) => existsSync(join(from, `${a}.minipkg`)))) { console.log("  skip: it needs MINI_DEV_UI (the built shell), the packed apps and the packed Chromium engine"); process.exit(0); }

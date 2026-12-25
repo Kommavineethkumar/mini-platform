@@ -1,7 +1,7 @@
 // The actions of Shared costs. The one place that writes: the view, the launcher and the Agent all come through here, so they
 // follow the same rules. The rules are in the pure modules beside this file; storage is in store.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { isStill } from "@mini/sdk/undo";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import { datesInRange, type DatesInput, type DatesList, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { type LinkedItem, linkedItems, mineId, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
@@ -151,7 +151,7 @@ const groupHolds = (g: Group): Record<string, unknown> => ({ name: g.name, curre
 function whatChanged(before: object, after: object): object {
   const was = Object.entries(before), now = after as Record<string, unknown>, only = (f: object) => Object.fromEntries(Object.entries(f).filter(([k]) => !isStill({ [k]: now[k] }, before)));
   const alike = was.every(([k]) => k in after) && Object.keys(after).every((k) => k in before), back = alike ? only(before) : before;
-  return Object.keys(back).length ? { ...back, expected: alike ? only(after) : after } : before;
+  return Object.keys(back).length ? { ...back, expected: leftAs(alike ? only(after) : after) } : before;
 }
 /** An undo leaves alone what was changed again since. */
 function asLeft(what: string, expected: unknown, now: object): void {

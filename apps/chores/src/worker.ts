@@ -2,7 +2,7 @@ import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDat
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { isStill } from "@mini/sdk/undo";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import {
   changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
   type Chore, type ChoreFields, type ChoreRow, type PutOff, type PutOffBy,
@@ -215,7 +215,7 @@ export default defineWorker<Actions>({
       if (paused === true) next.paused = true; else if (paused === false) delete next.paused;
       return next;
     });
-    return { chore: rowOf(after, day), undo: { action: "chores.update.v1", input: { id, ...held(before), expected: held(after) }, title: `Change “${before.name}” back` } };
+    return { chore: rowOf(after, day), undo: { action: "chores.update.v1", input: { id, ...held(before), expected: leftAs(held(after)) }, title: `Change “${before.name}” back` } };
   },
 
   async "chores.putoff.v1"(input, ctx) {

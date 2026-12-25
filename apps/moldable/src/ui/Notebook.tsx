@@ -174,7 +174,7 @@ export function Notebook(p: SurfaceProps) {
         shared={team ? sharedList(team, () => addShared(untitled(sharedPages))) : undefined} />
       <Panel id={showing}>
         {missing && (shared && !canShare ? (
-          <Banner tone="warn" layout="bleed" role="alert" action={<Button size="sm" onClick={notNow}>OK</Button>}>There is no shared page called '{missing}'.</Banner>
+          <Banner tone="warn" layout="bleed" role="alert" action={<Button size="sm" onClick={notNow}>Dismiss</Button>}>There is no shared page called '{missing}'.</Banner>
         ) : (
           <Banner tone="warn" layout="bleed" role="alert" action={<>
             <Button size="sm" onClick={() => (shared ? addShared(missing) : add(newPage(missing)))}>{shared ? "Create shared page" : "Create page"}</Button>

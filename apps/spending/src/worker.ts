@@ -2,7 +2,7 @@
 // the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
 import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { isStill } from "@mini/sdk/undo";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, findScreen, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
@@ -312,7 +312,7 @@ export default defineWorker<Actions>({
       const before = entryOut(was, d.book), entry = entryOut(e, d.book);
       // Only what this changed, so what else is changed later stays.
       const now = fieldsOf(e), only = (f: EntryFields) => Object.fromEntries(Object.entries(f).filter(([k]) => now[k as keyof EntryFields] !== all[k as keyof EntryFields])), back = only(all);
-      return { entry, message: saying("Saved", entry, e.amount, d.book), undo: !Object.keys(back).length ? null : { action: "spending.update.v1", input: { id, ...back, expected: only(now) }, title: `Put ${nameOf(before)} back as it was` } };
+      return { entry, message: saying("Saved", entry, e.amount, d.book), undo: !Object.keys(back).length ? null : { action: "spending.update.v1", input: { id, ...back, expected: leftAs(only(now)) }, title: `Put ${nameOf(before)} back as it was` } };
     });
   },
 

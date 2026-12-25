@@ -74,7 +74,7 @@ function Sheet({ name, table, note, copy, retry }: { name: string; table: Table;
   const span = table.columns.length;
   return <div class="tv">
     <div class="tv-bar">
-      <label class="search-row tv-find"><Icon name="search" size={14} /><input value={words} placeholder="Filter rows…" aria-label={`Filter the rows of ${name}`} onInput={(e) => setWords(e.currentTarget.value)}
+      <label class="search-row tv-find"><Icon name="search" size={14} /><input value={words} placeholder="Filter rows" aria-label={`Filter the rows of ${name}`} onInput={(e) => setWords(e.currentTarget.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && words && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setWords(""); } }} /></label>
       <span class="tv-count" role="status">{rowsLine(rows.length, table.rows.length)}</span>
       <span class="toolbar-grow" />

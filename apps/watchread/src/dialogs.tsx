@@ -42,7 +42,7 @@ export function ExportDialog({ rows, today, onSay, onClose }: { rows: readonly R
   const save = (words: string) => { onClose(); onSay(words); };
   const copy = async () => { const ok = await copyText(text()); setCopied(ok); setError(ok ? "" : "This window cannot copy. Save the list as a file instead."); };
   return (
-    <Dialog title="Take your list out" sub={rows.length === 1 ? "Your 1 title" : `All ${rows.length} titles`} width={440} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+    <Dialog title="Export your list" sub={rows.length === 1 ? "Your 1 title" : `All ${rows.length} titles`} width={440} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <div class="wr-ways">
         <ListRow size="lg" wrap icon="download" title="Save as a spreadsheet file" sub="A CSV file with everything. Watch and read can bring it back in." onClick={() => save(saveFile(`Watch and read ${today}.csv`, listCsv(rows), "text/csv"))} />
         <ListRow size="lg" wrap icon="text" title="Save as a text file" sub="Easy to read and to send on. Without your notes." onClick={() => save(saveFile(`Watch and read ${today}.txt`, text(), "text/plain"))} />

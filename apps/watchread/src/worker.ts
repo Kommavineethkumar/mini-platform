@@ -1,6 +1,6 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { isStill } from "@mini/sdk/undo";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import { addDays, dateText, isDay, localDay } from "./days";
 import { findScreen, placeKey, underwayWidget } from "./glances";
 import type { Given } from "./listFile";
@@ -106,7 +106,7 @@ async function idOf(ctx: WorkerCtx, i: Which | undefined): Promise<string> {
 
 function changed(before: Title, after: Title, words: string): Changed {
   const input = fieldsBack(after, before);
-  return { title: rowOf(after, today()), undo: Object.keys(input).length ? { action: "watchread.update.v1", input: { id: after.id, ...input, expected: asGiven(after, Object.keys(input)) }, title: words } : null };
+  return { title: rowOf(after, today()), undo: Object.keys(input).length ? { action: "watchread.update.v1", input: { id: after.id, ...input, expected: leftAs(asGiven(after, Object.keys(input))) }, title: words } : null };
 }
 
 /** Adds what is not there yet, and says what was. */
