@@ -175,9 +175,9 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     // with no page left to ask for anything, so native is told and loads the shell again ([`NativeNote::ShellGone`]).
     #[cfg(target_os = "macos")]
     let builder = builder.with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone { win: gone_win.clone() }));
-    // An app frame saves a file with a Blob and `<a download>`. With no handler, WebKit cancels the download while the
-    // app believes it saved, so it goes to Downloads under a name no file there has yet (as pages' downloads do).
-    #[cfg(target_os = "macos")]
+    // An app frame saves a file with a Blob and `<a download>`. With no handler, WebKit (macOS and Linux) saves nothing while
+    // the app believes it did, so it goes to Downloads under a name no file there has yet (as pages' downloads do).
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let builder = if desktop_services {
         builder
             .with_download_started_handler(|_url, path| match downloads_dir() {
