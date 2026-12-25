@@ -185,6 +185,10 @@ describe("context review panel (Prompt 35)", () => {
     expect(previews[0].querySelector("pre")).toBeNull();
     expect(previews[0].textContent).toContain("No excerpt was attached.");
     expect(previews[1].querySelector("pre")?.textContent).toBe(excerpt);
+    // A long excerpt scrolls in its box: the keyboard can reach it, and it says what it is.
+    expect(previews[1].querySelector("pre")?.tabIndex).toBe(0);
+    expect(previews[1].querySelector("pre")?.getAttribute("role")).toBe("region");
+    expect(previews[1].querySelector("pre")?.getAttribute("aria-label")).toMatch(/^Captured excerpt of \S/);
     expect(root.textContent).not.toContain("review-marker");
     expect(c.launchReview).not.toHaveBeenCalled();
     expect(c.refreshReview).not.toHaveBeenCalled();

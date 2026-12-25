@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, freeTasks, lastTouched, stillNow, stillTasks, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type Run, type StepDone, type TaskDid } from "@mini/types/teamRules";
 import { dayAfter, dayFor, eachWords, isDay, parseEach, spanWords, type Each } from "@mini/types/ruleDays";
-import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
+import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, listed, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -374,10 +374,26 @@ describe("writing one", () => {
     expect(ruleOf({ ...full, column: "gone" }, place)).toBeNull();
     expect(ruleOf({ ...full, steps: [{ ...newStep("say"), text: "Ready", to: "gone" }] }, place)).toBeNull();
   });
+  it("keeps what was chosen while other starts are gone through", () => {
+    const d = { ...newDraft(), on: "done" as const, steps: [{ ...newStep("label"), label: "Client" }, { ...newStep("give"), to: "u_ben" }, { ...newStep(), title: "Check it", for: "who" }] };
+    const away = withOn(withOn(d, "kept"), "time");
+    expect(away.steps.map((s) => [s.do, s.for])).toEqual([["task", "none"], ["task", "none"], ["task", "none"]]);
+    expect(sameDraft(withOn(away, "done"), d)).toBe(true);
+    expect(withOn(away, "kept").steps.map((s) => s.do)).toEqual(["task", "hand", "task"]);
+  });
+  it("knows what every new task has to have, where the board fills in nothing", () => {
+    const f = (name: string, o: object = {}) => ({ id: name, name, type: "text", required: true, hidden: false, ...o }), at = (fields: unknown) => placeOf({ board: { columns: [], fields } });
+    expect(at([f("Client"), f("Size", { default: "S" }), f("Old", { hidden: true }), f("Notes", { required: false }), f("Cost")]).needs).toEqual(["Client", "Cost"]);
+    expect([at([]).needs, at(undefined).needs]).toEqual([undefined, undefined]);
+    const needs = { ...place, needs: ["Client", "Cost"] };
+    expect(missingIn(rule({ does: [{ do: "task", title: "x", to: "none" }] }), needs)).toBe("Every new task here needs Client and Cost, which a rule cannot fill in.");
+    expect(missingIn(rule({ does: [{ do: "shelf" }] }), needs)).toBeNull();
+  });
   it("still offers the column and person of a rule whose own are gone", () => {
     const was: RuleWords = { when: { on: "moved", column: { id: "qa", name: "QA" } }, does: [{ do: "give", to: { id: "u_z", name: "Zoe" } }] }, all = choices(place, was);
-    expect([all.columns.at(-1)?.name, all.people.at(-1)?.name]).toEqual(["QA (gone)", "Zoe (gone)"]);
-    expect(ruleOf(draftOf(was), all)).not.toBeNull();
+    expect([...all.columns, ...all.people].map((x) => listed(all, x)).filter((n) => n.includes("gone"))).toEqual(["QA (gone)", "Zoe (gone)"]);
+    // The rule keeps the names themselves, however often it is saved.
+    expect(ruleOf(draftOf(was), all)).toEqual(was);
     expect(dayChoices("5").at(-1)).toEqual({ value: "5", label: "5 days later" });
   });
   it("keeps what still fits when something else starts it", () => {
@@ -404,7 +420,7 @@ describe("writing one", () => {
     const d = { ...newDraft(), on: "all" as const, steps: [newStep("look")] };
     expect([ruleOf(d, here), ruleOf(withSet(d, "m m1"), here)?.when, ruleOf(withSet(withSet(d, "m m1"), "l Design"), here)?.when]).toEqual([null, { on: "all", milestone: LAUNCH }, { on: "all", label: "Design" }]);
     const was: RuleWords = { when: { on: "all", milestone: { id: "gone", name: "Beta" } }, does: [{ do: "look" }] }, all = choices(here, was);
-    expect([setOf(draftOf(was)), all.milestones?.at(-1)?.name, choices(place, was).milestones?.at(-1)?.name]).toEqual(["m gone", "Beta (gone)", "Beta"]);
+    expect([setOf(draftOf(was)), setChoices(all, [], "").at(-1)?.label, setChoices(choices(place, was), [], "").at(-1)?.label]).toEqual(["m gone", "In the milestone Beta (gone)", "In the milestone Beta"]);
     expect(ruleOf(withOn(draftOf(was), "done"), all)?.when).toEqual({ on: "done" });
     const due = ruleOf({ ...newDraft(), on: "added", steps: [newStep("due")] }, here);
     expect(due).toEqual({ when: { on: "added" }, does: [{ do: "due", days: 1 }] });

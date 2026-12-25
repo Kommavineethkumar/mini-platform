@@ -87,17 +87,17 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
       <div class="nb-acts">
         {proposed ? (
           <>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Keep</Button>
-            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+            <Button size="sm" kind="primary" label={`Keep: ${it.text}`} onClick={() => void c.acceptMemory(it.id)}>Keep</Button>
+            <Button size="sm" label={`No thanks: ${it.text}`} onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
           </>
         ) : waiting ? (
           <>
-            <Button size="sm" kind="primary" onClick={() => void c.keepHeldMemory(it.id)}>Keep</Button>
+            <Button size="sm" kind="primary" label={`Keep: ${it.text}`} onClick={() => void c.keepHeldMemory(it.id)}>Keep</Button>
             <IconButton icon="trash" size={14} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
           </>
         ) : struck ? (
           <>
-            <Button size="sm" onClick={() => void c.strikeMemory(it.id, false)}>Restore</Button>
+            <Button size="sm" label={`Restore: ${it.text}`} onClick={() => void c.strikeMemory(it.id, false)}>Restore</Button>
             <IconButton icon="trash" size={14} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
           </>
         ) : (

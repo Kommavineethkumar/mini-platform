@@ -1,11 +1,12 @@
 // A log file to read, not to edit (Labs, `labsLogView`): the newest lines at once whatever its size, a strip that shows when
 // things went wrong, and the errors gathered into kinds. It only ever reads the file.
-import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented } from "@mini/kit";
+import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, useFieldId } from "@mini/kit";
 import { copyWords as copyText } from "@mini/kit/src/json/jsonParts";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "../files";
+import { useKeepFocus } from "../keyboard";
 import { MAX_READ } from "./file";
 import { LEVEL_WORDS, LogRowsView } from "./LogRowsView";
 import { count, plural, sizeWords } from "./model";
@@ -92,7 +93,10 @@ export function LogPane({ name, path, keep, onOpen, files, held }: Props) {
     redraw();
   };
   const field = useRef<HTMLInputElement>(null), root = useRef<HTMLElement>(null);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState(""), wrongId = `${useFieldId("lg")}-wrong`;
+  // "Jump to newest", or a chip that is taken off, goes away with its press: from the keyboard, on to the lines.
+  const keyed = useRef(false);
+  useKeepFocus(root, () => { if (keyed.current) (root.current?.querySelector<HTMLElement>(".lg-box") ?? field.current)?.focus({ preventScroll: true }); });
   const look = (typed: string) => {
     s.typed = typed;
     const asked = readQuery(typed);
@@ -192,12 +196,12 @@ export function LogPane({ name, path, keep, onOpen, files, held }: Props) {
   const found = file.query ? (file.searching && !file.hits ? "Looking" : file.hits ? `${count(file.hits)}${file.searching ? " so far" : ""}` : "None") : "";
   const notice = s.gone ? "This file is no longer there. What was read still shows." : file.startedOver && s.told !== file.startedOver ? "This file was emptied or replaced while it was open. This is the new one." : "";
 
-  return <section ref={root} class="lg" aria-label={`Log ${name}`} onKeyDown={(e) => {
+  return <section ref={root} class="lg" aria-label={`Log ${name}`} onKeyDownCapture={() => { keyed.current = true; }} onPointerDownCapture={() => { keyed.current = false; }} onKeyDown={(e) => {
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); e.stopPropagation(); field.current?.focus(); field.current?.select(); }
   }}>
     <div class="lg-bar">
       <label class="lg-find" data-bad={problem ? "" : undefined}><Icon name="search" size={14} />
-        <input ref={field} value={s.typed} placeholder="Find words or /a pattern/" aria-label={`Find in ${name}`} aria-invalid={problem ? "true" : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
+        <input ref={field} value={s.typed} placeholder="Find words or /a pattern/" aria-label={`Find in ${name}`} aria-invalid={problem ? "true" : undefined} aria-describedby={problem ? wrongId : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           onInput={(e) => { const v = e.currentTarget.value; s.typed = v; clearTimeout(typing.current); typing.current = setTimeout(() => look(v), v.trim() ? 220 : 0); redraw(); }}
           onKeyDown={(e) => {
             if (e.isComposing) return;
@@ -219,7 +223,7 @@ export function LogPane({ name, path, keep, onOpen, files, held }: Props) {
     <TimeStrip store={store} size={store.size} from={f.from} to={f.to} onStretch={(from, to) => { filter({ from, to }); if (to) { s.place.stick = false; s.place.row = 0; s.unseen = store.next; redraw(); } }} />
 
     {(filtered || reading || notice || problem || file.cut) && <div class="lg-now">
-      {problem ? <span class="lg-bad" role="alert">{problem}</span> : <>
+      {problem ? <span class="lg-bad" id={wrongId} role="alert">{problem}</span> : <>
         {notice && <span class="lg-notice" role="status"><Icon name="info" size={14} />{notice}{!s.gone && <button type="button" class="lg-x" aria-label="Hide this" title="Hide this" onClick={() => { s.told = file.startedOver; redraw(); }}><Icon name="x" size={12} /></button>}</span>}
         {f.to > 0 && <Chip onEnd={() => filter({ from: 0, to: 0 })} label="Show all of the time">{stretchWords(f.from, f.to, days)}</Chip>}
         {kind && <Chip onEnd={() => filter({ kind: -1 })} label="Show every line"><ShapeWords words={kind.words || "Other errors"} /></Chip>}

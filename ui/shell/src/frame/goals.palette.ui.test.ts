@@ -111,6 +111,13 @@ it("opens the goal although another read of the app list overtakes its own", asy
   await vi.waitFor(() => expect(open()).toEqual([["dev.mini.schedule", { startWith: "week" }]]));
 });
 
+it("opens both apps of a goal for the Dashboard's first card, the first one in front", async () => {
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "read" })).toBe(true);
+  await flush();
+  expect(install).not.toHaveBeenCalled();
+  expect(open().map(([id]) => id)).toEqual(["dev.mini.reader", "dev.mini.notes"]);
+});
+
 it("adds and opens a goal for the Dashboard's first card, and for nobody else", async () => {
   expect(startGoalFor("dev.mini.dashboard", "library", { goal: "week" })).toBe(true);
   expect(startGoalFor("dev.mini.notes", "library", { goal: "week" })).toBe(false);

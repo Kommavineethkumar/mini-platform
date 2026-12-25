@@ -517,10 +517,15 @@ export function App() {
   useEffect(() => { const h = (e: KeyboardEvent) => keys.current(e); window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, []);
 
   // ---- drawing
+  const again = () => {
+    setFailed(null);
+    // The button goes while they are read: the keyboard goes on in the list, or on the button again when they still cannot be.
+    void load().then(() => requestAnimationFrame(() => { if (document.activeElement && document.activeElement !== document.body) return; if (list.current) list.current.focus(); else root.current?.querySelector<HTMLElement>("button")?.focus(); }));
+  };
   if (!people || !ready) return (
     <div class="pp mini-root" ref={root} data-narrow={narrow ? "" : undefined}>
       {failed
-        ? <div class="pp-center"><EmptyPanel kind="error" title="Your contacts could not be opened" body={failed} action={{ label: "Try again", onClick: () => { setFailed(null); void load(); } }} /></div>
+        ? <div class="pp-center"><EmptyPanel kind="error" title="Your contacts could not be opened" body={failed} action={{ label: "Try again", onClick: again }} /></div>
         : <div class="pp-side"><div class="pp-skel-rows" role="status" aria-label="Opening your contacts">{Array.from({ length: 8 }, (_, i) => <div key={i}><Skeleton width={32} height={32} radius={16} /><span><Skeleton height={11} width={`${64 - (i * 13) % 30}%`} /><Skeleton height={9} width={`${46 - (i * 7) % 20}%`} /></span></div>)}</div></div>}
     </div>
   );

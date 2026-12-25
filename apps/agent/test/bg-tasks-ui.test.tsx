@@ -18,6 +18,9 @@ it("shows background state and output and wires the Kill button", async () => {
   expect(root.textContent).toContain("Background tasks");
   expect(root.textContent).toContain("running");
   expect(root.textContent).toContain("building");
+  const output = root.querySelector<HTMLElement>('[role="region"][aria-label="Output of sh build"]');
+  expect(output?.textContent).toBe("building");
+  expect(output?.tabIndex).toBe(0); // it scrolls, so the keyboard can reach it
   await act(() => root.querySelector<HTMLButtonElement>("button")!.click());
   expect(c.refreshBackgroundTasks).toHaveBeenCalledWith(run, "bg-1");
   await act(() => render(null, root));

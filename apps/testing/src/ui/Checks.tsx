@@ -1,5 +1,5 @@
 // What should stay true of an answer, one sentence a line. Press a sentence to change it where it stands.
-import { Button, Field, Icon, IconButton, MenuItem, Popover, Select } from "@mini/kit";
+import { Button, Field, Icon, IconButton, MenuItem, Popover, Select, useKeepFocus } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type CheckResult, TYPES, gotLine, needsValue, opsFor, sayMs, sentence, statusCheck, subjectOf, textCheck, timeCheck, withOp, withValue } from "../core/checks";
 import { sayPlace } from "../core/json";
@@ -10,7 +10,8 @@ import type { Tests } from "../model";
 import { Mark, type Spot, spotOf } from "./parts";
 
 export function Checks({ m, req, outcome, fresh, onFresh }: { m: Tests; req: Req; outcome?: Outcome; fresh?: string; onFresh: (id?: string) => void }) {
-  const [adding, setAdding] = useState<Spot | null>(null), box = useRef<HTMLUListElement>(null);
+  const [adding, setAdding] = useState<Spot | null>(null), box = useRef<HTMLUListElement>(null), root = useRef<HTMLElement>(null);
+  useKeepFocus(root);
   const results = new Map((outcome?.checks ?? []).map((c) => [c.id, c])), judged = outcome?.answer !== undefined, good = req.checks.filter((c) => results.get(c.id)?.ok).length;
   const set = (id: string, c: Check) => m.change(req.id, (r) => ({ ...r, checks: r.checks.map((x) => (x.id === id ? c : x)) }));
   const add = (c: Check) => { setAdding(null); m.change(req.id, (r) => ({ ...r, checks: [...r.checks, c] })); if (c.on === "text") onFresh(c.id); };
@@ -24,7 +25,7 @@ export function Checks({ m, req, outcome, fresh, onFresh }: { m: Tests; req: Req
   };
   const status = outcome?.status, ms = outcome?.answer?.ms;
   return (
-    <section class="ts-checks" aria-label="Checks">
+    <section ref={root} class="ts-checks" aria-label="Checks">
       <header>
         <h2>Checks</h2>
         {judged && req.checks.length > 0 && <span class="num ts-tally" data-tone={good === req.checks.length ? "ok" : "bad"}>{good === req.checks.length ? (good === 1 ? "It holds" : good === 2 ? "Both hold" : `All ${good} hold`) : req.checks.length === 1 ? "It does not hold" : `${req.checks.length - good} of ${req.checks.length} failed`}</span>}

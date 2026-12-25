@@ -528,6 +528,9 @@ describe("asking for it back", () => {
     await press("Studio"); await press("Drill"); await press("Ask for it back");
     await type("Back by", "2026-12-20"); await press("Ask for it back");
     expect(text()).toContain("Pick today or a later day.");
+    // The field says it too, until it is right.
+    const day = input("Back by"), said = document.getElementById(day.getAttribute("aria-describedby") ?? "");
+    expect([day.getAttribute("aria-invalid"), said?.textContent]).toEqual(["true", "Pick today or a later day."]);
     await type("Back by", "2026-12-29"); await press("Ask for it back");
     expect(team.values()["b:1"]).toEqual(recall({ by: "2026-12-29" }));
     expect(text()).toContain("You asked Asha to bring it back by 29 Dec.");
@@ -621,6 +624,7 @@ describe("regular care", () => {
     await press("Write down its regular care");
     await press("Save");
     expect(text()).toContain("Say what it needs");
+    expect([input("What it needs").getAttribute("aria-invalid"), input("Last done").getAttribute("aria-invalid")]).toEqual(["true", null]);
     await type("What it needs", "Clean the filter");
     await type("Last done", "2026-12-01");
     expect(text()).toContain("It comes up for you on 1 Mar.");

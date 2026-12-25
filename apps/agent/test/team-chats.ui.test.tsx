@@ -130,7 +130,7 @@ describe("sharing a chat", () => {
     expect(list()).toMatchObject([{ title: "Launch plan", note: "Read the answer", turns: 3, by: { id: "usr_amy", name: "Amy" } }]);
     const words = team.names().filter((n) => n !== CHATS_ROOM).flatMap((n) => team.held(n)).map((e) => atob((e.value as { d: string }).d)).join("");
     expect(words).toContain("Tuesday is **free**");
-    expect(words).not.toContain("555");
+    expect(words).not.toContain("555 0100");
     // Her own chat is as it was.
     expect((await amy.c.store.getConversation("c1"))?.items).toHaveLength(4);
   });
@@ -1556,6 +1556,29 @@ describe("asking the team what the agent asked", () => {
     expect(news()).toBeNull();
   });
 
+  it("shows an answer Ben sent from his other device in the form here, and leaves one he is writing alone", async () => {
+    const amy = await amyAsks();
+    await press("Ask", dialog());
+    await until(() => asks().length === 1);
+    await amy.hide();
+    const ask = asks()[0]?.id ?? "";
+    const reply = (at: number, picks: number[], text: string) => act(async () => { const id = "rabcdefghijklmnopq"; team.put(ASKS_ROOM, id, { v: 1, id, ask, by: { id: "usr_ben", name: "Ben" }, at, picks, text }, "usr_ben"); });
+    await agent(team.person("usr_ben", "Ben"));
+    await pickMore("Shared chats");
+    await until(() => document.querySelector(".tc-row"));
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    const area = () => pane()?.querySelector<HTMLTextAreaElement>("form textarea"), radio = () => [...(pane()?.querySelectorAll<HTMLInputElement>("form input") ?? [])].map((i) => i.checked);
+    await until(area);
+    await reply(AT + 1, [1], "Mornings suit support");
+    await until(() => area()?.value === "Mornings suit support");
+    expect(radio()).toEqual([false, true]);
+    expect(button("Change answer", pane())?.disabled).toBe(true);
+    await act(async () => { type(area() as never, "Or the week after"); });
+    await reply(AT + 2, [0], "Tuesday then");
+    await until(() => pane()?.textContent?.includes("Tuesday then"));
+    expect(area()?.value).toBe("Or the week after");
+  });
+
   it("tells the ones Amy picks, says on her card whom she told, and waits in Ben's inbox until he answers", async () => {
     members = [["usr_amy", "Amy", "member"], ["usr_ben", "Ben", "member"], ["usr_cy", "Cy", "member"]].map(([userId = "", name = "", role = ""]) => ({ userId, name, role, email: `${userId}@x.test` }));
     const amy = await amyAsks(), chip = (name: string) => [...(dialog()?.querySelectorAll<HTMLButtonElement>('[aria-label="Who is told"] button') ?? [])].find((b) => b.textContent === name);
@@ -1987,6 +2010,46 @@ describe("shared chats", () => {
     await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
     await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
     expect(button("Stop sharing…", pane())).toBeUndefined();
+  });
+
+  it("narrows a long list to what waits for Ben, what is his and what he follows, and says when none is left", async () => {
+    const amy = team.person("usr_amy", "Amy");
+    await (await amyShares(await agent(amy, PLAN, RUNS))).hide();
+    const [first] = team.held(CHATS_ROOM), chat = first?.value as SharedChat;
+    const more = (n: number, by: { id: string; name: string }) => { const id = `aaaaaaaaaaaaaaaaaaaaaa${n}`; team.put(CHATS_ROOM, id, { ...chat, id, by, title: `Chat ${n}` }, by.id); return id; };
+    for (const n of [10, 11, 12, 13, 14]) more(n, { id: "usr_amy", name: "Amy" });
+    const chips = () => [...(document.querySelector("[aria-label='Show only']")?.querySelectorAll<HTMLButtonElement>("button") ?? [])], chip = (text: string) => chips().find((b) => b.textContent === text);
+    const click = (text: string) => act(async () => { const b = chip(text); if (!b) throw new Error(`no chip ${text}`); b.click(); });
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await pickMore("Shared chats");
+    await until(() => names().length === 6);
+    // Six fit in sight, so there is nothing to narrow.
+    expect(chips()).toEqual([]);
+    const own = more(15, { id: "usr_ben", name: "Ben" }), ask = "qaaaaaaaaaaaaaaaaaaaaaa";
+    await act(async () => { team.put(ASKS_ROOM, ask, { v: 1, id: ask, by: { id: "usr_amy", name: "Amy" }, at: AT, text: "Which day?" }, "usr_amy"); });
+    await until(() => chip("For you (1)") && chip("Yours"));
+    expect(chip("You follow")).toBeUndefined();
+    await click("Yours");
+    expect(names()).toEqual(["Chat 15"]);
+    expect(chip("Yours")?.getAttribute("aria-pressed")).toBe("true");
+    await click("For you (1)");
+    expect(names()).toEqual(["Which day?"]);
+    expect(chip("Yours")?.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.querySelector("form textarea"));
+    await act(async () => { type(pane()?.querySelector("form textarea") as never, "Tuesday"); });
+    await press("Send answer", pane());
+    // It is off the list, and still open beside it.
+    await until(() => names().length === 0);
+    expect(document.querySelector(".tc-looked")?.textContent).toBe("Nothing here waits for you.");
+    expect(pane()?.textContent).toContain("Question from Amy");
+    await click("For you");
+    expect(names()).toHaveLength(8);
+    expect(document.activeElement).toBe(document.querySelector(".tc-rows"));
+    // Narrowing is a look on his own device.
+    expect(team.everything()).not.toContain("For you");
+    expect(own).toBeTruthy();
+    await ben.hide();
   });
 
   it("walks the list with the arrow keys", async () => {

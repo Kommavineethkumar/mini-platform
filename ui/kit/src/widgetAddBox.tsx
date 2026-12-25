@@ -33,9 +33,10 @@ const hostOf = (el: Element | null): HTMLElement | null => el?.closest<HTMLEleme
 /**
  * One line to type into: Enter (or the button that appears with the words) sends it, and the box is empty and ready for the next. An
  * action that takes longer than a moment goes on by itself: the box says so and is free again. When such a one fails, whoever runs it
- * says why, and the words come back, to the box or beside it.
+ * says why, and the words come back, to the box or beside it. `rest`: "+1 more", the rows the card had no room for: at the box's end
+ * until the person types there.
  */
-export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
+export function AddBox({ add, act, rest }: { add: WgAdd; act?: WgActions; rest?: string }) {
   const [text, setText] = useState(() => act?.typed?.read() ?? "");
   useEffect(() => { act?.typed?.write(text); }, [text]);
   const [busy, setBusy] = useState(false);
@@ -266,6 +267,7 @@ export function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
           }} />
         <span class="sr-only" aria-live="polite">{gone ? "Sent. It goes on in the background." : shown?.label ?? ""}</span>
         {lost !== null && <button type="button" class="wv-act" title={`Not sent: ${lost}`} onClick={() => { setText(lost); setLost(text.trim() || null); box.current?.focus(); }}>Bring back</button>}
+        {rest && !text && lost === null && !gone && <span class="wv-add-rest num">{rest}</span>}
         {text.trim() !== "" && <button type="submit" class="wv-act" data-wact={add.id} disabled={busy}>{adds ? (busy ? "Adding…" : "Add") : busy ? "Sending…" : "Send"}</button>}
         {shown && !busy && <span class="wv-add-more">{shown.guess ? <span class="wv-day" data-guess="">{shown.label}</span> : <DayChip label={shown.label} what={add.when ? "time" : add.minutes ? "length" : "day"} off={() => { setOff(shown.key); box.current?.focus(); }} />}</span>}
       </form>

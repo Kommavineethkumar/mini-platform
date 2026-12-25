@@ -6,7 +6,7 @@ import { addDays, addYears, dayTitle, daysBetween, isDay } from "./days";
 import { planText, type TripEvent } from "./plan";
 import { enterSaves, useSaving } from "./parts";
 import { daysText, readTripLine } from "./readTrip";
-import { addToSchedule } from "./schedule";
+import { addToSchedule, seeOnSchedule } from "./schedule";
 import { copyText } from "@mini/kit/src/copyText";
 import type { TripList, TripOut } from "./worker";
 
@@ -129,8 +129,8 @@ export function DeletedTrips({ deleted, onRestore, onClose }: { deleted: TripLis
 
 const howLong = (minutes: number): string => { const h = Math.floor(minutes / 60), m = minutes % 60; return [h ? plural(h, "hour") : "", m ? plural(m, "minute") : ""].filter(Boolean).join(" "); };
 /** One plan item or booking, to put in the person's own Schedule. */
-export function ToSchedule({ event, onAdded, onClose }: { event: TripEvent; onAdded: () => void; onClose: () => void }) {
-  const { busy, error, save } = useSaving(async () => { await addToSchedule(event); onAdded(); });
+export function ToSchedule({ event, onAdded, onClose }: { event: TripEvent; onAdded: (see: ReturnType<typeof seeOnSchedule>) => void; onClose: () => void }) {
+  const { busy, error, save } = useSaving(async () => onAdded(seeOnSchedule(await addToSchedule(event), event.date)));
   return (
     <Dialog title="Add to Schedule" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={save}>Add to Schedule</BusyButton></>}>
       <div class="tr-form">

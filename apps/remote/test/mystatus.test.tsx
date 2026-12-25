@@ -84,7 +84,7 @@ describe("the card", () => {
     await show(digest({ words: "Out today" }));
     await press("Clear your status");
     expect(sent).toEqual([{ ...base, press: "clear" }]);
-    expect([button("Clear your status").disabled, said()]).toEqual([false, "This phone may not do that. Pair it again with full access to set your status from it."]);
+    expect([button("Clear your status").disabled, said()]).toEqual([false, "This phone may not do that. Connect it again with full access to set your status from it."]);
   });
   it("cannot be pressed while the computer is away", async () => {
     await show(digest({ words: "Out today" }), false);

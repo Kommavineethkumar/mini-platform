@@ -354,7 +354,8 @@ function ForProjectNote({ name, color, about, onLeaveOut, onDismiss, toBox }: No
         <div class="bd-start-for-about muted small">
           <details>
             <summary>What {name} is for goes along with your words</summary>
-            <p>{about}</p>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+            <p tabIndex={0}>{about}</p>
           </details>
           <Button kind="ghost" size="sm" onClick={() => { onLeaveOut?.(); toBox(); }}>Leave it out</Button>
         </div>
