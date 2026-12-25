@@ -258,6 +258,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .known .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .kind-row .when-said { margin: 0; }
+/* Who can be added, close under the People field (teammates.tsx). */
+.event-form .people-here { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-05); margin-top: calc(-1 * var(--sp-15)); }
 /* What the person already has then, under the times. With nothing to say it takes no room, and the form's gap is given back. */
 .event-form .same-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin-top: calc(-1 * var(--sp-15)); color: var(--warn-ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .same-time > :first-child { display: flex; gap: var(--sp-15); margin: 0; min-width: 0; overflow-wrap: anywhere; }
