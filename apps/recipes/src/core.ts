@@ -7,7 +7,7 @@ import { saidAt } from "./saidClock";
 import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
-import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import type { ExpectedRoutine, RecipesUndo, Stands } from "./undo";
 import type { RunFail } from "./whyStopped";
 import { HOME } from "./ready/home";
 import { READING } from "./ready/reading";
@@ -225,6 +225,8 @@ export interface Routine {
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
+  /** Where it stands after a change was taken back (undo.ts). */
+  stands?: Stands;
 }
 
 export interface StepResult {

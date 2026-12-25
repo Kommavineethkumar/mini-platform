@@ -6758,6 +6758,10 @@
       "type": "string",
       "maxLength": 40,
       "description": "The name."
+     },
+     "again": {
+      "type": "string",
+      "description": "Only from the undo of a removal: who came back"
      }
     },
     "required": [

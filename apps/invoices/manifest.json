@@ -169,6 +169,7 @@
    "output": {
     "type": "object",
     "properties": {
+     "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
      "invoice": {
       "type": "object",
       "properties": {
@@ -441,7 +442,7 @@
       "description": "One more sentence, like what happens to its number"
      },
      "undo": {
-      "type": "object",
+      "type": ["object", "null"],
       "properties": {
        "action": {
         "type": "string"

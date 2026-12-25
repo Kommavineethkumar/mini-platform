@@ -13,6 +13,8 @@ import { localDay } from "./days";
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Changed { id: string; vehicle: string; text: string; undo: Undo }
+/** What a call that adds answers: `already` when it was there, and nothing was added. */
+export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true };
 export interface Coming { id: string; vehicle: string; what: string; state: DueState; text: string }
 
 interface VehicleIn { id?: string; name?: string; kind?: string; distance?: string; fuel?: string; currency?: string }
@@ -22,9 +24,9 @@ interface PaperIn { id?: string; vehicle?: string; what?: string; until?: string
 
 export type Actions = {
   "vehicles.vehicle.v1": { input: VehicleIn; output: Changed };
-  "vehicles.fill.v1": { input: FillIn; output: Changed };
-  "vehicles.work.v1": { input: WorkIn; output: Changed };
-  "vehicles.paper.v1": { input: PaperIn; output: Changed };
+  "vehicles.fill.v1": { input: FillIn; output: Added };
+  "vehicles.work.v1": { input: WorkIn; output: Added };
+  "vehicles.paper.v1": { input: PaperIn; output: Added };
   "vehicles.list.v1": { input: Record<string, never>; output: { today: string; vehicles: VehicleRow[]; coming: Coming[] } };
   "vehicles.get.v1": { input: { vehicle?: string }; output: { today: string } & Book };
   "vehicles.delete.v1": { input: { id: string }; output: Changed };
@@ -48,6 +50,11 @@ const WIDGET_ROWS = 8;
 interface Kept { v: 1; at: number; key: string; was: unknown; now: unknown }
 
 const today = () => localDay(Date.now());
+/** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
+const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+const plain = (e: Entry): string => JSON.stringify(Object.entries({ ...e, id: "", at: 0 }).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
+/** What is there with all of the same in it, when an assistant adds it again. */
+const thereAs = <T extends Entry>(ctx: WorkerCtx, was: T | undefined, have: readonly T[], now: T): T | undefined => (!was && assists(ctx) ? have.find((x) => plain(x) === plain(now)) : undefined);
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const part = (vehicle: string) => vehicle.slice(CAR.length);
 const notThere = () => problem("That is not here any more.", "not_found");
@@ -123,25 +130,30 @@ export default defineWorker<Actions>({
   },
   async "vehicles.fill.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Fill>(ctx, "fill", i, readFill), fills = await fillsOf(ctx, v), day = today();
+    const now = makeFill(i as Given, was, key, Date.now(), day, v), there = thereAs(ctx, was, fills, now);
+    if (there) return { id: there.id, vehicle: v.id, text: `${v.name}: ${bookOf(v, fills, [], [], day).fills.find((f) => f.id === there.id)?.text ?? ""}`, already: true, undo: null };
     room(was, fills, "fill-ups");
-    const now = makeFill(i as Given, was, key, Date.now(), day, v), works = await worksOf(ctx, v);
+    const works = await worksOf(ctx, v);
     checkOdometer(now, fills, works, v, day);
     const book = bookOf(v, [...fills.filter((f) => f.id !== key), now], works, [], day), row = book.fills.find((f) => f.id === key);
     return write(ctx, key, raw, now, v.id, `${v.name}: ${row?.text ?? ""}`, was ? "Change the fill-up back" : "Take the fill-up away again");
   },
   async "vehicles.work.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Work>(ctx, "work", i, readWork), works = await worksOf(ctx, v), day = today();
+    const now = makeWork(i as Given, was, key, Date.now(), day, v), there = thereAs(ctx, was, works, now), text = `${v.name}: ${bookOf(v, [], [now], [], day).works[0]?.text ?? now.what}`;
+    if (there) return { id: there.id, vehicle: v.id, text, already: true, undo: null };
     room(was, works, "entries of work");
-    const now = makeWork(i as Given, was, key, Date.now(), day, v);
     checkOdometer(now, now.odometer === undefined ? [] : await fillsOf(ctx, v), works, v, day);
-    return write(ctx, key, raw, now, v.id, `${v.name}: ${bookOf(v, [], [now], [], day).works[0]?.text ?? now.what}`, was ? "Change the work back" : "Take the work away again");
+    return write(ctx, key, raw, now, v.id, text, was ? "Change the work back" : "Take the work away again");
   },
   async "vehicles.paper.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Paper>(ctx, "paper", i, readPaper), papers = await papersOf(ctx, v), day = today();
-    room(was, papers, "papers");
-    const now = makePaper(i as Given, was, key, Date.now(), day);
+    const now = makePaper(i as Given, was, key, Date.now(), day), there = thereAs(ctx, was, papers, now);
     const odometer = now.atOdometer === undefined ? undefined : odometerNow(await fillsOf(ctx, v), await worksOf(ctx, v));
-    return write(ctx, key, raw, now, v.id, `${v.name}: ${now.what}, ${paperRows([now], odometer, day, v)[0]?.text ?? ""}`, was ? `Change ${now.what} back` : `Take ${now.what} away again`);
+    const text = `${v.name}: ${now.what}, ${paperRows([now], odometer, day, v)[0]?.text ?? ""}`;
+    if (there) return { id: there.id, vehicle: v.id, text, already: true, undo: null };
+    room(was, papers, "papers");
+    return write(ctx, key, raw, now, v.id, text, was ? `Change ${now.what} back` : `Take ${now.what} away again`);
   },
   async "vehicles.list.v1"(_i, ctx) {
     const cars = await vehiclesIn(ctx), day = today();
