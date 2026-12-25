@@ -144,6 +144,32 @@ describe("saving", () => {
 });
 
 describe("changes not saved yet", () => {
+  const leave = async () => { desk.type(0, 0, "plum"); desk.flush(); await settle(); desk = fresh(); };
+  it("come along when the file was moved or renamed meanwhile, once", async () => {
+    await desk.open("a.csv"); await leave();
+    host.files.delete("a.csv"); host.put("new/b.csv", CSV);
+    await desk.open("a.csv");
+    expect(desk.front?.problem).toBe("a.csv is not in the workspace any more. Your 1 unsaved change to it is kept. If it was moved or renamed, open it where it is now and it comes back.");
+    desk = fresh();
+    await desk.open("new/b.csv");
+    expect([cell(0, 0), desk.front?.notice]).toEqual(["plum", { kind: "back", cells: 1 }]);
+    await desk.save();
+    expect(host.text("new/b.csv")).toBe(CSV.replace("pear", "plum"));
+    host.put("again.csv", CSV);
+    desk = fresh();
+    await desk.open("again.csv");
+    expect([cell(0, 0), desk.front?.notice]).toEqual(["pear", null]);
+  });
+  it("stay with their file while it is there, and with one that has other rows by now", async () => {
+    await desk.open("a.csv"); await leave();
+    host.put("copy.csv", CSV);
+    await desk.open("copy.csv");
+    expect([cell(0, 0), desk.front?.notice]).toEqual(["pear", null]);
+    host.files.delete("a.csv"); host.put("other.csv", `${CSV}kiwi,3\n`);
+    await desk.open("other.csv");
+    expect([cell(0, 0), desk.front?.notice]).toEqual(["pear", null]);
+  });
+
   it("come back when the file is opened again, as one step", async () => {
     await desk.open("a.csv");
     desk.type(0, 0, "plum"); desk.type(3, 1, "7");
