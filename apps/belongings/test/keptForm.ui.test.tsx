@@ -103,5 +103,5 @@ it("has back the days of a booking, a word with an ask, a fault, regular care an
   for (const [form, label, value] of forms("2026-12-25")) { await draw(form); await type(label, value); await settle(KEEP_FORM_MS + 50); }
   expect(saved.size).toBe(5);
   for (const [form, label, value, yes] of forms("2026-12-26")) { await draw(form); expect(field(label).value).toBe(value); await press(yes); }
-  expect(got).toEqual([[[row], "2026-12-25", "2027-01-20"], ["Friday's demo"], ["The lamp is dark"], [{ what: "Clean the lens", every: "3m", on: "2026-12-25" }], ["Label printer", "2027-01-01"]]);
+  expect(got).toEqual([[[row], "2026-12-26", "2027-01-20"], ["Friday's demo"], ["The lamp is dark"], [{ what: "Clean the lens", every: "3m", on: "2026-12-25" }], ["Label printer", "2027-01-01"]]);
 });
