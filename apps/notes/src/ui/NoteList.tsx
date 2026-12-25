@@ -188,8 +188,8 @@ export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn
         }}>Retry search</Button>
       </div>}
       {inTrash && trashError !== null && <div class="pad">
-        <ErrorNote error={`Could not verify Trash: ${trashError}`} />
-        <Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button>
+        <ErrorNote error={`Could not open Trash: ${trashError}`} />
+        <Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Open Trash again</Button>
       </div>}
     </>
   );
