@@ -36,7 +36,7 @@ vi.mock("../api/client", async (orig) => {
   };
   const api = async (_a: string, method: string, path: string, body?: object) => {
     await Promise.resolve();
-    if (method === "PATCH") { if (portal.refuse === "project") throw down(); portal.calls.push(`PATCH ${JSON.stringify(body)}`); Object.assign(portal.project, body); }
+    if (method === "PATCH") { if (portal.refuse === "project") throw down(); if (portal.refuse === "since") throw new m.HostError(409, { code: "conflict", message: "Changed", detail: { reason: "field_conflict", field: "description", current: "Theirs" } } as never); portal.calls.push(`PATCH ${JSON.stringify(body)}`); Object.assign(portal.project, body); }
     if (path.endsWith("/members")) return { members: structuredClone(portal.members) };
     return path === "projects/p" ? { project: { ...portal.project } } : {};
   };
@@ -92,7 +92,7 @@ describe("the dialog", () => {
     expect([dialog()?.querySelector("textarea")?.value, dialog()?.querySelector<HTMLInputElement>("input[type=date]")?.value, button("Kick it off")?.disabled]).toEqual(["The new site", "2020-01-01", false]);
     await type("input[type=date]", "2020-02-01"); expect([button("Kick it off")?.disabled, dialog()?.textContent?.includes("Choose a day from today on")]).toEqual([true, true]);
     await type("input[type=date]", "2099-02-01"); await click(button("Kick it off"));
-    expect(portal.calls).toEqual(['PATCH {"targetDate":"2099-02-01"}', "set starters"]);
+    expect(portal.calls).toEqual(['PATCH {"targetDate":"2099-02-01","base":{"targetDate":"2020-01-01"}}', "set starters"]);
   });
   it("leaves nothing behind when a part fails, and keeps what was typed", async () => {
     await open();
@@ -103,6 +103,11 @@ describe("the dialog", () => {
   it("does not write over what a teammate said meanwhile", async () => {
     await open(); await type("textarea", "Mine"); portal.project.description = "Theirs"; await click(button("Kick it off"));
     expect([portal.project.description, portal.calls, dialog()?.querySelector("textarea")?.value]).toEqual(["Theirs", [], "Mine"]);
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("A teammate changed what this project is for");
+  });
+  it("says so when the Portal finds that a teammate said something in the same moment", async () => {
+    await open(); await type("textarea", "Mine"); portal.refuse = "since"; await click(button("Kick it off"));
+    expect([portal.calls, dialog()?.querySelector("textarea")?.value]).toEqual([[], "Mine"]);
     expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("A teammate changed what this project is for");
   });
   it("leaves the meeting to Schedule in a large project, and out where Schedule is off", async () => {
