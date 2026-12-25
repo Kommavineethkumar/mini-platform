@@ -28,7 +28,7 @@ export function TaskForm({ desk, team, thread, id, canWrite, onClose }: { desk: 
     else if (out.is === "refused") setError(out.why);
   };
   return (
-    <Dialog title="Make a task" tells="ed-cm-seen" sub={`It goes on the Board in ${team}.`} width={420} onClose={onClose}
+    <Dialog title="Make a task" sub={`It goes on the Board in ${team}.`} width={420} onClose={onClose}
       footer={task?.task ? <><Button onClick={onClose}>Close</Button><Button kind="primary" onClick={() => { onClose(); desk.openTask(task.task ?? ""); }}>{MAY_OPEN ? "Open" : "Copy link to task"}</Button></>
         : <><Button onClick={onClose}>{busy ? "Close" : "Cancel"}</Button><Button kind="primary" busy={busy} disabled={stop} onClick={() => void make()}>{busy ? "Making…" : "Make task"}</Button></>}>
       <form class="ed-cm-form" onSubmit={(e) => { e.preventDefault(); void make(); }}>
@@ -39,7 +39,7 @@ export function TaskForm({ desk, team, thread, id, canWrite, onClose }: { desk: 
         </div>
         <Checkbox checked={lines} disabled={busy} onChange={setLines} label="Include the lines" sub={thread && lines ? <span class="ed-cm-formlines">{drawn(thread.anchor.quote)}{thread.anchor.cut ? "…" : ""}</span> : undefined} />
         {thread && lines && thread.anchor.quote.split("\n").some(mayHoldSecret) && <p class="ed-cm-formwarn" role="alert">One of these lines looks like it holds a password or a key. Everyone on the Board would see it.</p>}
-        {thread && <p id="ed-cm-seen" class="ed-cm-formnote">Everyone who can see the Board in {team} will see the title, this file's path (<bdi>{drawn(thread.path)}</bdi>), the line's number{lines ? ", the lines above" : ""} and a link to this comment.{given && given.id !== me ? ` ${given.name} will be told it is theirs.` : ""}</p>}
+        {thread && <p class="ed-cm-formnote" data-tells>Everyone who can see the Board in {team} will see the title, this file's path (<bdi>{drawn(thread.path)}</bdi>), the line's number{lines ? ", the lines above" : ""} and a link to this comment.{given && given.id !== me ? ` ${given.name} will be told it is theirs.` : ""}</p>}
         {!thread && <p class="ed-cm-formnote" role="status">This comment was deleted, so no task can be made from it.</p>}
         {!canWrite && thread && <p class="ed-cm-formnote" role="status">You can only read comments here now, so you can't make a task from one.</p>}
         {task && <p class="ed-cm-formnote" role="status">{task.by.id === me ? "You" : nameOf(task.by)} {task.state === "made" ? "already made a task from this comment." : `${task.by.id === me ? "are" : "is"} making a task from this comment.`}</p>}

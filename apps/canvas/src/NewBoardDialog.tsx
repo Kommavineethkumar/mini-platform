@@ -28,7 +28,7 @@ export function NewBoardDialog({ ask, busy, onMake, onClose }: { ask: NewBoardAs
       <Field label="Name" value={title} placeholder={ask.given} onInput={(t) => setTitle(t.slice(0, TITLE_MAX))} onEnter={make} />
       {!share && <div class="new-board-who">
         <Segmented kind="choice" label="Who is it for?" value={team ? "team" : "me"} onChange={(v) => setTeam(v === "team")} items={[{ value: "team", label: "The team" }, { value: "me", label: "Only you" }]} />
-        <p class="new-board-means">{team ? `Everyone in ${ask.where} sees it and can open it.` : "It stays on this device. Nobody else sees it."}</p>
+        <p class="new-board-means" data-tells>{team ? `Everyone in ${ask.where} sees it and can open it.` : "It stays on this device. Nobody else sees it."}</p>
       </div>}
     </Dialog>
   );

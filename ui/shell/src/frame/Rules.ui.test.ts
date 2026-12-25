@@ -480,6 +480,12 @@ describe("who may do what", () => {
   });
 });
 
+it("says when a rule runs together with the choice of what starts it", async () => {
+  await open(); await click(button("Add a rule")); await choose("What starts the rule", "late");
+  const start = must(dialog()?.querySelector('select[aria-label="What starts the rule"]')), says = document.getElementById(start.getAttribute("aria-describedby") ?? "");
+  expect(says?.textContent).toMatch(/^The Mini of whoever has the task sees to it, once the day it was due has passed/);
+});
+
 describe("what is so already", () => {
   const late = (id: string, title: string) => ({ id, title, column: "todo", assignee: "user:u_priya", due: "2020-01-02", updatedAt: 1, commentCount: 0 });
   const fill = (tasks: object[]) => { (portal.answers["workspaces/ws/board"] as { tasks: object[] }).tasks = tasks; for (const t of tasks as { id: string }[]) portal.answers[`tasks/${t.id}`] = { task: t, comments: [], standing: { done: false, columnName: "To do" } }; };
@@ -488,6 +494,8 @@ describe("what is so already", () => {
   it("is named, and left alone unless they ask for it", async () => {
     fill([late("t1", "Launch page"), late("t2", "Price list")]); await start();
     expect(tick()?.textContent).toBe("Do this once for the 2 tasks that are late already“Launch page” and “Price list”. Without this, the rule leaves them as they are.");
+    // The box comes a moment after the last choice, so it is told aloud as well.
+    await vi.waitFor(() => expect(must(dialog()).querySelector(".sr-only[role=status]")?.textContent).toMatch(/\. Below, you can have it done once for the 2 tasks that are late already\.$/), 3000);
     await click(button("Save rule")); await flush(30);
     expect(kept()).toHaveLength(1); expect(portal.rooms.ruleruns ?? {}).toEqual({});
   });
