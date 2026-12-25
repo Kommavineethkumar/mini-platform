@@ -12,19 +12,39 @@ export interface SurfaceState {
   /** Empty until the first components arrive; a surface without "root" draws nothing. */
   readonly components: ReadonlyMap<string, ComponentDef>;
   readonly dataModel: JsonObject;
+  /** Only on a surface that is, or was, drawn while it was written (live.ts). */
+  readonly drawing?: Drawing;
 }
 
-export type ApplyResult = { ok: true; surfaceId: string } | { ok: false; errors: string[] };
+/** What the renderer has to know about a surface that is still being written. */
+export interface Drawing {
+  /** All of it is there and has passed the final check. Until then no button works. */
+  readonly checked: boolean;
+  /** It will not go on: the answer ended before the surface did. */
+  readonly stopped: boolean;
+  /** The parts that are written to their end and right by themselves: a field in one can be filled in already. */
+  readonly ready: ReadonlySet<string>;
+  /** How often each part has been replaced by another one, by id; a part that never was is left out. */
+  readonly revs: ReadonlyMap<string, number>;
+  /** The part whose words are arriving now, and the property they belong to ("" between two). */
+  readonly writing?: { readonly id: string; readonly prop: string };
+}
 
-export interface SurfaceStore {
-  /** Apply one A2UI agent-to-renderer message (parsed JSON of any shape). On failure nothing has changed. */
-  apply(message: unknown): ApplyResult;
+/** What the renderer reads a surface from: a store, or one that is still being written. */
+export interface SurfaceSource {
   get(surfaceId: string): SurfaceState | undefined;
-  ids(): string[];
   /** A local write from an input, at an RFC 6901 pointer. False when the surface or the path does not exist. */
   setData(surfaceId: string, path: string, value: Json): boolean;
   /** Called after every change (or only changes to `surfaceId` when given); returns the unsubscribe function. */
   subscribe(listener: () => void, surfaceId?: string): () => void;
+}
+
+export type ApplyResult = { ok: true; surfaceId: string } | { ok: false; errors: string[] };
+
+export interface SurfaceStore extends SurfaceSource {
+  /** Apply one A2UI agent-to-renderer message (parsed JSON of any shape). On failure nothing has changed. */
+  apply(message: unknown): ApplyResult;
+  ids(): string[];
 }
 
 const KINDS = ["createSurface", "updateComponents", "updateDataModel", "deleteSurface"];

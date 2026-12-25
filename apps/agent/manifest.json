@@ -5678,6 +5678,13 @@
       "default": false
     },
     {
+      "key": "labsLiveUi",
+      "type": "boolean",
+      "title": "Labs: Watch answers being drawn",
+      "description": "When the Agent answers with a form, choices or a table, you see it drawn while it is written, and you can start filling it in before it is finished. Its buttons work only once all of it is there and checked. It turns on Answers you can press with it. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Compare sources",
