@@ -1,5 +1,5 @@
 // The dishes: a search, their tags, and one row for each.
-import { Button, Chip, ChipGroup, EmptyPanel, Field, ListRow, useAutoChunk, useListMotion } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, SearchField, ListRow, useAutoChunk, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
 import type { Desk } from "./api";
@@ -57,7 +57,7 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek, look 
       </header>
       {(dishes.length >= SEARCH_FROM || tags.length > 0) && (
         <div class="finders" ref={search}>
-          {(dishes.length >= SEARCH_FROM || query) && <Field icon="search" type="search" ariaLabel="Search by name, ingredient or tag" placeholder="Search by name, ingredient or tag" value={query} onInput={setQuery} />}
+          {(dishes.length >= SEARCH_FROM || query) && <SearchField label="Search by name, ingredient or tag" value={query} onInput={setQuery} />}
           {tags.length > 0 && (
             <ChipGroup label="Tags">
               {shownTags.map((t) => <Chip key={t.name} pressed={t.name === tag} count={t.count} onClick={() => setChosen(t.name === tag ? null : t.name)}>{t.name}</Chip>)}

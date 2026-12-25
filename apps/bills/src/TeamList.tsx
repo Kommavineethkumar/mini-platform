@@ -1,5 +1,5 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, Field, IconButton, LinkButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, SearchField, IconButton, LinkButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { Fragment } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
@@ -143,7 +143,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   return (
     <div class="bi-team">
       <TeamNote subs={subs} />
-      {(rows.length >= SEARCH_FROM || looking) && <Field ariaLabel={`Search what ${team} pays for`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+      {(rows.length >= SEARCH_FROM || looking) && <SearchField label={`Search what ${team} pays for`} placeholder="Search" value={query} onInput={setQuery} />}
       {shown.length === 0 && wanted.length === 0 && <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all subscriptions", onClick: () => setQuery("") }} />}
       <Rows box={list}>
         {group("asked", asked.length === 1 ? "Do you use this?" : "Do you use these?", asked, uses, true)}

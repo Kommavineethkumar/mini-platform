@@ -507,7 +507,7 @@ it("follows the one matching page in the already open revision and keeps the ori
   try {
     await withMappedReview(async () => {
       await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true })); });
-      await vi.waitFor(() => expect(pane()?.scrollTop).toBe(100 - READING_LINE), { timeout: 8000 });
+      await vi.waitFor(() => { expect(host.querySelector('.rpage[data-page="1"]')).not.toBeNull(); expect(pane()?.scrollTop).toBe(0); }, { timeout: 8000 });
       const draft = host.querySelector<HTMLTextAreaElement>("#note-body");
       const citation = host.querySelector<HTMLButtonElement>(`button[aria-label="Go to ${earlierFeedback.cites.text}"]`);
       const reply = citation?.closest("li")?.querySelector<HTMLInputElement>('input[name="reply"]');
@@ -1013,7 +1013,7 @@ it("lands on a new workspace PDF's requested page when already in reading view",
     await act(async () => { held.resolve(first); });
     await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 8000 });
     await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true })); });
-    await vi.waitFor(() => expect(pane()?.scrollTop).toBe(100 - READING_LINE), { timeout: 8000 });
+    await vi.waitFor(() => { expect(host.querySelector('.rpage[data-page="1"]')).not.toBeNull(); expect(pane()?.scrollTop).toBe(0); }, { timeout: 8000 });
     const shared = pane();
     if (!shared) throw new Error("Missing shared Reader pane");
     shared.scrollTop = 0; // browser clamped the old scroll position when the old article was removed

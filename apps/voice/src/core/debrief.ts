@@ -36,7 +36,6 @@ export interface Draft {
 }
 
 export const MAX_TASK_TITLE = 200;
-const MAX_TASKS = 25;
 
 // ------------------------------------------------------------------ what looks sensitive
 
@@ -144,7 +143,11 @@ export function buildDraft(args: { id: string; transcript: string; today: string
   for (const x of excerpts) {
     const line = { text: x.text, from: x.id, included: true };
     if (QUESTION.test(x.text)) questions.push({ id: `q${questions.length + 1}`, ...line, text: x.text.replace(/^(?:open question|question)\s*[:,-]?\s*/i, "") });
-    else if ((TASK.test(x.text) || toDo(x.text)) && tasks.length < MAX_TASKS) tasks.push({ id: `t${tasks.length + 1}`, ...line, text: taskTitle(x.text), assignee: resolveAssignee(x.text, members) });
+    else if (TASK.test(x.text) || toDo(x.text)) {
+      // Said again in the same words, it is still one thing to do.
+      const text = taskTitle(x.text);
+      if (!tasks.some((t) => lc(t.text) === lc(text))) tasks.push({ id: `t${tasks.length + 1}`, ...line, text, assignee: resolveAssignee(x.text, members) });
+    }
     // Every other sentence is in the summary: one left out would be lost without a word.
     else summary.push({ id: `s${summary.length + 1}`, ...line });
   }

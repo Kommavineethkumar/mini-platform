@@ -180,6 +180,9 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
     if (stepWas.current === step) return;
     stepWas.current = step;
     if (root.current && step !== "page" && personActed()) settle(root.current, SETTLE_SM);
+    // The button that brought it stands under a long text, so the step opens at its first line and not somewhere in its middle.
+    const page = root.current, el = page?.querySelector<HTMLElement>(".deb-step");
+    if (el && page && el.getBoundingClientRect().top < page.getBoundingClientRect().top) el.scrollIntoView({ block: "start" });
   }, [step]);
   const draftEl = useRef<HTMLElement>(null);
   // A press that ends a step takes its own button away. The keyboard goes to the step that came, never to a button in it: from

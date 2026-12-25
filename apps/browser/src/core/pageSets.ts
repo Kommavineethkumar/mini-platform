@@ -11,7 +11,7 @@
 // group. No tab is ever brought to the front.
 import { dayOf, momentOf, nextRepeat, readRepeat, repeatSaid, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { MAX_GROUP_NAME } from "./groupName";
-import { normalisePageUrl } from "./lookAgain";
+import { normalisePageUrl } from "./neverList";
 import { snoozeLabel } from "./snooze";
 import { GROUP_COLORS, type PageSet, type SetPage, type Tab, type TabsState } from "./types";
 import { hostOf, isWebUrl, pageTitle } from "./url";

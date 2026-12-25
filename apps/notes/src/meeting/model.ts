@@ -137,3 +137,13 @@ export function startNote(f: MeetingFacts, last?: string): Started {
   if (!taken.moved.length || text.length > MAX_TEXT || taken.text.length > MAX_TEXT) return alone;
   return { text, moved: taken.moved, last: taken.text };
 }
+
+/** Where the writing goes on in a meeting's note: under its Notes heading, on the empty line there or after what is written. A note without one goes on at its end. */
+export function placeToWrite(text: string): number {
+  const head = /^#{1,6} +Notes *$/m.exec(text);
+  if (!head) return text.length;
+  const from = head.index + head[0].length, next = /^#{1,6} /m.exec(text.slice(from + 1));
+  const said = text.slice(from, next ? from + 1 + next.index : text.length).trimEnd().length;
+  // Nothing there yet: past the empty line that keeps the heading apart.
+  return said ? from + said : Math.min(text.length, from + 2);
+}
