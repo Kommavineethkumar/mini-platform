@@ -18,7 +18,7 @@ const APP = "dev.mini.agent", NAME_CHARS = 60, PAGE = 100, PAGES = 5;
 /** What just came may be ahead of the room it is about, so it is left alone this long. */
 export const YOUNG_MS = 20_000;
 
-export type News = "suggested" | "finished" | "wrong" | "answered" | "updated" | "asked" | "cant" | "shown" | "question";
+export type News = "suggested" | "finished" | "wrong" | "answered" | "updated" | "asked" | "cant" | "shown" | "question" | "ended";
 /** Whose channel it goes in: about the person's shared chats, their questions, the chats they follow, what they are asked to do, chats they were pointed to, or questions put to them. */
 export type About = "chats" | "questions" | "follows" | "steps" | "shown" | "asks";
 const WORDS: Record<News, string> = {
@@ -31,6 +31,7 @@ const WORDS: Record<News, string> = {
   cant: "Can't take on the step you asked for.",
   shown: "Wants you to see a shared chat.",
   question: "Would like you to answer a question.",
+  ended: "Says how a question you answered ended.",
 };
 const plainName = (name: string) => cleanLine(name, NAME_CHARS) || "Someone";
 /** Named so that the inbox reads as a sentence: "Ben mentioned you in chats shared by Asha". */
@@ -46,7 +47,7 @@ export const asksFor = (name: string): string => `questions for ${plainName(name
  */
 const callOf = (to: Person, from: Person): string => plainName(to.name) !== plainName(from.name) ? to.name : `${plainName(to.name)} (${to.id < from.id ? 1 : 2})`;
 const TITLES: Record<About, (name: string) => string> = { chats: chatsOf, questions: questionsOf, follows: followsOf, steps: stepsOf, shown: shownOf, asks: asksFor };
-const ABOUT: Partial<Record<News, About>> = { answered: "questions", updated: "follows", asked: "steps", shown: "shown", question: "asks" };
+const ABOUT: Partial<Record<News, About>> = { answered: "questions", updated: "follows", asked: "steps", shown: "shown", question: "asks", ended: "asks" };
 /** Someone the list of members has no name for can be picked too, and is told as "a teammate". */
 const PICKED: readonly About[] = ["steps", "shown", "asks"];
 
