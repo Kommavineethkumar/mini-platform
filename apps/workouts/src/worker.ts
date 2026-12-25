@@ -235,6 +235,7 @@ export default defineWorker<Actions>({
   async "workouts.log.v1"(input, ctx) {
     const now = today();
     if (input?.text === undefined && input?.exercises === undefined) throw refuse("Give text like “ran 5 km in 28 min”, or exercises with their sets.");
+    if (typeof input.text === "string" && input.text.trim().length > LINE_MAX) throw refuse(`That is too long for one workout. Write down up to ${LINE_MAX} characters.`);
     const line = input.text === undefined ? null : textOf(input.text, "text", LINE_MAX, true);
     const kept = await read(ctx);
     const first = line === null ? null : readLine(line, kept.exercises, kept.setup.units, now);

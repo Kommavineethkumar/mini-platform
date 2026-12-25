@@ -614,7 +614,7 @@ export function App() {
           )}
           {wanted && found.length > 0 && <p class="pp-found" role="status">{peopleSaid(found.length)}</p>}
           {found.length > 0
-            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} view={`${wanted}|${tagNow ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} onScroll={(top) => { if (wanted || tagNow || onlyNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
+            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} narrowed={!!(wanted || tagNow || onlyNow)} view={`${wanted}|${tagNow ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} onScroll={(top) => { if (wanted || tagNow || onlyNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
             : !wanted && onlyNow
             ? <OnlyEmpty only={onlyNow} tag={onlyCount > 0 ? tagNow : null} others={lacksOf(all).length > 0} focus={narrow} onEnd={endOnly} onOthers={() => { setOnly(null); open({ at: "complete" }); }} onAllTags={() => setTag(null)} />
             : <EmptyPanel size="compact" icon="search" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }}

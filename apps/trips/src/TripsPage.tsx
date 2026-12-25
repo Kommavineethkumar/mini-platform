@@ -36,7 +36,7 @@ function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen:
   );
 }
 
-export function TripsPage({ list, column, first: asked, onFirst, onOpen, onAdd, onImport, onAsk, onMore }: { list: TripList; /** How often Mini asked for the first step. */ first: number; onFirst: (v: FirstTripValues) => Promise<void>; /** What holds this page, and stays. */ column: RefObject<HTMLElement>; onOpen: (id: string, tab?: Tab) => void; onAdd: () => void; onImport: () => void; /** The Agent, with the words to finish. */ onAsk: () => void; onMore: (e: MouseEvent) => void }) {
+export function TripsPage({ list, column, past: open, onPast, first: asked, onFirst, onOpen, onAdd, onImport, onAsk, onMore }: { list: TripList; /** Whether the past trips are unfolded, once the person said so. */ past: boolean | null; onPast: (open: boolean) => void; /** How often Mini asked for the first step. */ first: number; onFirst: (v: FirstTripValues) => Promise<void>; /** What holds this page, and stays. */ column: RefObject<HTMLElement>; onOpen: (id: string, tab?: Tab) => void; onAdd: () => void; onImport: () => void; /** The Agent, with the words to finish. */ onAsk: () => void; onMore: (e: MouseEvent) => void }) {
   const { trips } = list, first = trips[0], main = first && isAhead(first) ? first : undefined;
   const others = trips.filter((t) => t !== main && isAhead(t)), theirs = trips.filter((t) => isTheirs(t) && t.status !== "past"), past = trips.filter((t) => t.status === "past");
   // The first one is drawn large. The trip that takes its place there settles in: its small row does not grow into it.
@@ -58,6 +58,6 @@ export function TripsPage({ list, column, first: asked, onFirst, onOpen, onAdd, 
     {main ? <MainTrip row={main} list={list} onOpen={onOpen} /> : <EmptyPanel size="compact" icon="map" title="No trip coming up" />}
     {others.length > 0 && <section aria-labelledby="tr-others"><h2 id="tr-others" class="tr-sec">Later</h2>{rows(others)}</section>}
     {theirs.length > 0 && <section aria-labelledby="tr-theirs"><h2 id="tr-theirs" class="tr-sec">{`Also in ${theirs[0]?.shared?.with}`}</h2>{rows(theirs)}</section>}
-    {past.length > 0 && <Disclosure title={`Past trips (${past.length})`} defaultOpen={!main && !others.length && !theirs.length}>{rows(past)}</Disclosure>}
+    {past.length > 0 && <Disclosure title={`Past trips (${past.length})`} open={open ?? (!main && !others.length && !theirs.length)} onToggle={onPast}>{rows(past)}</Disclosure>}
   </>;
 }

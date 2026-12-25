@@ -84,7 +84,7 @@ export function useTogether(lists: Lists | null): Together | undefined {
     if (!lists || today === undefined || !ends.length) return;
     let gone = false;
     void Promise.all(ends.map(async ([id, as, since, from, until]) => {
-      const { days } = await actions.call("habits.history.v1", { id, weeks: Math.max(1, (mondayOf(today) - mondayOf(from)) / 7 + 1) });
+      const { days } = await actions.call("habits.history.v1", { id, weeks: Math.max(1, (mondayOf(today) - mondayOf(from)) / 7 + 2) });
       return [as, countFor({ from, until }, since, days)] as const;
     }).map((p) => p.catch(() => null))).then((all) => { if (!gone) setCounts(new Map(all.filter((x) => x !== null))); });
     return () => { gone = true; };

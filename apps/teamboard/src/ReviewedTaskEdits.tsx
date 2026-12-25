@@ -10,7 +10,7 @@ type Draft = Partial<TextFields>;
 type Decisions = Partial<Record<Field, "latest" | "mine">>;
 
 export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEdits, onSaved }: {
-  api: BoardApi; base: Task; draft: Draft; onClose: () => void; onFinishWithoutEdits: () => void; onSaved: (task: Task) => void;
+  api: BoardApi; base: Task; draft: Draft; onClose: () => void; onFinishWithoutEdits: (latest: Task) => void; onSaved: (task: Task) => void;
 }) {
   const active = useRef(false);
   const busy = useRef(false);
@@ -94,7 +94,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
     if (unresolved || Object.keys(patch).length) return;
     active.current = false;
     activeReview.current = undefined;
-    onFinishWithoutEdits();
+    onFinishWithoutEdits(latest.task);
   };
   const apply = async () => {
     if (!active.current || busy.current || !latest || activeReview.current !== latest) return;
