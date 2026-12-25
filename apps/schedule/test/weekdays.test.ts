@@ -116,6 +116,35 @@ describe("which events are one", () => {
   });
 });
 
+describe("a calendar file of an event on several weekdays", () => {
+  const read = (text: string) => { const r = parseIcs(text, { host: base.host }); if ("problem" in r) throw new Error(r.problem); return r.events; };
+  const moments = (events: { value: ScheduleEvent }[]) => expandEvents(events.map(({ value }, i) => ({ id: `e${i}`, value, private: false, readOnly: false })), { start: Date.UTC(2024, 1, 1), end: Date.UTC(2024, 11, 1) }).map((o) => o.value.start).sort();
+
+  it("has every date at its time across a clock change, there and back, and again adds nothing", () => {
+    for (const zone of ["America/New_York", "Europe/London", "Asia/Calcutta", "UTC"]) for (const over of [{ until: "2024-11-20" }, { count: 41 }, { every: 2, until: "2024-11-20" }]) inZone(zone, () => {
+      const days = keep(perWeekday({ ...base, ...over }, "04", 1)).map((d, i) => (i === 1 ? { ...d, value: skipDay(d.value, "2024-02-22") ?? d.value } : d));
+      const back = read(toIcs(days.map((d) => ({ id: d.id, value: d.value })), { now: at(2, 1, 9) }));
+      expect(moments(back), zone).toEqual(moments(days));
+      expect(planImport(back, (id) => days.find((d) => d.id === id)?.value), zone).toMatchObject({ add: [], same: days.length, changed: [] });
+      expect(daysOfEvent(back.map((e) => ({ ...e, private: false })), { ...(back[0] as (typeof back)[number]), private: false }), zone).toHaveLength(days.length);
+    });
+  });
+
+  it("has every date once for somebody in another time zone, where one can be on another weekday", () => {
+    const [file, there] = inZone("America/New_York", () => {
+      const days = keep(perWeekday({ ...base, start: at(2, 6, 20), end: at(2, 6, 21), until: "2024-03-01" }, "24", 1));
+      return [toIcs(days.map((d) => ({ id: d.id, value: d.value })), { now: at(2, 1, 9) }), moments(days)];
+    });
+    inZone("Asia/Calcutta", () => {
+      const here = read(file);
+      expect(moments(here)).toEqual(there);
+      expect(onOfDays(here)).toBe("35");
+      const all = here.map((e) => ({ ...e, private: false }));
+      expect(daysOfEvent(all, all[0] as (typeof all)[number])).toHaveLength(2);
+    });
+  });
+});
+
 describe("every time", () => {
   const days = keep(perWeekday({ ...base, count: 8 }, "24", 1));
   const edited = (o: Partial<ScheduleEvent> = {}) => ({ ...base, count: 8, ...o });
