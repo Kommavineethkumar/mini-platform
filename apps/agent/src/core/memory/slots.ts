@@ -17,7 +17,7 @@ const PREDICATES: Record<string, string> = {
 
 /** The one-value-at-a-time verb of a statement, if it has one. */
 export function predicateOf(text: string): string | undefined {
-  for (const raw of String(text ?? "").toLowerCase().split(/[^\p{L}]+/u)) {
+  for (const raw of String(text ?? "").toLowerCase().split(/[^\p{L}\p{M}]+/u)) {
     if (!raw) continue;
     const p = PREDICATES[raw] ?? PREDICATES[stem(raw)];
     if (p) return p;

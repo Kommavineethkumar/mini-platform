@@ -4,6 +4,7 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast, textPx } from "@mini/kit";
+import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -113,7 +114,8 @@ export function App() {
   // The list moves aside for the thing opened beside it, and back; the first thing takes the place of the empty page.
   const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
   useKeepFocus(all);
-  useListMotion(all, wide && (open ?? openShared) ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", ready: !!list });
+  useBesidePlace(all, ".bl-main", wide ? open?.id ?? openShared?.key : null);
+  useListMotion(all, wide && (open ?? openShared) ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", aside: true, ready: !!list });
   useListMotion(first, NONE, { view: teamTab ? "team" : rows.length ? "" : "none", ready: !!list });
 
   useEffect(() => mini.on("params", (p) => { const id = thingOf(p), key = sharedOf(p); if (id) { setOnTeam(false); setOpenId(id); } if (key) setSent(key); }), []);

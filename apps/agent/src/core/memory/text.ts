@@ -126,13 +126,20 @@ export function matchStem(w: string, derive = true): string {
 /** How words are keyed: `plain` with `stem` (memory search), `match` with `matchStem` (Customs). */
 export type StemMode = "plain" | "match";
 
+/** They only say how two letters are drawn together (Hindi, Malayalam, Persian), and are written or left out alike. */
+const JOINERS = /[\u200c\u200d\ufe0f]/g;
+/** Every word of a text as it is written, in any script. A vowel sign (Hindi, Tamil, Thai) belongs to its letter, so it never cuts a
+ *  word: without \p{M} "किराया" is three single letters. */
+export const wordsIn = (text: string): string[] => text.replace(JOINERS, "").match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? [];
+
 /** Lower-case word tokens, stop words dropped, stemmed (`mode` as in `StemMode`). */
 export function words(text: string, mode: StemMode = "plain"): string[] {
   return String(text ?? "")
     .toLowerCase()
     .normalize("NFKC")
     .replace(/['’]/g, "'")
-    .split(/[^\p{L}\p{N}']+/u)
+    .replace(JOINERS, "")
+    .split(/[^\p{L}\p{M}\p{N}']+/u)
     // A possessive is its word: "Birch's" finds "Birch", and "it's" is the stop word "it".
     .map((w) => w.replace(/^'+|'+$/g, "").replace(/'s$/, ""))
     .filter((w) => w.length > 1 && !STOP.has(w))

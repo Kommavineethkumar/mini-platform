@@ -253,7 +253,7 @@ export function looksUnsafe(text: string): boolean {
 function frequent(prompts: string[], n: number): string[] {
   const seen = new Map<string, { word: string; count: number }>();
   for (const p of prompts) {
-    for (const raw of p.toLowerCase().normalize("NFKC").split(/[^\p{L}\p{N}']+/u)) {
+    for (const raw of p.toLowerCase().normalize("NFKC").split(/[^\p{L}\p{M}\p{N}']+/u)) {
       const word = raw.replace(/^'+|'+$/g, "").replace(/'s$/, "");
       const stem = words(word)[0];
       if (!stem) continue;

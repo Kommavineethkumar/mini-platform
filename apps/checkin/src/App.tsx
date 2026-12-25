@@ -56,6 +56,7 @@ import { useLooked } from "./useLooked";
 import { GONE, useWaitLink } from "./useWaitLink";
 import { waitId } from "./waits";
 import { DaysLine } from "./DaysLine";
+import { Earlier } from "./Earlier";
 import { useCheckinDays } from "./useCheckinDays";
 import { QuestionFields } from "./QuestionFields";
 import { QuestionsLine } from "./QuestionsLine";
@@ -75,7 +76,7 @@ import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, readSigns, snapshot, updates, type Client, signedIn } from "./service";
+import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, readSigns, snapshot, updates, type Client, FEED_FIRST, FEED_MOST, signedIn } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -257,6 +258,9 @@ export function App() {
   const gatesReading = useRef<{ ctx: Context; seq: number }>();
   const [checkingGates, setCheckingGates] = useState(false);
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
+  /** Earlier check-ins were asked for, here; and how many were read, when that is as many as were asked for: there may be more. */
+  const [further, setFurther] = useState<Context | null>(null), [readTo, setReadTo] = useState(0);
+  const most = further === ctx ? FEED_MOST : undefined;
   const reload = useCallback(async () => {
     const seq = ++generation.current;
     if (mode === "check") { setError(null); return; }
@@ -264,12 +268,12 @@ export function App() {
       const writes = feedWrites.current;
       const current = () => activeContext.current === ctx && generation.current === seq && feedWrites.current === writes;
       try {
-        const u = await updates(client, ctx);
+        const u = await updates(client, ctx, most);
         if (!current()) return;
-        setFeed(u);
+        setFeed(u); setReadTo(u.length >= (most ?? FEED_FIRST) ? most ?? FEED_FIRST : 0);
         setFeedError(null);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
-        if (!personal(ctx) && ctx.project) for (const x of u) {
+        if (!personal(ctx) && ctx.project) for (const x of u.slice(0, FEED_FIRST)) {
           const receipt = JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project, x.id]);
           if (seenSent.current.has(receipt)) continue;
           seenSent.current.add(receipt);
@@ -299,7 +303,7 @@ export function App() {
     confirmedGatesRead.current = failed ? undefined : seq;
     setGatesLoaded(!failed);
     setGatesReadError(failed ? explain(failed.reason) || "Milestones are unavailable." : null);
-  }, [client, ctx, mode]);
+  }, [client, ctx, mode, most]);
   const retryFeed = async () => {
     if (activeContext.current !== ctx || mode !== "checkins" || feedRetry.current === ctx) return;
     feedRetry.current = ctx;
@@ -1081,6 +1085,8 @@ export function App() {
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
         : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}<EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
+      {sharedFeed && feed && readTo > 0 && !chunk.hasMore && <Earlier readTo={readTo} asked={!!most} failed={!!feedError} searching={!!(search.trim() || health1)}
+        onAsk={() => { if (most) void retryFeed(); else setFurther(ctx); }} />}
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />
