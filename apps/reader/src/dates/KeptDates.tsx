@@ -2,6 +2,7 @@
 // stays: in the list, on the page, on the start screen in its last week, and in Schedule where the person picked the Reader
 // (worker.ts `reader.dates.list.v1`). Nothing here sends anything to another app: Schedule asks. A duty can become a task, with
 // the slip and the marks of passon/.
+import { isUnread, UNREAD } from "../stored";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -98,8 +99,8 @@ export function KeptDates(p: KeptDatesProps) {
       if (next && workspaceNow() === at) setHeld({ workspace: at, kept: next });
       if (!next) deps.current.tell(`Reader keeps ${LIMITS.dates} dates at most. Let one go first.`);
       return next;
-    } catch {
-      if (workspaceNow() === at) deps.current.problem("Couldn’t save that on this computer. Try again.");
+    } catch (e) {
+      if (workspaceNow() === at) deps.current.problem(isUnread(e) ? UNREAD : "Couldn’t save that on this computer. Try again.");
       return null;
     }
   };

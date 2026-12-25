@@ -208,3 +208,17 @@ describe("the launcher", () => {
     for (const a of actions) if (a.do === "run") await host.run(worker, a.action, a.input);
   });
 });
+
+describe("a title that cannot be read", () => {
+  it("is left where it is by adding, importing, changing, removing and undoing others", async () => {
+    const mine = await add("Dune book from Ravi"), key = [...host.kv.keys()].find((k) => k.endsWith(mine.id)) ?? "";
+    const odd: [string, unknown][] = [[key.replace(mine.id, "newer1"), { v: 2, name: { en: "Heat" }, state: "waiting" }], [key.replace(mine.id, "cut1"), '{"name":"Silo","ki']];
+    for (const [k, v] of odd) host.kv.set(k, v);
+    expect(await names()).toEqual(["Dune"]);
+    await run("watchread.import.v1", { name: "list.csv", titles: [{ name: "Heat", kind: "film" }] });
+    await run("watchread.move.v1", { id: mine.id, to: "underway" });
+    await undo((await run("watchread.delete.v1", { id: mine.id })).undo);
+    expect((await names()).sort()).toEqual(["Dune", "Heat"]);
+    for (const [k, v] of odd) expect(host.kv.get(k)).toEqual(v);
+  });
+});

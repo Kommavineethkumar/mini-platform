@@ -275,7 +275,9 @@ export async function removeTeamPage(id: string): Promise<string | null> {
   const at = teamHere();
   if (!at) return TEAM_CLOSED;
   if (!at.room.get(id)) return null;
-  try { await at.room.batch(entriesOf(id).map((x) => ({ op: "del", id: x }))); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
+  const same = entriesOf(id);
+  // Mini lets go of the page's name in what it keeps for the team.
+  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); for (const x of same) mini.shared?.gone?.(x); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
 }
 
 /**

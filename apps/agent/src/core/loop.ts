@@ -118,7 +118,7 @@ import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolRe
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
 import { limitsNote } from "./apps-used";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, namespacesOf, progressiveCatalog, refreshTools, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, letGoOfTools, matchesAllowedAction, parseModelKey, namespacesOf, progressiveCatalog, refreshTools, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { checkChange, checkedWords, checkFile, checkNote, settleChecks } from "./change-held";
@@ -184,6 +184,7 @@ import { CARD_NOTE, COMING_UP, comingUpOf } from "./coming-up";
 import {
   ACTIVATE_TOOLS,
   FIND_TOOLS,
+  LOOKS_AGAIN,
   ASK_TOOL,
   CHANGE_TOGETHER,
   BOT_MEMORY_TOOLS,
@@ -3803,7 +3804,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { result, ...(stallResults.has(at) ? { output: stallResults.get(at) } : {}) };
     };
     const reader: Reader = {
-      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0,
+      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0, ...(opts.context ? { where: opts.context } : {}),
       read: async (a, args) => { const { result, output } = await call(a.id, args); return output !== undefined ? { output } : { why: toolWords(result).slice(0, 400) || `${a.id} did not answer.` }; },
     };
     const id = isPlain(input) ? input.id : undefined, record = await readRecord(p.store, id);
@@ -4594,7 +4595,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           step.customs = ns;
         } else customsBorder(ns, store ? `${storesWords(ns)} from ${ns.roomName ?? "another room"}` : term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
-      if (!simulated && !web.web) guard.facts.record(action, input, cleanOutput.output, placeNow());
+      if (!simulated) guard.facts.record(action, input, cleanOutput.output, placeNow(), web.web);
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.
       if (carry && !simulated) {
@@ -4843,6 +4844,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const r = await compactConversation(pricedPlatform, conv!, { writer: await easyModel(), provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       if (r) noteKept();
+      // With what a summary took out go the tools only it had loaded: find_tools brings one back.
+      if (r?.summarized && progressive && letGoOfTools(offered, allTools, tools, activeActionIds, activatedNamespaces, conv!.history)) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
       mStep.status = "ok";
       mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarised${r.writer ? ` by ${r.writer}` : ""}` : `${r.shrunk} old results shortened`) : "Nothing to summarise";
       if (r) {
@@ -6322,7 +6328,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (result?.type === "tool_result" && result.isError !== true && SELF_NOTE_TOOLS.has(u.name)) return;
         const poll = childPolls.get(u.id);
         if (poll && progress.stall.inheritPoll(poll)) return;
-        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
+        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action ?? (LOOKS_AGAIN.has(u.name) ? { sideEffect: "none" } : undefined) });
       });
       unfinishedChildren.clear();
       childPolls.clear();

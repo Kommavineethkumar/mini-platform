@@ -1,7 +1,7 @@
 // What "Tidy up" finds in tables as people send them, and above all what it leaves alone.
 import { describe, expect, it } from "vitest";
 import { answer } from "../src/ask/index";
-import { apart, atFirst, examples, fixOf, look, marks, say, size, uncounted } from "../src/tidy/index";
+import { apart, atFirst, examples, fixOf, look, marks, say, size, unadded, uncounted } from "../src/tidy/index";
 import { seen } from "../src/tidy/dates";
 import { reading } from "../src/tidy/numbers";
 import { slipOf } from "../src/tidy/spelling";
@@ -197,6 +197,29 @@ describe("the line beside an answer", () => {
   it("counts the figures that were left out and can be read", async () => {
     const { s, a } = await by(times(20, "Food"), [...times(9, "5", "7.50"), "5/-", "unpaid"]);
     expect(uncounted(s, a)).toEqual({ column: 1, cells: 1 });
+  });
+});
+
+describe("why a column of figures is not added up", () => {
+  const costs = (...cells: string[]) => csv(`Kind;Amount\n${cells.map((c, i) => `${i % 2 ? "Food" : "Travel"};${c}`).join("\n")}\n`);
+  const why = async (words: string, ...cells: string[]) => { const s = await costs(...cells), u = unadded(s, words); return u && say.unaddedWords(s, u); };
+  it("names the cells that are no number like the others, by their rows, and passes over those that say nothing", async () => {
+    expect(await why("total amount for each kind", "$1,240.50", "$38", "($120.00)", "€45,90", "$496.20", "n/a", "$61.00"))
+      .toBe("Amount is not added up: “€45,90” in row 4 is no number like the others. Change it, then ask again.");
+    expect(await why("how much on food", "10", "20", "30", "40", "about 5", "see Bo", "ask", "tbc"))
+      .toBeNull();
+    expect(await why("how much on food", "10", "20", "30", "40", "50", "about 5", "see Bo", "ask"))
+      .toBe("Amount is not added up: “about 5” in row 6, “see Bo” in row 7 and 1 more cell are no numbers like the others. Change them, then ask again.");
+  });
+  it("says so of two currencies in one column", async () => {
+    expect(await why("total amount", "$10", "€20", "$30", "€40")).toBe("Amount is not added up: it has $ and € in one column. Keep one currency in it, then ask again.");
+  });
+  it("says nothing of a column that can be added up, of words, of codes, or when no figure was asked for", async () => {
+    expect(await why("total amount", "10", "20", "30", "40")).toBeNull();
+    expect(await why("total amount", "red", "12 blue", "3", "4", "green", "white")).toBeNull();
+    expect(await why("rows for each kind", "10", "20", "30", "40", "unpaid")).toBeNull();
+    const codes = await csv("Kind,Room no\nA,12\nB,14\nA,15\nB,19\n");
+    expect(unadded(codes, "total room no")).toBeNull();
   });
 });
 

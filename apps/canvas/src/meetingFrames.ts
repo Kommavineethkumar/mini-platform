@@ -173,7 +173,7 @@ export async function openMeeting(o: OpenMeeting): Promise<Opened> {
     }
     const giveUp = () => room.remove(id, { ifSeq: taken.seq }).catch(() => { /* free again after MAKING_MS */ });
     // Kept on this device only: nobody else knows yet, so two people could both go on.
-    if (taken.pending) { await room.remove(id).catch(() => {}); return { is: "refused", why: OFFLINE }; }
+    if (taken.pending) { await room.remove(id, { ifSeq: place?.seq ?? 0 }).catch(() => {}); return { is: "refused", why: OFFLINE }; }
     if (!o.current()) { await giveUp(); return { is: "gone" }; }
     const made = await o.make();
     if ("why" in made) { await giveUp(); return { is: "refused", why: made.why }; }

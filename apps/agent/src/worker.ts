@@ -57,6 +57,7 @@ import { helperRun, leaveTune, parseTune, tuneChat } from "./core/liveboard/tune
 import { forkAtMoment, listMoments, type MomentRow } from "./core/liveboard/moments";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
+import { isAnotherApp, startedChat } from "./core/app-asks";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botInScope } from "./core/handoff";
@@ -160,6 +161,8 @@ interface AskInput {
   interactionMode?: string;
   /** Write and send nothing. */
   dryRun?: boolean;
+  /** "app": Recipes asks for another app, so the run goes without what an app's own ask goes without (core/app-asks.ts). */
+  startedBy?: string;
   /** What started the run when it was not a person (`trigger:<id>`, `webhook`, `heartbeat`, `handoff:<botId>`). */
   triggerSource?: string;
   fallbackModel?: string;
@@ -232,6 +235,9 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const app = actor?.kind === "app" && actor.appId ? actor.appId : undefined;
   const hb = app === RECIPES_APP_ID && input.heartbeat && typeof input.heartbeat === "object" ? input.heartbeat : undefined;
   const conv = await new AgentStore(kv).getConversation(conversationId);
+  if (conv && !conv.bot && isAnotherApp(actor) && !(await startedChat(kv, actor, conv.id))) {
+    throw Object.assign(new Error("That chat is the person's. Leave conversationId out to start one."), { code: "forbidden", detail: { reason: "not_yours", conversation: conv.id } });
+  }
   if (!conv || (!conv.bot && !hb)) return { run: input, withhold: false };
   const now = Date.now();
   const slot = typeof hb?.scheduledFor === "number" && Number.isFinite(hb.scheduledFor) ? Math.floor(hb.scheduledFor) : undefined;
@@ -680,7 +686,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   const cfg = readSettings(ctx.settings);
   const live = input.live === true && !notOwner(ctx);
   const look = o.look;
-  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live, ...(shownByBrowser(ctx, input.triggerSource) ? { quiet: true, invokeWaitMs: 1_000 } : {}) });
+  const forApp = input.startedBy === "app" || isAnotherApp(ctx.actor);
+  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live, forApp, ...(shownByBrowser(ctx, input.triggerSource) ? { quiet: true, invokeWaitMs: 1_000 } : {}) });
   const store = new AgentStore(platform.store);
   const conversationId = typeof input.conversationId === "string" && input.conversationId ? input.conversationId : undefined;
   const dryRun = input.dryRun === true;
@@ -779,7 +786,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       contextWindow,
       tokenBudget: look ? look.tokens : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
       costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...(look ? {} : easyOptions(cfg)),
-      memory: cfg.memory,
+      memory: cfg.memory && !forApp,
       rememberTasks: cfg.rememberTasks && !look,
       autoCompact: cfg.autoCompact,
       origin: "worker",
@@ -2870,6 +2877,8 @@ export default {
     }).finally(() => releaseAskRun(ctx, own.runId));
     if (!outcome) return { ...duplicateAsk(gate.run.conversationId ?? ""), runId: "", steps: 0 };
     const { turn: r, timedOut, handoffs, healthWarning } = outcome;
+    // A chat that another app starts is one it may go on in.
+    if (isAnotherApp(ctx.actor) && !gate.run.conversationId) await ctx.cap("storage.kv", "set", { key: K.askedBy(r.conversation.id), value: (ctx.actor as { appId?: string }).appId });
     if (r.run.status === "error") {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
@@ -2975,10 +2984,12 @@ export default {
   },
 
   /**
-   * Steer a running task with a new message (the CLI, another app). A headless run takes it at its next step, as if the
+   * Steer a running task with a new message (the CLI, Mini's own apps). A headless run takes it at its next step, as if the
    * person had typed it in the composer; a pause or steer still waiting is kept. `id` makes a retried call deliver once.
+   * It is the person's word in their own task, so another app starts a task of its own instead (`agent.ask.v1`).
    */
   async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string; file?: unknown; picture?: unknown }, ctx: WorkerCtx) {
+    if (isAnotherApp(ctx.actor)) throw Object.assign(new Error("Only the person can write to a running task. Start one with agent.ask.v1 instead."), { code: "forbidden" });
     const task = trimmed(input?.task, 200);
     if (!task) throw invalid("task is required (the run to steer)");
     const text = typeof input.text === "string" ? input.text.trim() : "";
@@ -3102,7 +3113,8 @@ export default {
     if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
     // Held results stay with the owner here as they did in the ask's own answer: the run's id is no way round the rule.
-    const held = run.resultsHeld === true && notOwner(ctx) !== undefined;
+    // Another app has the words of the chats it started; any other run's are the person's (core/app-asks.ts).
+    const held = (run.resultsHeld === true && notOwner(ctx) !== undefined) || (isAnotherApp(ctx.actor) && !(await startedChat(kv, ctx.actor as { appId?: string }, run.conversationId)));
     const over = run.status !== "running" && run.status !== "waiting";
     return {
       runId: run.id,
@@ -3250,7 +3262,9 @@ export default {
       return { conversations, results: conversations, ...(conversations.length ? untrustedChats(conversations.map((c) => `${c.title}\n${c.preview}`).join("\n")) : {}) };
     }
     const conversations = asked ? await store.fullTextSearch(q, { limit: clampInt(input?.limit, 1, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT), includeBots: input?.includeBots !== false, candidateKeys, ...window }) : [];
-    return { conversations, results: conversations };
+    // Another app gets which chats they are. What was said in one comes from agent.conversations.read.v1, which the person is asked about.
+    const told = isAnotherApp(ctx.actor) ? conversations.map((c) => ({ ...c, preview: "" })) : conversations;
+    return { conversations: told, results: told };
   },
 
   /**
@@ -3332,7 +3346,7 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
 async function documentHost(ctx: WorkerCtx): Promise<DocumentHost> {
   const platform = createWorkerPlatform(ctx), kv = platform.store;
   return {
-    store: kv, actor: ctx.actor as DocumentHost["actor"], now: Date.now(), tz: await personOffsetMinutes(kv),
+    store: kv, actor: ctx.actor as DocumentHost["actor"], ...(ctx.context ? { where: ctx.context } : {}), now: Date.now(), tz: await personOffsetMinutes(kv),
     ...(ctx.task ? { task: ctx.task } : {}),
     actions: () => platform.listTools(),
     invoke: (action, input) => ctx.invoke(action, input),

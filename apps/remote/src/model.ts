@@ -732,7 +732,7 @@ export function statusLine(summary: RemoteSummary | null, pins: Pins = {}, pref?
   const tooltipBits = [
     name ? `${following ? "Following" : "Pinned to"} ${name}` : "Remote is ready",
     pinCount ? plural(pinCount, "pinned shortcut") : "",
-    devices ? `${plural(devices, "phone")} paired` : "",
+    devices ? `${plural(devices, "phone")} connected` : "",
   ].filter(Boolean);
   if (devices > 0 || summary?.relayConnected) {
     return { text: clip(name ? `Remote · ${name}` : "Remote · Live", STATUS_MAX_CHARS), icon: "qr", tint: "ok", tooltip: tooltipBits.join(" · ") };
@@ -830,6 +830,13 @@ export function friendlyError(e: unknown): string {
   if (network || !raw.trim()) return "Can't reach your computer. Check that Mini is open and awake, and that this phone is online, then try again.";
   if (/^Request failed \(\d+\)$/.test(raw)) return "Mini couldn't finish that. Try again in a moment.";
   return raw;
+}
+
+/** Why a command has nobody to do it: its app is not there, or is turned off. `here`: Remote inside Mini, not on a phone. */
+export function notHere(action: string, here: boolean): string {
+  const who = action === "agent.ask.v1" ? "The Agent" : "The app that does this";
+  return here ? `${who} is not in Mini, or it is turned off. Look for it in the Library, then try again.`
+    : `${who} is not in Mini on your computer, or it is turned off. Look for it in the Library there, then try again.`;
 }
 
 /** Whether a failure means the host could not be reached at all (as opposed to the host answering, even to refuse). */

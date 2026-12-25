@@ -44,10 +44,16 @@ Plain Markdown, so it reads the same when it is exported, copied or opened elsew
 I spent €612.40[^spent] this month.
 
 [^spent]: [Spending](mini://open?app=dev.mini.spending), 14 amounts added up. Read 24 Dec 2026, 18:05.
+[^rent]: [Rent](mini://open?app=dev.mini.bills&item=mine%3Ab_123) in Bills, as shown there. Read 24 Dec 2026, 18:05.
 ```
 
 A list or a table has one line under it, `From Bills[^bills]`. In the preview a mark is a small number that leads to its line at the end
-of the note and back, and the app's name there opens it. Footnotes a person writes by hand work the same way.
+of the note and back, and the name there opens it: the very bill, trip or note a figure is from, or the app when it is from more than six. Footnotes a person
+writes by hand work the same way.
+
+The exact link is made from the ids in the answer. Each app is asked once what they are called, through `linked.items`
+([item-links.md](item-links.md)), as the agent and with its rights (`places.ts`). Unless the app knows every one of them, the mark leads to
+the app alone, so it never points at part of a figure's source without saying so.
 
 ## Reading them again
 
@@ -66,5 +72,4 @@ note that somebody else wrote or imported can't make the Agent read anything, an
 ## Not done
 
 * A team's notes: reports are made as the person's own notes, and "Update facts" is offered only there.
-* A fact links to its app, not to the very row in it.
 * The same report for the next month is a new one: the month stands in each fact's input.

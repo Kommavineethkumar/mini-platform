@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, contexts, layout, status } from "../state/store";
+import { apps, contexts, handleEvent, layout, status } from "../state/store";
 import { newHere, resetNewHereForTests } from "../state/newHereStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { loadShelf, resetShelfForTests } from "../state/teamShelf";
@@ -89,6 +89,19 @@ describe("who sees it", () => {
     expect(texts(".new-here-first")).toEqual(["Start here"]);
     expect(must(card()).querySelectorAll(".mini-btn.primary, .btn.primary, [data-kind=primary]").length).toBeLessThanOrEqual(1);
     expect(texts(".new-here-acts button")).toEqual(["Open the first task", "Got it"]);
+  });
+  it("names who is here now when somebody joins or leaves while it is up", async () => {
+    joined(1);
+    await show();
+    portal.answers["workspaces/ws/members"] = { members: [{ userId: "u_me", name: "Sara", role: "member" }, { userId: "u_cara", name: "Cara", role: "member" }, { userId: "u_asha", name: "Asha", role: "admin" }] };
+    await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members", "tree"] } as never); });
+    await flush(5);
+    expect(texts(".new-here-who")).toEqual(["AshaLeads it", "Cara"]);
+    // Nobody is left to welcome them.
+    portal.answers["workspaces/ws/members"] = { members: [{ userId: "u_me", name: "Sara", role: "member" }] };
+    await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members", "tree"] } as never); });
+    await flush(5);
+    expect(card()).toBeNull();
   });
   it("is nobody who has been here for long, until they are added to a project", async () => {
     joined(100);

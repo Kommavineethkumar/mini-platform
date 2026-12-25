@@ -26,7 +26,7 @@ export function ChangesPage({ s, onCopy }: { s: DbSession; onCopy: () => void })
   return (
     <div class="db-page">
       <div class="db-result-head">
-        <div><h2 class="db-title" role="status">{headline(changes)}</h2><p class="db-sub num">From {clockOf(from)} to {clockOf(to)}, {lasted(to - from)}</p></div>
+        <div><h2 class="db-title" role="status" tabIndex={-1}>{headline(changes)}</h2><p class="db-sub num">From {clockOf(from)} to {clockOf(to)}, {lasted(to - from)}</p></div>
         <Button size="sm" kind="ghost" icon="copy" onClick={onCopy}>Copy as text</Button>
         <Button size="sm" kind="primary" onClick={() => void s.startWatching()}>Watch again</Button>
       </div>

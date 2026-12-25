@@ -35,6 +35,23 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const manual = () => { const timers: { fn: () => void; at: number }[] = []; const t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
 
+describe("a stored dashboard that cannot be read", () => {
+  for (const [what, there] of [["a newer shape", { v: 2, boards: [{ widgets: ["mine"] }] }], ["cut short", '{"v":1,"items":[{"id"']] as const) it(`is not written over by the usual one, nor by a change to that (${what}), until the person resets it`, async () => {
+    const kv = memoryKv({ [DOC_KEY]: there, [`${INBOX_PREFIX}w_1`]: { ...queueSpec([], { title: "Sales", kind: "metric" } as never).entry, id: "w_1" } });
+    const s = new Store({ host: fakeHost(), kv, saveDelayMs: 60_000, clock: manual() });
+    await s.load(); await s.flush();
+    expect(kv.data.get(DOC_KEY)).toEqual(there);
+    expect(s.doc.value?.items.length).toBeGreaterThan(0);
+    expect(s.toastText.value).toContain("could not be read");
+    s.rename(s.doc.value?.items[0]?.id ?? "", "Renamed"); await s.flush();
+    expect(kv.data.get(DOC_KEY)).toEqual(there);
+    expect(kv.data.has(`${INBOX_PREFIX}w_1`)).toBe(true);
+    s.resetToDefault(); await s.flush();
+    expect(kv.data.get(DOC_KEY)).toMatchObject({ v: 1 });
+    s.dispose();
+  });
+});
+
 describe("Store", () => {
   it("does not write an in-flight save into a newly active workspace", async () => {
     let workspace = "a", delay = false, release!: () => void;

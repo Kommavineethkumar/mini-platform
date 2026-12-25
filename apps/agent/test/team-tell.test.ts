@@ -1,7 +1,7 @@
 // What reaches a teammate's inbox about a shared chat or a question, what never does, and when it is read there.
 import type { Address, CollabScope } from "@mini/types";
 import { beforeEach, describe, expect, it } from "vitest";
-import { chatsOf, clearTold, type News, questionsOf, tellPerson, tellText, YOUNG_MS } from "../src/core/team/tell";
+import { asksFor, chatsOf, clearTold, type News, questionsOf, shownOf, tellPerson, tellText, YOUNG_MS } from "../src/core/team/tell";
 import { teamMessages } from "./teamMessages";
 
 const ASHA = { id: "u_asha", name: "Asha" }, BEN = { id: "u_ben", name: "Ben" }, AT = 1_800_000_000_000;
@@ -20,8 +20,17 @@ describe("telling", () => {
     expect(net.channels.map((c) => [c.title, c.scope])).toEqual([["chats shared by Asha", { kind: "workspace", id: "ws_1" }], ["questions from Asha", { kind: "project", id: "prj_1" }]]);
     expect(inbox(ASHA)[1]).toContain(`&item=${ASK}&ws=ws_1&prj=prj_1`);
   });
+  it("points a teammate to a chat or a question in two channels of their own", async () => {
+    await tellPerson(as(BEN), at(BEN), ASHA, "shown", CHAT);
+    await tellPerson(as(BEN), at(BEN), ASHA, "question", ASK);
+    expect(net.channels.map((c) => c.title)).toEqual([shownOf("Asha"), asksFor("Asha")]);
+    expect(inbox(ASHA)).toEqual([
+      `user:u_ben in chats for Asha: @{user:u_asha} Wants you to see a shared chat.\nmini://open?app=dev.mini.agent&item=${CHAT}&ws=ws_1`,
+      `user:u_ben in questions for Asha: @{user:u_asha} Would like you to answer a question.\nmini://open?app=dev.mini.agent&item=${ASK}&ws=ws_1`,
+    ]);
+  });
   it("mentions one person, whatever they are called", () => {
-    for (const news of ["suggested", "finished", "wrong", "answered"] as News[]) expect(tellText({ id: "u_asha", name: "@{user:u_ben}" }, news, CHAT, at(BEN))?.match(/@/g)).toHaveLength(1);
+    for (const news of ["suggested", "finished", "wrong", "answered", "shown", "question", "ended"] as News[]) expect(tellText({ id: "u_asha", name: "@{user:u_ben}" }, news, CHAT, at(BEN))?.match(/@/g)).toHaveLength(1);
     expect(chatsOf(" ")).toBe("chats shared by Someone");
     expect([...questionsOf("x".repeat(500))].length).toBeLessThan(100);
   });
@@ -79,5 +88,33 @@ describe("reading what was dealt with", () => {
     for (let i = 0; i < 130; i++) await tellPerson(as(BEN), at(BEN), ASHA, "suggested", CHAT);
     await clear(ASHA, waiting());
     expect(inbox(ASHA)).toEqual([]);
+  });
+  it("keeps two people with one name apart, so telling the other leaves one's own notices alone", async () => {
+    const SAM = { id: "u_sam1", name: "Sam" }, TOO = { id: "u_sam2", name: "Sam" };
+    await tellPerson(as(BEN), at(BEN), SAM, "suggested", CHAT);
+    await tellPerson(as(TOO), at(TOO), SAM, "suggested", OTHER);
+    await tellPerson(as(SAM), at(SAM), TOO, "suggested", CHAT);
+    expect(inbox(SAM)).toHaveLength(2);
+    expect(inbox(TOO)).toHaveLength(1);
+    await clear(SAM, waiting());
+    expect(inbox(SAM)).toEqual([]);
+    expect(inbox(TOO)).toHaveLength(1);
+    await clear(TOO, waiting());
+    expect(inbox(TOO)).toEqual([]);
+  });
+  it("finds what was sent to someone the list of members has no name for", async () => {
+    for (const [news, key, about] of [["asked", CHAT, "steps"], ["shown", CHAT, "shown"], ["question", ASK, "asks"]] as const) {
+      await tellPerson(as(BEN), at(BEN), { id: ASHA.id, name: "a teammate" }, news, key);
+      expect(inbox(ASHA)).toHaveLength(1);
+      await clearTold(as(ASHA), at(ASHA), about, [], waiting(), later);
+      expect(inbox(ASHA)).toEqual([]);
+    }
+  });
+  it("goes by when each notice came, so one can wait for what an older one no longer does", async () => {
+    await tellPerson(as(BEN), at(BEN), ASHA, "shown", CHAT);
+    net.state.clock = AT + 10_000;
+    await tellPerson(as(BEN), at(BEN), ASHA, "shown", CHAT);
+    await clearTold(as(ASHA), at(ASHA), "shown", ["Asha"], (key, came) => key === CHAT && came > AT + 5000, later + 10_000);
+    expect(inbox(ASHA)).toHaveLength(1);
   });
 });

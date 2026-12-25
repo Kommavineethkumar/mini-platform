@@ -32,7 +32,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use mini_contract::{now_ms, ActivityEvent, ApprovalRequest, ErrorCode, Event, MiniError, MiniResult, ScopeKind};
 use mini_seal::backup;
-use mini_store::{HistoryEntry, LocalWorkspace, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RestoredFile, RowState, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES};
+use mini_store::{HistoryEntry, LocalWorkspace, RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RestoredFile, RowState, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -533,7 +533,8 @@ async fn restore_route(State(s): State<S>, c: Caller, Json(mut b): Json<Value>) 
     Ok(Json(json!({ "restored": report })).into_response())
 }
 
-/// Write the chosen parts. Blocking. All of it but the vault goes in one transaction with its way back.
+/// Write the chosen parts. Blocking. All of it but the vault goes in one transaction with its way back, and the vault goes
+/// with that transaction or not at all (`VaultApi::import_items`).
 fn restore(s: &S, mut doc: Value, choice: &Choice) -> MiniResult<Value> {
     let (place, here) = placed(s, &mut doc, choice.into)?;
     let doc = &doc;
@@ -602,6 +603,7 @@ fn restore(s: &S, mut doc: Value, choice: &Choice) -> MiniResult<Value> {
             requests: parsed::<ApprovalRequest>(doc, "requests", choice),
             history: parsed::<HistoryEntry>(doc, "history", choice),
             vault: vault.iter().filter_map(|i| Some((i["id"].as_str()?.to_string(), i["updatedAt"].as_i64()?))).collect(),
+            vault_mark: String::new(),
             kv: rows,
             files: written.files.iter().chain(&skill_files).cloned().collect(),
             folders: written.folders.clone(),
@@ -612,13 +614,8 @@ fn restore(s: &S, mut doc: Value, choice: &Choice) -> MiniResult<Value> {
         let new_here = new_workspaces(s, &input.workspaces)?;
         let settings_named: Vec<(Option<String>, String)> = input.settings.iter().map(|x| (x.app.map(String::from), x.key.to_string())).collect();
         let owners: Vec<&str> = input.kv.iter().map(|r| r.namespace).collect();
-        let done = match s.store.restore_apply(input, &options) {
-            Ok(done) => done,
-            Err(e) => {
-                written.take_back();
-                return Err(e);
-            }
-        };
+        // Pictures that were just written go again when nothing else is written after them.
+        let (done, vault_done) = apply(s, input, &options, vault, || written.take_back())?;
         let skills_added = skills.add.iter().filter(|(name, text)| crate::skills::add_own(s, name, text).is_ok()).count();
         let seeded = |i: usize| options.untouched.as_deref().is_some_and(|ws| pictures::workspace_of(owners[i]) == Some(ws));
         let of = |state: RowState| done.kv.iter().enumerate().filter(|(i, k)| **k == state && owners[*i] != place::NS).count();
@@ -658,6 +655,7 @@ fn restore(s: &S, mut doc: Value, choice: &Choice) -> MiniResult<Value> {
             "missingApps": if choice.apps.is_none() { carried::missing_apps(s, list(doc, "installed"))? } else { vec![] },
             "into": if here { place.to.as_ref().map(|w| json!({ "id": w.id, "name": w.name })) } else { None },
             "undo": done.undo,
+            "vault": vault_done,
         }))
     });
     // The restore's transaction writes workspaces without moving the host's copy of the list.
@@ -666,19 +664,41 @@ fn restore(s: &S, mut doc: Value, choice: &Choice) -> MiniResult<Value> {
     if report["workspaces"]["restored"] != 0 {
         s.emit(Event::new("contexts.changed", json!({ "restored": report["workspaces"]["restored"] })));
     }
+    let done = report["vault"].as_u64().unwrap_or(0) as usize;
     if choice.section("vault") && doc.get("vault").is_some() {
-        let mut done = 0;
-        if !vault.is_empty() {
-            let into = s.vault()?;
-            for item in vault {
-                // One item that cannot be added (a full vault, a damaged item) does not undo the rest; it counts as skipped.
-                done += usize::from(into.import_item(item.clone()).unwrap_or(false));
-            }
-        }
+        // One item that cannot be added (a full vault, a damaged item) does not stop the rest; it counts as skipped.
         report["vault"] = json!({ "restored": done, "skipped": vault_total - done });
+    } else if let Some(r) = report.as_object_mut() {
+        r.remove("vault");
     }
     let _ = s.store.checkpoint();
     Ok(report)
+}
+
+/// Write the rows and the vault items: both or neither. Returns how many items were added. `nothing_written` runs when the
+/// database has none of it.
+fn apply(s: &S, mut input: RestoreInput<'_>, options: &RestoreOptions, vault: Vec<&Value>, nothing_written: impl FnOnce()) -> MiniResult<(RestoreDone, usize)> {
+    let mut done = None;
+    let mut write = |mark: &str| {
+        let mut input = std::mem::take(&mut input);
+        input.vault_mark = mark.into();
+        done = Some(s.store.restore_apply(input, options)?);
+        // On disk before the vault follows, so that a power cut does not leave the vault ahead.
+        let _ = s.store.checkpoint();
+        Ok(())
+    };
+    let added = if vault.is_empty() {
+        write("").map(|()| 0)
+    } else {
+        s.vault().and_then(|into| into.import_items(vault.into_iter().cloned().collect(), &mut write))
+    };
+    let Some(done) = done else {
+        nothing_written();
+        return Err(added.err().unwrap_or_else(|| MiniError::internal("the restore wrote nothing")));
+    };
+    // With the items in, or with an error that says they are not: no file has to follow at the next start.
+    let _ = s.store.setting_delete(mini_store::VAULT_MARK);
+    Ok((done, added?))
 }
 
 /// A section's rows as their type. One that cannot be read is skipped, like one that is here already.
@@ -868,6 +888,78 @@ mod tests {
         assert_eq!(report["kv"]["appsLeftOut"][0]["appId"], "a.notes");
         assert!(s.store.kv_get(NOTES, "n1").unwrap().is_none());
         assert!(s.store.kv_get("app:a.tasks:local:ws_1", "t1").unwrap().is_some());
+    }
+
+    /// A version 1 document with a note and a saved password.
+    fn doc_with_a_password() -> Value {
+        let mut doc = doc(json!([entry(NOTES, "n1", json!("x"))]));
+        let vault = json!([{ "id": "vit_1", "name": "Bank", "kind": "login", "username": "sam", "password": "pw", "site": "https://bank.example", "createdAt": 5, "updatedAt": 5 }]);
+        doc["counts"]["vault"] = json!(1);
+        doc["digests"]["vault"] = json!(section_digest(&vault));
+        doc["vault"] = vault;
+        check_doc(&doc).unwrap();
+        doc
+    }
+
+    /// The vault is a file of its own, so it can fail on its own: a full disk after the notes were written.
+    #[test]
+    fn a_restore_whose_passwords_cannot_be_saved_changes_nothing_and_says_so() {
+        let (dir, s) = host();
+        // A file where the vault's folder goes: nothing can be written there.
+        std::fs::write(dir.path().join("vault"), b"").unwrap();
+        let doc = doc_with_a_password();
+        assert!(restore(&s, doc.clone(), &Choice::default()).is_err());
+        assert!(s.store.kv_get(NOTES, "n1").unwrap().is_none(), "all of it or nothing");
+        assert!(s.store.restore_undo_records(now_ms()).unwrap().is_empty());
+
+        std::fs::remove_file(dir.path().join("vault")).unwrap();
+        let report = restore(&s, doc.clone(), &Choice::default()).unwrap();
+        assert_eq!((&report["vault"]["restored"], &report["kv"]["restored"]), (&json!(1), &json!(1)), "{report}");
+        assert_eq!(s.vault().unwrap().secret("vit_1", "password").unwrap(), "pw");
+        assert_eq!(undo(&s, None).unwrap()["removed"], 3, "the note, its workspace and the password");
+    }
+
+    /// The profile as a kill would leave it, opened again. Its keys are in a file, so they are the same ones.
+    #[test]
+    fn a_restore_cut_off_before_the_passwords_is_finished_at_the_next_start_and_one_cut_off_earlier_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let build = |profile: &std::path::Path| {
+            let keys = mini_seal::osstore::KeyFileStore::new(dir.path().join("kf"));
+            crate::HostBuilder::new(profile).os_keystore(keys).port(0).ui_dir(None).build().unwrap().state
+        };
+        let as_it_is = |to: &std::path::Path| {
+            for sub in ["", "keys", "vault"] {
+                std::fs::create_dir_all(to.join(sub)).unwrap();
+                for e in std::fs::read_dir(dir.path().join("live").join(sub)).unwrap().flatten().filter(|e| e.path().is_file()) {
+                    std::fs::copy(e.path(), to.join(sub).join(e.file_name())).unwrap();
+                }
+            }
+        };
+        let s = build(&dir.path().join("live"));
+        s.vault().unwrap().create(json!({ "name": "Mine", "kind": "note", "text": "here before" })).unwrap();
+        let (early, late) = (dir.path().join("early"), dir.path().join("late"));
+        let doc = doc_with_a_password();
+        let note = json!("x");
+        let row = RestoreRow { namespace: NOTES, key: "n1", value: &note, updated_at: 5 };
+        s.vault().unwrap().import_items(list(&doc, "vault").to_vec(), &mut |mark| {
+            as_it_is(&early);
+            let input = RestoreInput { kv: vec![row], vault: vec![("vit_1".into(), 5)], vault_mark: mark.into(), ..Default::default() };
+            s.store.restore_apply(input, &RestoreOptions { now: now_ms(), ..Default::default() })?;
+            as_it_is(&late);
+            Ok(())
+        }).unwrap();
+
+        let s = build(&early);
+        assert!(s.store.kv_get(NOTES, "n1").unwrap().is_none());
+        assert_eq!(s.vault().unwrap().list(None).unwrap().len(), 1, "only what was here before");
+        assert_eq!(std::fs::read_dir(early.join("vault")).unwrap().count(), 1, "and no file with the backup's passwords is left");
+
+        let s = build(&late);
+        assert_eq!(s.store.kv_get(NOTES, "n1").unwrap(), Some(json!("x")));
+        assert_eq!(s.vault().unwrap().secret("vit_1", "password").unwrap(), "pw");
+        assert_eq!(s.vault().unwrap().list(None).unwrap().len(), 2);
+        assert_eq!(s.store.setting_get(mini_store::VAULT_MARK).unwrap(), None);
+        assert_eq!(undo(&s, None).unwrap()["removed"], 2, "and all of it can be taken back");
     }
 
     #[test]

@@ -181,7 +181,7 @@ describe("what the computer says", () => {
     expect(whereItIs({}, "yes")).toBe("On its way. It shows when your phone opens Mini.");
     expect(whereItIs({ seen: { phone: "iPhone", at: 1 } }, "yes")).toBe("Seen on iPhone.");
     expect(whereItIs({}, "yes", "15:57")).toBe("On its way. Open Mini on your phone by 15:57 to see it.");
-    expect(whereItIs({}, "none")).toBe("No phone is paired now. Kept here for the next one you pair.");
+    expect(whereItIs({}, "none")).toBe("No phone is connected now. Kept here for the next one you connect.");
     expect(phoneWord("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).toBe("iPhone");
     expect(phoneWord("Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile Safari")).toBe("Android phone");
     expect(phoneWord("")).toBe("your phone");

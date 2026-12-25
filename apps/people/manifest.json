@@ -405,6 +405,10 @@
           },
           "b": {
             "type": "string"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "True takes it back: they may be offered for merging again"
           }
         },
         "required": [

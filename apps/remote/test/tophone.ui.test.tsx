@@ -144,7 +144,7 @@ describe("on the computer, with a phone paired", () => {
     const a = computer({ pairing: paired("approvals_only") });
     await a.show();
     await a.w.share(FERRY);
-    expect(words()).toContain("paired for less than full access, so it does not show what you send");
+    expect(words()).toContain("connected for less than full access, so it does not show what you send");
     expect(words()).not.toContain("On its way");
     a.w.pairing = paired("read_only");
     await a.w.publish();
@@ -170,26 +170,27 @@ describe("on the computer, with no phone paired", () => {
   it("keeps it, opens pairing by itself once, and says it goes on once a phone is there", async () => {
     const { w, show } = computer();
     await show();
-    expect(button("Pair a phone")?.textContent).toBe("Pair a phone");
+    expect(button("Connect a phone")?.textContent).toBe("Connect a phone");
     await w.share(FERRY);
     expect(w.held.items).toHaveLength(1);
-    expect(words()).toContain("No phone is paired now. What you sent stays on this computer for up to three days, and goes to the next phone you pair.");
+    expect(words()).toContain("No phone is connected now. What you sent stays on this computer for up to three days, and goes to the next phone you connect.");
     expect(words()).not.toContain("On its way");
     // Pairing is what it needs, so the dialog is there at once; closed, it stays closed until the person asks.
     await tick(20);
-    expect(root.querySelector(".pairing")?.textContent).toContain("“Ferry times” is kept here and goes to the phone you pair now.");
+    expect(root.querySelector(".pairing")?.textContent).toContain("“Ferry times” is kept here and goes to the phone you connect now.");
     await press("Close");
     await w.publish();
     expect(root.querySelector(".pairing")).toBeNull();
     await act(async () => { root.querySelector<HTMLButtonElement>(".tp-pair button")?.click(); });
     await tick(5);
     const modal = root.querySelector(".pairing");
-    expect(modal?.textContent).toContain("“Ferry times” is kept here and goes to the phone you pair now.");
+    expect(modal?.textContent).toContain("“Ferry times” is kept here and goes to the phone you connect now.");
     // Nothing to list before there is a code or a phone.
     expect(modal?.querySelector(".devices")).toBeNull();
     w.pairing = paired();
     await w.publish();
-    expect(modal?.querySelector(".pair-joined")?.textContent).toContain("Mobile Safari is paired. “Ferry times” is on its way to it.");
+    expect(modal?.querySelector(".modal > [role=status]")?.textContent).toContain("Mobile Safari is connected.");
+    expect(modal?.querySelector(".pair-joined")?.textContent).toContain("Mobile Safari is connected. “Ferry times” is on its way to it.");
     w.held = markSeen(w.held, sendOf(w).id, "iPhone", Date.now());
     await w.publish();
     expect(modal?.querySelector(".pair-joined")?.textContent).toContain("“Ferry times” is on it now.");
@@ -207,11 +208,11 @@ describe("a phone stays paired for a while only", () => {
     const { w, show } = computer({ pairing: for4h(3 * HOUR) });
     await show();
     await w.share(FERRY);
-    expect(words()).toMatch(/Your phone is paired until \S.*\. What it has not shown by then waits here for the next phone you pair\./);
+    expect(words()).toMatch(/Your phone is connected until \S.*\. What it has not shown by then waits here for the next phone you connect\./);
     await tick(HOUR + 100);
-    expect(words()).toContain("No phone is paired now.");
+    expect(words()).toContain("No phone is connected now.");
     expect(words()).not.toContain("On its way");
-    expect(button("Pair a phone")).toBeDefined();
+    expect(button("Connect a phone")).toBeDefined();
     await w.publish();
     expect(words()).not.toContain("On its way");
     expect(w.held.items).toHaveLength(1);
@@ -223,7 +224,7 @@ describe("a phone stays paired for a while only", () => {
     expect(words()).toMatch(/On its way\. Open Mini on your phone by \S.* to see it\./);
     expect(words()).toContain("From Notes");
     await tick(4 * HOUR + 100);
-    expect(words()).toContain("No phone is paired now. Kept here for the next one you pair.");
+    expect(words()).toContain("No phone is connected now. Kept here for the next one you connect.");
   });
   it("the pairing dialog counts what waits, and says when the access picked would not show it", async () => {
     const { w, show } = computer();
@@ -233,7 +234,7 @@ describe("a phone stays paired for a while only", () => {
     await act(async () => { root.querySelector<HTMLButtonElement>(".tp-pair button")?.click(); });
     await tick(5);
     const says = () => root.querySelector(".pair-waiting")?.textContent;
-    expect(says()).toBe("“Packing list” and 1 more are kept here and go to the phone you pair now.");
+    expect(says()).toBe("“Packing list” and 1 more are kept here and go to the phone you connect now.");
     const scope = root.querySelector<HTMLSelectElement>('[aria-label="What this phone may do"]');
     await act(async () => { if (scope) { scope.value = "approvals_only"; scope.dispatchEvent(new Event("change", { bubbles: true })); } });
     expect(says()).toBe("“Packing list” and 1 more stay here: a phone with this access does not show what you send to it. Choose Full access or Read only for that.");

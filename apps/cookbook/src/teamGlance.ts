@@ -2,6 +2,7 @@
 // all three for an agent. All of it from the copy on this device (@mini/sdk/teamCopy), so what is older than today says which day it was read.
 // A worker can not write in the team's rooms, so each opens in Cookbook to be changed. Pure.
 import type { DateItem } from "@mini/sdk/dates";
+import type { LinkedItem } from "@mini/sdk/linked";
 import type { LauncherSection, WidgetItem } from "@mini/types";
 import { toBuyText } from "./answers";
 import { addDays, dayAndMonth, dayInWords, WEEK } from "./days";
@@ -43,6 +44,9 @@ export function teamSection(dishes: Copy<TeamValue>, dinners: Copy<DinnersValue>
     }),
   };
 }
+
+/** For links from other apps: the dishes alone, under the key a teammate's link has (TeamDish.tsx). */
+export const teamLinks = (c: Copy<TeamValue>, today: string): LinkedItem[] => rowsOf(c, null, "", today).map((r) => ({ key: `dish:${r.id}`, title: r.name, kind: "Dish", detail: `Shared in ${c.name}` }));
 
 const upTo = (c: Copy<DinnersValue>, from: string, days: number): Dinner[] => readDinners(c.entries).filter((d) => d.date >= from && d.date < addDays(from, days)).sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
 

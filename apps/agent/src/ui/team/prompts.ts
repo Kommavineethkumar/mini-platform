@@ -5,7 +5,9 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import { OFFLINE, ShareProblem } from "../../core/team/copy";
 import { keepPrompt, type ListRoom, removePrompt } from "../../core/team/jobs";
 import { checkPrompt, mayRemove, PROMPTS_ROOM, promptsOf, type TeamPrompt } from "../../core/team/prompts";
+import { named } from "../../core/team/names";
 import type { Controller } from "../controller";
+import { useNames } from "./names";
 import { useRoom } from "./rooms";
 
 export interface PromptDesk {
@@ -21,8 +23,8 @@ export interface PromptDesk {
 
 export function useTeamPrompts(c: Controller, scope: CollabScope): PromptDesk {
   const { room, failed, retry } = useRoom(c.mini, PROMPTS_ROOM, scope.key, checkPrompt);
-  const live = useCollabRoom(room);
-  const prompts = useMemo(() => promptsOf(live.entries), [live.entries]);
+  const live = useCollabRoom(room), names = useNames(c.mini, scope, live.entries);
+  const prompts = useMemo(() => promptsOf(named(live.entries, names)), [live.entries, names]);
   const me = scope.self?.id ? { id: scope.self.id, name: (scope.self.name || "Someone").trim() || "Someone" } : undefined;
   // What is under way stops when the dialog closes or the team changes.
   const visit = useRef(new AbortController());

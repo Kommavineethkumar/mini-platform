@@ -31,7 +31,7 @@ const base = (p: string) => p.replace(/\\/g, "/").split("/").pop()!.toLowerCase(
 
 // ---------------------------------------------------------------- reading a command
 
-interface Command { program: string; args: string[]; words: string[]; /** The program whose output is piped into this one. */ from?: string }
+export interface Command { program: string; args: string[]; words: string[]; /** The program whose output is piped into this one. */ from?: string }
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"]);
 const ADMIN = new Set(["sudo", "doas", "pkexec", "runas"]);
@@ -119,8 +119,8 @@ export function deletes(c: Command): boolean {
   return false;
 }
 
-const MAILERS = new Set(["mail", "mailx", "sendmail", "mutt", "msmtp", "swaks"]);
-const DOWNLOADERS = new Set(["curl", "wget", "http", "https", "xh"]);
+export const MAILERS = new Set(["mail", "mailx", "sendmail", "mutt", "msmtp", "swaks"]);
+export const DOWNLOADERS = new Set(["curl", "wget", "http", "https", "xh"]);
 /** Programs that talk to another computer. */
 const NETWORK = new Set([...MAILERS, ...DOWNLOADERS, "ssh", "scp", "sftp", "rsync", "nc", "ncat", "telnet", "ftp", "gh", "aws", "gcloud"]);
 
@@ -136,10 +136,15 @@ export function sends(c: Command): boolean {
   }
   if (program === "wget") return args.some((a) => /^--(post|body)-(data|file)/.test(a) || /^--method=(?!get|head)/i.test(a));
   if (program === "http" || program === "https" || program === "xh") return args.some((a) => /^(POST|PUT|PATCH|DELETE)$/.test(a));
-  if (program === "git") return gitWords(c)[0] === "push" && !gitWords(c).includes("--dry-run");
+  if (program === "git") return (gitWords(c)[0] === "push" || gitWords(c)[0] === "send-email") && !gitWords(c).includes("--dry-run");
+  if (program === "aws") return args.some((a) => /^(?:send-[\w-]*|publish)$/.test(a));
   if (program === "npm" || program === "pnpm" || program === "yarn" || program === "bun" || program === "cargo" || program === "vsce" || program === "poetry") return args.includes("publish") && !args.includes("--dry-run");
   if (program === "twine") return firstWord(c) === "upload";
   if (program === "docker" || program === "podman") return args.includes("push");
+  if (program === "gh" && args[0] === "api") {
+    const method = args.find((_, i) => /^(-X|--method)$/.test(args[i - 1] ?? ""));
+    return method ? !/^get$/i.test(method) : args.some((a) => /^(?:-[fF]|--(?:raw-)?field|--input)(?:=|$)/.test(a));
+  }
   if (program === "gh") return /^(pr|issue|release|gist|repo)$/.test(args[0] ?? "") && /^(create|comment|merge|close|reopen|edit|review|upload|delete)$/.test(args[1] ?? "") ;
   return false;
 }

@@ -40,8 +40,8 @@ export const addDays = (day: string, by: number): string => fromCount(dayCount(d
 
 /** 0 is Sunday. 1 January 1970 was a Thursday. */
 const weekdayOf = (day: string): number => (((dayCount(day) + 4) % 7) + 7) % 7;
-/** The Monday of the week a day is in. */
-export const mondayOf = (day: string): string => addDays(day, -((weekdayOf(day) + 6) % 7));
+/** The first day of the week `day` is in. `first`: the day the person's weeks begin on, 1 for Monday to 7 for Sunday. */
+export const weekOf = (day: string, first: number): string => addDays(day, -((weekdayOf(day) - first + 7) % 7));
 
 const sameYear = (a: string, b: string): boolean => a.slice(0, 4) === b.slice(0, 4);
 const yearIf = (day: string, today: string): string => (sameYear(day, today) ? "" : ` ${day.slice(0, 4)}`);
@@ -72,12 +72,12 @@ export const onDay = (day: string, today: string): string => { const words = day
 export const weekdayShort = (day: string): string => `${(WEEKDAYS[weekdayOf(day)] ?? "").slice(0, 3)} ${dayNumber(day)}`;
 
 /** "This week", "Last week", "7 to 13 December" or "28 December to 3 January", with the year when it is another one. */
-export function weekTitle(monday: string, today: string): string {
-  const now = mondayOf(today);
-  if (monday === now) return "This week";
-  if (monday === addDays(now, -7)) return "Last week";
-  const end = addDays(monday, 6), from = monthName(monday) === monthName(end) ? String(dayNumber(monday)) : `${dayNumber(monday)} ${monthName(monday)}${sameYear(monday, end) ? "" : ` ${monday.slice(0, 4)}`}`;
-  return `${from} to ${dayNumber(end)} ${monthName(end)}${yearIf(end, today)}`;
+export function weekTitle(from: string, today: string, first: number): string {
+  const now = weekOf(today, first);
+  if (from === now) return "This week";
+  if (from === addDays(now, -7)) return "Last week";
+  const end = addDays(from, 6), begins = monthName(from) === monthName(end) ? String(dayNumber(from)) : `${dayNumber(from)} ${monthName(from)}${sameYear(from, end) ? "" : ` ${from.slice(0, 4)}`}`;
+  return `${begins} to ${dayNumber(end)} ${monthName(end)}${yearIf(end, today)}`;
 }
 
 /** The month (1 to 12) an English name or its usual short form means, or null. */

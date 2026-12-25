@@ -4,7 +4,9 @@
 import { Button, Checkbox, Chip, ErrorNote, Field, Icon, IconButton, Segmented, Select, SettingRow, TextArea, Toggle, ago, textPx } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AGENT_APP_ID } from "../core/types";
-import { readRule, checkWords, typedClock, type AppName } from "../core/person-rule-words";
+import { isAddress, withoutAddress } from "../core/person-rule-people";
+import { readRule, checkWords, languagesRead, moneyOf, typedClock, type AppName } from "../core/person-rule-words";
+import { moneyWords } from "../core/money-words";
 import { RULE_KINDS, RULE_LIMITS, type PersonRule, type RuleCheck, type RuleKind, type RuleOutcome, type RuleUse, type RuleWhen } from "../core/person-rules";
 import { clock } from "./bots/lookWords";
 import type { Controller, UiState } from "./controller";
@@ -16,7 +18,9 @@ const DAY_LABEL = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAY_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const LAST: Record<RuleOutcome, string> = { stopped: "stopped a step", asked: "asked you first", followed: "the agent kept to it" };
 export const LOOSER = "A rule can only make the agent more careful. To be asked less often, change how it works beside the message box.";
-const READ_ONLY_WORDS = "The agent reads this every time and keeps to it. Mini cannot check it by itself.";
+const READ_ONLY = "Mini can't check this one, so nothing stops a step. The agent reads it each time and tries to keep to it.";
+/** For words in a language no list of Mini's knows. */
+const unread = () => `Mini can't read this language yet, so it checks nothing. The agent reads the rule each time and tries to keep to it. Mini reads ${languagesRead()}.`;
 
 /** The apps a rule can name: the ones the agent has steps in. */
 export function ruleApps(actions: UiState["actions"]): AppName[] {
@@ -30,10 +34,10 @@ export const useWords = (u: RuleUse | undefined): string => (u ? `Used ${u.times
 
 
 /** The parts of a check, by hand. `value` undefined: the agent only reads the rule. */
-function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | undefined; onChange: (c: RuleCheck | undefined) => void; apps: AppName[]; disabled: boolean }) {
+function CheckParts({ onBad, value, onChange, apps, disabled }: { /** A part cannot be read, so the rule is not saved yet. */ onBad: (bad: boolean) => void; value: RuleCheck | undefined; onChange: (c: RuleCheck | undefined) => void; apps: AppName[]; disabled: boolean }) {
   const [people, setPeople] = useState(value?.people?.join(", ") ?? "");
   const [sites, setSites] = useState(value?.sites?.join(", ") ?? "");
-  const [over, setOver] = useState(value?.over === undefined ? "" : String(value.over));
+  const [over, setOver] = useState(value?.over === undefined ? "" : value.cur ? moneyWords(value.over, value.cur) : String(value.over));
   const set = (patch: Partial<RuleCheck>) => { if (value) onChange({ ...value, ...patch }); };
   const list = (v: string) => { const l = [...new Set(v.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean))].slice(0, RULE_LIMITS.names); return l.length ? l : undefined; };
   const w = value?.when;
@@ -47,13 +51,15 @@ function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | un
   const [from, setFrom] = useState(w?.from ? clock(w.from) : "");
   const [to, setTo] = useState(w?.to === undefined || w.to === 1440 ? "" : clock(w.to));
   const bad = [from, to].some((v) => v.trim() && typedClock(v) === undefined) || (!!from.trim() && typedClock(from) === typedClock(to));
+  const badMoney = value?.kind === "pay" && !!over.trim() && !moneyOf(over);
+  useEffect(() => onBad(bad || badMoney), [bad, badMoney]);
   const chosen = value?.apps ?? [];
   const whom = value?.kind === "send" || value?.kind === "book";
   return (
     <div class="yr-parts">
       <Select<RuleKind | "none"> label="Check when the agent" value={value?.kind ?? "none"} disabled={disabled}
         options={[{ value: "none", label: "Nothing: the agent only reads it" }, ...RULE_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))]}
-        onChange={(k) => { if (k === "none") onChange(undefined); else { const { people: p, othersOnly, over: o, ...rest } = value ?? { then: "stop" as const }; onChange({ ...rest, kind: k, ...(k === "send" || k === "book" ? { ...(p ? { people: p } : {}), ...(othersOnly ? { othersOnly } : {}) } : {}), ...(k === "pay" && o !== undefined ? { over: o } : {}) }); } }} />
+        onChange={(k) => { if (k === "none") onChange(undefined); else { const { people: p, othersOnly, over: o, cur, ...rest } = value ?? { then: "stop" as const }; onChange({ ...rest, kind: k, ...(k === "send" || k === "book" ? { ...(p ? { people: p } : {}), ...(othersOnly ? { othersOnly } : {}) } : {}), ...(k === "pay" && o !== undefined ? { over: o, ...(cur ? { cur } : {}) } : {}) }); } }} />
       {value && <>
         <Segmented kind="choice" label="What Mini does" value={value.then} onChange={(then) => set({ then })} items={[{ value: "stop", label: "Stop it" }, { value: "ask", label: "Ask me first" }]} />
         <fieldset class="yr-when" disabled={disabled}>
@@ -69,11 +75,12 @@ function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | un
           {w && <Segmented kind="choice" label="Which times these are" value={w.only ? "only" : "not"} onChange={(v) => setWhen({ only: v === "only" ? true : undefined })} items={[{ value: "not", label: "Not at these times" }, { value: "only", label: "Only at these times" }]} />}
         </fieldset>
         {whom && <>
-          <Field label={value.kind === "book" ? "With these people" : "To these people"} value={people} disabled={disabled} placeholder="Sam, priya@example.com" hint="Mini looks for these words, so add the address too."
+          <Field label={value.kind === "book" ? "With these people" : "To these people"} value={people} disabled={disabled} placeholder="Sam, Priya <priya@example.com>" hint="With their address, like the second one, Mini knows which are theirs. Without it, Mini asks you about each it does not know."
             onInput={(v) => { setPeople(v); const p = list(v); set({ people: p, ...(p ? {} : { othersOnly: undefined }) }); }} />
           {value.people && <Checkbox size="sm" checked={!!value.othersOnly} onChange={(on) => set({ othersOnly: on ? true : undefined })} label="Everyone but them" />}
         </>}
-        {value.kind === "pay" && <Field label="Only above this amount" value={over} disabled={disabled} placeholder="50" onInput={(v) => { setOver(v); const n = Number(v.replace(/[^\d.]/g, "")); set({ over: v.trim() && Number.isFinite(n) ? n : undefined }); }} />}
+        {value.kind === "pay" && <Field label="Only above this amount" value={over} disabled={disabled} placeholder="$50" hint="With its currency. Mini asks you when a price is in another one." onInput={(v) => { setOver(v); const m = moneyOf(v); if (m || !v.trim()) set({ over: m?.over, cur: m?.cur }); }} />}
+        {value.kind === "pay" && badMoney && <div class="muted" role="status" style={small}>Write an amount, like $50 or 50 EUR.</div>}
         <div>
           <Select label="In this app" value="" placeholder="Any app" disabled={disabled} options={[{ value: "", label: chosen.length ? "Add another app" : "Any app" }, ...apps.filter((a) => !chosen.some((x) => x.id === a.id)).map((a) => ({ value: a.id, label: a.name }))]}
             onChange={(id) => { const a = apps.find((x) => x.id === id); if (a) set({ apps: [...chosen, a].slice(0, RULE_LIMITS.names) }); }} />
@@ -94,37 +101,55 @@ function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel }: { rul
   const reading = useMemo(() => readRule(text, apps), [text, apps]);
   const read = reading.is === "check" ? reading.check : undefined;
   /** Set once the person chose the parts themselves; from then on their words do not change them. */
-  const [own, setOwn] = useState<{ check?: RuleCheck } | undefined>(() => (rule && !same(rule.check, readRule(rule.text, apps).is === "check" ? (readRule(rule.text, apps) as { check: RuleCheck }).check : undefined) ? { check: rule.check } : undefined));
+  const [own, setOwn] = useState<{ check?: RuleCheck; /** Only addresses were added to what was read: other words are read afresh. */ found?: true } | undefined>(() => (rule && !same(rule.check, readRule(rule.text, apps).is === "check" ? (readRule(rule.text, apps) as { check: RuleCheck }).check : undefined) ? { check: rule.check } : undefined));
   const [parts, setParts] = useState(!!own);
+  const [bad, setBad] = useState(false);
   const check = own ? own.check : read;
   // The parts are drawn again when other words are read, and stay as they are once the person sets them.
   const shape = useRef("");
   if (!own) shape.current = JSON.stringify(read ?? null);
   const typed = !!text.trim();
+  // A name alone does not say which address is theirs, so Mini would ask about each one it does not know.
+  const lacks = check?.people && (check.kind === "send" || check.kind === "book") ? withoutAddress(check.people) : [];
+  const [address, setAddress] = useState<string>();
+  const atBox = useRef<HTMLDivElement>(null);
+  const asks = address !== undefined;
+  useEffect(() => { if (asks) atBox.current?.querySelector("input")?.focus(); }, [asks]);
+  const at = (address ?? "").trim(), fits = isAddress(at);
+  const addAddress = () => {
+    if (!fits || !check || !lacks[0]) return;
+    setOwn({ check: clean({ ...check, people: (check.people ?? []).map((p) => (p === lacks[0] ? `${p} <${at}>` : p)) }), found: true });
+    setAddress(undefined);
+  };
   const looser = reading.is === "looser";
   useEffect(() => { if (rule || start) box.current?.querySelector("textarea")?.focus(); }, []);
   const save = async () => {
-    if (!typed || looser || busy) return;
+    if (!typed || looser || busy || (bad && parts)) return;
     if (await onSave({ ...(rule ? { id: rule.id } : {}), text, ...(check ? { check: clean(check) } : {}) }) && !rule) { setText(""); setOwn(undefined); setParts(false); }
   };
   return (
     <form class="yr-form" aria-label={rule ? "Change this rule" : "Write a rule"} onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <div ref={box} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.target as HTMLElement).tagName === "TEXTAREA") { e.preventDefault(); void save(); } }}>
-        <TextArea label={rule ? "Your rule" : "Write a rule"} rows={2} value={text} onInput={setText} maxLength={RULE_LIMITS.text} disabled={busy} placeholder="Never book before 10" />
+        <TextArea label={rule ? "Your rule" : "Write a rule"} rows={2} value={text} onInput={(v) => { setText(v); setAddress(undefined); if (own?.found) setOwn(undefined); }} maxLength={RULE_LIMITS.text} disabled={busy} placeholder="Never book before 10" />
       </div>
       {!typed && !rule && starters && <div class="hk-row" role="group" aria-label="Examples">{STARTERS.map((t) => <Chip key={t} size="sm" onClick={() => { setText(t); box.current?.querySelector("textarea")?.focus(); }}>{t}</Chip>)}</div>}
-      {typed && <div role="status" class="yr-reads"><Icon name={looser ? "warn" : check ? "shield" : "agent"} size={14} /><span>{looser ? LOOSER : check ? checkWords(check, clock) : READ_ONLY_WORDS}</span></div>}
+      {typed && <div role="status" class="yr-reads"><Icon name={looser ? "warn" : check ? "shield" : "agent"} size={14} /><span>{looser ? LOOSER : check ? checkWords(check, clock) : reading.is === "words" && reading.unread ? unread() : READ_ONLY}</span></div>}
+      {check && lacks.length > 0 && (address === undefined
+        ? <div class="hk-row"><Button size="sm" kind="ghost" icon="user" disabled={busy} onClick={() => setAddress("")}>{`Add ${lacks[0]}'s address`}</Button></div>
+        : <div ref={atBox} class="hk-row yr-at" onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); addAddress(); } }}>
+            <Field label={`${lacks[0]}'s email address or number`} value={address} disabled={busy} placeholder="name@example.com" onInput={setAddress} />
+            <Button size="sm" disabled={busy || !fits} onClick={addAddress}>Add</Button></div>)}
       {typed && !looser && (
         <details class="ag-fold" open={parts || undefined} onToggle={(e) => setParts(e.currentTarget.open)}>
           <summary>Set what Mini checks</summary>
-          {parts && <CheckParts key={shape.current} value={check} apps={apps} disabled={busy} onChange={(c) => setOwn({ check: clean(c) })} />}
+          {parts && <CheckParts key={shape.current} onBad={setBad} value={check} apps={apps} disabled={busy} onChange={(c) => setOwn({ check: clean(c) })} />}
         </details>
       )}
       {(typed || rule) && (
         <div class="hk-row">
           <span style={{ flex: 1 }} />
           {(rule || typed) && <Button size="sm" disabled={busy} onClick={() => { if (rule) onCancel?.(); else { setText(""); setOwn(undefined); setParts(false); } }}>Cancel</Button>}
-          <Button size="sm" kind="primary" type="submit" disabled={busy || !typed || looser}>{rule ? "Save rule" : "Add rule"}</Button>
+          <Button size="sm" kind="primary" type="submit" disabled={busy || !typed || looser || (bad && parts)}>{rule ? "Save rule" : "Add rule"}</Button>
         </div>
       )}
     </form>
@@ -155,7 +180,7 @@ export function RuleList({ c, s, rules, uses, onRules }: RuleListProps) {
   };
   return (
     <section aria-label="Rules you wrote" class="hk-sheet">
-      <RuleForm key="new" start={start} starters={!rules.length} apps={apps} busy={busy} onSave={(r) => act(() => c.rules.save(r), "Rule added.")} />
+      <RuleForm key="new" start={start} starters={!rules.length} apps={apps} busy={busy} onSave={(r) => act(() => c.rules.save(r), r.check ? "Rule added." : "Rule added. Mini can't check it, so only the agent keeps to it.")} />
       {error && <ErrorNote error={error} />}
       <div role="status" class={said ? "muted hk-row" : "visually-hidden"} style={small}>{said}
         {gone && <Button size="sm" onClick={() => { const g = gone; void act(() => c.rules.putBack(g.rule, g.at), "Rule is back."); }}>Undo</Button>}</div>
@@ -169,7 +194,7 @@ export function RuleList({ c, s, rules, uses, onRules }: RuleListProps) {
                     <Button size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => c.rules.remove(r.id), "Rule removed.").then((ok) => { if (ok && live.current) { setEditing(undefined); setGone({ rule: r, at: i }); } })}>Remove this rule</Button>
                   </div>
                 : <SettingRow first={i === 0} title={<span class={r.on ? undefined : "muted"}>{r.text}</span>}
-                    sub={<>{r.on ? (r.check ? checkWords(r.check, clock) : "The agent reads this and keeps to it.") : "Paused. The agent does not see it."}<br />{useWords(uses[r.id])}</>}
+                    sub={<>{r.on ? (r.check ? checkWords(r.check, clock) : "Mini can't check this one. The agent reads it and tries to keep to it.") : "Paused. The agent does not see it."}<br />{useWords(uses[r.id])}</>}
                     control={<span class="hk-row" style={{ flexWrap: "nowrap" }}>
                       <IconButton icon="edit" size={14} label={`Change the rule ${r.text}`} disabled={busy} onClick={() => setEditing(r.id)} />
                       <Toggle label={`Use the rule ${r.text}`} on={r.on} disabled={busy} onChange={(on) => void act(() => c.rules.turn(r.id, on), on ? "Rule on." : "Rule paused.")} />

@@ -17,18 +17,18 @@ const words = (was: Record<string, number>, now: Record<string, number>) => sinc
 
 describe("what the memory did since", () => {
   it("says how much less, since when, and which part gave most of it back", () => {
-    expect(words({ host: 100, webview: 400 }, { host: 90, webview: 200 })).toBe("210 MB less than at 13:02, mostly Web pages.");
+    expect(words({ host: 100, webview: 400 }, { host: 90, webview: 200 })).toBe("210 MB less than at 1:02 PM, mostly Web pages.");
   });
   it("says more when it grew", () => {
-    expect(words({ host: 100, webview: 400 }, { host: 100, webview: 700 })).toBe("300 MB more than at 13:02, mostly Web pages.");
+    expect(words({ host: 100, webview: 400 }, { host: 100, webview: 700 })).toBe("300 MB more than at 1:02 PM, mostly Web pages.");
   });
   it("names a part that has closed since", () => {
-    expect(words({ host: 100, "engine:dev.mini.engine.chromium": 350 }, { host: 100 })).toBe("350 MB less than at 13:02, mostly Chromium engine.");
-    expect(words({ host: 100, "service:dev.mini.voice/listen": 350 }, { host: 100 })).toBe("350 MB less than at 13:02, mostly voice helper.");
+    expect(words({ host: 100, "engine:dev.mini.engine.chromium": 350 }, { host: 100 })).toBe("350 MB less than at 1:02 PM, mostly Chromium engine.");
+    expect(words({ host: 100, "service:dev.mini.voice/listen": 350 }, { host: 100 })).toBe("350 MB less than at 1:02 PM, mostly voice helper.");
   });
   it("names no part when none did half of it, and none it cannot name", () => {
-    expect(words({ host: 200, a: 200, b: 200 }, { host: 160, a: 160, b: 160 })).toBe("120 MB less than at 13:02.");
-    expect(words({ host: 200, odd: 200 }, { host: 200 })).toBe("200 MB less than at 13:02.");
+    expect(words({ host: 200, a: 200, b: 200 }, { host: 160, a: 160, b: 160 })).toBe("120 MB less than at 1:02 PM.");
+    expect(words({ host: 200, odd: 200 }, { host: 200 })).toBe("200 MB less than at 1:02 PM.");
   });
   it("says nothing of the ordinary up and down", () => {
     expect(words({ host: 100 }, { host: 125 })).toBeNull();
@@ -37,7 +37,7 @@ describe("what the memory did since", () => {
     expect(sinceWords(start(at(13, 2), { host: 900 }), mini(at(13, 2), { host: 1 }), NAMES)).toBeNull();
   });
   it("adds the day when it was not today", () => {
-    expect(moment(at(23, 50, 23), at(0, 10, 24))).toMatch(/^on \S+ at 23:50$/);
+    expect(moment(at(23, 50, 23), at(0, 10, 24))).toMatch(/^on \S+ at 11:50 PM$/);
   });
 });
 

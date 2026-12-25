@@ -17,6 +17,7 @@ import { changeEntry, entryOf, indexOf, loadIndex } from "./itemDiscussions";
 import type { DiscussedItem, DiscussionEntry } from "./itemDiscussionsLogic";
 import { handItem, newClientId } from "./itemThread";
 import { parseBoard, type Member, type OnBoard } from "./newHere";
+import { itemMoment } from "./sharedItems";
 import { placePath } from "./starters";
 import { randomWord } from "./starterValues";
 import { toast } from "./store";
@@ -114,7 +115,7 @@ export async function handWork(scope: CollabScope, from: Who, to: Who, pieces: r
     const e = p.talk, item: DiscussedItem = { appId: e.app, key: e.key, title: e.title, scope, ...(e.view ? { viewId: e.view } : {}) };
     const now = entryOf(item);
     if (indexOf(scope)?.status === "ready" && (now?.with?.to.id !== from.id || now.resolved)) { gave.stayed.push({ title: e.title, why: "moved" }); step(++n); continue; }
-    try { await handItem(item, to, newClientId()); gave.talks.push({ item, entry: e }); } catch (err) { stay(e.title, err); }
+    try { await handItem(item, to, newClientId()); gave.talks.push({ item, entry: e }); itemMoment(item, { m: "handed", to: { id: to.id, name: to.name } }); } catch (err) { stay(e.title, err); }
     step(++n);
   }
 

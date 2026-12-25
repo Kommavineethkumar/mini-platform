@@ -8,7 +8,7 @@ import { type CollabScope, personalCollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, params: {} as Record<string, unknown>,
-  shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => unknown) | undefined,
+  shown: [] as unknown[], linkable: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => unknown) | undefined,
 }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -17,13 +17,13 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, settings: {}, get view() { return { params: mocks.params }; },
-      shared: { show: (item: unknown) => { mocks.shown.push(item); }, did: (words: string) => { mocks.did.push(words); }, onOpen: (cb: (key: string) => unknown) => { mocks.open = cb; return () => { mocks.open = undefined; }; } },
+      shared: { show: (item: unknown) => { mocks.shown.push(item); }, linkable: (item: unknown) => { mocks.linkable.push(item); }, did: (words: string) => { mocks.did.push(words); }, onOpen: (cb: (key: string) => unknown) => { mocks.open = cb; return () => { mocks.open = undefined; }; } },
       on: () => () => {}, handle, duplicate: real.makeDuplicate(handle), ui: { setTitle: () => {}, toast: vi.fn(), openView: vi.fn() }, activeInterval: () => () => {},
     },
   };
 });
 import { App } from "../src/App";
-import { SHARED_BOARD_ELSEWHERE, SHARED_BOARD_GONE, editWords, sharedBoardOf } from "../src/sharedBoard";
+import { OWN_BOARD_GONE, SHARED_BOARD_ELSEWHERE, SHARED_BOARD_GONE, editWords, sharedBoardOf } from "../src/sharedBoard";
 import { type BoxShape, validShape } from "../src/model";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -39,7 +39,7 @@ const box = (x: number): BoxShape => ({ kind: "rect", parent: { id: "root", pos:
 const host = document.createElement("div");
 document.body.append(host);
 let net: ReturnType<typeof relay>;
-beforeEach(() => { net = relay(); mocks.shown.length = 0; mocks.did.length = 0; mocks.params = {}; });
+beforeEach(() => { net = relay(); mocks.shown.length = 0; mocks.linkable.length = 0; mocks.did.length = 0; mocks.params = {}; });
 afterEach(() => { render(null, host); });
 
 const tick = async (ms = 40) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -71,6 +71,16 @@ it.each(["member", "viewer"] as const)("names the team's board while a %s has it
   await mount(teamScope(role));
   expect(label()).toContain("2 shapes");
   expect(named()).toEqual(BOARD);
+  // The same key for links to items of other apps, also for somebody who may only look.
+  expect(mocks.linkable.at(-1)).toEqual({ key: "canvas", title: "Design board" });
+});
+
+it("never takes a key of the person's own for the team's board", async () => {
+  await asha();
+  await mount(teamScope("member"));
+  await send("mine:canvas");
+  expect(host.textContent).toContain(OWN_BOARD_GONE);
+  expect(label()).toContain("2 shapes");
 });
 
 it("never names a board of the person's own, and a teammate's key goes from it to the team's board", async () => {

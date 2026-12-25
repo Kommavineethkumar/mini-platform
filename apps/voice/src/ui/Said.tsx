@@ -9,7 +9,7 @@ import { Group } from "./DebriefParts";
 import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { ListenButton, ListenNotes, notesWithNews } from "./Listening";
 import { SpeakBox } from "./SpeakBox";
-import { tell } from "./tell";
+import { tell, tookBack } from "./tell";
 import { HandOver, useHandOver, WhoFor } from "./WhoFor";
 import type { SaidView } from "./useSaid";
 
@@ -175,7 +175,7 @@ export function MessagePage({ v, at, message: m, hand, overDraft, onBack }: { v:
         )}
         {m.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setTaking(true)}>Take back</Button></div>}
       </article>
-      {taking && <TakeAway title="Take your message back?" keep="Keep it" go="Take it back" onClose={() => setTaking(false)} run={() => team.takeBack(m.key)} onDone={() => onBack(team.status() === "offline" ? "Your message is taken back when you are back online." : "You took your message back.")}>It goes away for everyone in {team.name}, with its answers.</TakeAway>}
+      {taking && <TakeAway title="Take your message back?" keep="Keep it" go="Take it back" onClose={() => setTaking(false)} run={async () => { await team.takeBack(m.key); tookBack(m.key); }} onDone={() => onBack(team.status() === "offline" ? "Your message is taken back when you are back online." : "You took your message back.")}>It goes away for everyone in {team.name}, with its answers.</TakeAway>}
     </div>
   );
 }

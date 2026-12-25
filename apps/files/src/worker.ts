@@ -1,7 +1,7 @@
 import { type ArriveActions, arriveActions } from "./across/receive";
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, holdsNoWords, wordsOutOfReach, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, holdsNoWords, wordsOutOfReach, isImage, isPdf, nextFreeName, previewOf, contentHash, tooLarge, unifiedDiff } from "./core";
 import { madeActions, type MadeActions } from "./made/actions";
 import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
@@ -19,7 +19,7 @@ import { tidyActions, type TidyActions } from "./tidyActions";
 import { inside, keeper, originStore } from "./story/origins";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
-import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoFromTrash, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { type WordsActions, wordsActions } from "./words/readWords";
 import { type InsideActions, insideActions } from "./words/searchWords";
@@ -36,7 +36,7 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFi
   "files.trash.v1": { input: { path: string; expectedRevision?: string; expectedState?: string }; output: { item: TrashItem; undo?: FilesUndo } };
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
   "files.trash.look.v1": { input: { id: string }; output: TrashLook };
-  "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean } };
+  "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean; undo: FilesUndo } };
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
   "files.move.v1": { input: { path: string; to: string; name?: string; makeFolder?: boolean }; output: { path: string; from: string; text: string; trackingIncomplete?: true; undo?: FilesUndo } };
@@ -88,6 +88,12 @@ const kv = {
   remove: (ctx: WorkerCtx, key: string) => ctx.cap("storage.kv", "delete", { key }),
   keys: async (ctx: WorkerCtx, prefix: string): Promise<string[]> => (await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? [],
 };
+/** The bookmarks to read, and all that was stored to change: a list that cannot be read is never written over. */
+const readBookmarks = (stored: unknown): string[] => Array.isArray(stored) ? stored.filter((p): p is string => typeof p === "string") : [];
+function bookmarksToChange(stored: unknown): { bookmarks: string[]; odd: unknown[] } {
+  if (stored !== null && stored !== undefined && !Array.isArray(stored)) throw coded("conflict", "Your bookmarks could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring them back.");
+  return { bookmarks: readBookmarks(stored), odd: ((stored ?? []) as unknown[]).filter((p) => p && typeof p !== "string") };
+}
 const hostPath = (path: string) => path ? `${WORKSPACE}/${path}` : WORKSPACE;
 const stat = (ctx: WorkerCtx, path: string) => ctx.cap<{ exists?: boolean; kind?: string; size?: number; mtime?: number | null; readonly?: boolean }>("host.fs", "stat", { path: hostPath(path) });
 const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entries?: EntryWire[] }>("host.fs", "list", { path: hostPath(path) })).entries ?? [];
@@ -264,7 +270,7 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
   await origins.follow(ctx, moved, to);
   try {
     const [bookmarks, recent, rows, shared, kept] = await Promise.all([
-      kv.get<string[]>(ctx, BOOKMARK_KEY),
+      kv.get<unknown>(ctx, BOOKMARK_KEY),
       kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
       checkpointRows(ctx),
       Promise.all([kv.keys(ctx, MINE_PREFIX), kv.keys(ctx, SAVED_COPY_PREFIX)]),
@@ -283,8 +289,8 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
       if (typeof row?.path === "string" && row.path && moved(row.path) !== row.path) writes.push(kv.set(ctx, key, { ...row, path: moved(row.path), ...(row.made ? { made: row.made.map(moved) } : {}) }));
     }
     writes.push(...await handle.moved(ctx, moved));
-    if (bookmarks?.some((p) => moved(p) !== p)) {
-      writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
+    if (readBookmarks(bookmarks).some((p) => moved(p) !== p)) {
+      writes.push(kv.set(ctx, BOOKMARK_KEY, (bookmarks as unknown[]).map((p) => typeof p === "string" ? moved(p) : p)));
     }
     if (recent?.some((r) => moved(r.path) !== r.path)) {
       writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
@@ -587,7 +593,7 @@ export default defineWorker<FilesActions>({
     const size = meta.size ?? 0;
     const recordRecent = () => input.trackRecent === false ? undefined : noteRecent(ctx, path, size, meta.mtime ?? Date.now());
     if (isPdf(path) || isImage(path)) { await recordRecent(); return { path, size, preview: previewOf(path, "", size) }; }
-    if (size > maxBytes) return { path, size, preview: { kind: "oversize", size, summary: `Preview limited to ${formatBytes(maxBytes)}.` } };
+    if (size > maxBytes) return { path, size, preview: { kind: "oversize", size, summary: tooLarge(size) } };
     try {
       const { content } = await readWire(ctx, path);
       await recordRecent();
@@ -772,7 +778,7 @@ export default defineWorker<FilesActions>({
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     await handle.restored(ctx, from, item.id, path);
     await origins.follow(ctx, inside(`${slot}/${name}`, path), path);
-    return { path, from, keptBoth: path !== from };
+    return { path, from, keptBoth: path !== from, undo: undoFromTrash(path) };
   },
 
   async "files.trash.empty.v1"(_input, ctx) {
@@ -1011,7 +1017,7 @@ export default defineWorker<FilesActions>({
     const [bookmarks, recent, entries] = await Promise.all([kv.get<string[]>(ctx, BOOKMARK_KEY), kv.get<RecentFile[]>(ctx, RECENT_KEY), listWire(ctx, "")]);
     const top = entries.filter((e) => e.kind === "dir" && !e.name.startsWith(".")).map((e) => e.name).sort((a, b) => a.localeCompare(b));
     const may = (p: string) => chosenFolder(p) === p;
-    return { choices: folderChoices({ bookmarks: (bookmarks ?? []).filter(may), recent: (recent ?? []).filter((r) => may(r.path)), top: top.filter(may), chosen: chosenFolder(input?.folder) || undefined }).slice(0, 100) };
+    return { choices: folderChoices({ bookmarks: readBookmarks(bookmarks).filter(may), recent: (recent ?? []).filter((r) => may(r.path)), top: top.filter(may), chosen: chosenFolder(input?.folder) || undefined }).slice(0, 100) };
   },
 
   async "files.widget.checkpoints.v1"(input, ctx) {
@@ -1027,19 +1033,19 @@ export default defineWorker<FilesActions>({
 
   async "files.bookmark.add.v1"(input, ctx) {
     const path = requireSafePath(input.path);
-    const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
+    const { bookmarks, odd } = bookmarksToChange(await kv.get(ctx, BOOKMARK_KEY));
     if (bookmarks.includes(path)) return { bookmarks };
     const next = [...new Set([...bookmarks, path])];
     if (next.length > 30) throw coded("invalid_input", "This workspace already has 30 folder bookmarks. Remove a bookmark before adding another.");
-    await kv.set(ctx, BOOKMARK_KEY, next);
+    await kv.set(ctx, BOOKMARK_KEY, [...next, ...odd]);
     const undo = undoBookmark(path, true, bookmarks, next);
     return { bookmarks: next, ...(undo ? { undo } : {}) };
   },
   async "files.bookmark.remove.v1"(input, ctx) {
     const path = requireSafePath(input.path);
-    const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
+    const { bookmarks, odd } = bookmarksToChange(await kv.get(ctx, BOOKMARK_KEY));
     const next = bookmarks.filter((p) => p !== path);
-    await kv.set(ctx, BOOKMARK_KEY, next);
+    await kv.set(ctx, BOOKMARK_KEY, [...next, ...odd]);
     const undo = undoBookmark(path, false, bookmarks, next);
     return { bookmarks: next, ...(undo ? { undo } : {}) };
   },
@@ -1054,5 +1060,5 @@ export default defineWorker<FilesActions>({
     if (own.status === "rejected" && !shared) throw own.reason;
     return filesScreen(own.status === "fulfilled" ? own.value : [], query, shared);
   },
-  async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [] }; },
+  async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: readBookmarks(await kv.get(ctx, BOOKMARK_KEY)) }; },
 });

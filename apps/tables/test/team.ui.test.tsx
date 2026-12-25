@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // A table the team edits together: sharing a copy, the list on the start page, and the table with somebody else in it. The room is
 // in memory (teamRoom.ts); the grid is the real one, used by the keyboard. Two real people: two-people.integration.test.tsx.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { CollabPeer } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -67,6 +69,20 @@ describe("sharing", () => {
     // The team's table is what is on screen now, and what teammates are told is on it: its own name, never the file's.
     expect([rows(), host.title, host.onShow, host.did]).toEqual([["Anu Pune", "Bo Oslo"], "Our people", { key: id, title: "Our people" }, [{ words: "shared it", key: id, title: "Our people" }]]);
     expect(host.text("people.csv")).toBe("Name,Town\nAnu,Pune\nBo,Oslo\n,\n");
+  });
+
+  it("says when rows or columns the file hides go along, and only then", async () => {
+    // One of its rows is hidden in Excel.
+    host.files.set("orders.xlsx", { bytes: new Uint8Array(readFileSync(resolve(import.meta.dirname, "../../../ui/tables/test/fixtures/orders.xlsx"))), mtime: 9 });
+    await mount();
+    await act(async () => { await host.hand({ path: "orders.xlsx" }); }); await wait(80);
+    await press("More"); await press("Share with Flat 4…");
+    expect(dialog()).toContain("Some of its rows or columns are hidden in Excel. They go along too.");
+    await press("Cancel");
+    await openFile();
+    await press("More"); await press("Share with Flat 4…");
+    expect(dialog()).toContain("2 rows in 2 columns");
+    expect(dialog()).not.toContain("hidden in Excel");
   });
 
   it("leaves nothing half there when it does not get through", async () => {
@@ -202,6 +218,22 @@ describe("one table, several people", () => {
     expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
   });
 
+  it("leaves a row that a teammate brings back, or types in, just as Undo is pressed", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
+    await press("Remove row"); await wait(40);
+    team.state.first = () => team.put("table-lunch", "asha", "r:dal0", { o: "a", c0: "Dal", c1: "Ravi" });
+    await act(async () => host.press()); await wait(40);
+    expect([row("dal0"), host.did.at(-1)?.words]).toEqual([{ o: "a", c0: "Dal", c1: "Ravi" }, "took back a change"]);
+
+    await press("Add a row");
+    const added = team.all("table-lunch").find((e) => !["r:dal0", "r:rice", "r:cake"].includes(e.id));
+    await act(async () => { grid().focus(); });
+    team.state.first = () => team.put("table-lunch", "asha", added?.id ?? "", { ...added?.value, c0: "Soup" });
+    await key("z", grid(), { ctrlKey: true });
+    expect([rows().at(-1), rows().length]).toEqual(["Soup ", 4]);
+  });
+
   it("takes back what was done last, also when Undo is pressed before the Portal has answered", async () => {
     lunch(); await mount(); await open();
     await act(async () => { grid().focus(); });
@@ -312,13 +344,30 @@ describe("one table, several people", () => {
     expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
   });
 
+  it("offline it is not taken off, neither now nor later, and that is what is said", async () => {
+    lunch(); team.put("tables", "me1", "t:lunch", { ...LUNCH, by: { id: "me1", name: "Ben" } });
+    await mount(); await open();
+    await act(async () => team.setStatus("offline")); await wait();
+    await press("More"); await press("Take it off…"); await press("Take it off"); await wait(40);
+    expect(host.toasts.at(-1)?.text).toBe("Mini cannot reach your team just now. The table was not taken off.");
+    expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
+  });
+
   it("opens from a teammate's link, and says so when the table is not there any more", async () => {
     lunch(); await mount();
     await act(async () => { for (const f of host.openers) f("lunch"); }); await wait(40);
-    expect(host.title).toBe("Lunch");
+    expect([host.title, host.linkable]).toEqual(["Lunch", { key: "lunch", title: "Lunch" }]);
     await act(async () => team.drop("tables", "t:lunch")); await wait();
+    expect(host.linkable).toBeNull();
     expect([root.textContent?.includes("This table is not in Flat 4 any more."), host.onShow]).toEqual([true, null]);
     await press("All tables");
     expect(root.textContent).toContain("Open a table");
+  });
+
+  it("can be linked by somebody who may only look, and a file of one's own can not", async () => {
+    lunch(); await mount("viewer"); await openFile();
+    expect(host.linkable).toBeNull();
+    await act(async () => { for (const f of host.openers) f("lunch"); }); await wait(40);
+    expect(host.linkable).toEqual({ key: "lunch", title: "Lunch" });
   });
 });

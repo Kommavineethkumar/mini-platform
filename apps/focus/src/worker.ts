@@ -74,14 +74,15 @@ function dayKey(t: number) { const d = new Date(t); return `${d.getFullYear()}-$
 async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
   try {
     const log = await get<Digest[]>(c, LOG_KEY) ?? [];
-    if (log.some(e => e.id === s.startedAt)) return;
+    if (log.some(e => e?.id === s.startedAt)) return;
     const focusedMin = Math.max(0, Math.min(s.durationMin, Math.round((s.durationMin * 60000 - remaining(s)) / 60000)));
     const name = s.title || "Focus block";
     const entry: Digest = { id: s.startedAt, title: s.title, ...(s.category ? { category: s.category } : {}), ...(s.linkedHourId ? { linkedHourId: s.linkedHourId } : {}), ...(s.linkedTaskId ? { linkedTaskId: s.linkedTaskId } : {}), ...(s.linkedNoteId ? { linkedNoteId: s.linkedNoteId } : {}), startedAt: s.startedAt, completedAt, plannedMin: s.durationMin, focusedMin, summary: `Focused ${focusedMin} min on "${name}"${s.category ? ` (${s.category})` : ""}` };
     await set(c, LOG_KEY, [...log, entry].slice(-KEPT_BLOCKS), i);
   } catch { /* the digest is best effort; never fail a completion for it */ }
 }
-async function digests(c: WorkerCtx) { return [...(await get<Digest[]>(c, LOG_KEY) ?? [])].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
+/** A log that cannot be read, or a row of it, is left out here and stays as it is stored: a block can still be started. */
+async function digests(c: WorkerCtx) { const log = await get<unknown>(c, LOG_KEY); return (Array.isArray(log) ? log : []).filter((d): d is Digest => typeof d?.completedAt === "string" && Number.isFinite(Date.parse(d.completedAt)) && Number.isFinite(d.focusedMin)).sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
 /** Complete an overdue active block exactly once; returns the current session and the completed session if this call settled it. */
 function requireTimer(s: Session | undefined, value: unknown) {
   if (value === undefined) return;
@@ -368,10 +369,12 @@ export default defineWorker<Actions>({
    guard(i,c); await settle(c);
    return taskTime(await digests(c), i.task);
  },
- async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
+ async "focus.presets.list.v1"(_i,c) { const kept=await get<unknown>(c,PRESETS_KEY); return {presets:Array.isArray(kept) ? kept : defaults}; },
  async "focus.presets.save.v1"(i,c) {
    if (!validPresets(i.presets)) throw Object.assign(new Error("Invalid presets"), { code: "invalid_input" });
    if (i.expectedPresets === undefined) {
+     const kept = await get<unknown>(c,PRESETS_KEY);
+     if (kept !== undefined && !Array.isArray(kept)) throw Object.assign(new Error("Your presets could not be read. Nothing was changed, and what was kept is still there. An update of Focus, or a backup, may bring them back."), { code: "conflict" });
      await set(c,PRESETS_KEY,i.presets,i);
    } else {
      const reviewed = i.expectedPresets;

@@ -18,7 +18,7 @@ import { Team, TeamRoom } from "./fakeTogether";
 const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(), invoke: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
-  collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(), did: vi.fn(),
+  collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(), did: vi.fn(), gone: vi.fn(),
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); }, list: async (prefix = "") => [...mocks.kept.keys()].filter((k) => k.startsWith(prefix)) },
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; },
-  shared: { did: mocks.did, show: (item: unknown) => { mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
+  shared: { did: mocks.did, gone: mocks.gone, show: (item: unknown) => { mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
 } }));
 
@@ -229,9 +229,12 @@ describe("one's own file", () => {
   });
   it("stops for everyone, empties the shared space, and leaves the file alone", async () => {
     await mount(); const ben = await start();
+    const { key } = mocks.shown.filter(Boolean).at(-1) as { key: string };
+    mocks.gone.mockClear();
     await press(button("Stop"));
     expect(bar()).toBeNull();
     await until(() => expect(ben.engine.ended).toBe(true));
+    expect(mocks.gone.mock.calls).toEqual([[key]]);
     ben.go();
     await until(() => expect(team.names()).toEqual([]));
     expect(ben.text).toBe(PLAN);

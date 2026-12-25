@@ -31,6 +31,8 @@ export interface RuleCheck {
   othersOnly?: true;
   /** Only when it costs more than this. */
   over?: number;
+  /** The currency of `over`, as stain-amount.ts names it ("EUR", "$"). None: a number, whatever it is in. */
+  cur?: string;
   when?: RuleWhen;
 }
 
@@ -58,12 +60,12 @@ export function readCheck(v: unknown): RuleCheck | undefined {
   // A part that was there and cannot be read would leave a wider check than the person saved, or none: it is not used at all.
   if ((v.when !== undefined && !when) || (Array.isArray(v.apps) && v.apps.length && !apps.length) || (Array.isArray(v.people) && v.people.length && !people.length) || (Array.isArray(v.sites) && v.sites.length && !sites.length)) return undefined;
   const over = typeof v.over === "number" && Number.isFinite(v.over) && v.over >= 0 ? v.over : undefined;
-  if (v.over !== undefined && over === undefined) return undefined;
+  if ((v.over !== undefined && over === undefined) || (v.cur !== undefined && !(typeof v.cur === "string" && /^(?:[A-Z]{3}|[$¥])$/.test(v.cur)))) return undefined;
   return {
     kind: v.kind as RuleKind, then: v.then,
     ...(apps.length ? { apps } : {}), ...(sites.length ? { sites } : {}),
     ...(people.length ? { people, ...(v.othersOnly === true ? { othersOnly: true as const } : {}) } : {}),
-    ...(over !== undefined ? { over } : {}), ...(when ? { when } : {}),
+    ...(over !== undefined ? { over, ...(typeof v.cur === "string" && /^(?:[A-Z]{3}|[$¥])$/.test(v.cur) ? { cur: v.cur } : {}) } : {}), ...(when ? { when } : {}),
   };
 }
 

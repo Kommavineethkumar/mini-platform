@@ -45,6 +45,17 @@ describe("notices a private fact on its way to others", () => {
     expect(told(f, { title: "Update salary for Maya" })?.facts[0]).toEqual({ text: "Maya's salary goes to 61k in May.", from: "your Notes" });
     expect(told(f, { title: "Pay GB29NWBK60161331926819" })?.facts[0]?.text).toBe("an account or card number ending 6819");
   });
+  it("knows what was read in the apps for home, money and health", () => {
+    const from = (id: string, out: unknown, title: string) => told(facts("Plan next week on the board", [[id, out]]), { title })?.facts[0]?.from;
+    expect(from("invoices.list.v1", { invoices: [{ id: "i", client: "Northwind", total: 4250.5 }] }, "Chase the 4250.50")).toBe("Invoices");
+    expect(from("workouts.recent.v1", { workouts: [{ id: "w", title: "Knee rehab", note: "physio said slow" }] }, "Later start, knee rehab")).toBe("Workouts");
+    expect(from("countdowns.list.v1", { countdowns: [{ id: "c", name: "Baby due", date: "2027-02-01" }] }, "Hand over before baby due")).toBe("Countdowns");
+    expect(from("vehicles.get.v1", { vehicle: { id: "v", name: "Old Polo" }, work: [{ id: "x", what: "Gearbox repair", cost: 900 }] }, "In late, gearbox repair")).toBe("Car and bike");
+    expect(from("chores.list.v1", { chores: [{ id: "h", name: "Descale kettle", notes: "" }] }, "Descale kettle")).toBe("Chores");
+    expect(from("watchread.list.v1", { titles: [{ id: "f", name: "Quitting Well" }] }, "Read Quitting Well")).toBe("Watch and read");
+    expect(from("moldable.page.read.v1", { title: "Plans", markdown: "Ask about my salary in May" }, "Salary talk")).toBe("Moldable");
+    expect(from("qrcodes.make.v1", { text: "WIFI:T:WPA;S:Home;P:blue\\;Kite77;;", svg: "<svg/>" }, "Guests use blue;Kite77")).toBe("QR codes");
+  });
   it("goes for a mail, a message to one person, a web form and a check-in", () => {
     const f = facts("Sort out my week");
     const says = { text: "I have a dentist visit", body: "I have a dentist visit" };
@@ -97,6 +108,11 @@ describe("does not nag", () => {
     expect(told(facts("Add a prep task", [["schedule.events.list.v1", EVENTS]]), { title: "Prepare the pricing workshop with Northwind" })).toBeUndefined();
     const f = facts("Follow up", [["schedule.events.list.v1", EVENTS], ["teamboard.tasks.list.v1", { tasks: [{ id: "t", title: "Vetri at the dentist Thursday" }] }]]);
     expect(told(f, { title: "Move standup, dentist" })).toBeUndefined();
+  });
+  it("for what the team's own chores, bills and things say", () => {
+    for (const id of ["chores.team.v1", "bills.team.v1", "belongings.shared.v1"]) {
+      expect(told(facts("Plan the week on the board", [["schedule.events.list.v1", EVENTS], [id, { items: [{ id: "a", name: "Design tool licence", amount: 412.5 }, { id: "b", name: "Dentist poster stand" }] }]]), { title: "Renew the design tool licence for 412.50, bring the dentist poster stand" })).toBeUndefined();
+    }
   });
   it("for plain titles, and who a message goes to", () => {
     const f = facts("Add tasks", [["schedule.events.list.v1", { events: [{ id: "a", title: "Weekly review", start: "2026-03-12T09:00", private: true }] }], ["keepintouch.person.get.v1", { person: { id: "p", name: "Priya Shah", email: "priya@home.test" } }]]);

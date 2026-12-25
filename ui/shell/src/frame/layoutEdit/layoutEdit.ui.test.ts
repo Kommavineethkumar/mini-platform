@@ -11,6 +11,7 @@ import { PALETTE_COMMANDS, runCommand } from "../commands";
 import { api } from "../../api/client";
 import { apps, contexts, paletteOpen, sidebarCollapsed, winW } from "../../state/store";
 import { frameSupport, patchRegion, phase, resetLayoutEditForTests, saveOpen, saved, scope, selection, setScope } from "../../state/layoutEdit";
+import { politeText } from "../../state/announce";
 import { markScope } from "./shellRegions";
 
 vi.mock("../sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
@@ -142,6 +143,26 @@ describe("editing the shell", () => {
     await settle();
     const hide = [...document.querySelectorAll<HTMLButtonElement>(".ed-insp .ed-acts button")].find((b) => b.textContent?.includes("Hide"))!;
     expect(hide.disabled).toBe(true);
+  });
+
+  it("selects the region of the control the keyboard is on with Enter, says so, and presses nothing", async () => {
+    const btn = q<HTMLButtonElement>('.sb-foot button[aria-label="Settings"]')!;
+    const onClick = vi.fn();
+    btn.addEventListener("click", onClick);
+    await editing();
+    expect(q('aside[aria-label="Inspector"]')!.textContent).toContain("Select what Tab is on");
+    btn.focus();
+    const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => { btn.dispatchEvent(e); });
+    await settle();
+    expect(e.defaultPrevented).toBe(true);
+    const region = btn.closest<HTMLElement>("[data-mini-region]")!.dataset.miniRegion!;
+    expect(selection.value).toMatchObject({ owner: "shell", region: { id: region } });
+    const label = selection.value!.region.label;
+    expect(q('aside[aria-label="Inspector"]')!.textContent).toContain(label);
+    expect(politeText.value).toBe(`Selected ${label}. Its settings are in the Inspector.`);
+    expect(document.activeElement).toBe(btn);
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it("takes focus off the inspector when a press selects another region, so Delete reaches it", async () => {

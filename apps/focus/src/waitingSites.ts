@@ -73,6 +73,12 @@ export function parseSites(v: unknown): WaitingSites {
 /** Nothing is kept of an empty list. */
 export const packSites = (w: WaitingSites): unknown => (w.sites.length ? w : undefined);
 
+/** The same in place of `stored`, which must have been read: a list that could not be is not written over. */
+export function packSitesOver(w: WaitingSites, stored: unknown): unknown {
+  if (stored !== undefined && stored !== null && !Array.isArray(rec(stored).sites)) throw new Error("The sites could not be read.");
+  return packSites(w);
+}
+
 export function withSite(w: WaitingSites, site: string): WaitingSites {
   return hasSite(w.sites, site) || w.sites.length >= SITES_MAX ? w : { ...w, sites: [...w.sites, site] };
 }

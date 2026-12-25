@@ -191,6 +191,8 @@ fn main() {
     mini_host::linux_desktop::leave_appimage();
     register_assets();
     if let Err(e) = run() {
+        // Also in the log file: opened from a dock or a menu, Mini has no terminal to say why it does not start.
+        tracing::error!("Mini ended: {e:#}");
         eprintln!("mini: {e:#}");
         std::process::exit(1);
     }

@@ -23,6 +23,9 @@ import { App } from "../src/App";
 import { commands } from "../src/commands";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
 import { LAYOUTS_FULL, LAYOUTS_OFFLINE, LAYOUTS_ROOM, LAYOUT_NOTHING, MAX_LAYOUTS, type LayoutEntry } from "../src/teamLayouts";
+import { useTeamLayouts, type LayoutsStore } from "../src/useTeamLayouts";
+import { createCollabRoom } from "../../../sdk/js/src/collab";
+import { fakeCollabHost, fakePortal } from "../../../sdk/js/test/harness";
 import { closeMenus, menuRows, moreRow, rowLabel } from "./fixtures/boardMenus";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -238,3 +241,25 @@ const askToSaveAlone = async () => {
   await act(async () => { c?.run({} as never); });
   await tick(80);
 };
+
+it("Undo as the connection goes keeps nothing here that later takes away the layout a teammate put back", async () => {
+  const portal = fakePortal(), h = fakeCollabHost(teamScope("member"), { request: portal.request }), id = "layout.hers000", told = vi.fn();
+  portal.set(id, saved("Kickoff"));
+  const collab = { scope: () => teamScope("member"), onScope: () => () => {}, room: (name: string, o: object) => createCollabRoom(h.host, name, o) } as unknown as Parameters<typeof useTeamLayouts>[0]["collab"];
+  let store: LayoutsStore | undefined;
+  const Probe = () => { store = useTeamLayouts({ collab, wanted: true, tell: told }); return null; };
+  await act(async () => { render(<Probe />, el); });
+  await tick();
+  const undo = await store?.remove(id);
+  expect(portal.entries[id]?.tomb).toBe(true);
+  portal.up = false;
+  await undo?.();
+  expect(told).toHaveBeenLastCalledWith(LAYOUTS_OFFLINE);
+  portal.up = true;
+  portal.set(id, saved("Kickoff, short"));
+  // The next look at the room sends what still waited here.
+  await act(async () => { render(null, el); });
+  await act(async () => { render(<Probe />, el); });
+  await tick();
+  expect(portal.entries[id]).toMatchObject({ value: { title: "Kickoff, short" }, by: "usr_other" });
+});

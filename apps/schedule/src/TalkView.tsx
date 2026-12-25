@@ -444,7 +444,9 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const stepKey = `${draftKey}/step`;
-  const [stepping, setStepping] = useState<{ step: NextStep | null } | null>(() => (talk.drafts.get(stepKey) ? { step: null } : null));
+  const [stepping, setStepping] = useState<{ step: NextStep | null; /** What was being typed over a step that is gone. */ again?: StepDraft } | null>(() => (talk.drafts.get(stepKey) ? { step: null } : null));
+  /** What is typed in the line, and over the step, that is open; null when nothing was changed yet. */
+  const typing = useRef<string | null>(null), stepTyping = useRef<string | null>(null);
   const [making, setMaking] = useState<ReadonlySet<string>>(new Set());
   /** The point that was ticked off last in this window: what it came to is asked under it. */
   const [ticked, setTicked] = useState<string | null>(null);
@@ -558,7 +560,30 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
     const undo = await talk.remove(p);
     if (alive.current) setSaid({ text: `Removed “${cut(p.text, 60)}”.`, shown: true, ...(undo ? { undo } : {}) });
   }, "The point was not removed.");
+  // Somebody else can take away what a line is about while it is being written. The words stay, where they go when saving finds it gone.
+  useEffect(() => {
+    if (talk.state !== "ready" || !canWrite) return;
+    const words = typing.current ?? (deciding?.again ? deciding.text : ""), text = words.trim() ? words : null, change = stepping?.step;
+    if (editing && !points.some((p) => p.id === editing.id)) {
+      typing.current = null;
+      setEditing((now) => (now === editing ? null : now));
+      if (text && canAdd) { setAdding(true); setDraft([draftNow.current, text].filter(Boolean).join("\n")); setProblem(GONE); wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea"); }
+    }
+    if (deciding && (deciding.about ? !points.some((p) => p.id === deciding.about?.id) : deciding.was && !left.outcomes.some((d) => d.id === deciding.was?.id))) {
+      typing.current = null;
+      const gone = new GoneError(deciding.about ? "point" : "outcome");
+      setDeciding((now) => (now !== deciding ? now : text && canKeep ? { ...wordsBack(gone, deciding), text, again: true } : null));
+      if (text && canKeep) setProblem(gone.message);
+    }
+    if (change && !left.steps.some((s) => s.id === change.id)) {
+      const text = stepTyping.current?.trim() ? stepTyping.current : null;
+      stepTyping.current = null;
+      setStepping((now) => (now !== stepping ? now : text && canKeep ? { step: null, again: { text, who: change.who, due: change.due ?? "" } } : null));
+      if (text && canKeep) setProblem("That step was removed a moment ago. Add it to keep your words as a new one.");
+    }
+  }, [points, left, talk.state, canWrite, canKeep, editing, deciding, stepping]);
   const save = (p: TalkPoint, words: string, left: boolean) => {
+    typing.current = null;
     if (!left) wanted.current = () => boxOf(rowOf(p.id));
     setEditing(null);
     const [text] = linesOf(words.replace(/[\r\n]+/g, " "));
@@ -580,6 +605,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   };
   const decide = (d: Deciding, words: string, leaving: boolean) => {
     const text = oneLine(words);
+    typing.current = null;
     if (!leaving) wanted.current = () => (d.about ? boxOf(rowOf(d.about.id)) : d.was ? boxOf(rowOf(d.was.id)) : root.current?.querySelector<HTMLElement>(".talk-decide"));
     setDeciding(null);
     void run(async () => {
@@ -614,7 +640,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
       if (!change && oneLine(talk.drafts.get(stepKey) ?? "") === step.text) talk.drafts.delete(stepKey);
       if (!alive.current) return;
       setSaid({ text: change ? "Changed." : "Added a next step." });
-      if (change) { wanted.current = () => boxOf(rowOf(change.id)); setStepping(null); }
+      if (change) { stepTyping.current = null; wanted.current = () => boxOf(rowOf(change.id)); setStepping(null); }
     }, change ? "Your change was not saved." : "The next step was not added.");
     return kept;
   };
@@ -627,6 +653,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   }, "The next steps were not added.");
   const closeStep = () => {
     const change = stepping?.step;
+    stepTyping.current = null;
     wanted.current = () => (change ? boxOf(rowOf(change.id)) : root.current?.querySelector<HTMLElement>(".talk-next"));
     setStepping(null);
   };
@@ -684,15 +711,18 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   const name = (over && !isEmpty(left)) || (headed && points.length === 0 && !adding) ? "What came of it" : "What to talk about";
   const ownDecision = canKeep && !canAdd && !deciding && loose.filter((d) => !d.about).length < DECISIONS_MAX;
   const line = (d: Deciding, group: string) => (
-    <EditLine key={`${d.about?.id ?? d.was?.id ?? "new"}${d.again ? "/again" : ""}/${d.was?.seq ?? 0}`} text={d.text} again={d.again} max={LINE_MAX} label="What came of it" group={group} placeholder="What was decided"
+    <EditLine key={`${d.about?.id ?? d.was?.id ?? "new"}${d.again ? "/again" : ""}/${d.was?.seq ?? 0}`} text={d.text} again={d.again} max={LINE_MAX} label="What came of it" group={group} placeholder="What was decided" onType={(text) => { typing.current = text; }}
       onSave={(text, leaving) => decide(d, text, leaving)}
-      onCancel={() => { wanted.current = () => (d.about ? boxOf(rowOf(d.about.id)) : d.was ? boxOf(rowOf(d.was.id)) : root.current?.querySelector<HTMLElement>(".talk-decide")); setDeciding(null); }} />
+      onCancel={() => { wanted.current = () => (d.about ? boxOf(rowOf(d.about.id)) : d.was ? boxOf(rowOf(d.was.id)) : root.current?.querySelector<HTMLElement>(".talk-decide")); typing.current = null; setDeciding(null); }} />
   );
-  const stepForm = (step: NextStep | null) => (
-    <StepForm key={step?.id ?? "new"} me={me} people={step && !doers.some((p) => p.id === step.who.id) ? [step.who, ...doers] : doers} onSave={saveStep} onClose={closeStep}
-      start={step ? { text: step.text, who: step.who, due: step.due ?? "" } : { text: talk.drafts.get(stepKey) ?? "", who: talk.me ?? { id: me, name: "" }, due: "" }}
-      onDraft={step ? undefined : (text) => { if (text) talk.drafts.set(stepKey, text); else talk.drafts.delete(stepKey); }} />
-  );
+  const stepForm = (step: NextStep | null) => {
+    const from = step ?? stepping?.again;
+    return (
+      <StepForm key={step?.id ?? (from ? "again" : "new")} me={me} people={from && !doers.some((p) => p.id === from.who.id) ? [from.who, ...doers] : doers} onSave={saveStep} onClose={closeStep}
+        start={from ? { text: from.text, who: from.who, due: from.due ?? "" } : { text: talk.drafts.get(stepKey) ?? "", who: talk.me ?? { id: me, name: "" }, due: "" }}
+        {...(step ? { onType: (text: string) => { stepTyping.current = text; } } : { onDraft: (text: string) => { if (text) talk.drafts.set(stepKey, text); else talk.drafts.delete(stepKey); } })} />
+    );
+  };
   return (
     <section ref={root} class="who talk" aria-labelledby={headed ? heading : undefined} aria-label={headed ? undefined : name}
       onFocusCapture={(e) => {
@@ -713,7 +743,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
                   e.preventDefault();
                   move(p, (at) => at + (e.key === "ArrowUp" ? -1 : 1));
                 }}>
-                {editing?.id === p.id ? <EditLine text={editing.text} label="Your point" group="Change your point" noun="a point" max={POINT_MAX} onSave={(text, left) => save(editing, text, left)} onCancel={() => { wanted.current = () => boxOf(rowOf(p.id)); setEditing(null); }} /> : <>
+                {editing?.id === p.id ? <EditLine text={editing.text} label="Your point" group="Change your point" noun="a point" max={POINT_MAX} onType={(text) => { typing.current = text; }} onSave={(text, left) => save(editing, text, left)} onCancel={() => { wanted.current = () => boxOf(rowOf(p.id)); typing.current = null; setEditing(null); }} /> : <>
                   <div class="talk-point">{canWrite
                     ? <Checkbox checked={p.done} onChange={(done) => { setTicked(done ? p.id : null); void run(() => talk.tick(p, done), "The tick was not saved."); }} label={words} />
                     : <p class="talk-read"><span class="talk-mark" aria-hidden="true">{p.done && <Icon name="check" size={14} />}</span><span>{p.done && <span class="sr-only">Talked about: </span>}{words}</span></p>}

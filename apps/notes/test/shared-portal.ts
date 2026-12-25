@@ -59,6 +59,8 @@ export function sharedNotes() {
   };
   return {
     portal, device,
+    /** Everyone's device here, for a connection that goes for all of them. */
+    devices: () => [...devices],
     /** What is kept of the notes, as the portal has it. */
     get past() { return portalOf("notes-past"); },
     text: (id: string): string | undefined => (portal.entries[id]?.value as Note | undefined)?.text,

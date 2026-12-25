@@ -34,6 +34,13 @@
       "reason": "Keep your text here between visits, only if you turn that on"
     }
   ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Tidy or change this text",
+      "view": "main"
+    }
+  ],
   "actions": [
     {
       "id": "texttools.change.v1",
@@ -56,7 +63,7 @@
               "properties": {
                 "do": {
                   "type": "string",
-                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                   "enum": [
                     "spaces",
                     "blank",
@@ -64,6 +71,7 @@
                     "straight",
                     "curly",
                     "sort",
+                    "flip",
                     "unique",
                     "number",
                     "unmark",
@@ -308,7 +316,7 @@
               "properties": {
                 "do": {
                   "type": "string",
-                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                   "enum": [
                     "spaces",
                     "blank",
@@ -316,6 +324,7 @@
                     "straight",
                     "curly",
                     "sort",
+                    "flip",
                     "unique",
                     "number",
                     "unmark",
@@ -383,7 +392,7 @@
               "properties": {
                 "do": {
                   "type": "string",
-                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                   "enum": [
                     "spaces",
                     "blank",
@@ -391,6 +400,7 @@
                     "straight",
                     "curly",
                     "sort",
+                    "flip",
                     "unique",
                     "number",
                     "unmark",

@@ -352,7 +352,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
       if (onShow.current) did.current = { file: file.id, words: back === undefined ? "updated the file" : "brought back an earlier version" };
       return back === undefined ? "Updated. Teammates see the new version now." : `Version ${back} is back, as version ${done.version}.`;
     },
-    stop: async (file) => { await stopSharing(desk(), file); asks.forget(file.id); mini.ui.toast(`Stopped sharing ${file.name}`); },
+    stop: async (file) => { await stopSharing(desk(), file); sharedApi()?.gone?.(file.id); asks.forget(file.id); mini.ui.toast(`Stopped sharing ${file.name}`); },
     asks,
     needed: {
       isNew: (need) => newNeeds.some((n) => n.ask.id === need.ask.id), look: lookAtNeeds,

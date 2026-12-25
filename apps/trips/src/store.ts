@@ -3,8 +3,9 @@
 // meanwhile; otherwise it starts again. A trip a team shares is kept in the same way, but as a copy of what the team's room holds: only
 // the open app changes the shared part of it, there first (`TeamWriter`), and everything that reads trips finds the copy here.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { collabScopeKey } from "@mini/types";
 import { emptyContents, problem, readContents, readTrip, type Contents, type Trip } from "./core";
-import { isOwn, ownAfter, same, type Whole } from "./team";
+import { isOwn, LIST_ROOM, ownAfter, readListed, same, type Whole } from "./team";
 import { daysBetween, isDay, localDay } from "./days";
 import type { Packable } from "./packs";
 import { contentsOver, tripOver, unread } from "./stored";
@@ -39,6 +40,17 @@ export const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> =
 export const allTrips = async (ctx: WorkerCtx): Promise<Trip[]> => (await prefix(ctx, TRIP)).flatMap((v) => readTrip(v) ?? []);
 /** What a project shares is listed in that project alone. */
 export const readTrips = async (ctx: WorkerCtx): Promise<Trip[]> => (await allTrips(ctx)).filter((t) => !t.team || t.team.project === (ctx.context?.project ?? ""));
+/** The ones that the person may still see here. A shared one is there only while this device's copy of the team's own list has it: a
+ *  worker can not ask the team, and the copy of a trip stays until Trips is opened again. */
+export async function readSeen(ctx: WorkerCtx): Promise<Trip[]> {
+  const all = await readTrips(ctx), { account, org, workspace, project } = ctx.context ?? {}, own = all.filter((t) => !t.team);
+  if (own.length === all.length || !account) return own;
+  const scope = collabScopeKey(project ? "project" : "workspace", { account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}) }), at = `collab/v1/t/${scope}/${LIST_ROOM}`;
+  const [flags, { entries }] = await Promise.all([getMany(ctx, [`${at}/access-removed`]), ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: `${at}/e/`, limit: 2000 })]);
+  if (flags[`${at}/access-removed`] === true) return own;
+  const listed = new Set(entries.flatMap(({ key, value }) => { const id = key.slice(at.length + 3), e = value as { tomb?: unknown; value?: unknown } | null; return e && e.tomb !== true && readListed(id, e.value) ? [id] : []; }));
+  return all.filter((t) => !t.team || (t.team.scope === scope && listed.has(t.id)));
+}
 export async function readIn(ctx: WorkerCtx, ids: readonly string[]): Promise<Map<string, Contents>> {
   const values = await getMany(ctx, ids.map((id) => IN + id));
   return new Map(ids.map((id) => [id, readContents(values[IN + id])]));

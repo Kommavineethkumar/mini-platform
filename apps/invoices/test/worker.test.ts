@@ -365,3 +365,18 @@ describe("the widget and the launcher", () => {
     expect(checkLauncherScreen(await run("invoices.launcher.find.v1", { query: "zzz" }))).toBeNull();
   });
 });
+
+describe("invoices.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["invoices.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["invoices.linked.items.v1"]["output"]>(worker, "invoices.linked.items.v1", input, { actor: actor as never });
+  it("names one by its key, its number or its client, and says nothing of what it comes to", async () => {
+    const { id } = await create("Lindgren");
+    await create("Tern Films");
+    const row = { key: `mine:${id}`, title: "2026-001", kind: "Invoice", detail: "Lindgren" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "lindgren" }, AGENT)).toEqual({ items: [row] });
+    await run("invoices.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "2026" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { daysTo, dueWords, isNear, readDay, type Clock } from "../src/flags/day";
 import { addLately, countInside, groupMarks, MARK_PREFIX, markKey, markWords, readMark, readNames, type Mark } from "../src/flags/model";
 import { lookAt, seek, type Seen } from "../src/flags/seek";
-import { changeMark, loadMarks } from "../src/flags/store";
+import { changeMark, changeMarks, loadMarks } from "../src/flags/store";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -172,4 +172,23 @@ it("1,000 marks stay quick to read, group and count", () => {
   for (const [key, m] of rows) readMark(key, m);
   groupMarks(marks, "day", {}, NOW); groupMarks(marks, "mark", {}, NOW); countInside(marks);
   expect(performance.now() - began).toBeLessThan(400);
+});
+
+describe("marks that cannot be read", () => {
+  const key = markKey("a.pdf"), newer = { path: "a.pdf", kind: "file", mark: "teal", words: "Marta signs both pages", at: 5 };
+  const held = () => {
+    const rows = new Map<string, unknown>([[key, newer]]);
+    const kv = { get: async (k: string) => rows.get(k), set: async (k: string, v: unknown) => { rows.set(k, v); }, delete: async (k: string) => { rows.delete(k); },
+      getMany: async (keys: string[]) => Object.fromEntries(keys.filter((k) => rows.has(k)).map((k) => [k, rows.get(k)])) } as unknown as Parameters<typeof changeMark>[0];
+    return { rows, kv };
+  };
+  it("is never written over by a new mark, alone or among many", async () => {
+    const { rows, kv } = held();
+    expect(await changeMark(kv, "w", { path: "a.pdf", was: undefined, next: mark("a.pdf") })).toBe("unread");
+    expect(rows.get(key)).toEqual(newer);
+    const many = ["a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf", "f.pdf"].map((path) => ({ path, was: undefined, next: mark(path) }));
+    const batch = async (_checks: Record<string, unknown>, entries: Record<string, unknown>) => { for (const [k, v] of Object.entries(entries)) rows.set(k, v); return true; };
+    expect(await changeMarks(kv, "w", many, batch)).toEqual(["unread", "done", "done", "done", "done", "done"]);
+    expect(rows.get(key)).toEqual(newer);
+  });
 });

@@ -7,9 +7,9 @@ import type { SentEvent } from "./eventStart";
 import { FINISHED, fillFor } from "./events";
 
 /** Why a run may start what waits for it: whose it is, and what came before. */
-export interface Then { by: Creator; chain?: ChainSoFar; root?: string }
+export interface Then { by: Creator; chain?: ChainSoFar; root?: string; /** The run is the person's own (teamSteps.ts). */ own?: true }
 /** How a chain got here: the routines that ran in it, and what it began with when that was an event. */
-export interface ChainSoFar { ran: string[]; count: number; root?: string; first: { title: string; runId: string } }
+export interface ChainSoFar { ran: string[]; count: number; root?: string; first: { title: string; runId: string }; /** Every run so far was the person's own. */ own?: true }
 
 export interface NextDeps {
   routines(): Promise<Routine[]>;
@@ -52,7 +52,7 @@ export async function startNext(d: NextDeps, run: RunRecord, recipe: Recipe, val
         const gave = gaveOf(run, recipe, values);
         const uses = new Set(Object.values(next ? fillFor(FINISHED, next.inputs, r.eventInputs) : {}));
         const payload = { recipe: recipe.title, worked: how === "worked", ...Object.fromEntries(Object.entries(gave).filter(([k]) => uses.has(k))) };
-        const sent: SentEvent = { event: FINISHED, payload, from: "app:dev.mini.recipes", by: o.by, at: Date.now(), chain: { ran, count, ...(root ? { root } : {}), first: { title: recipe.title, runId: run.id } } };
+        const sent: SentEvent = { event: FINISHED, payload, from: "app:dev.mini.recipes", by: o.by, at: Date.now(), chain: { ran, count, ...(root ? { root } : {}), ...(o.own ? { own: true as const } : {}), first: { title: recipe.title, runId: run.id } } };
         if ((await d.start(r.id, sent)) !== "busy") began.push({ id: r.id, label: r.label });
       } catch (e) { d.log("not started after a recipe", r.id, (e as Error)?.message); }
     }

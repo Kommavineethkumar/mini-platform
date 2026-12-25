@@ -114,6 +114,8 @@ pub enum Source {
     Update,
     /// Automatic backups keep failing (`autobackup.rs`).
     Backup,
+    /// Part of what Mini saved is damaged on the disk (`damage.rs`).
+    Damage,
 }
 
 impl Source {
@@ -126,6 +128,7 @@ impl Source {
             Source::Test => "test",
             Source::Update => "update",
             Source::Backup => "backup",
+            Source::Damage => "damage",
         }
     }
 }
@@ -384,6 +387,7 @@ pub fn render(level: Level, c: &Candidate, count: usize) -> (String, String) {
         Source::Test => "This is a test notification".into(),
         Source::Update => "A new version of Mini is available".into(),
         Source::Backup => "Automatic backups are not working".into(),
+        Source::Damage => "Part of your data is damaged".into(),
     };
     if level >= Level::Redacted {
         if let Some(d) = c.detail.as_deref().map(|d| clean(d, DETAIL_MAX)).filter(|d| !d.is_empty()) {
@@ -781,6 +785,21 @@ impl Tracker {
         })
     }
 
+    /// `damage::EVENT`: the copy that was kept, and where a backup is brought back.
+    pub fn data_damaged(&self, ev: &Event) -> Option<Candidate> {
+        let message = ev.payload.get("message").and_then(Value::as_str)?;
+        Some(Candidate {
+            source: Source::Damage,
+            app_id: None,
+            app_name: Some("Mini".into()),
+            priority: Priority::Normal,
+            key: format!("damage:{}", ev.at),
+            detail: Some(message.into()),
+            absolute_count: None,
+            route: Route::App { app_id: "core".into(), view_id: Some("settings".into()), params: Some(json!({ "section": "privacy", "row": "backup-restore" })) },
+        })
+    }
+
     /// A `request.created` event for a pending request. `stain_hint`: Labs Stain's "Carries a value from {site}" for this
     /// request (`card::request_stain_hint`, only with the lab on), kept whole at the end of the detail, so a notification that
     /// may show details says it before the card is opened. Never a value; only where details are shown at all.
@@ -1114,6 +1133,11 @@ impl Delivery {
             }
             crate::autobackup::FAILED_EVENT => {
                 if let Some(c) = inner.tracker.backup_failed(ev) {
+                    inner.waiting.push((now + SETTLE_MS, c));
+                }
+            }
+            crate::damage::EVENT => {
+                if let Some(c) = inner.tracker.data_damaged(ev) {
                     inner.waiting.push((now + SETTLE_MS, c));
                 }
             }

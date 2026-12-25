@@ -1,10 +1,10 @@
 // Which rows: what is said of a column, a value on its own, a limit on a number.
 import type { Sheet } from "../../types";
-import { keysOf, wordsOf } from "../cells";
+import { keysOf, NUMBER, wordsOf } from "../cells";
 import { canAdd } from "../fits";
 import { COMMON } from "../lexicon";
 import { plain } from "../line";
-import { isId, isLevel } from "../names";
+import { isId, isLevel, isMoneyColumn, isRowNumber } from "../names";
 import { stepOf } from "../say";
 import { namedInPart } from "../vocabulary";
 import type { Draft } from "./draft";
@@ -47,6 +47,9 @@ export function readConditions(draft: Draft): void {
     partOfWords(draft, col, text);
     return draft.where(at, { column: col, is: "has", text });
   });
+
+  // "Out of stock": none of it left.
+  line.take(`(?:(?:is|are|what|which|all) )*out of ${C}`, (m, at) => { const c = draft.col(m[1], (i) => canAdd(draft.sheet.columns[i]) && !isRowNumber(draft.sheet, i)); return c === null ? null : draft.where(at, { column: c, is: "between", to: 0 }); });
 
   // Its column beside it settles which value is meant.
   line.take(`${intro}${C} (?:is )?(not |except )?(?:is )?(?:in |for )?${V}((?: (?:,|or|and|, or|, and) V\\d+)*)`, (m, at) => {
@@ -128,6 +131,14 @@ export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): v
       col = draft.col(c, (i) => draft.kind(i) === "number");
       // More than ten of something is a count of rows, not a cell that holds over ten.
       if (col === null) return null;
+      // "Orders over 500" are orders that come to more than 500, and not those numbered from 501 on.
+      if (!bare && isRowNumber(draft.sheet, col) && /[^s]s$/i.test(line.raws[line.marks.indexOf(c)] ?? "")) {
+        const main = draft.onlyFigure() ?? draft.figure(money), span = main && limits(a.n, b?.n ?? a.n, stepOf(draft.sheet, main.col));
+        if (main && span && parts(draft.sheet, main.col, span)) {
+          if (!main.sure || parts(draft.sheet, col, limits(a.n, b?.n ?? a.n, 1))) draft.doubt = true;
+          col = main.col;
+        }
+      }
     } else {
       if (/^(rows?|entries|records?|times?|days?|weeks?|months?|years?)$/.test(draft.next(marks[marks.length - 1])) || new RegExp(`^(${ROWS})$`).test(draft.next(marks[marks.length - 1]))) return null;
       // "At least 2 lunches" is a number of rows too.
@@ -136,7 +147,11 @@ export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): v
       if (!main) return null;
       // Without a sign on it, 5 may be dollars or pieces.
       if (!main.sure || (!money && draft.sheet.columns.some((k, i) => i !== main.col && canAdd(k) && !isId(draft.sheet, i)))) draft.doubt = true;
-      col = main.col;
+      // "Students below 50", where nobody was absent that often: the one column that 50 lies within is meant.
+      const { from, to } = limits(a.n, b?.n ?? a.n, stepOf(draft.sheet, main.col)), span = { from, to };
+      const within = parts(draft.sheet, main.col, span) ? [] : draft.sheet.columns.flatMap((k, i) => i !== main.col && k.kind === "number" && !isRowNumber(draft.sheet, i) && (!money || isMoneyColumn(draft.sheet, i)) && parts(draft.sheet, i, span) ? [i] : []);
+      col = within.length === 1 ? within[0] : main.col;
+      if (within.length === 1) draft.doubt = true;
     }
     const column = draft.sheet.columns[col];
     if ((percent && !column.look.percent) || (money && column.look.percent)) draft.doubt = true;
@@ -203,6 +218,13 @@ export function readValues(draft: Draft): void {
   if (line.has("F (?:, )?or(?: \\S+){0,2} F")) draft.doubt = true;
 }
 
+/** Whether a span keeps some of a column's numbers and leaves others out. */
+function parts(sheet: Sheet, col: number, { from = Number.NEGATIVE_INFINITY, to = Number.POSITIVE_INFINITY }: { from?: number; to?: number }): boolean {
+  const { key, state } = keysOf(sheet, col);
+  let kept = false, left = false;
+  for (let r = 0; r < sheet.rows; r++) if (state[r] === NUMBER) { if (key[r] >= from && key[r] <= to) kept = true; else left = true; }
+  return kept && left;
+}
 /** Whether a column has a cell with this text in it. */
 const valueInside = (sheet: Sheet, col: number, text: string): boolean => {
   const t = text.toLowerCase();

@@ -2,6 +2,7 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { forAnotherApp, isAnotherApp } from "../core/app-asks";
 import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
@@ -14,8 +15,8 @@ import { asCallOutcome, answerOf, askAndWait, asActions, asModels, asWaitStatus,
 const INVOKE_WAIT_MS = 120_000;
 
 
-/** `invokeWaitMs`: how long the host holds a call that needs a decision (a run nobody watches asks for none: 0). `quiet`: who asked shows the run itself, so the island says nothing of it. */
-export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number; live?: boolean; quiet?: boolean } = {}): AgentPlatform {
+/** `invokeWaitMs`: how long the host holds a call that needs a decision (a run nobody watches asks for none: 0). `quiet`: who asked shows the run itself, so the island says nothing of it. `forApp`: the words are another app's, though one of Mini's own calls (core/app-asks.ts). */
+export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number; live?: boolean; quiet?: boolean; forApp?: boolean } = {}): AgentPlatform {
   const waitMs = o.invokeWaitMs ?? INVOKE_WAIT_MS;
   const runs = new Map<string, Run>();
   // Older hosts expose no deadline; use their conservative default call limit.
@@ -162,6 +163,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
         (keys) => ctx.cap("storage.kv", "getMany", { keys }),
         async (key) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? undefined,
       ),
+      async list(prefix) {
+        return (await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? [];
+      },
       async set(key, value) {
         await ctx.cap("storage.kv", "set", { key, value });
       },
@@ -197,5 +201,6 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
       await ctx.cap("actions.invoke", "stainChat", { task, chat });
     },
   };
+  if (o.forApp || isAnotherApp(ctx.actor)) Object.assign(platform, forAnotherApp({ listTools: platform.listTools, invoke: platform.invoke }));
   return platform;
 }

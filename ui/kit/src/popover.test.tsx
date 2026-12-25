@@ -211,7 +211,7 @@ describe("Popover in a DOM", () => {
 
   it("opening a second menu closes the first", () => {
     const a = vi.fn(), b = vi.fn();
-    act(() => { render(<><Host open onClose={a} label="A" /></>, root); });
+    act(() => { render(<><Host open onClose={a} label="A" />{null}</>, root); });
     act(() => { render(<><Host open onClose={a} label="A" /><Popover x={0} y={0} onClose={b} label="B"><MenuItem>x</MenuItem></Popover></>, root); });
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).not.toHaveBeenCalled();

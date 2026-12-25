@@ -114,12 +114,21 @@ function goneIn(value: unknown, now: number): Gone[] {
   });
 }
 
+const GONE_UNREAD = "The check-ins deleted before could not be read. Nothing was changed, and what was kept is still there. An update of Check-ins, or a backup, may bring them back.";
+/** The deleted ones as a change writes them: `change` gets those that can be read, and one that cannot be stays with them. */
+function changeGone(value: unknown, now: number, change: (gone: Gone[]) => Gone[]): unknown[] {
+  if (value !== undefined && value !== null && !Array.isArray(value)) throw problem(GONE_UNREAD, "conflict");
+  const rows: unknown[] = Array.isArray(value) ? value : [], gone = goneIn(rows, now), read = new Set<unknown>(gone);
+  const over = (r: unknown): boolean => { const on = (r as Partial<Gone> | null)?.on; return typeof on === "number" && now - on > KEEP_DAYS * 86_400_000; };
+  return [...change(gone), ...rows.filter(r => r !== null && !read.has(r) && !over(r))];
+}
+
 export async function deleteCheckin(client: Client, c: Context, input: { id: string; expectedMark?: string }, now = Date.now()): Promise<{ deleted: true; id: string; undo: Undo }> {
   onlyOwn(c, "deleted");
   const id = idIn(input?.id), was = await find(client, c, id, input.expectedMark);
   // Kept first: whatever goes wrong after this, its words are in one place or the other.
-  await keep(client, c, DELETED, v => [{ on: now, update: was } satisfies Gone, ...goneIn(v, now).filter(g => g.update.id !== id)].slice(0, KEEP_MOST))
-    .catch(() => { throw problem("Mini could not keep a copy to bring back, so nothing was deleted. Try again.", "conflict"); });
+  await keep(client, c, DELETED, v => changeGone(v, now, gone => [{ on: now, update: was } satisfies Gone, ...gone.filter(g => g.update.id !== id)].slice(0, KEEP_MOST)))
+    .catch((e: unknown) => { throw e instanceof Error && e.message === GONE_UNREAD ? e : problem("Mini could not keep a copy to bring back, so nothing was deleted. Try again.", "conflict"); });
   await deleteOwn(client, c, was);
   return { deleted: true, id, undo: { action: "checkin.restore.v1", input: { id }, title: "Bring the check-in back" } };
 }
@@ -132,6 +141,6 @@ export async function restoreCheckin(client: Client, c: Context, input: { id: st
   if (!was) throw problem(`There is no deleted check-in with that id. One can be brought back for ${KEEP_DAYS} days.`, "not_found");
   await putBackOwn(client, c, was);
   // It is back; a copy that could not be cleared goes with the next delete.
-  await keep(client, c, DELETED, v => goneIn(v, now).filter(g => g.update.id !== id)).catch(() => {});
+  await keep(client, c, DELETED, v => changeGone(v, now, gone => gone.filter(g => g.update.id !== id))).catch(() => {});
   return { checkin: was, undo: { action: "checkin.delete.v1", input: { id, expectedMark: markOf(was) }, title: "Delete the check-in again" } };
 }
