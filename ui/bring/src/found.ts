@@ -35,6 +35,9 @@ export function leftParts<K extends string>(left: readonly { line?: number; text
   };
 }
 
+/** A note for a table that stops at a quotation mark that never closes (`unclosedAt` in csv.ts), as in a file cut off while it was downloaded. */
+export const cutShort = (line: number): string => `The file could be read only up to row ${line}: a quotation mark there never closes, so nothing from that row on is here. Get the file again, or take that mark out, and choose it once more.`;
+
 export function short(text: string, max = TEXT_SHOWN): string {
   const t = text.replace(/\s+/g, " ").trim(), letters = Array.from(t.slice(0, max * 4));
   return letters.length > max ? `${letters.slice(0, max - 1).join("")}…` : letters.join("");

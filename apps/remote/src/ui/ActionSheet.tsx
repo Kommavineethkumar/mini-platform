@@ -8,7 +8,7 @@ import type { RemoteCtl, SheetRequest } from "./state";
 
 export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetRequest; compact?: boolean }) {
   const fields = useMemo(() => schemaFields(req.action?.input).filter((f) => !(req.preset && f.key in req.preset)), [req]);
-  const [values, setValues] = useState<FormValues>(() => initialValues(fields));
+  const [values, setValues] = useState<FormValues>(() => ({ ...initialValues(fields), ...req.again?.values }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
   const confirm = req.confirm ?? needsConfirm(req.action);
@@ -27,6 +27,8 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
     close();
     const ran = await ctl.run(req.appId, req.actionId, { ...(req.preset ?? {}), ...r.input }, req.key);
     if (ran.ok && ran.status !== "pending") req.onDone?.();
+    // It closed so the press feels like one. What was typed comes back when nothing ran.
+    if (!ran.ok && fields.length) ctl.sheetAgain({ ...req, again: { values, say: ran.error?.message ?? "That did not work." } });
   }
 
   return (
@@ -36,6 +38,7 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
         <strong>{req.title}</strong>
         {req.action?.description && !compact && <span class="muted sheet-desc">{req.action.description}</span>}
       </div>
+      {req.again && !confirming && <p class="sheet-confirm" role="alert">{req.again.say} What you typed is still here.</p>}
       {!confirming && fields.length > 0 && (
         <div class="sheet-fields">
           {fields.map((f) => <FieldInput key={f.key} f={f} value={values[f.key]} error={errors[f.key]} onChange={(v) => set(f.key, v)} compact={compact} />)}

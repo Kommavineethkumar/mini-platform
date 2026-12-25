@@ -6,6 +6,7 @@ import { CHECKIN_TEXT_MAX, HEALTHS, PARTS, saysNothing, type CheckinDigest, type
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
 import { usePress } from "./usePress";
+import { useKept } from "./kept";
 
 export interface CheckinCardProps {
   /** What the computer publishes; null when no project of a team is in front. */
@@ -26,15 +27,15 @@ const LABEL: Words = { done: "Completed", next: "Up next", blockers: "Blockers" 
 type Mine = Partial<Words & { health: Health }>;
 
 export function CheckinCard({ digest, online, send, haptic, newId = newCmdId }: CheckinCardProps) {
-  const [open, setOpen] = useState("");
+  const [open, setOpen] = useKept("checkin:open", "");
   /** By project: what was written for one is never shown, or posted, for another. */
-  const [written, setWritten] = useState<Record<string, Mine>>({});
-  const asked = useRef("");
+  const [written, setWritten] = useKept<Record<string, Mine>>("checkin", {});
+  const [asked, setAsked] = useKept("checkin:draft", "");
   const box = useRef<HTMLElement>(null);
-  const { busy, done, said, press } = usePress({ last: digest?.last, online, newId, mayNot: MAY_NOT });
+  const { busy, done, said, press } = usePress({ card: "checkin", last: digest?.last, online, newId, mayNot: MAY_NOT });
   const place = digest?.place ?? "", writing = !!place && open === place;
   useEffect(() => {
-    if (!done || done === asked.current) return;
+    if (!done || done === asked) return;
     setOpen("");
     setWritten(({ [place]: _, ...rest }) => rest);
   }, [done]);
@@ -54,7 +55,7 @@ export function CheckinCard({ digest, online, send, haptic, newId = newCmdId }: 
   const show = () => {
     haptic?.();
     setOpen(place);
-    if (online && !draft) press((cmd) => { asked.current = cmd; return send({ checkin: 1, place, cmd, press: "draft" }); });
+    if (online && !draft) press((cmd) => { setAsked(cmd); return send({ checkin: 1, place, cmd, press: "draft" }); });
   };
   const post = () => {
     if (!online || busy || saysNothing(form)) return;

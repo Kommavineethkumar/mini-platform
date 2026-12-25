@@ -57,7 +57,7 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
   const sums = useMemo(() => {
     const cut = off === "percent" ? partsIn(readRate(discount)) : partsIn(readAmount(discount, code));
     return sumsOf({
-      lines: lines.map((l) => ({ what: l.what, quantity: partsIn(readQuantity(l.quantity)), price: partsIn(readAmount(l.price, code)) })),
+      lines: lines.map((l) => ({ what: l.what, quantity: partsIn(readQuantity(l.quantity.trim() || "1")), price: partsIn(readAmount(l.price, code)) })),
       ...(cut ? { discount: off === "percent" ? { percent: cut } : { amount: cut } } : {}), taxes: rates.map((t) => ({ name: t.name, rate: partsIn(readRate(t.rate)) })), inclusive,
     });
   }, [typed]);
