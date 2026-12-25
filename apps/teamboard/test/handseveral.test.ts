@@ -61,6 +61,14 @@ describe("one task, given once", () => {
     expect((await passOne(w.api, pass("t"), nameOf)).step).toEqual({ at: "kept", why: "Cy has this task now, so it was left as it is.", retry: false });
     expect(w.said("t")).toEqual([]);
   });
+  it("tells once when the same person's other window gave it to the same person in between", async () => {
+    const w = world(asha); w.add("t");
+    let other: Promise<unknown> | undefined;
+    w.trouble.on = async (c) => { if (c === "give" && !other) { other = passOne(w.api, pass("t"), nameOf); await other; } return undefined; };
+    expect((await passOne(w.api, pass("t"), nameOf)).step).toEqual({ at: "done" });
+    expect(await other).toMatchObject({ step: { at: "done" } });
+    expect(w.said("t")).toHaveLength(1);
+  });
   it("looks before it says that a lost answer failed, and never gives or tells twice", async () => {
     const w = world(asha); w.add("t");
     w.trouble.on = (c) => (c === "give" || c === "say" ? "lost" : undefined);

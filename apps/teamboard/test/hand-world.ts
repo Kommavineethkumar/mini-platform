@@ -66,7 +66,8 @@ export function world(me: Person, boards: Record<string, BoardIn> = { "w1/": {} 
         tasks.set(id, now);
         return now;
       }
-      if (t.assignee !== p.base.assignee) throw new MiniApiError("conflict", "A teammate changed assignee.", 409, { reason: "field_conflict", field: "assignee", current: t.assignee });
+      // As the Portal: the same person twice is no conflict.
+      if (t.assignee !== p.base.assignee && t.assignee !== p.assignee) throw new MiniApiError("conflict", "A teammate changed assignee.", 409, { reason: "field_conflict", field: "assignee", current: t.assignee });
       w.give(id, names.get(p.assignee.slice(5)) as Person, me);
       return tasks.get(id);
     }),
