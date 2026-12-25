@@ -352,3 +352,7 @@ export function nameProblem(name: string, others: readonly Pick<Person, "name">[
   const taken = others.find((p) => sameName(p.name, name));
   return taken ? `${taken.name} is in the group already. Add something to tell them apart, like ${taken.name.slice(0, NAME_MAX - 3)} B.` : null;
 }
+
+/** Why a new person may not go by the name the person who keeps the group has given as their own (`mine`), or null: they would be in it twice. */
+export const ownNameProblem = (name: string, mine: string | null): string | null =>
+  mine && sameName(name, mine) ? `${name} is your own name, and you are in the group already. Leave it out. For someone else called ${name}, add something to tell you apart, like ${name.slice(0, NAME_MAX - 3)} B.` : null;
