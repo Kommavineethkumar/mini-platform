@@ -958,6 +958,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .surface-card { transition: background-color var(--dur-layout) var(--ease), box-shadow var(--dur-layout) var(--ease); }
 .surface-drawn { display: flex; flex-direction: column; gap: var(--sp-2); }
 .surface-drawn .q { min-height: calc(1em * var(--lh-tight)); }
+/* The button for slides comes when the drawing is done: it finds its place without making the title's line taller. */
+.surface-drawn .surface-save { margin-block: -6px; }
 .surface-foot { min-height: var(--btn-h-sm, 26px); }
 .surface-foot > .sub { margin-top: 0; }
 .surface-card[data-unfinished] .surface-drawn { opacity: .6; }

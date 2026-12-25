@@ -1,11 +1,15 @@
 /* The pen that draws a surface while it is written (pen.ts). */
-.genui-sheet { position: relative; min-width: 0; overflow-x: visible; overflow-y: clip; }
+.genui-paper { position: relative; min-width: 0; }
+.genui-sheet { min-width: 0; overflow-x: visible; overflow-y: clip; }
 /* A sheet that grows with its rows keeps its columns where they are, during the drawing and after it. */
 .genui-sheet .tbl { table-layout: fixed; }
 .genui-sheet .tbl :is(th, td) { overflow-wrap: anywhere; }
 
 /* Not there yet: it keeps its place, and nothing can reach it. */
 .genui-sheet [data-pen="wait"] { visibility: hidden; }
+/* Without movement there is nothing to make room for yet. A cell keeps its column. */
+.genui-sheet [data-pen="out"]:not(td, th) { display: none !important; }
+.genui-sheet :is(td, th)[data-pen="out"] { visibility: hidden; }
 /* Being drawn: all of the lines above the pen, and the pen's own line up to it, with a soft edge like fresh ink. */
 .genui-sheet [data-pen="on"] {
   --pen-soft: 20px;
@@ -18,6 +22,8 @@
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
 }
+/* A box opens behind the pen, its outline and shadow with it. The light of the pen lies over the open edge. */
+.genui-sheet [data-pen="box"] { clip-path: inset(-4px calc(100% - var(--pen-x, 0px)) -4px -4px); }
 /* Without movement: a finished part fades in where it stands. */
 .genui-sheet [data-pen="in"] { animation: genui-in var(--dur-fast, 140ms) var(--ease, ease) both; }
 @keyframes genui-in { from { opacity: 0; } }
@@ -28,7 +34,7 @@
 .genui-pen { position: absolute; left: 0; top: 0; width: 2px; margin-left: 1px; border-radius: 1px; background: var(--agent); opacity: 0; pointer-events: none; z-index: 1; transition: opacity 260ms var(--ease, ease); }
 .genui-pen[data-on] { opacity: 1; transition-duration: 80ms; }
 /* The lamp the pen carries. */
-.genui-pen::before { content: ""; position: absolute; left: 50%; top: 50%; width: 88px; height: 56px; transform: translate(-62%, -50%); background: radial-gradient(closest-side, var(--agent), transparent); opacity: .2; }
+.genui-pen::before { content: ""; position: absolute; left: 50%; top: 50%; width: 88px; height: 56px; transform: translate(-62%, -50%); background: radial-gradient(closest-side, var(--agent), transparent); opacity: .18; }
 .genui-pen::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 6px var(--agent); }
 .genui-pen[data-idle] { animation: genui-breathe 1.3s ease-in-out infinite; }
 @keyframes genui-breathe { 50% { opacity: .35; } }

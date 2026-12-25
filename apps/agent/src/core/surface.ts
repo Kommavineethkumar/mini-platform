@@ -41,7 +41,7 @@ export type SurfaceOutcome =
 
 /** For a surface that is drawn while it is written: the order that lets the person see it grow, and start on it early. */
 export const LIVE_ORDER =
-  "It is drawn while you write it, so write in this order: title, wait, surfaceId, dataModel, components. In components put \"root\" first, then the parts from top to bottom. In a part put id, component, then kind, level, variant or justify, then its words.";
+  "It is drawn while you write it, so write in this order: title, wait, surfaceId, dataModel, components. Keep dataModel to what the inputs start with; write the rows of a Table and the items of a List in the part itself. In components put \"root\" first, then the parts from top to bottom. In a part put id, component, value, then kind, level, variant or justify, then its words.";
 
 export function surfaceToolSpec(live = false): ToolSpec {
   return {

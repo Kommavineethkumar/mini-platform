@@ -44,8 +44,11 @@ export function DrawnSheet({ children, ended, turn, onRest, sheet }: DrawnSheetP
     if (ended) sheet.pen.current?.end(turn === true);
   }, [ended]);
   return (
-    <div ref={host} class="genui-sheet">
-      <div>{children}</div>
+    <div class="genui-paper">
+      <div ref={host} class="genui-sheet">
+        <div>{children}</div>
+      </div>
+      {/* Beside the sheet, not in it: the sheet is cut off where the drawing ends, and the light of the pen is not. */}
       <span ref={caret} class="genui-pen" aria-hidden="true" />
     </div>
   );

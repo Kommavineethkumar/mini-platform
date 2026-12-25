@@ -28,7 +28,7 @@ const INPUTS: ReadonlySet<string> = new Set(["TextField", "Select", "Checkbox", 
 /** The line under a card that is being drawn: what the person can do already, or what went wrong. */
 function drawingNote(live: LiveSurface, shown: SurfaceShown, surface: ReturnType<LiveSurface["get"]>): string {
   if (!shown.drafting) return surfaceNote({ status: "running", surface: shown }, "drawing");
-  if (live.phase === "again") return "That did not come out right. The agent is drawing it again.";
+  if (live.phase === "again") return "That went wrong. Drawing it again.";
   const ready = surface?.drawing?.ready;
   return ready && [...surface.components.values()].some((c) => INPUTS.has(c.component) && ready.has(c.id)) ? "You can start filling this in." : "Drawing…";
 }
@@ -110,7 +110,7 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
         {note && !live && <div class="sub">{note}</div>}
       </div>
       {/* A card the run waits on asks for an answer; saving it is for one that has something to show. */}
-      {drawn && !drawing && !shown.drafting && mode !== "waiting" && <IconButton icon="present" size={14} label="Save as slides" title="Save as slides (a PowerPoint file you can edit)" onClick={() => void toSlides()} />}
+      {drawn && !drawing && !shown.drafting && mode !== "waiting" && <span class="surface-save"><IconButton icon="present" size={14} label="Save as slides" title="Save as slides (a PowerPoint file you can edit)" onClick={() => void toSlides()} /></span>}
     </div>
   );
   const body = drawn && (
@@ -144,7 +144,7 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
         <div class="sr-only" role="status" aria-live="polite">{said}</div>
         {live
           // Under the drawing, so that a line that comes and goes moves nothing the person is looking at.
-          ? (note || skips) && <div class="ask-acts surface-foot">{skips}{note && <span class="sub">{note}</span>}</div>
+          ? (note || skips) && <div class="ask-acts surface-foot">{note && <span class="sub">{note}</span>}{skips}</div>
           : skips && <div class="ask-acts">{skips}</div>}
       </div>
     </section>

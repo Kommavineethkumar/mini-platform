@@ -23,6 +23,8 @@ const ENDING = { least: 0.25, most: 0.9, pace: 2600 };
 const HELD = 0.82;
 /** How long the caret shows whose turn it is, in ms. */
 const TURN_MS = 1500;
+/** With no more than this ahead, a line waits until the caret has come over to it. */
+const UNHURRIED = 420;
 
 interface Line { x0: number; x1: number; y: number; h: number }
 interface Stroke { el: HTMLElement; key: string; box: boolean; growing: boolean; guess: number }
@@ -40,7 +42,7 @@ export interface Pen {
 
 const ease = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds);
 
-/** Draws inside `sheet`; `caret` is an empty element in it. `onRest` is called once, when all is drawn after `end`. */
+/** Draws inside `sheet`; `caret` is an empty element that lies over it, from the same corner. `onRest` is called once, when all is drawn after `end`. */
 export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () => void): Pen {
   const drawn = new Set<string>();
   let strokes: Stroke[] = [];
@@ -51,9 +53,13 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
   let ended: { by: number; turn: boolean } | undefined;
   let resting = 0;
   let over = false;
-  /** Where the caret is and where it belongs, in the sheet. */
+  /** Where the pen draws, in the sheet; the caret is on its way there. */
+  let where: ReturnType<typeof place> | undefined;
+  /** Where the caret is. */
   const at = { x: 0, y: 0, h: 16, set: false };
   let height = 0;
+  /** How far down the drawing reaches. */
+  let bottom = 0;
   let still = motionLevel() !== "full";
   let focus: { el: HTMLElement; part: string; from: number | null; to: number | null } | undefined;
 
@@ -89,7 +95,7 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
 
   function begin(s: Stroke): Current {
     const lines = measure(s.el, s.box);
-    s.el.setAttribute("data-pen", "on");
+    s.el.setAttribute("data-pen", s.box ? "box" : "on");
     return { key: s.key, el: s.el, done: 0, length: lengthOf(lines, s.box), lines, seen: sizeOf(s.el) };
   }
   const sizeOf = (el: HTMLElement) => `${el.textContent?.length ?? 0}:${el.offsetWidth}:${el.offsetHeight}`;
@@ -131,8 +137,9 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
       const open = part.dataset.open;
       if (open !== undefined) {
         // A box is held open until its part is whole; words grow while their own property is being written.
-        if (prop === "*") s.growing = true;
-        else if (prop === open || still) lastOf.set(`${id}\n${prop}`, s);
+        // Without movement nothing grows: the part comes when all of it is there.
+        if (prop === "*" || still) s.growing = true;
+        else if (prop === open) lastOf.set(`${id}\n${prop}`, s);
       }
       found.push(s);
     }
@@ -145,7 +152,7 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
     else if (now && here && here.el !== now.el) {
       now.el = here.el;
       now.seen = "";
-      here.el.setAttribute("data-pen", "on");
+      here.el.setAttribute("data-pen", here.box ? "box" : "on");
     }
     // What the person is in the middle of is never taken away from them, not even to draw it again.
     const active = document.activeElement;
@@ -168,7 +175,7 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
     caret.removeAttribute("data-on");
     for (const s of strokes) {
       const waits = s.growing && !ended;
-      if (waits) s.el.setAttribute("data-pen", "wait");
+      if (waits) s.el.setAttribute("data-pen", "out");
       else if (!drawn.has(s.key)) {
         clean(s.el);
         s.el.setAttribute("data-pen", "in");
@@ -203,7 +210,6 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
     speed += (target - speed) * ease(dt, target > speed ? 0.06 : 0.16);
     let go = speed * dt;
     let moved = false;
-    let where: (Line & { x: number }) | undefined;
     while (go > 0) {
       if (!now) {
         const next = strokes.find((s) => !drawn.has(s.key));
@@ -220,6 +226,14 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
         now.lines = measure(now.el, stroke.box);
         now.length = lengthOf(now.lines, stroke.box);
         now.seen = size;
+      }
+      // The caret comes first and the line after it, as with a hand. In a hurry there is no time for that.
+      if (now.done === 0 && at.set && !ended && ahead < UNHURRIED) {
+        const p = place(now, point(now, stroke.box));
+        if (Math.hypot(p.x - at.x, p.y + (p.h - at.h) / 2 - at.y) > 30) {
+          moved = true;
+          break;
+        }
       }
       const end = stroke.growing && !ended ? (stroke.box ? now.length * HELD : now.length) : now.length;
       const step = Math.min(go, Math.max(0, end - now.done));
@@ -241,12 +255,13 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
       now.el.style.setProperty("--pen-h", `${(p.h + (p.y + p.h >= now.el.offsetHeight - 6 ? 6 : 0)).toFixed(1)}px`);
       where = place(now, p);
     }
-    if (where) stand(where, dt);
-    grow(dt, where);
+    if (where && stand(where, dt)) moved = true;
+    const opening = grow(dt, where);
+    if (opening) moved = true;
     if (moved) resting = 0;
     else resting += dt;
     caret.toggleAttribute("data-idle", resting > 0.22);
-    if (ended && !now && strokes.every((s) => drawn.has(s.key))) return rest();
+    if (ended && !opening && !now && strokes.every((s) => drawn.has(s.key))) return rest();
     // Nothing to do until the next words: the caret breathes by itself (pen.css), and `look` wakes the pen.
     if (resting > 0.4) last = 0;
     else wake();
@@ -255,10 +270,14 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
   /** A place in a stroke, as a place in the sheet. */
   function place(c: Current, p: Line & { x: number }) {
     const s = sheet.getBoundingClientRect(), r = c.el.getBoundingClientRect();
-    return { ...p, x: r.left - s.left + p.x, y: r.top - s.top + p.y };
+    // What stands in a card has the card's own edge under it.
+    const card = c.el.closest<HTMLElement>(".card");
+    const under = card ? Number.parseFloat(getComputedStyle(card).paddingBottom) || 0 : 0;
+    return { ...p, x: r.left - s.left + p.x, y: r.top - s.top + p.y, under };
   }
 
-  function stand(p: Line & { x: number }, dt: number) {
+  /** Bring the caret nearer to where the pen draws. True while it is still on its way. */
+  function stand(p: Line & { x: number }, dt: number): boolean {
     // As tall as the line; beside a tall box it stays a caret, in its middle.
     const h = Math.min(Math.max(p.h, 12), 30), y = p.y + (p.h - h) / 2;
     if (!at.set) Object.assign(at, { x: p.x, y, h, set: true });
@@ -269,23 +288,20 @@ export function createPen(sheet: HTMLElement, caret: HTMLElement, onRest?: () =>
     caret.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
     caret.style.height = `${at.h.toFixed(1)}px`;
     caret.setAttribute("data-on", "");
+    return Math.abs(p.x - at.x) + Math.abs(y - at.y) > 0.6;
   }
 
-  /** The sheet opens with the pen: what is not drawn yet takes no room below it. */
-  function grow(dt: number, p?: Line) {
+  /** The sheet opens with the pen: what is not drawn yet takes no room below it. True while it is still opening. */
+  function grow(dt: number, p?: Line & { under: number }): boolean {
     const inner = sheet.firstElementChild as HTMLElement | null;
     const full = inner?.offsetHeight ?? 0;
-    if (!full) return;
-    const left = now || strokes.some((s) => !drawn.has(s.key));
-    let to = left ? height : full;
-    if (p && left) {
-      const group = now?.el.closest<HTMLElement>(".card");
-      to = Math.max(height, Math.min(full, p.y + p.h + (group ? Number.parseFloat(getComputedStyle(group).paddingBottom) || 0 : 0)));
-    }
-    to = Math.min(to, full);
-    height = Math.abs(to - height) < 0.5 ? to : height + (to - height) * ease(dt, 0.05);
+    if (!full) return false;
+    const all = ended && !now && strokes.every((s) => drawn.has(s.key));
+    if (p) bottom = Math.max(bottom, p.y + p.h + p.under);
+    const to = all ? full : Math.min(full, bottom);
+    height = Math.abs(to - height) < 0.5 ? to : height + (to - height) * ease(dt, 0.035);
     sheet.style.height = `${height.toFixed(1)}px`;
-    if (Math.abs(to - height) >= 0.5) resting = 0;
+    return height !== to;
   }
 
   /** All is drawn. The caret goes to where the person starts, shows it for a moment and is gone. */

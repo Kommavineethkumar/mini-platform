@@ -69,7 +69,8 @@ export interface SurfaceScene {
 
 export function surfaceMode(step: Pick<Step, "id" | "status" | "surface">, run: Pick<Run, "status">, scene: SurfaceScene): SurfaceMode {
   const shown = step.surface;
-  if (!shown || shown.replaced || scene.replacing || drawnSurfaceSteps(scene.runs).get(shown.surfaceId) !== step.id) return "hidden";
+  // The chat can be a moment ahead of this card: a step whose surface it does not know keeps its card.
+  if (!shown || shown.replaced || scene.replacing || (drawnSurfaceSteps(scene.runs).get(shown.surfaceId) ?? step.id) !== step.id) return "hidden";
   const live = run.status === "running" || run.status === "waiting";
   if (shown.drafting) return live && scene.live && step.status === "running" ? "drawing" : "closed";
   // Between the end of the drawing and the moment it can be answered, what the person is typing in stays open.
