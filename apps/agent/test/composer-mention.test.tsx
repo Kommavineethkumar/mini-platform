@@ -504,6 +504,25 @@ describe("@tab: Controller.attachTabGroup", () => {
     expect(c.state.error).toBe("Attached 4 of 7 tabs: a message can carry up to 6 pages.");
   });
 
+  it("does not put a deferred group cap notice or old chips in a replacement chat", async () => {
+    const deferred = new Map<string, (v: unknown) => void>();
+    const { c, inv } = start((_a, input) => new Promise((resolve) => {
+      deferred.set((input as { tabId: string }).tabId, resolve);
+    }));
+    c.set({ attachments: Array.from({ length: MAX_ATTACHMENTS - 2 }, (_, i) => ({ kind: "page" as const, label: `existing ${i}`, text: "" })) });
+    const reading = c.attachTabGroup(page, group(3));
+    expect(reads(inv)).toEqual(["g0", "g1"]);
+    expect(deferred.size).toBe(2);
+
+    c.newChat();
+    for (const [id, release] of deferred) release(readOf({ tabId: id, title: id }));
+    await reading;
+
+    expect(chips(c)).toEqual([]);
+    expect(c.state.attaching).toBeUndefined();
+    expect(c.state.error).toBeUndefined();
+  });
+
   it("reads nothing when the pages are full, and does nothing when every tab is attached already", async () => {
     const { c, inv } = start(byTab);
     c.set({ attachments: Array.from({ length: MAX_ATTACHMENTS }, (_, i) => ({ kind: "page" as const, label: `p${i}`, text: "", refId: `g${i}` })) });

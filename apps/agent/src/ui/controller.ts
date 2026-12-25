@@ -1702,8 +1702,9 @@ export class Controller {
       return;
     }
     const picked = fresh.slice(0, room);
+    const current = this.attachmentTarget();
     await Promise.all(picked.map((t) => this.attach(src, undefined, t)));
-    if (picked.length < fresh.length && !this.disposed) {
+    if (picked.length < fresh.length && current()) {
       const cut = `Attached ${picked.length} of ${fresh.length} tabs: a message can carry up to ${MAX_ATTACHMENTS} pages.`;
       this.set({ error: this.state.error ? `${this.state.error} ${cut}` : cut });
     }
