@@ -42,6 +42,13 @@
    "version": "1.0.0"
   }
  ],
+ "intents": [
+  {
+   "intent": "share.text",
+   "title": "Make an invoice",
+   "view": "main"
+  }
+ ],
  "actions": [
   {
    "id": "invoices.create.v1",
