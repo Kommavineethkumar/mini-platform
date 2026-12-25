@@ -189,7 +189,7 @@ const EVENT_FIELD = /\{\{\s*event\.([a-zA-Z][a-zA-Z0-9_]*)/g;
 /** What an app's event might carry, by the part's name. Any other part says that it is an example. */
 const EXAMPLE: Readonly<Record<string, string | number>> = { title: "An example", url: "https://example.com/", minutes: 25, taskId: "example", eventId: "example" };
 /** What a page that had no news yet might say. */
-export const exampleWords = (now: number): Required<PageWords> => ({ news: "₹3,900 from 12 March", was: "₹4,300 from 12 March", price: "₹3,900", date: `${new Date(now).getFullYear() + 1}-03-12` });
+export const exampleWords = (now: number): Required<PageWords> => ({ news: "₹3,900 from 12 March", was: "₹4,300 from 12 March", price: "₹3,900", added: "₹3,900 from 12 March", removed: "₹4,300 from 12 March", lines: "• New: ₹3,900 from 12 March\n• Gone: ₹4,300 from 12 March", date: `${new Date(now).getFullYear() + 1}-03-12` });
 /** What a run would be told of something nobody keeps a list of. Each part the recipe asks for is there, and says it is an example. */
 export function madeUp(r: Answering, recipe: Pick<Recipe, "steps" | "prompt">, now: number): TryLook {
   const event = eventOf(r) ?? "", download = event === DOWNLOAD_EVENT;

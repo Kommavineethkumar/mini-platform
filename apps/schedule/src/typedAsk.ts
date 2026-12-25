@@ -16,6 +16,9 @@ const YEAR_DAYS = 366;
 
 const DATE_IN_FIGURES = /(?<![\d./])(?!24\/7\b)\d{1,2}(?:\/\d{1,2}(?:\/\d{2,4})?|\.\d{1,2}\.(?:\d{2,4})?)(?![\d/])/;
 
+/** An end that was typed and not read as a day. */
+const OPEN_END = /\b(?:until|till?)\s+\w/i;
+
 /** A typed line on its way to the screen. A class, so an ask from Chat can never pass for one. */
 export class TypedLine {
   constructor(readonly line: string, readonly weekStart: WeekStart = 1) {}
@@ -35,6 +38,8 @@ export function eventFromLine(typed: TypedLine, now: number, me: Person): { valu
   if (t.notes.some((n) => n.endsWith(NO_DAY))) return { message: "That day could not be read. Write it like 5 March, or use New event in Schedule." };
   if (t.start === null || t.day === null) return { message: `Add a time, like “${EXAMPLE}”.` };
   if (!t.title) return { message: `Say what it is too, like “${EXAMPLE}”.` };
+  // "Until March" is not a day, and without one the event would go on for good.
+  if (t.repeat !== "none" && !t.until && OPEN_END.test(t.title)) return { message: "Say which day it ends, like until 31 March, or until the end of March." };
   const value = eventOf(typedDraft(newDraft(now, undefined, "me"), t), me, []);
   if (!value) return { message: "That time could not be read. Try it another way." };
   if (value.start < now - (now % MINUTE)) return { message: "That time has already passed." };
