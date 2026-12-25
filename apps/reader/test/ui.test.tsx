@@ -27,7 +27,7 @@ describe("reflow article", async () => {
     expect(host.querySelector("h3.rh")?.textContent).toBe("Structured Reflow Fixture");
     expect(host.querySelector("section[aria-label='Page 1']")).toBeTruthy();
     expect(host.querySelector("pre[aria-label='Code'] code")?.textContent).toContain("return a + b");
-    expect(host.querySelector("[role=region][aria-label=Table] table")).toBeTruthy();
+    expect(host.querySelector("section[aria-label=Table] table")).toBeTruthy();
     expect(host.querySelector("[role=math]")?.getAttribute("aria-label")).toBe("E = mc^2");
     expect(host.querySelector(".pagemark")?.getAttribute("aria-hidden")).toBe("true"); // the section already carries the page label
     expect(host.querySelector("blockquote")).toBeTruthy();

@@ -2,8 +2,9 @@
 // when each is due (Recall), and the pin with its spots. What the other Labs tools keep goes along in carryMarks.ts. Nothing already kept at the new path is replaced: what comes is added
 // to it, and what would not fit leaves everything where it was. Each new value is written before the old one is taken away, so
 // a stop halfway loses nothing. Undo gives back what was at both paths. Pure but for the storage passed in.
+import { leftOut } from "../stored";
 import { MAX_MORE_PLACES, loadPlaces, readPlaces, sameSpot, updatePlaces, type MorePlace, type PinnedPdf, type Places, type PlacesKv } from "../place";
-import { EMPTY_STUDY, STUDY_LIMITS, readStudy, readStudyTitle, studyKey, writeStudy, type Excerpt, type Study } from "../study/model";
+import { EMPTY_STUDY, STUDY_LIMITS, readStudy, readStudyTitle, studyKey, writeStudy, writeStudyOver, type Excerpt, type Study } from "../study/model";
 import { readRecall, recallKey, writeRecall } from "../study/recall";
 
 export interface CarryKv extends PlacesKv { delete?(key: string, expectedWorkspace?: string): Promise<void> }
@@ -50,6 +51,7 @@ export function movePin(p: Places, from: string, to: string, title: string): Pla
 }
 
 const drop = async (kv: CarryKv, key: string, value: unknown, ws: string) => { if (kv.delete) await kv.delete(key, ws); else await kv.set(key, value, ws); };
+const reads = (raw: unknown): boolean => { try { leftOut(raw, "excerpts", []); return true; } catch { return false; } };
 const NO_RECALL = { v: 1, cards: {} };
 
 /** Whether excerpts or a pin are kept at `path`. */
@@ -65,11 +67,13 @@ export async function carryOver(kv: CarryKv, ws: string, from: string, to: strin
   if (opts.study) {
     const [a, b] = [studyKey(ws, from), studyKey(ws, to)], [ra, rb] = [recallKey(ws, from), recallKey(ws, to)];
     const rawFrom = await kv.get(a, ws), rawTo = await kv.get(b, ws), old = readStudy(rawFrom), here = readStudy(rawTo);
-    const next = old.excerpts.length ? mergeStudies(here, old) : null;
+    // Excerpts there that cannot be read are not written over, and what cannot be read here stays: nothing of this PDF moves then.
+    const whole = reads(rawTo) && !leftOut(old.excerpts.length ? rawFrom : null, "excerpts", old.excerpts.map((e) => e.id)).length;
+    const next = old.excerpts.length && whole ? mergeStudies(here, old) : null;
     if (old.excerpts.length && !next) left = old.excerpts.length;
     if (next) {
       const memFrom = await kv.get(ra, ws), memTo = await kv.get(rb, ws), memories = readRecall(memFrom);
-      await kv.set(b, writeStudy(next, readStudyTitle(rawTo) || opts.title || readStudyTitle(rawFrom)), ws);
+      await kv.set(b, writeStudyOver(rawTo, here, next, readStudyTitle(rawTo) || opts.title || readStudyTitle(rawFrom)), ws);
       if (Object.keys(memories).length) await kv.set(rb, writeRecall({ ...memories, ...readRecall(memTo) }), ws);
       await drop(kv, a, writeStudy(EMPTY_STUDY), ws);
       if (memFrom != null) await drop(kv, ra, NO_RECALL, ws);
@@ -77,10 +81,11 @@ export async function carryOver(kv: CarryKv, ws: string, from: string, to: strin
       undo.push(async () => {
         // Back at the old path first. At the new one, only what came goes: a card made there since stays.
         const mine = new Set(old.excerpts.map((e) => e.id)), before = new Map(here.excerpts.map((e) => [e.id, e.note])), joined = new Map(next.excerpts.map((e) => [e.id, e.note]));
-        const now = readStudy(await kv.get(b, ws)).excerpts.filter((e) => before.has(e.id) || !mine.has(e.id)).map((e) => (e.note === joined.get(e.id) ? { ...e, note: before.get(e.id) ?? e.note } : e));
+        const rawNow = await kv.get(b, ws), there = readStudy(rawNow), now = there.excerpts.filter((e) => before.has(e.id) || !mine.has(e.id)).map((e) => (e.note === joined.get(e.id) ? { ...e, note: before.get(e.id) ?? e.note } : e));
         await kv.set(a, rawFrom, ws);
         if (memFrom != null) await kv.set(ra, memFrom, ws);
-        if (now.length) await kv.set(b, writeStudy({ excerpts: now }, readStudyTitle(rawTo) || opts.title), ws); else await drop(kv, b, writeStudy(EMPTY_STUDY), ws);
+        const back = writeStudyOver(rawNow, there, { excerpts: now }, readStudyTitle(rawTo) || opts.title);
+        if (back.excerpts.length) await kv.set(b, back, ws); else await drop(kv, b, writeStudy(EMPTY_STUDY), ws);
         if (memTo != null) await kv.set(rb, memTo, ws); else if (Object.keys(memories).length) await drop(kv, rb, NO_RECALL, ws);
       });
     }

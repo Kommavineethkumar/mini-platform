@@ -12,7 +12,7 @@ import type { QuickFilter } from "../quickFilters";
 import type { Announce, NotesRefs, Ref } from "../ui/types";
 import { ListHead, ListMore, ListNothing, ListNotice, LookActs } from "./ListHead";
 import { ListRows } from "./ListRows";
-import { cleanName, freeName, isAnything, listsOf, nameOf, newestFirst, nowhere, sameLook, withTags, type KeptList, type Look } from "./model";
+import { changedLists, cleanName, freeName, isAnything, listsOf, nameOf, newestFirst, nowhere, sameLook, withTags, type KeptList, type Look } from "./model";
 import "./lists.css";
 
 export const LISTS_LAB = "labsKeptLists";
@@ -75,8 +75,7 @@ export function useLists(
     const at = whereNow.current, ws = workspace.current, to = roomRef.current ? `${STORE_KEY}:${at}` : STORE_KEY;
     setKept((k) => (k.where === at ? { ...k, lists: newestFirst(make(k.lists)) } : k));
     queue.current = queue.current.then(async () => {
-      const now = listsOf(await mini.kv.get(to, ws));
-      await mini.kv.set(to, { v: 1, lists: newestFirst(make(now)) }, ws);
+      await mini.kv.set(to, changedLists(await mini.kv.get(to, ws), make), ws);
     }).catch(async () => {
       if (at !== whereNow.current) return;
       setError(NOT_KEPT);

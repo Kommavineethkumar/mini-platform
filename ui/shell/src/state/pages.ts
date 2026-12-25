@@ -64,10 +64,11 @@ export function getPages(): PageDef[] {
   }
   // The layout lab is registered here rather than in pages/index.ts (magnetic-layout-and-runtimes.md § 3.5).
   if (!out.some((p) => p.id === "layout-lab")) {
-    const lab = normalise("layout-lab", { component: LazyLayoutLab, title: "Layout & Runtime Lab", icon: "columns", palette: false /* the launcher has it as "Try moving panes and windows" */ });
+    const lab = normalise("layout-lab", { component: LazyLayoutLab, title: "Layout & Runtime Lab", icon: "columns", palette: false /* the command bar has it as "Try moving panes and windows" */ });
     if (lab) out.push(lab);
   }
-  return (cache = out);
+  cache = out;
+  return cache;
 }
 
 /** The page for a route's first segment, plus the sub-route. */

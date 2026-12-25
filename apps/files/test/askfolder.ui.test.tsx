@@ -204,7 +204,7 @@ it("no Agent, no model or no OK: the passages stay and one line says what to do"
   await mount(); await open(); await ask("lease");
   for (const [error, words, button] of [
     [{ code: "not_found", message: "no" }, "The Agent app is not here", "Open Library"],
-    [{ code: "upstream_error", message: "Add a model in Settings › Models first." }, "The Agent has no model to answer with yet.", "Open Settings"],
+    [{ code: "upstream_error", message: "Add a model in Settings › Agent › Models first." }, "The Agent has no model to answer with yet.", "Open Settings"],
     [{ code: "capability_not_granted", message: "no" }, "Files does not have your OK to ask the Agent yet.", "Review access"],
   ] as const) {
     sdk.ask.mockResolvedValue({ status: "denied", error, invocation: "i" });

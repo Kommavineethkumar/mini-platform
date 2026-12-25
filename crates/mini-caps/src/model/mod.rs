@@ -191,7 +191,7 @@ impl Provider {
             (None, Some(var), _) => Ok(Some(env.env_secret(var)?)),
             (None, None, Kind::Ollama | Kind::OpenAiCompatible) => Ok(None),
             (None, None, _) => Err(MiniError::invalid(format!(
-                "provider `{}` has no API key; add one in Settings → Models",
+                "provider `{}` has no API key; add one in Settings › Agent › Models",
                 self.id
             ))),
         }
@@ -339,7 +339,7 @@ pub fn select_with<'a>(
 ) -> MiniResult<(&'a Provider, String)> {
     if providers.is_empty() {
         return Err(MiniError::not_found(
-            "no model provider is set up yet; add one in Settings → Models",
+            "no model provider is set up yet; add one in Settings › Agent › Models",
         ));
     }
     let find = |id: &str| {

@@ -73,7 +73,7 @@ export function IconFields({ id, d, role, onIcon, draw, onDrawn, later }: IconFi
         <Button size="sm" icon={drawing ? undefined : "wand"} disabled={!draw} onClick={() => void go()}>{drawing ? "Stop" : "Draw a new icon"}</Button>
       </div>
       <div class="muted bot-create-hint" role="status">
-        {drawing ? "Drawing… Mini looks at it and fixes it before you see it." : note || (draw ? `${later ? "Leave it, and your AI model draws one once the bot is made" : "Your AI model draws one for this bot"}, in two to four requests.` : "Add a model in Settings › Models to have one drawn. You can choose one of Mini's icons above.")}
+        {drawing ? "Drawing… Mini looks at it and fixes it before you see it." : note || (draw ? `${later ? "Leave it, and your AI model draws one once the bot is made" : "Your AI model draws one for this bot"}, in two to four requests.` : "Add a model in Settings › Agent › Models to have one drawn. You can choose one of Mini's icons above.")}
       </div>
     </>
   );

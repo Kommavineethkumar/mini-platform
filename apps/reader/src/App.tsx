@@ -43,6 +43,7 @@ import { BookmarkList, useBookmarks } from "./useBookmarks";
 import { openRowId, shownPath, occupied } from "./openPdfs";
 import { asksForSample, SAMPLE_NAME, SAMPLE_PATH } from "./sample/start";
 import { useOwnView } from "./useOwnView";
+import { useHoldPlace } from "./useHoldPlace";
 import { useSpot } from "./useSpot";
 import { useFolderPdfs } from "./sample/useFolderPdfs";
 import { gravityLab } from "./placeLight";
@@ -691,7 +692,7 @@ export function App() {
     reviewComments: async (ask: { from?: unknown; limit?: unknown; open?: unknown }) => {
       const { commentsForAgent, nothingForAgent } = await import("./tasks/model");
       const at = agentReview.current?.();
-      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Labs. Reader lists the comments of a review the person has open.");
+      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Advanced › Labs. Reader lists the comments of a review the person has open.");
     },
   });
   /** What an agent may read of the review in front: only what the panel shows (tasks/). Null when that is nothing. */
@@ -771,6 +772,7 @@ export function App() {
   }, [ready, view, seq, s.page, s.generation]);
   const reflowOn = ready && view === "reflow" && !!reflowModel;
   useReflowScroll(scroller, reflowOn, seq, s.page, blockTarget);
+  useHoldPlace(scroller, reflowOn, seq, reflowModel, `${prefs.fontPx}/${prefs.lineHeight}`);
   // The last jump the reading view has placed. Declared after `useReflowScroll`, so in each flush this runs after the hook
   // has written the jump's first placement: while `session.gotoSeq` is ahead of it, a jump is still waiting to be placed.
   const placedSeq = useRef(-1);
@@ -1636,13 +1638,20 @@ export function App() {
     setPopover("");
     if (view) mini.ui.openView(view); else setNotice("There are no words to read aloud here.");
   };
+  // A selection drawn with the pointer takes the words it cuts whole as it is let go, so the shell's card beside it (Save to Notes,
+  // Copy, Explain) gets what the page shows as selected. Before the SDK's own listener reads it.
+  useEffect(() => {
+    const letGo = (e: MouseEvent) => { if (e.button === 0) selectWholeWords(scroller.current); };
+    document.addEventListener("mouseup", letGo, true);
+    return () => document.removeEventListener("mouseup", letGo, true);
+  }, []);
   // The same, for "Send to…" on the shell's card beside the selection.
   const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
   useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
   // "Take notes beside this" (notebook/): the note this PDF's words go to.
   const readingNote = useReadingNote({ path: s.status === "ready" ? s.path : "", title: s.title, page: s.page, web: home.web?.url }, () => {
     const at = selectedPages(scroller.current);
-    return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from } : at;
+    return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from, source: citation(s.title, model, at.from, undefined, at.to).label } : at;
   }, popover === "more" && !!passage);
   openNotes.current = readingNote.open;
   useLayoutEffect(() => {
@@ -1949,12 +1958,17 @@ export function App() {
         reviews={labs.on.reviewMarks && isTeamWorkspace(mini.context) && client ? <ReviewsHere client={client} onOpen={(r) => void openReview(r)} /> : undefined} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
-    if (s.status === "error") return <div class="center err" role="alert">
-      <Icon name="warn" size={22} /><p>{s.error}</p>
-      {session.fileMissing() && <Button kind="primary" onClick={() => home.find(s.path)}>Find it</Button>}
-      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
-      <Button onClick={(event) => backFromOpenError(s.generation, event.currentTarget === rootRef.current?.ownerDocument.activeElement)}>Back</Button>
-    </div>;
+    if (s.status === "error") {
+      // The first sentence says what happened, and the rest what to do about it.
+      const [, what = s.error, then] = /^(.+?[.!?])\s+(.+)$/s.exec(s.error) ?? [];
+      return <div class="center err" role="alert">
+        <EmptyState icon="warn" title={<>{what} </>} sub={then} action={<>
+          {session.fileMissing() && <Button kind="primary" onClick={() => home.find(s.path)}>Find it</Button>}
+          {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
+          <Button onClick={(event) => backFromOpenError(s.generation, event.currentTarget === rootRef.current?.ownerDocument.activeElement)}>Back</Button>
+        </>} />
+      </div>;
+    }
     if (s.status === "password") {
       const current = () => session.state.generation === s.generation && session.state.status === "password";
       return <PasswordForm key={s.generation} name={s.name} retry={s.passwordRetry}

@@ -32,7 +32,7 @@ describe("stream lab", () => {
   });
 
   it("says in one line how to turn it on", () => {
-    expect(STREAM_OFF).toBe("Stream is off. You can turn it on in Settings › Labs › Notes as one timeline.");
+    expect(STREAM_OFF).toBe("Stream is off. You can turn it on in Settings › Advanced › Labs › Notes as one timeline.");
     expect(STREAM_OFF).not.toMatch(/[–—]| - /);
   });
 });

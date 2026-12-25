@@ -609,11 +609,16 @@ const out = await ctx.invoke("flashcards.cards.update.v1", { deck: "…", card: 
 | `front` | string | The new question side. At most 1000 characters. |
 | `back` | string | The new answer side. At most 1000 characters. |
 | `paused` | boolean | true pauses the card, false shows it again. |
+| `expected` | object | For an undo: changes the card only while it still reads like this. |
+| `expected.front` | string |  |
+| `expected.back` | string |  |
+| `expected.paused` | boolean |  |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of Flashcards' own actions and its input. Null when it was so already. |
 | `card` | object |  |
 | `card.id` | string |  |
 | `card.front` | string |  |
@@ -664,6 +669,7 @@ const out = await ctx.invoke("flashcards.cards.move.v1", { deck: "…", cards: [
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of Flashcards' own actions and its input. |
 | `deck` | object |  |
 | `deck.id` | string |  |
 | `deck.name` | string |  |
@@ -687,11 +693,13 @@ const out = await ctx.invoke("flashcards.deck.rename.v1", { deck: "…", name: "
 | --- | --- | --- |
 | `deck` (needed) | string | The deck, by its name or its id. |
 | `name` (needed) | string | The new name. At most 60 characters. |
+| `expected` | string | For an undo: renames the deck only while it is still called this. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of Flashcards' own actions and its input. Null when it was so already. |
 | `deck` | object |  |
 | `deck.id` | string |  |
 | `deck.name` | string |  |
@@ -837,7 +845,7 @@ const out = await ctx.invoke("flashcards.import.undo.v1", { import: "…" });
 
 `flashcards.cards.delete.v1`
 
-Deletes cards from a deck, with what was learned about them. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.
+Deletes cards from a deck, with what was learned about them. They can be put back for 30 days. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.
 
 **Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
 
@@ -857,6 +865,7 @@ const out = await ctx.invoke("flashcards.cards.delete.v1", { deck: "…", cards:
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of Flashcards' own actions and its input. |
 | `removed` | list of objects |  |
 | `removed[].id` | string |  |
 | `removed[].front` | string |  |

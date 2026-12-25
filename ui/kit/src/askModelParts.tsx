@@ -59,13 +59,13 @@ export function useModel<K extends string>(host: ModelHost, kinds: readonly K[])
 export function NoModel({ model, host, does, rest }: { model: Pick<Model, "now" | "again">; host: ModelHost; does: string; rest: string }) {
   const { now } = model;
   if (now.kind === "ready" || now.kind === "loading") return null;
-  const words = now.kind === "none" ? `Choose a model in Settings › Models, and it can ${does}.`
-    : now.kind === "agents" ? `Your models are coding agents, which can run commands by themselves, so ${host.app} does not ask them. Add another one in Settings › Models, and it can ${does}.`
+  const words = now.kind === "none" ? `Choose a model in Settings › Agent › Models, and it can ${does}.`
+    : now.kind === "agents" ? `Your models are coding agents, which can run commands by themselves, so ${host.app} does not ask them. Add another one in Settings › Agent › Models, and it can ${does}.`
     : now.kind === "old" ? `Asking a model from here needs a newer Mini. ${rest}` : now.why;
   return (
     <div class="say-none">
       <p>{words}</p>
-      {now.kind === "error" ? <Button size="sm" onClick={model.again}>Try again</Button> : now.kind !== "old" && <Button size="sm" onClick={host.openModels}>Open Settings › Models</Button>}
+      {now.kind === "error" ? <Button size="sm" onClick={model.again}>Try again</Button> : now.kind !== "old" && <Button size="sm" onClick={host.openModels}>Open Models</Button>}
     </div>
   );
 }

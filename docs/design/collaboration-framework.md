@@ -346,6 +346,11 @@ It is kept in Portal's own `storage.kv` (`apps/portal/src/unsent.ts`), one entry
 organisation and person, in the workspace it was written in. Nothing is sent to the portal and nobody else sees it. The hundred
 newest are kept, for thirty days.
 
+A message that was sent without a connection waits in its app's own queue (`mini.messages`) and goes out while that app is open.
+Mini counts what waits there (`collab.keeps`, `ui/shell/src/state/unsent.ts`): closing the app says "1 message in Portal is not
+sent yet", and when the connection is back while the app is still closed, a notice says that it waits and offers to open Portal.
+Opening it sends the message.
+
 ### A project's conversations
 
 A project's Home lists the channels and mail of that project that the person is in, the newest first, each with its last words, when

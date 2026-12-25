@@ -23,6 +23,9 @@ export function cleanThought(text: string): string {
 /** A note from a teammate as a thought. The same words of it are the same thought, however often they are kept. */
 export const thoughtOf = (n: { id: string; seq: number; text: string; who: string }, now: number): Thought => ({ id: `note-${n.id.slice(n.id.lastIndexOf(":") + 1)}-${n.seq}`, text: cleanThought(n.text), at: now, from: n.who });
 
+/** The rows of a stored list that are not a thought here. They stay with the rest when the list is changed. */
+export const notThoughts = (rows: readonly unknown[]): unknown[] => rows.filter((x) => { const o = x as Partial<Thought> | null; return !(typeof o?.id === "string" && o.id && typeof o.text === "string" && cleanThought(o.text)); });
+
 /** What was stored, oldest first, without anything that is not a thought. */
 export function parseParked(v: unknown): Thought[] {
   if (!Array.isArray(v)) return [];

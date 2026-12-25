@@ -76,7 +76,7 @@ describe("the row under an answer", () => {
     const { c, openView } = ctl();
     await show(<RunBody run={{ ...base, skillsContext: { workspace: "acct/ws", project: "p2" } }} c={c} />);
     await press(chips()[1]);
-    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n_1" }, context: { workspace: "acct/ws", project: "p2" } });
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n_1", made: "app" }, context: { workspace: "acct/ws", project: "p2" } });
   });
 
   it("offers no chip for an app that is gone, or before the list of apps is read", async () => {
@@ -117,6 +117,13 @@ describe("in the side panel", () => {
     expect(card.textContent).toContain("a.ts");
     await press(chips()[2]);
     expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.files", view: "main", slot: "pane", params: { path: "plan.md" } });
+  });
+
+  it("has no chip for what the list of changes already has a line for", async () => {
+    const made = { action: "notes.create.v1", title: "Quotes", app: "Notes", state: "made", stepId: "n" };
+    const list = { ...step("tg", "", undefined), virtual: "together", together: { title: "Set up", status: "made", changes: [made] } } as unknown as Step;
+    await show(<ResultCards run={{ ...base, steps: [list, ...base.steps] }} c={ctl().c} />);
+    expect(chips().map((b) => b.textContent)).toEqual(["Call the plumber"]);
   });
 
   it("shows them for a run that left nothing else, and none while it goes", async () => {

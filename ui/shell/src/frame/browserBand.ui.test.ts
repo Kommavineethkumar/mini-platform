@@ -226,14 +226,14 @@ it("narrows in steps: Forward leaves first, then the band lets go below 720 px",
   expect(q(".bb-left")).toBeNull(); // the app keeps its own bar
 });
 
-it("More lists what did not fit or was placed in the menu, the app's own menu, and Customize", () => {
+it("More lists what did not fit or was placed in the menu, the app's own menu, and Customise", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   act(() => must(q<HTMLButtonElement>('[data-testid="band-more"]')).click());
   const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
   expect(menu.textContent).toContain("Reader mode");
   expect(menu.textContent).toContain("New tab");
-  expect(menu.textContent).toContain("Customize toolbar…");
+  expect(menu.textContent).toContain("Customise toolbar…");
   act(() => must([...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => must(b.textContent).includes("Reader mode"))).click());
   expect(must(calls("toolbar.item").at(-1)).args.id).toBe("reader");
 });

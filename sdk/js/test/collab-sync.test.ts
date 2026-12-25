@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WireOp } from "@mini/types";
 import { createCollabRoom, teamDriver } from "../src/collab";
 import { CollabConflictError, MiniApiError } from "../src/errors";
-import { fakeCollabDriver, fakeCollabHost, fakeCollabRelay, fakeKv, fakePortal, teamScope, tick } from "./harness";
+import { fakeCollabDriver, fakeCollabHost, fakeCollabRelay, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 type Card = { title: string };
 const TEAM_KEY = "j:acc_1/org_1/ws_1/prj_1";
@@ -35,6 +35,26 @@ function deltaPortal() {
 }
 
 describe("sync", () => {
+  it("says what the portal does for the room, and nothing for an older portal or a personal room", async () => {
+    const portal = fakePortal();
+    let features: unknown;
+    const { host } = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) { return { ...(await portal.request(method, path, body) as object), ...(features === undefined ? {} : { features }) }; },
+    });
+    const seen = async () => {
+      const room = await createCollabRoom<Card>(host, "board", { presenceMs: 0 });
+      try { return room.features; } finally { room.close(); }
+    };
+    expect(await seen()).toEqual([]);
+    features = ["unsigned", 7];
+    expect(await seen()).toEqual(["unsigned"]);
+    features = "unsigned";
+    expect(await seen()).toEqual([]);
+    const own = await createCollabRoom<Card>(fakeCollabHost(personalScope()).host, "board", { presenceMs: 0 });
+    expect(own.features).toEqual([]);
+    own.close();
+  });
+
   it("keeps delayed window echoes out of a replacement room", async () => {
     const portal = fakePortal();
     portal.roomGeneration = "original";

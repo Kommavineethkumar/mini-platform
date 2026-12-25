@@ -42,12 +42,12 @@ export function waiting(p: Platform, onAsk?: () => void): Platform {
       if (w.status === "allowed") {
         if (w.result) return w.result;
         if (w.execution === "not_run") return call(action, w.input ?? input, task, mode, ctx);
-        throw new Error("It was approved, but the host did not say whether it ran; Mini did not run it again.");
+        throw new Error("It was approved, but Mini could not tell whether it ran, so it did not run it again.");
       }
       const expired = w.status === "expired";
       return {
         status: "denied", invocation: "",
-        error: { code: expired ? "request_expired" : "request_denied", message: expired ? "The request expired before anyone answered." : w.note ? `Denied: ${w.note}` : "Denied in Requests." },
+        error: { code: expired ? "request_expired" : "request_denied", message: expired ? "The request expired before anyone answered." : w.note ? `Not allowed: ${w.note}` : "Not allowed in Requests." },
       };
     }
     return res;
