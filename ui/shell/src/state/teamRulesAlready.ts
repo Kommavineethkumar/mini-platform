@@ -75,7 +75,8 @@ export async function doForThese(scope: CollabScope, id: string, tasks: readonly
     if (!rule) return;
     // One that cannot be read or begun does not keep the others waiting. What did not go through is told by the run itself.
     const now = await readTask(scope.account ?? "", t.id).catch(() => null), { on } = rule.when;
-    if (!now || now.done || now.column !== t.column || now.assignee !== (t.holder?.id ?? null) || now.due !== t.due || (t.since && now.updatedAt !== t.at) || !labelFits(rule.when, now.labels)) continue;
+    // For "still" a word written since is something that happened too, though it does not change the task (teamRulesLate.ts).
+    if (!now || (on === "still" && now.said > (t.since ?? 0)) || now.done || now.column !== t.column || now.assignee !== (t.holder?.id ?? null) || now.due !== t.due || (t.since && now.updatedAt !== t.at) || !labelFits(rule.when, now.labels)) continue;
     const about = { item: { app: TEAMBOARD_APP, key: now.id, title: now.title }, words: now.title, now, asked: true as const, ...(on === "late" || on === "soon" || on === "still" || on === "free" ? { day: on, ...(t.holder ? { holder: t.holder } : {}) } : {}), ...(t.since ? { since: t.since } : {}) };
     await runRule(scope, rule, t.what, about, true).catch(() => false);
   }
