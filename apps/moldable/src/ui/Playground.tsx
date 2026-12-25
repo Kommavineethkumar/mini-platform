@@ -124,7 +124,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
     const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows);
     opened(name, "");
     setData({
-      said: `Your pasted table is open, ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
+      said: `Your pasted table is open, ${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
       asText: () => {
         // What was typed since stays: the cells go in where they were pasted, or at the end once the script before that is another one.
         const now = text.current ?? "", at = now.startsWith(was.slice(0, from)) ? from : -1;

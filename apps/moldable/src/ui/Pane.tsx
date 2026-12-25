@@ -98,7 +98,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
   const copyTable = async () => {
     if (!asTable) return;
     const rows = shownRows.current ?? asTable.rows;
-    setSaid((await services.copy(tableText(asTable.columns, rows))) ? `Copied ${rows.length} ${rows.length === 1 ? "row" : "rows"}.` : "Could not copy the table.");
+    setSaid((await services.copy(tableText(asTable.columns, rows))) ? `Copied ${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"}.` : "Could not copy the table.");
   };
   const copyMarkdown = async () => {
     if (!asTable) return;
@@ -110,7 +110,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     if (!asTable) return;
     const rows = shownRows.current ?? asTable.rows;
     // The mark at the start tells a spreadsheet the file is UTF-8, or it reads "é" as two letters.
-    try { saveBlob(new Blob(["\ufeff", csvText(asTable.columns, rows)], { type: "text/csv;charset=utf-8" }), fileName(pane.label, "Table", "csv")); setSaid(`Sent ${rows.length} ${rows.length === 1 ? "row" : "rows"} to your downloads.`); } catch { setSaid("Could not save the table."); }
+    try { saveBlob(new Blob(["\ufeff", csvText(asTable.columns, rows)], { type: "text/csv;charset=utf-8" }), fileName(pane.label, "Table", "csv")); setSaid(`Sent ${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"} to your downloads.`); } catch { setSaid("Could not save the table."); }
   };
 
   // The drawing on screen, when the pane shows one: as a table there is none.
