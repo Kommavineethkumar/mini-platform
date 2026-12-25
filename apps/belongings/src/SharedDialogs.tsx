@@ -112,7 +112,7 @@ export function BookDialog({ form, row, rows, me, today, onSave, onClose }: { /*
   const all = bookableOf(together(row, rows), me), [too, setToo] = useState(false), picked = too ? all : [row];
   const kept = useKeptForm(mini, form, "", { from, to, too }, (v) => {
     // Days that went by meanwhile can't be booked any more: it begins at the first free one then.
-    setDays(v.from >= today ? [v.from, v.to] : [from, v.to > from ? v.to : from]); setToo(v.too);
+    setDays(v.from >= today ? [v.from, v.to] : [from, v.to && v.to > from ? v.to : from]); setToo(v.too);
   }, {}, ["from", "to"]);
   return (
     <Form kept={kept} title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" typed={[from, to, too]} onSave={() => onSave(picked, from, to)} onClose={onClose} check={() => bookAllProblem(picked, from, to, me, today)}>
