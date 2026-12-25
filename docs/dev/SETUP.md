@@ -127,7 +127,7 @@ The Windows profile directory is a known rough edge: `docs/CHANGE_REQUESTS.md` R
 
 ### Port 7410 is in use
 
-`mini serve` takes the default port 7410, or the next free one if it is taken, and writes the port to `<profile>/runtime.json`. Pass `--port N` to choose. Tools (`mini call`, `mini mcp`) read `runtime.json` of the profile they are given, so always pass the same `--profile`.
+`mini serve` takes the default port 7410, or the next free one if it is taken, comes back on the port a profile first had (`<profile>/port`), and writes the port to `<profile>/runtime.json`. Pass `--port N` to choose. Tools (`mini call`, `mini mcp`) read `runtime.json` of the profile they are given, so always pass the same `--profile`.
 
 ### The binary is stale after a pull
 

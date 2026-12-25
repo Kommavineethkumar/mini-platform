@@ -362,12 +362,12 @@ const CHROMIUM_NOTICE: &str = "downloaded by you from Google, never shipped by M
 // ---------------------------------------------------------------- serve
 
 fn serve(mut p: lexopt::Parser) -> Result<()> {
-    let mut port = mini_host::DEFAULT_PORT;
+    let mut port: Option<u16> = None;
     let mut profile: Option<PathBuf> = None;
     let mut dev = false;
     while let Some(arg) = p.next()? {
         match arg {
-            Long("port") => port = p.value()?.parse()?,
+            Long("port") => port = Some(p.value()?.parse()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Long("dev") => dev = true,
             Long("help") => {
@@ -383,7 +383,11 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
         // Register before starting the host so signals received during startup stay pending until shutdown.
         let mut signals = StopSignals::listen()?;
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
-        let host = host_builder(&profile, worker).port(port).dev(dev).role("server").build()?;
+        let mut builder = host_builder(&profile, worker).dev(dev).role("server");
+        if let Some(port) = port {
+            builder = builder.port(port);
+        }
+        let host = builder.build()?;
         let running = host.serve().await?;
         println!("Mini host running at {}  (profile {})", running.url(), profile.display());
         if dev {
