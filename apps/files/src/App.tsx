@@ -1202,7 +1202,8 @@ export function App() {
     const file = mode === "rename" && (target === selectionRef.current || shown.some((row) => row.path === target && row.kind !== "dir"));
     setNameDialog({ mode, target, workspace, ...(file ? { file } : {}), ...(mode === "copy" ? { sourcePreview: previewRequest.current } : {}) });
     renamedFromList.current = undefined;
-    setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : "");
+    // A file that is gone left its name free, so the edits can go back under it.
+    setNameValue(mode === "rename" || (mode === "copy" && editsLeft) ? target.split("/").at(-1) ?? "" : "");
     setNameError("");
   };
   // A painted toolbar names a folder in the workspace that rendered it, not whatever workspace a delayed click reaches.
@@ -1610,7 +1611,7 @@ export function App() {
         }
         const folder = parent(original);
         const destination = joinPath(folder, name);
-        if (destination === original) throw new Error("Choose a different name for the copy.");
+        if (destination === original && !editsLeft) throw new Error("Choose a different name for the copy.");
         const opening = editOpening.current, visit = workspaceVisit.current;
         const current = () => mounted.current && activeNameDialog.current === nameDialog && workspaceVisit.current === visit &&
           originalView === previewRequest.current && workspace === mini.context?.workspace &&

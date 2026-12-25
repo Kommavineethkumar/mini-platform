@@ -235,6 +235,7 @@ it("brings back edits to a file that is gone, and keeps them in a copy that open
   expect(root.textContent).toContain("a.md was moved, renamed or removed");
   await press(button("Save a copy"));
   const name = root.ownerDocument.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+  expect(name.value).toBe("a.md");
   await act(() => { name.value = "a again.md"; name.dispatchEvent(new Event("input", { bubbles: true })); });
   await press(button("Create copy"));
   await said();
@@ -254,6 +255,11 @@ it("offers a copy, not a comparison, when the file went away while it was edited
   expect(root.textContent).toContain("a.md was moved, renamed or removed");
   expect(button("Save a copy")).toBeTruthy();
   expect(root.textContent).not.toContain("Compare with disk");
+  await press(button("Save a copy"));
+  await press(button("Create copy"));
+  await said();
+  expect(disk.fake.files.get("docs/a.md")?.content).toBe("mine");
+  expect(editor()).toBeNull();
 });
 
 it("does not let a returned edit overwrite a file that changed meanwhile", async () => {
