@@ -106,5 +106,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one finishes a project and moves what i
     const his2 = await be(ben), before = await readWrap(his2, (d) => d);
     await expect(wrapUp(his2, before.facts, "Mine", { to, tasks: before.loose })).rejects.toThrow();
     expect((await board(beta)).tasks).toHaveLength(1);
+
+    // Ben looks after it too by now, and both have the dialog up. Asha is first: Ben hears that, and nothing is said or done twice.
+    await portal(asha, "POST", `projects/${atlas}/members`, { userId: ben.id, role: "manager" });
+    await ben.call("POST", `/accounts/${ben.account}/refresh`, {});
+    const his3 = await be(ben), his4 = await readWrap(his3, (d) => d);
+    scope = await be(asha);
+    const hers = await wrapUp(scope, (await readWrap(scope, (d) => d)).facts, "Asha's words", null);
+    await be(ben);
+    await expect(wrapUp(his3, his4.facts, "Ben's words", { to, tasks: his4.loose })).rejects.toThrow("A teammate finished this project a moment ago");
+    expect((await readWrap(his3, (d) => d)).facts).toMatchObject({ status: "completed", said: { body: "Asha's words" } });
+    expect([hers.was, (await board(beta)).tasks.length]).toEqual(["active", 1]);
   } finally { await t.end(); }
 }, 120_000);

@@ -11,7 +11,7 @@ export function followNet() {
   const convs: { id: string; title: string; scope: Body["scope"]; members: Set<string>; head: number }[] = [];
   const bodies: string[] = [], inbox: { to: string; title: string }[] = [];
   const net = {
-    convs, bodies, inbox, refuse: false,
+    convs, bodies, inbox, refuse: false, /** The Portal cannot be reached for a message. */ away: false,
     api(user: string): MiniMessages {
       const me = `user:${user}`;
       const request = async (method: string, path: string, raw?: unknown): Promise<unknown> => {
@@ -28,6 +28,7 @@ export function followNet() {
         if (!c?.members.has(me)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
         if (!p.endsWith("/messages")) return p.endsWith("/read") ? { readSeq: c.head } : { conversation: view(c) };
         if (method === "GET") return { messages: [], more: false };
+        if (net.away) throw new MiniApiError("upstream_error", "No connection.", 502);
         if (net.refuse) throw new MiniApiError("forbidden", "Refused.", 403, { code: "read_only" });
         const text = body.body ?? "", mentions = segments(text).flatMap((s) => ("mention" in s ? [s.mention] : []));
         bodies.push(text);

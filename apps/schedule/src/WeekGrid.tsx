@@ -30,6 +30,7 @@ import { daySaid as keptSaid, keptOn, type KeptSpan } from "./kept";
 import { awayOnDay, type AwayItem } from "./otherPlaces";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
 import { YOU_LEAD } from "./turns";
+import { useTextScale } from "./textScale";
 
 export const HOUR_PX = 56;
 const STEP = 15;
@@ -120,7 +121,9 @@ const dayLabelFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", month:
 const dayName = (ts: number) => dayNameFmt.format(ts);
 const dayLabel = (ts: number) => dayLabelFmt.format(ts);
 /** How many lines of a title fit in an event this tall: beside its time and names, only its time, or (`alone`) nothing. */
-const titleLines = (height: number, timeOnly: boolean, alone = false): number => Math.max(1, Math.floor((height - (alone ? 8 : timeOnly ? 24 : 40)) / 16));
+const titleLines = (height: number, scale: number, timeOnly: boolean, alone = false): number => Math.max(1, Math.floor((height / scale - (alone ? 8 : timeOnly ? 24 : 40)) / 16));
+/** What a block of this height has room for, at the text size in use: the title alone, with its time, or with who it is with too. */
+const sizeOf = (height: number, scale: number): "xs" | "sm" | "md" => (height < 40 * scale ? "xs" : height < 72 * scale ? "sm" : "md");
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
 /** How much of a day's working hours is booked: a bar and a few words, said in full to a screen reader. */
@@ -288,6 +291,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
   const sharedByDay = useMemo(() => days.map(d => sharedMilestones?.filter(item => item.day === dayKey(d)) ?? []), [days, sharedMilestones]);
   const bars = useMemo(() => barsOf(shown, days), [shown, days]), barRows = bars.reduce((n, b) => Math.max(n, b.row + 1), 0);
   const anyAllDay = bars.length > 0 || !!sharedMilestones?.length || allDay.some(x => x.length > 0);
+  const scale = useTextScale();
   const layouts = useMemo(() => {
     const shownCells: Entry<Cell>[] = shown.filter((o) => !isWholeDays(o.value)).map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } }));
     const markCells: Entry<Cell>[] = (marks ?? []).map((m) => ({ id: m.id, value: { start: m.start, end: m.end, mark: m } }));
@@ -406,7 +410,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     const task = ghost ? null : taskSaid?.(occ) ?? null;
     const status = statusOf(v, now);
     const height = Math.max(px(b.to - b.from), 22);
-    const size = height < 40 ? "xs" : height < 72 ? "sm" : "md";
+    const size = sizeOf(height, scale);
     const dragging = gesture && gesture.kind !== "draw" && gesture.live && gesture.id === occ.id;
     const people = 1 + v.attendees.length;
     const time = rangeLabel(v.start, v.end, hour12);
@@ -423,7 +427,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
         key={`${occ.id}@${day}`}
         data-flip-key={flipKey(occ.id)}
         class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
-        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, size !== "md"), "--lines-narrow": titleLines(height, false, true) }}
+        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, scale, size !== "md"), "--lines-narrow": titleLines(height, scale, false, true) }}
       >
         <button
           type="button"
@@ -490,7 +494,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
   const itemBlock = (b: Block<Cell> & { value: Cell & { item: OverlayItem } }, day: number) => {
     const it = b.value.item;
     const height = Math.max(px(b.to - b.from), 22);
-    const size = height < 40 ? "xs" : height < 72 ? "sm" : "md";
+    const size = sizeOf(height, scale);
     if (it.start === undefined || it.end === undefined) return null;
     const time = rangeLabel(it.start, it.end, hour12);
     return (
@@ -512,7 +516,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
   /** A time that is only asked about: outlined and dashed like what is no event, with the words that say so. */
   const markBlock = (b: Block<Cell>, m: TimeMark, day: number) => {
     const height = Math.max(px(b.to - b.from), 22);
-    const size = height < 40 ? "xs" : height < 72 ? "sm" : "md", time = rangeLabel(m.start, m.end, hour12);
+    const size = sizeOf(height, scale), time = rangeLabel(m.start, m.end, hour12);
     return (
       <div key={`${m.id}@${day}`} data-flip-key={flipKey(m.id)} class={`ev ov possible ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}>
@@ -560,7 +564,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     const height = Math.max(px(b.to - b.from), 22), size = height < 40 ? "xs" : height < 72 ? "sm" : "md";
     return (
       <div key={`${a.key}@${day}`} data-flip-key={flipKey(a.key)} class={`ev elsewhere-ev ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
-        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, size !== "md"), "--lines-narrow": titleLines(height, false, true) }}>
+        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, scale, size !== "md"), "--lines-narrow": titleLines(height, scale, false, true) }}>
         <AwayBlock item={a} size={size} day={dayLabel(a.start)} now={now} hour12={hour12} clash={clash?.get(a.key)} stop={stopProps(b.value, day)} onOpen={onOpenAway} />
       </div>
     );
@@ -621,7 +625,8 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
       {other && plan && plan.own.length > 0 && (
         <p class="clock-shift">Clocks change this week. On {listWords(plan.own.map((o) => dayName(o.day)))}, the times in {other.name} are written in the day itself.</p>
       )}
-      <div class="grid-scroll" ref={scroller}>
+      {/* It scrolls: with nothing in it to stop at, no key could reach the hours out of sight. */}
+      <div class="grid-scroll" ref={scroller} {...(cells.length ? {} : { tabIndex: 0, role: "group", "aria-label": "Hours, nothing planned" })}>
         <div class="grid-body" style={{ height: px(DAY_MINUTES) }}>
           <div class="gutter" aria-hidden="true">
             {HOURS.map((h) => h > 0 && <span key={h} class="hour" style={{ top: px(h * 60) }}>{clock(atMinute(today, h * 60), hour12)}</span>)}

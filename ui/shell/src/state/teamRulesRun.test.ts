@@ -1018,6 +1018,17 @@ describe("what is so already when a rule is written", () => {
     await lookForLate(); await wait(1200);
     expect(runs()).toHaveLength(1);
   });
+  it("leaves a task that somebody wrote on while the form was open: something happened to it", async () => {
+    const at = Date.now();
+    for (const id of ["quiet", "said"]) task(id, { column: "review", updatedAt: at - 5 * DAY, assignee: "user:u_priya" });
+    const words: RuleWords = { when: { on: "still", column: REVIEW, days: 3 }, does: [...SAY] }, id = idFor(words, null), found = await find(words);
+    expect(found.map((f) => f.id).sort()).toEqual(["quiet", "said"]);
+    rule(id, words);
+    // A comment does not change when the task was changed.
+    portal.words.said = [{ createdAt: at }]; (portal.tasks.said as Task).commentCount = 1;
+    await doForThese(must(activeTeamScope.value), id, found); await wait(1200);
+    expect(runs().map((r) => r.item?.key)).toEqual(["quiet"]);
+  });
   it("leaves the rest when the rule is taken back, and does ten at most", async () => {
     for (let i = 0; i < 12; i++) task(`t${i}`, { column: "review", updatedAt: i + 1 });
     const words: RuleWords = { when: { on: "moved", column: REVIEW }, does: [...SAY] }, id = idFor(words, null), found = await find(words), scope = must(activeTeamScope.value);
