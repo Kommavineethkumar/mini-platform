@@ -391,6 +391,26 @@ describe("a bot's mode caps every caller", () => {
     expect(runMode(kv, out.runId)).toBe("read");
   });
 
+  it("tells every run that no window started which day it is where the person is", async () => {
+    // Half past one at night in India: still the day before in UTC.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-03-11T20:00:00Z") });
+    try {
+      const runs: [string, (ctx: never) => Promise<unknown>][] = [
+        ["asked", (ctx) => worker["agent.ask.v1"]({ prompt: "What is on today?" }, ctx)], ["delegated", (ctx) => worker["agent.delegate.v1"]({ task: "Look at today" }, ctx)],
+        ["fired", (ctx) => worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx)], ["tried", (ctx) => worker["agent.bot.test.v1"]({ botId: "bot", text: "What is on today?" } as never, ctx)],
+      ];
+      for (const [name, run] of runs) {
+        const { ctx, calls, kv } = fakeCtx([say("Done"), say("Done")]);
+        const cap = ctx.cap.bind(ctx);
+        ctx.cap = async (name: string, op: string, args?: any) => (name === "model" && op === "models" ? { providers: [], models: [] } : cap(name, op, args));
+        kv.set("device-tz", 330);
+        kv.set("conv:bot", { ...bot("ask"), botTriggers: [{ id: "t1", kind: "webhook", label: "Hook", enabled: true }] });
+        await run(ctx as never);
+        expect(calls.find((c) => c.cap === "model" && c.op === "complete")?.args.system, name).toContain("Today is 2026-03-12 (UTC+05:30).");
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
   it("a trigger firing runs in the bot's own mode", async () => {
     const { ctx, kv } = fakeCtx([say("Fired")]);
     kv.set("conv:bot", { ...bot("ask"), botTriggers: [{ id: "t1", kind: "webhook", label: "Hook", enabled: true }] });

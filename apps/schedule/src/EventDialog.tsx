@@ -163,6 +163,11 @@ const VISIBILITY_ITEMS: { value: Visibility; label: ComponentChildren }[] = [
   { value: "me", label: <span class="kind-item"><Icon name="lock" size={12} />Only me</span> },
 ];
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** A full or read-only disk kept nothing, and Mini's own words say so. Any other failure may have come after the event was written. */
+const couldNotSave = (e: unknown): string => {
+  const said = explain(e).trim();
+  return said.startsWith("Mini could not save") ? said : `${/[.!?]$/.test(said) ? said : `${said}.`} Check the schedule before trying again.`;
+};
 /**
  * Every host that will open (meetingLinks keeps at most a handful), each cut to 40 characters from the front: the notes may come
  * from someone else, and the end of a host is the part that says whose site it is.
@@ -427,7 +432,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
       if (active.current) {
         setFailure(e instanceof CollabConflictError
           ? "Someone else changed this event. Look at it again before trying again."
-          : `${explain(e)} Check the schedule before trying again.`);
+          : couldNotSave(e));
         setDeleteReview(false);
       }
     } finally {

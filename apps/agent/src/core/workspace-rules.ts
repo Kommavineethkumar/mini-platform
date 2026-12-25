@@ -2,6 +2,7 @@
 // chat's own. Kept as one list in the app's store (storage.kv is per app and workspace). A run takes them in once, where
 // its turn is dispatched (loop.ts), so every check after that sees one merged list.
 import { updateKv } from "./store";
+import { leftOut } from "./stored";
 import type { KvStore, PermissionRule } from "./types";
 
 export const WORKSPACE_RULES_KEY = "rules:workspace";
@@ -21,6 +22,9 @@ export function asWorkspaceRules(stored: unknown): PermissionRule[] {
   if (!Array.isArray(stored)) throw new Error("The workspace's permission rules could not be read.");
   return stored.filter(isRule).map((r) => ({ ...r, scope: "workspace" as const }));
 }
+
+/** The stored rows that are no rule here. A newer Mini may read them: they stay when another rule is added or removed. */
+const odd = (stored: unknown): unknown[] => leftOut(stored, isRule, "The workspace's permission rules");
 
 /** Reads the workspace's rules. A failed read throws: a run must not start as if there were none. */
 export async function readWorkspaceRules(store: KvStore): Promise<PermissionRule[]> {
@@ -44,12 +48,12 @@ export async function addWorkspaceRule(store: KvStore, rule: Omit<PermissionRule
   const next = await updateKv<unknown>(store, WORKSPACE_RULES_KEY, (cur) => {
     const list = asWorkspaceRules(cur);
     if (list.length >= MAX_WORKSPACE_RULES) throw new Error(`A workspace can hold at most ${MAX_WORKSPACE_RULES} rules; remove one first.`);
-    return [...list, { ...rule, actionPattern, scope: "workspace", id, createdAt: now }];
+    return [...list, { ...rule, actionPattern, scope: "workspace", id, createdAt: now }, ...odd(cur)];
   });
   return asWorkspaceRules(next);
 }
 
 export async function removeWorkspaceRule(store: KvStore, id: string): Promise<PermissionRule[]> {
-  const next = await updateKv<unknown>(store, WORKSPACE_RULES_KEY, (cur) => asWorkspaceRules(cur).filter((r) => r.id !== id));
+  const next = await updateKv<unknown>(store, WORKSPACE_RULES_KEY, (cur) => [...asWorkspaceRules(cur).filter((r) => r.id !== id), ...odd(cur)]);
   return asWorkspaceRules(next);
 }

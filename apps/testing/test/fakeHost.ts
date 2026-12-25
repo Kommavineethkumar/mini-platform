@@ -22,6 +22,7 @@ export function fakeKv() {
       case "get": return { value: structuredClone(kv.get(a.key) ?? null) } as T;
       case "getMany": return { values: Object.fromEntries((a.keys ?? []).filter((k) => kv.has(k)).map((k) => [k, structuredClone(kv.get(k))])) } as T;
       case "set": put(a.value); return {} as T;
+      case "list": return { keys: [...kv.keys()].filter((k) => k.startsWith((args as { prefix?: string }).prefix ?? "")).sort() } as T;
       case "delete": kv.delete(a.key); return {} as T;
       case "compareExchange": {
         const same = a.expected?.present ? JSON.stringify(kv.get(a.key)) === JSON.stringify(a.expected.value) : !kv.has(a.key);

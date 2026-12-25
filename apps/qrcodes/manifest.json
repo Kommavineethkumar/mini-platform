@@ -277,6 +277,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "code": {
             "type": "object",
             "properties": {
@@ -311,7 +312,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in words",
             "properties": {
               "action": {
@@ -636,13 +637,17 @@
     {
       "id": "qrcodes.restore.v1",
       "title": "Bring back a QR code",
-      "description": "Brings back a QR code deleted within the last day, or puts one back as it was before its last change.",
+      "description": "Brings back a QR code deleted within the last day, or puts one back as it was before its last change; then the change before that one can be taken back.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "description": "Its id, from the answer of the delete or the change"
+          },
+          "change": {
+            "type": "string",
+            "description": "Which change or delete to take back, from its undo; the last one when left out"
           }
         },
         "required": [
