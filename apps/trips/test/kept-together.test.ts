@@ -20,9 +20,11 @@ class Mini {
   readonly offers: Offer[] = [];
   /** Schedule takes no change now. */
   shut = false;
+  /** Schedule gives no answer at all. */
+  quiet = false;
   readonly trips: TeamTrips;
   readonly calendar = schedule();
-  readonly invoke: Invoke = (action, input) => (this.shut && /create|change/.test(action) ? Promise.reject(new Error("Schedule is still opening.")) : (this.calendar.actions[action as keyof Mini["calendar"]["actions"]] as (i: unknown) => Promise<never>)(input));
+  readonly invoke: Invoke = (action, input) => (this.quiet ? new Promise<never>(() => {}) : this.shut && /create|change/.test(action) ? Promise.reject(new Error("Schedule is still opening.")) : (this.calendar.actions[action as keyof Mini["calendar"]["actions"]] as (i: unknown) => Promise<never>)(input));
   constructor(readonly at: Device) {
     this.trips = new TeamTrips({ cap: this.host.ctx.cap, collab: at.collab, invoke: this.invoke, changed: () => {}, tell: (t, offer) => { this.told.push(t); if (offer) this.offers.push(offer); }, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } });
     going.push(this.trips.start());
@@ -247,6 +249,34 @@ describe("the person’s own days on Schedule, once a shared trip is gone for th
     const own = (await ben.run("trips.list.v1", {})).trips.map((t) => t.id);
     expect(leads(ben)).toEqual([["Lisbon", own[0]]]);
     expect(own).not.toContain(lisbon);
+  });
+  it("may still be there when Schedule does not answer, and that is said", async () => {
+    // Schedule gets 12 seconds; nobody waits for them here.
+    const real = globalThis.setTimeout, soon = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => real(fn, ms === 12_000 ? 20 : ms)) as typeof setTimeout);
+    try {
+      await onBens();
+      ben.quiet = true;
+      await asha.trips.stop(lisbon);
+      await until("it to be said", () => ben.told.length);
+      expect(ben.told).toEqual(["“Lisbon” is not shared with Mini HQ any more. Schedule did not answer, so its days may still be there."]);
+      ben.quiet = false;
+      expect(await ben.offers[0]?.run()).toBe("Taken off your Schedule: Lisbon");
+      expect(leads(ben)).toEqual([]);
+      expect(await ben.offers[0]?.run()).toBe("None of its days are on your Schedule");
+    } finally { soon.mockRestore(); }
+  });
+  it("say that they may lead to the shared trip when Schedule does not answer and something of it stays theirs", async () => {
+    const real = globalThis.setTimeout, soon = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => real(fn, ms === 12_000 ? 20 : ms)) as typeof setTimeout);
+    try {
+      await ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" });
+      await onBens();
+      ben.quiet = true;
+      await asha.trips.stop(lisbon);
+      await until("both to be said", () => ben.told.length === 2);
+      expect(ben.told[1]).toBe("Schedule did not answer. The days of “Lisbon” on your Schedule may still lead to the shared trip.");
+      ben.quiet = false;
+      expect(await ben.offers[0]?.run()).toBe("The days of “Lisbon” on your Schedule lead to your own trip now.");
+    } finally { soon.mockRestore(); }
   });
   it("stay when nothing of it is theirs, and one press takes them off", async () => {
     await onBens();

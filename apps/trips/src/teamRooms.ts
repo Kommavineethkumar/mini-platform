@@ -5,7 +5,7 @@
 import { createPast, type Gone, PAST_LIMITS, type Past, pastProblem, pastRoomName, type PastValue } from "@mini/past";
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { handOn, type Invoke, onSchedule, takeOff } from "./alongside";
+import { handOn, type Invoke, leftOnSchedule, takeOff } from "./alongside";
 import { backWords, didWords } from "./did";
 import { BOOKINGS_MAX, BRING_MAX, DATES_MAX, PLAN_MAX, TODO_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
@@ -376,16 +376,18 @@ export class TeamTrips {
   /** The person's own days on Schedule lead to the trip that stays theirs. */
   private async daysGoOn(was: Trip, own: Trip): Promise<void> {
     const { invoke } = this.deps, of = `The days of “${was.name}” on your Schedule`;
-    if (await handOn(invoke, was.id, own)) return;
-    this.deps.tell(`${of} still lead to the shared trip.`, { label: "Try again", run: async () => {
-      if (!await handOn(invoke, was.id, own)) throw refuse("Schedule did not take it. You can change the event there.");
+    const went = await handOn(invoke, was.id, own);
+    if (went === true) return;
+    this.deps.tell(went === "late" ? `Schedule did not answer. ${of} may still lead to the shared trip.` : `${of} still lead to the shared trip.`, { label: "Try again", run: async () => {
+      if (await handOn(invoke, was.id, own) !== true) throw refuse("Schedule did not take it. You can change the event there.");
       return `${of} lead to your own trip now.`;
     } });
   }
   /** Nothing of the trip is the person's, so their days stay on Schedule until they say otherwise: they may be away all the same. */
   private async daysStay({ id, name }: Trip, shown: boolean): Promise<void> {
-    const { invoke } = this.deps, gone = `“${name}” is not shared with ${this.place} any more.`, days = !!(await onSchedule(invoke, id))?.length;
-    if (days) this.deps.tell(`${gone} Its days are still on your Schedule.`, { label: "Take them off", run: async () => {
+    const { invoke } = this.deps, gone = `“${name}” is not shared with ${this.place} any more.`, days = await leftOnSchedule(invoke, id), late = days === "late";
+    if (late || days.length) this.deps.tell(`${gone} ${late ? "Schedule did not answer, so its days may still be there." : "Its days are still on your Schedule."}`, { label: "Take them off", run: async () => {
+      if (late && (await leftOnSchedule(invoke, id)).length === 0) return "None of its days are on your Schedule";
       if (!(await takeOff(invoke, id)).off) throw refuse("Its days could not be taken off your Schedule. You can delete them there.");
       return `Taken off your Schedule: ${name}`;
     } });
