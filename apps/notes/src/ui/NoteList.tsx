@@ -224,6 +224,13 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
   // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
   const [, redraw] = useState(0);
+  // The rows say how long ago, so they are looked at again each minute. No timer while the frame is parked.
+  useEffect(() => {
+    const tick = () => redraw((n) => n + 1);
+    if (typeof mini.activeInterval === "function") return mini.activeInterval(tick, 60_000, { resume: "always" });
+    const id = setInterval(tick, 60_000);
+    return () => clearInterval(id);
+  }, []);
   const on = (id: string) => { if (lastRow.current.id !== id) { lastRow.current = { ...lastRow.current, id }; redraw((n) => n + 1); } };
   const openId = sel.kind === "note" || sel.kind === "trash" ? sel.id : undefined;
   const opened = useRef(openId);
