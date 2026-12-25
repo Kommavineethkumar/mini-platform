@@ -454,6 +454,50 @@ fn what_a_person_said_in_a_poll_or_a_look_back_is_theirs() {
 }
 
 #[test]
+fn what_is_one_persons_own_in_an_apps_room_stays_theirs() {
+    let p = start();
+    let c = crew(&p);
+    let at = |app: &str, name: &str| room(&c, name).replace(APP, app);
+    let (rahul, priya) = (c.rahul_id.clone(), p.ok(p.get("/me", &c.priya))["user"]["id"].as_str().unwrap().to_string());
+    let codes = |a: &Value| -> Vec<(i64, String)> { a["rejected"].as_array().unwrap().iter().map(|r| (r["i"].as_i64().unwrap(), r["code"].as_str().unwrap().to_string())).collect() };
+
+    // The days somebody is away: a teammate neither changes nor removes them, and the rest of what they send goes through.
+    let (away, key) = (at("dev.mini.schedule", "schedule-away"), format!("0f1e2d3c~{priya}"));
+    assert_eq!(codes(&p.ok(ops(&p, &away, &c.priya, json!([{"op": "set", "id": key, "value": {"from": "2026-12-28"}}])))), []);
+    let a = p.ok(ops(&p, &away, &c.rahul, json!([
+        {"op": "set", "id": key, "value": {"from": "2027-01-04"}}, {"op": "del", "id": key}, {"op": "set", "id": format!("aabb~{priya}"), "value": 1}, {"op": "set", "id": format!("ccdd~{rahul}"), "value": 1}
+    ])));
+    assert_eq!(codes(&a), [(0, "not_yours".into()), (1, "not_yours".into()), (2, "not_yours".into())]);
+    assert_eq!(receipts(&a["applied"]), json!([{"i": 3, "seq": 2}]));
+    let there = p.ok(p.get(&away, &c.rahul));
+    assert_eq!((&there["entries"][&key]["value"]["from"], &there["entries"][&key]["by"]), (&json!("2026-12-28"), &json!(priya)));
+    // Whoever runs the place takes one out, and writes nothing in their name.
+    assert_eq!(codes(&p.ok(ops(&p, &away, &c.w.op, json!([{"op": "set", "id": key, "value": 1}, {"op": "del", "id": key}])))), [(0, "not_yours".into())]);
+    // They say it again themselves, also over what was there, and take it back.
+    assert_eq!(codes(&p.ok(ops(&p, &away, &c.priya, json!([{"op": "set", "id": key, "value": 1}, {"op": "set", "id": key, "value": 2}, {"op": "del", "id": key}])))), []);
+
+    // What goes with a dish goes once the dish is out, in the same request too.
+    let (dishes, wish) = (at("dev.mini.cookbook", "dishes"), format!("w:d1:{priya}"));
+    p.ok(ops(&p, &dishes, &c.rahul, json!([{"op": "set", "id": "d:d1", "value": {"name": "Dal"}}])));
+    p.ok(ops(&p, &dishes, &c.priya, json!([{"op": "set", "id": wish, "value": 1}])));
+    assert_eq!(codes(&p.ok(ops(&p, &dishes, &c.rahul, json!([{"op": "del", "id": wish}])))), [(0, "not_yours".into())]);
+    assert_eq!(codes(&p.ok(ops(&p, &dishes, &c.rahul, json!([{"op": "del", "id": "d:d1"}, {"op": "del", "id": wish}])))), []);
+
+    // A vote: the card's, when somebody takes the card out and brings it back, and else the voter's.
+    let (board, vote) = (at("dev.mini.creative", "s.s1"), format!("v:c1:{priya}"));
+    let card = json!({"t": "card", "text": "Ship on Friday"});
+    p.ok(ops(&p, &board, &c.rahul, json!([{"op": "set", "id": "c1", "value": card}])));
+    p.ok(ops(&p, &board, &c.priya, json!([{"op": "set", "id": vote, "value": {"t": "vote"}}])));
+    assert_eq!(codes(&p.ok(ops(&p, &board, &c.rahul, json!([{"op": "del", "id": vote}, {"op": "set", "id": vote, "value": {"t": "vote", "n": 3}}])))), [(0, "not_yours".into()), (1, "not_yours".into())]);
+    assert_eq!(codes(&p.ok(ops(&p, &board, &c.rahul, json!([{"op": "del", "id": vote}, {"op": "del", "id": "c1"}])))), []);
+    assert_eq!(codes(&p.ok(ops(&p, &board, &c.rahul, json!([{"op": "set", "id": "c1", "value": card}, {"op": "set", "id": vote, "value": {"t": "vote"}}])))), []);
+
+    // The same ids in a room that has none of this mean nothing.
+    p.ok(ops(&p, &room(&c, "schedule-away"), &c.priya, json!([{"op": "set", "id": key, "value": 1}])));
+    assert_eq!(codes(&p.ok(ops(&p, &room(&c, "schedule-away"), &c.rahul, json!([{"op": "del", "id": key}])))), []);
+}
+
+#[test]
 fn a_project_viewer_reads_the_project_room_only() {
     let p = start();
     let c = crew(&p);

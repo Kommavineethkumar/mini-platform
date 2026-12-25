@@ -11,7 +11,7 @@ import { libraryTarget, micTakenBanner } from "../accessTaken";
 import { KEEP_MOST, pointOf } from "../core/teamHandoff";
 import { isMessageKey, shortOf } from "../core/teamSay";
 import { leftOut, leftOutNote, taskFor, type Line, type LineGroup, type Project } from "../core/debrief";
-import { dueOf, isAllKept, keepPlan, type KeepApps, type Kept } from "../core/debriefKeep";
+import { dueIn, isAllKept, keepPlan, type KeepApps, type Kept } from "../core/debriefKeep";
 import { dayOf } from "../core/recent";
 import { madeOf, readDebrief, type DebriefWords } from "../core/unfinished";
 import { DebriefSession, teamProject, type DebriefPlatform, type DebriefState } from "../session/debrief";
@@ -201,7 +201,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
     requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) [...draftEl.current?.querySelectorAll<HTMLElement>(`[data-group="${to}"] textarea`) ?? []].at(-1)?.focus(); });
   };
   const row = (group: LineGroup, l: Line) => (
-    <LineRow key={l.id} group={group} due={group === "tasks" && apps && !canShare ? dueOf(l.text, Date.now())?.said ?? "" : ""} onMove={(to) => move(group, l.id, to)} text={l.text} included={l.included && !(d && leftOut(d, l))} note={d && leftOut(d, l) ? leftOutNote(d, l) : null}
+    <LineRow key={l.id} group={group} due={group === "tasks" && d && apps && !canShare ? dueIn(d, l, Date.now())?.said ?? "" : ""} onMove={(to) => move(group, l.id, to)} text={l.text} included={l.included && !(d && leftOut(d, l))} note={d && leftOut(d, l) ? leftOutNote(d, l) : null}
       onText={(t) => s.editLine(group, l.id, { text: t })}
       onInclude={(v) => { if (v && d && leftOut(d, l) && l.from) s.setExcerptRemoved(l.from, false); s.editLine(group, l.id, { included: v }); }} />
   );

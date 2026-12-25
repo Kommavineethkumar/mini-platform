@@ -3,11 +3,12 @@
 // Mini that notices, once for the whole team. Home's own news of who joined (firstDay.ts) is for people to act on, and goes on by itself.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { CORE_APP } from "@mini/types/coreRoom";
-import { JOINED_DAYS, runId, runsOf } from "@mini/types/teamRules";
+import { JOINED_DAYS, runId, seenTo } from "@mini/types/teamRules";
 import { readCoreRoom } from "./coreRooms";
 import { mayTake } from "./firstDay";
-import { crewChanged, peopleOf } from "./firstDayStore";
-import { eventIn } from "./itemDiscussions";
+import { crewChanged, membersIn } from "./firstDayStore";
+import { bareId, eventIn } from "./itemDiscussions";
+import { placePath } from "./starters";
 import { rulesFor, runRule } from "./teamRulesRun";
 import { places } from "./teamRulesTime";
 
@@ -15,6 +16,7 @@ import { places } from "./teamRulesTime";
 const AT_ONCE = 10;
 /** Whoever is added by mistake is taken out again within this, and one who is added to three projects is heard of three times. */
 export const JOIN_SETTLE_MS = 20_000;
+const SPREAD_MS = 10_000;
 const KEY = "mini.rules.crew", PLACES = 40;
 
 /** Who may change things in a place, when this device read that, and the rules that waited for somebody new then. */
@@ -32,6 +34,8 @@ function keep(place: string, crew: Crew): void {
   try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...Object.entries(rest), [place, crew] as const].slice(-PLACES)))); } catch { /* the next look only learns who is there */ }
 }
 
+const placeKey = (s: CollabScope): string => `${s.key} ${s.self?.id ?? ""}`;
+
 /** One look at a time, so that a place is not looked at twice at once. */
 let turn: Promise<void> = Promise.resolve();
 /** See to who joined, in this place or in every one this person may change things in. */
@@ -47,15 +51,16 @@ const known = (r: { id: string; at: number }): string => `${r.id} ${r.at}`;
 async function inPlace(scope: CollabScope, more: { left: number }): Promise<void> {
   const rules = (await rulesFor(scope)).filter((r) => r.when.on === "joined"), me = scope.self?.id;
   if (!rules.length || !me) return;
+  // Those who were added to this very place: a project that is open to its workspace has the others too, and nobody added them here.
   // Whoever may only look can take no task: they are new here once they may change things.
-  const now = Date.now(), here = (await peopleOf(scope, me)).filter((m) => mayTake(m) && m.name.trim()), place = `${scope.key} ${me}`, was = crews()[place];
+  const now = Date.now(), here = (await membersIn(scope, placePath(scope))).filter((m) => mayTake(m) && m.name.trim()), place = placeKey(scope), was = crews()[place];
   // What was done about somebody is remembered for as long as a look may be ago: after that nobody could tell whether it was done.
   const fresh = was && now - was.at < JOINED_DAYS * 864e5 ? here.filter((m) => !was.ids.includes(m.userId)) : [];
   // A rule is for who comes after it was set, or switched on: so the last look has to have known it as it is now.
   const due = fresh.flatMap((m) => rules.flatMap((rule) => (was?.rules.includes(known(rule)) ? [{ rule, m, what: `joined\u0000${m.userId}` }] : [])));
   let all = true;
   if (due.length) {
-    const seen = new Set(runsOf((await readCoreRoom(scope, "ruleruns"))?.entries ?? []).map((r) => r.id));
+    const seen = seenTo((await readCoreRoom(scope, "ruleruns"))?.entries ?? [], Date.now());
     for (const { rule, m, what } of due) {
       if (seen.has(runId(rule.id, what))) continue;
       const name = m.name.trim(), about = { item: { app: CORE_APP, key: `member:${m.userId}`, title: name }, words: name, tell: `${name} joined.`, holder: { id: m.userId, name }, now: null, day: "joined" as const };
@@ -73,7 +78,10 @@ function lookAgain(scope: CollabScope, ms: number): void {
 }
 /** Who is in a place may have changed, or somebody set such a rule: then each Mini learns who is there now. */
 export function joinHeard(ev: MiniEvent): void {
-  for (const s of places()) if (crewChanged(ev, s) || eventIn(ev, s)) lookAgain(s, JOIN_SETTLE_MS);
+  // Every Mini of the team hears it: they look one after another, and only where a rule waits for somebody.
+  const waits = crews(), about = [ev.workspaceIds, ev.projectIds].flatMap((v) => texts(v).map(bareId));
+  const meant = (s: CollabScope): boolean => crewChanged(ev, s) && !!waits[placeKey(s)] && (!about.length || about.includes(bareId(s.workspaceId ?? "")) || about.includes(bareId(s.projectId ?? "")));
+  for (const s of places()) if (eventIn(ev, s) || meant(s)) lookAgain(s, JOIN_SETTLE_MS + Math.random() * SPREAD_MS);
 }
 /** For tests: forget what is waited for. */
 export function resetJoinedForTests(): void { for (const t of waiting.values()) clearTimeout(t); waiting.clear(); turn = Promise.resolve(); }

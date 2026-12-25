@@ -2420,7 +2420,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let input = asked.as_ref().map_or_else(|| req.input.clone(), |a| a.input_for_run(&req.input));
     // The person asked the Agent something that needs a contact: People may read its own store for that (personscope.rs).
     let window = calling.filter(|c| c.window).map(|c| c.app);
-    let lend = crate::personscope::lend(state.dev, window, &actor, task, app, def, &req.input);
+    let lend = crate::personscope::lend(state.dev, window, &actor, task, app, def, &req.input).or_else(|| crate::personscope::lend_rules(&actor, app, def));
     let work = execute(state, app, def, input, actor.clone(), ctx.clone(), req.task.clone(), &invocation, lend, asked.as_ref().map(|a| a.servers.clone()));
     // A background run that reads from another app: that app answers with its own permissions, as it does for an open one.
     let result = if crate::surfaces::reads_another_app_in_background(&app.id, def.side_effect == SideEffect::None) {
