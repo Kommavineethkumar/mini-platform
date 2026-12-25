@@ -242,10 +242,15 @@ other words beside them.
 **A failure is never a change.** A failed check remembers nothing of what came, so the page is still compared with the last time it was
 really read, and what happened meanwhile is found at the next good check.
 
-**The next try.** What may pass comes again after 20 minutes, then 40, then further and further apart up to a day. A site that gives no
-answer at all is first asked at the watch's own pace for a day, since that may be the connection. What will not pass is
+**The next try.** What may pass comes again after 20 minutes, then 40, then further apart the longer the page is down: a sixth of that time, never
+closer than the watch's own pace or an hour, whichever is less, and never further apart than three hours. So news is late by a sixth of the
+time a site was down, three hours at most, and a site that stays down is asked eight times a day. A watch that looks once a day or less is
+tried like this through the first day and then once a day. A site that gives no
+answer at all is first asked at the watch's own pace for a day (every hour, for a slower watch), since that may be the connection. On the
+battery the tries are an hour apart at least. A site that says it is asked too often is left alone for longer each time, up to a day. What will not pass is
 looked at once more (after 20 minutes, a check for people after an hour), and from then on once a day. `blocked` asks the policy once an hour
-and never the site. Without a connection it is every 15 minutes. `Retry-After` is kept to.
+and never the site. Without a connection it is every 15 minutes, and after
+a day every hour: two dead sites and nothing else to ask look the same. `Retry-After` is kept to.
 
 **The notice.** At the second look for what will not pass; for the rest after four checks' time, at least 3 hours and at most a day. One
 notice names every page that is due one, and there is at most one an hour over all watches. The same trouble is said once more after a week
