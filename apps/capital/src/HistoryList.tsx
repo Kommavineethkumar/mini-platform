@@ -45,6 +45,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
   const groups = useMemo(() => groupByDay(shown, today), [shown, today]);
   const week = useMemo(() => weekSummary(hours, today, firstWeekday()), [hours, today]);
   const filtering = Boolean(query.trim() || active);
+  const found = shown.length ? `${shown.length} of ${hours.length} ${hours.length === 1 ? "hour" : "hours"}` : "No hours match. Try fewer words, or a day such as yesterday.";
   // A year of days: the first are drawn at once, the rest as the page is scrolled.
   const chunk = useAutoChunk(groups.length, { initial: DAYS_FIRST, step: DAYS_FIRST, resetKey: `${query}\n${active ?? ""}` });
   const drawn = groups.slice(0, chunk.shown), stop = drawn.some((g) => g.day === at) ? at : drawn[0]?.day;
@@ -74,8 +75,10 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
         {counts.map((c) => <Chip key={c.category} pressed={active === c.category} count={c.count} onClick={() => setCategory(active === c.category ? null : c.category)}>{categoryName(c.category)}</Chip>)}
       </ChipGroup>}
     </div>
-    {(query.trim() || active) && <div class="ch-hist-found">
-      <span role="status">{shown.length ? `${shown.length} of ${hours.length} ${hours.length === 1 ? "hour" : "hours"}` : "No hours match. Try fewer words, or a day such as yesterday."}</span>
+    {/* Always here: a line that comes with its words in it is not read out. */}
+    <span class="sr-only" role="status">{filtering ? found : ""}</span>
+    {filtering && <div class="ch-hist-found">
+      <span>{found}</span>
       {shown.length === 0 && <LinkButton onClick={() => { setQuery(""); setCategory(null); input.current?.focus(); }}>Show all hours</LinkButton>}
       {onExport && shown.length > 0 && <LinkButton onClick={() => onExport(shown)}>Export these as CSV</LinkButton>}
     </div>}

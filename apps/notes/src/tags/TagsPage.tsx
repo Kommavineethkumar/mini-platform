@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, ProgressLine, Skeleton, ago, useListMotion, useMakesRoom } from "@mini/kit";
 import { scanLines, titleOf, type Note } from "../core";
+import { onToNew } from "../keepFocus";
 import { walkRows } from "../shelf/ShelfRail";
 import { useSinceAsked, useSwapped } from "../ui/motion";
 import { ChangeDialog, type Ask } from "./ChangeDialog";
@@ -145,7 +146,7 @@ export function TagsPage(p: TagsPageProps) {
                     </li>
                   ))}
                 </ul>
-                {shown.length > limit && <Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + PAGE)}>Show {Math.min(PAGE, shown.length - limit)} more</Button>}
+                {shown.length > limit && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, "section", ".tag-open"); setLimit((n) => n + PAGE); }}>Show {Math.min(PAGE, shown.length - limit)} more</Button>}
                 <p class="tags-foot">From the notes on this device. Notes shared with a team are left out.</p>
               </section>
             )}
@@ -287,7 +288,7 @@ function TagNotes({ tag, library, landing, read, openNote, ready }: TagsPageProp
           );
         })}
       </ul>
-      {notes.length > limit && <Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + NOTES)}>Show {Math.min(NOTES, notes.length - limit)} more</Button>}
+      {notes.length > limit && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".tags-scroll", ".tag-note"); setLimit((n) => n + NOTES); }}>Show {Math.min(NOTES, notes.length - limit)} more</Button>}
     </div>
   );
 }

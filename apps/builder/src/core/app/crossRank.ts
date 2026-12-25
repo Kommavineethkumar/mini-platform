@@ -88,6 +88,7 @@ const KINDS: readonly Kind[] = [
   kind("chat, conversation, bot, agent", "conversation chat bot agent"),
   kind("team, teammate, colleague, coworker, check in", "team checkin"),
   kind("cpu, memory, disk, processor, resource", "sysmon monitor"),
+  kind("biggest, largest, big file, large file, disk space, taking up space", "large"),
 ];
 /** Asking to look back: it calls nothing up by itself, but moves up an app's own summing up. */
 const LOOK_BACK = kind("weekly review, week in review, review, recap, progress, finished, completed, accomplished, done, missed, while i was away", "report digest recap ticked");

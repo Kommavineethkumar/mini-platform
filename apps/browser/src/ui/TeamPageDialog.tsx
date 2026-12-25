@@ -12,6 +12,7 @@ import { addToTeamGroup } from "../teamGroups";
 import { addAndSend, addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamGroups, teamPlace } from "../teamPages";
 import { useFocusBack } from "./focusFell";
 import { addedWords } from "./teamWords";
+import { PageAddress } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamPageDialog() {
@@ -99,7 +100,7 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); } }}>
         <div>
           <Field label="Title" value={title} onInput={setTitle} onEnter={save} disabled={busy} placeholder={teamPageName({ title: "", url: offer.url })} />
-          <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
+          <PageAddress url={offer.url} />
         </div>
         {!row && groups.open.length > 0 && <Select label="Put it in" value={into} onChange={(v) => { setInto(v); setError(""); }} disabled={busy} options={[{ value: "", label: "Team reading list" }, ...choices]} hint={hint} />}
         {row && group && <Select label="Tab group" value={into} onChange={(v) => { setInto(v); setError(""); }} disabled={busy} options={choices} hint={hint} />}

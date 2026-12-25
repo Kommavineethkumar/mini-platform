@@ -12,10 +12,10 @@ import { addressParts, noticeText, type Address, type ChatMessage, type Conversa
 import type { ItemLink } from "@mini/types/itemLink";
 import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
-import { Avatar, confirmDialog, toast, useWidth } from "../kitx";
+import { Avatar, SaysFound, confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
 import { messagesFor } from "../messagesClient";
-import { bare, workspaceDisplayNames } from "../util";
+import { bare, plural, workspaceDisplayNames } from "../util";
 import { findReference } from "../partnerShare";
 import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import { cameSince, firstNew, linesOver, newIsFurtherBack } from "../whereInLog";
@@ -725,6 +725,10 @@ export function Messages() {
       </li>
     );
   };
+  const noneWords = unreadOnly ? unreadEmpty : (brief && triageEmpty(triage, attention, kind !== "all" || !!q.trim() || attention !== "all")) || (finding.busy ? "Nothing matches by name. Looking in messages…" : "Nothing matches these filters.");
+  // The rows a search or a filter left changed without a word for someone who does not see them.
+  const foundWords = state !== "ready" || error || finding.failed || !(filtering || kind !== "all") ? ""
+    : [displayed.length && plural(displayed.length, "conversation"), written.length && plural(written.length, "message")].filter(Boolean).join(" and ");
   // With no conversation at all there is nothing to search or sort.
   const nothingYet = state === "ready" && !error && !convs.length && !q.trim() && !unreadOnly && kind === "all";
   const list = (
@@ -747,6 +751,7 @@ export function Messages() {
         {brief ? convs.length > 0 && <TriageTabs t={triage} value={attention} unread={triage.inside.filter(c => unreadOf(c, me) > 0).length} onChange={setAttention} />
           : <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </div>}
+      <SaysFound text={foundWords ? `${foundWords} found` : state === "ready" && !error && !finding.failed && !displayed.length && !written.length && (convs.length || unreadOnly) ? noneWords : ""} />
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={retryInitialList}>Try again</Button></div>}
       {state === "ready" && error && !s.offline && <div class="msg-note"><ErrorNote error={error} />
@@ -761,7 +766,7 @@ export function Messages() {
       {state === "ready" && !error && !displayed.length && !written.length && !finding.failed && (
         convs.length || unreadOnly
           ? <div class="msg-note">
-            <span role="status">{unreadOnly ? unreadEmpty : (brief && triageEmpty(triage, attention, kind !== "all" || !!q.trim() || attention !== "all")) || (finding.busy ? "Nothing matches by name. Looking in messages…" : "Nothing matches these filters.")}</span>
+            <span>{noneWords}</span>
             <Button size="sm" onClick={clearListFilters}>Clear filters</Button>
           </div>
           : <Empty icon="mail" title="No conversations yet" {...(starts ? { sub: "Message someone in your organisation, start a channel or send mail.", action: <Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button> } : { sub: "Conversations a teammate adds you to are listed here. You can read them as a guest, but not write." })} />
@@ -1802,6 +1807,17 @@ function RecipientPicker({ r, label, id, hint, onEdit, onDone }: { r: Recipients
     }
     edit(() => r.remove(address));
   };
+  // Somebody picked left the box empty and nothing was said: a wrong pick was only seen.
+  const [said, setSaid] = useState("");
+  const had = useRef(r.chips);
+  useEffect(() => {
+    const was = had.current, now = r.chips;
+    had.current = now;
+    const came = now.filter((c) => !was.some((x) => x.address === c.address)), went = was.filter((c) => !now.some((x) => x.address === c.address));
+    // Everyone of a place at once is said beside the button that adds them.
+    const [first, more] = came.length ? came : went;
+    if (first && !more) setSaid(`${first.label} ${came.length ? "added" : "removed"}`);
+  }, [r.chips]);
   const labelCounts = new Map<string, number>();
   for (const chip of r.chips) labelCounts.set(chip.label, (labelCounts.get(chip.label) ?? 0) + 1);
 
@@ -1878,6 +1894,7 @@ function RecipientPicker({ r, label, id, hint, onEdit, onDone }: { r: Recipients
           ))}
         </ul>
       )}
+      <span class="sr-only" role="status">{said}</span>
       <div id={`${id}-hint`} class="hint">{r.error ? <span role="alert" class="msg-error">{r.error}</span> : hint}</div>
     </div>
   );

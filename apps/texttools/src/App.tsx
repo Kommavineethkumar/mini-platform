@@ -126,7 +126,7 @@ export function App() {
                     </dl>
                   </Disclosure>
                 </div>
-              ) : loaded && <div class="count"><Button size="sm" onClick={() => { setText(EXAMPLE); setSteps([{ do: "spaces" }]); }}>Try an example</Button></div>}
+              ) : loaded && <div class="count"><Button size="sm" onClick={() => { root.current?.querySelector("textarea")?.focus(); /* This button goes. */ setText(EXAMPLE); setSteps([{ do: "spaces" }]); }}>Try an example</Button></div>}
             </TextBox>
             <TextBox label="Result" value={steps.length ? result : ""} placeholder={text ? "Pick what to do above, such as Tidy. The result shows here." : "The result shows here"}
               head={steps.length > 0 && text && <>

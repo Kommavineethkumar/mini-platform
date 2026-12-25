@@ -195,6 +195,10 @@ it("Quick open: @ finds a name, and without it files again", async () => {
   await until(() => expect(root.querySelector(".name-find .res")?.textContent).toContain("totalfunctioncart.ts"));
   const field = () => root.querySelector<HTMLInputElement>(".name-find input");
   expect(field()?.value).toBe("@tot");
+  await put(field(), "@zzzz"); // nothing found is read out, not only shown
+  await until(() => expect(root.querySelector('.name-find [role="status"]')?.textContent).toContain("No name matches"));
+  await put(field(), "@tot");
+  await until(() => expect(root.querySelector(".name-find .res")?.textContent).toContain("totalfunctioncart.ts"));
   await act(async () => { field()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   await until(() => { expect(front()).toBe("cart.ts"); expect(caretLine()).toContain("function total"); });
   await press("t", { ctrlKey: true, code: "KeyT" });

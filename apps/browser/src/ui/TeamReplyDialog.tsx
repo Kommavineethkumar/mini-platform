@@ -6,6 +6,7 @@ import { useOcclusion } from "../tabActions";
 import { teamPlace, teamReplies } from "../teamPages";
 import { sendReply, teamReplyAsk } from "../teamReplies";
 import { useFocusBack } from "./focusFell";
+import { Scrolls } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamReplyDialog() {
@@ -39,12 +40,12 @@ function Ask({ passage }: NonNullable<typeof teamReplyAsk.value>) {
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || empty} onClick={() => void send()}>Send</Button></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for Send; the button itself is in the footer */}
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void send(); } }}>
-        <blockquote class="tp-quote" dir="auto">{passage.quote}</blockquote>
+        <Scrolls as="blockquote" class="tp-quote" label="The words on the page" of={passage.quote}>{passage.quote}</Scrolls>
         {(passage.say || so.length > 0) && (
-          <ul class="ts-has" aria-label="What was said about it">
+          <Scrolls as="ul" class="ts-has" label="What was said about it" of={so}>
             {passage.say && <li dir="auto"><b>{who}</b>{": "}{passage.say}</li>}
             {so.map((r) => <li key={r.id} dir="auto"><b>{r.mine ? "You" : r.by.name || "A teammate"}</b>{": "}{r.reply}</li>)}
-          </ul>
+          </Scrolls>
         )}
         <TextArea label="Your reply" value={text} onInput={setText} rows={3} maxLength={REPLY_MAX} disabled={busy} />
         {error && <ErrorNote error={error} />}
