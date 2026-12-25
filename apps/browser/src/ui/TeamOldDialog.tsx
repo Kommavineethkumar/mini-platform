@@ -10,6 +10,7 @@ import { teamPlace } from "../teamPages";
 import { useFocusBack } from "./focusFell";
 import { OfferNotes } from "./TeamPageDialog";
 import { addedWords } from "./teamWords";
+import { PageAddress } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamOldDialog() {
@@ -59,13 +60,13 @@ function Ask({ offer, row }: NonNullable<typeof teamOldAsk.value>) {
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for the button in the footer */}
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); } }}>
-        <div class="tl-page"><b dir="auto">{teamPageName(offer)}</b><div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div></div>
+        <div class="tl-page"><b dir="auto">{teamPageName(offer)}</b><PageAddress url={offer.url} /></div>
         {row && !row.mine && <p class="tl-has" dir="auto">{`${addedWords(row, Date.now())}: ${row.why ? `“${row.why}”` : "this page is out of date."} Saving puts your words in place of theirs.`}</p>}
         <TextArea label="What’s wrong with it (optional)" value={why} onInput={setWhy} rows={2} maxLength={OLD_WHY_MAX} disabled={busy} placeholder="The prices are from last year" />
         <Select label="Page to use instead" value={pick} onChange={(v) => { setPick(v); setBad(""); }} disabled={busy}
           options={[{ value: "", label: "None yet" }, ...(row?.to ? [{ value: "same", label: cut(row.to) }] : []), ...open.map((o, i) => ({ value: String(i), label: cut(o) })), { value: "typed", label: "Another address…" }]} />
         {pick === "typed" && <Field label="Address of that page" value={typed} onInput={(v) => { setTyped(v); setBad(""); }} onEnter={save} disabled={busy} placeholder="example.com/prices" error={bad || undefined} />}
-        {chosen && pick !== "typed" && <div class="tp-url muted" title={chosen.url}><span class="sr-only">Address: </span>{chosen.url}</div>}
+        {chosen && pick !== "typed" && <PageAddress url={chosen.url} />}
         <OfferNotes offer={chosen ? { ...offer, cut: offer.cut || chosen.cut, code: offer.code || chosen.code, nearby: offer.nearby || chosen.nearby } : offer} />
         <p class="tp-small muted">You aren’t told who opens it.</p>
         {error && <ErrorNote error={error} />}

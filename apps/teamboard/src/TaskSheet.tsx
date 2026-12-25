@@ -385,6 +385,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
     commentDraft.current.parent = value; renderReplyTo(value);
   };
   const [posting, setPosting] = useState(false);
+  /** How the last send went, for a screen reader: the emptied box says nothing. */
+  const [went, setWent] = useState("");
   const postingComment = useRef(false);
   useLayoutEffect(() => {
     if (!openTaskDraft || data.board.personal) return;
@@ -809,11 +811,12 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
     postingComment.current = true;
     writing.stop();
     setPosting(true);
+    setWent("");
     setPostError(null);
     try {
       const c = talk ? await talk.say(task, { text: commentDraft.current.text, marks: commentDraft.current.marks }, body, parent ?? undefined) : await api.addComment(task.id, body, undefined, parent ?? undefined);
       if (!sheet.open) return;
-      if (c === null) { setWords(EMPTY); setReplyTo(null); return; } // it waits, and shows as such
+      if (c === null) { setWords(EMPTY); setReplyTo(null); setWent("Your comment is waiting to be sent"); return; } // it waits, and shows as such
       if (!data.board.personal && (!c || typeof c.id !== "string" || !c.id.trim() || c.taskId !== task.id ||
           c.body !== body || typeof c.author?.name !== "string" || (meId && c.author.id !== meId) ||
           (c.thread?.parentId ?? null) !== parent || (c.thread && !Array.isArray(c.thread.reactions)))) {
@@ -821,7 +824,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
         return;
       }
       addToList(c);
-      setWords(EMPTY); setReplyTo(null); onCommented(task.id);
+      setWords(EMPTY); setReplyTo(null); setWent("Comment posted"); onCommented(task.id);
       if (tail && viewport && !moved && viewport.scrollTop === scrollTop) {
         frame = requestAnimationFrame(() => {
           frame = undefined;
@@ -1297,13 +1300,14 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}<ViaPill via={c.via} /><span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
                   <div class="cm-body"><CommentText text={c.body} people={data.people} /></div>
-                  {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji) || !!talk?.offline} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} aria-label={`Reply to ${c.from && c.fromName ? c.fromName : c.author.name}`} onClick={() => { chooseReply(c.id); document.getElementById(COMMENT_BOX)?.focus(); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji) || !!talk?.offline} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </li>
             </Fragment>))}</ul>)}
             {talk && <WaitingTalk says={says} me={data.people.find((p) => p.id === meId)?.name ?? "You"} people={data.people} offline={talk.offline} locked={posting || !!discard || unfinishedComment} onEdit={(s) => void takeBack(s)} />}
             <div ref={listEnd} />
-            {posting && <p role="status">Posting comment…</p>}
+            {posting && <p>Posting comment…</p>}
+            <span class="sr-only" role="status">{posting ? "Posting comment…" : went}</span>
             <ErrorNote error={postError} />
             {canEdit && (
               <div><div class="cm-new">

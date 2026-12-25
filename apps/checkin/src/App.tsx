@@ -95,6 +95,7 @@ export const APP_NAME = "Check-ins";
 /** When a check-in was posted. On your own it is what tells one from the next, so it heads the card in place of "You" on every one. */
 const whenLine = (u: Update, heads = false) => <time class={heads ? undefined : "muted"} dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>;
 const POSTED = "Check-in posted.";
+const ASK_WORDS = "Write a line in one of the boxes, or choose how it is going. Nothing was posted.";
 /** The past check-ins drawn at first; half as many more come with each step further down. */
 const ENTRIES_FIRST = 20;
 /** How many of the newest check-ins say where they went. */
@@ -780,6 +781,7 @@ export function App() {
   };
   /** The open tasks a draft did not list, while the check-in still does not say them. */
   const rest = unsaid(step?.more ?? [], form);
+  const askNow = askWords && blank(form) && !healthTouched.current;
   const addRest = () => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0 || !step) return;
     const { words, added } = addLines(currentForm.current, { ...wordsOf(empty), next: rest.join("\n") }, true);
@@ -905,7 +907,7 @@ export function App() {
         applyStep("cleared", { ...wordsOf(empty), health: "on_track" }, "Your words were cleared.");
         firstBox();
       }}>Start over</LinkButton></p>}
-      {step && <p class="muted kept-draft"><span role="status">{step.said}</span>{!sameText(step.before, step.after) && <> <LinkButton onClick={undoStep}>Undo</LinkButton></>}{rest.length > 0
+      {step && <p class="muted kept-draft"><span>{step.said}</span>{!sameText(step.before, step.after) && <> <LinkButton onClick={undoStep}>Undo</LinkButton></>}{rest.length > 0
         && <span class="draft-rest"> {rest.length} more open {rest.length === 1 ? "task" : "tasks"}. <LinkButton onClick={addRest}>{rest.length === 1 ? "Add it" : "Add them"}</LinkButton></span>}</p>}
       <MovedOffer moved={movedOffer} form={form} busy={busy} onAdd={addMoved} />
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
@@ -1029,7 +1031,10 @@ export function App() {
           } finally { posting.current = false; }
         }).finally(() => setSending(false));
       }}>{sending ? "Posting…" : "Post check-in"}</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
-      {askWords && blank(form) && !healthTouched.current && <p class="muted" role="status">Write a line in one of the boxes, or choose how it is going. Nothing was posted.</p>}
+      {askNow && <p class="muted">{ASK_WORDS}</p>}
+      {/* What a press did comes on the page with its words, which is not read out: these two lines are always here. */}
+      <span class="sr-only" role="status">{gathered && `${gathered.items.length || "No"} ${gathered.items.length === 1 ? "thing" : "things"} to pick from, above the boxes.`}</span>
+      <span class="sr-only" role="status">{askNow ? ASK_WORDS : step?.said}</span>
       {errorAtPost && <ErrorNote error={error} />}
       </div>}
       {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => setNotice(text => (text === POSTED ? "" : text))} onClose={() => {
@@ -1095,6 +1100,8 @@ export function App() {
         }}>Add a milestone on the Board</Button>} /> : null}
       {gone?.kind === "milestone" && <GateGone gone={gone} busy={busy} onUndo={undoGone} />}
       {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsKnown && ready.ready ? "ok" : "warn"}>{checkingSigns ? "Checking sign-offs" : !gatesLoaded || !signsKnown ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
+        {/* A sign-off can make the release ready while the keyboard is further down, on its button. */}
+        <span class="sr-only" role="status">{gatesLoaded && signsKnown && !checkingSigns ? ready.ready ? "Ready for release" : "Not ready for release" : ""}</span>
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked {ready.blocked === 1 ? "task" : "tasks"}</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue {ready.overdue === 1 ? "task" : "tasks"}</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk {ready.unapproved === 1 ? "task" : "tasks"}</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
         {!personal(ctx) && <p class="muted">{sharedSigns ? `This counts the checklist everyone in ${signs.place} shares.` : "This counts the sign-offs kept only on this computer."}</p>}
         {ready.unapproved > 0 && <p class="muted">High-risk tasks require human approval on the Board before release.</p>}

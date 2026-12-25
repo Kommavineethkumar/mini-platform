@@ -269,6 +269,18 @@ it("says what it skipped and why before importing the rest", async () => {
   await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 1 event. 1 was left out."));
 });
 
+it("lets the keyboard scroll a long list of what was skipped", async () => {
+  mock.kind = "personal";
+  useRooms(fakeRoom("first", "personal"), fakeRoom("private", "personal"));
+  await start();
+  const odd = Array.from({ length: 6 }, (_, n) => ["BEGIN:VEVENT", `UID:${n}`, "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU", `SUMMARY:Second Tuesday ${n}`, "END:VEVENT"]).flat();
+  await choose(file("work.ics", ["BEGIN:VCALENDAR", ...odd, "END:VCALENDAR"].join("\r\n")));
+  await vi.waitFor(() => expect(dialog()).toBeTruthy());
+  await vi.waitFor(() => expect(anyButton("What was skipped")).toBeTruthy());
+  await act(async () => { need(anyButton("What was skipped"), "What was skipped").click(); });
+  expect(document.querySelector<HTMLElement>(".import-skipped")?.tabIndex).toBe(0);
+});
+
 it("refuses a file that is not a calendar or is too large, and writes nothing", async () => {
   mock.kind = "personal";
   const shared = fakeRoom("first", "personal");

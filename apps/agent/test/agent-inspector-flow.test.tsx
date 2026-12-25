@@ -245,6 +245,30 @@ describe("Inspector Run details availability", () => {
     expect(panel().textContent).not.toMatch(/aren’t available|Older saved details/);
   });
 
+  it("keeps the keyboard beside a pin that was taken out, and a goal's Evidence opens with a press", async () => {
+    const drawn = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); // no layout here: everything shows
+    const { c: real } = await setup();
+    const show = () => act(() => render(<Inspector c={real} s={real.state} />, root));
+    const conv = { ...conversation, pinnedContext: [], goal: { id: "g", objective: "Ship", status: "active", successCriteria: [{ id: "a", text: "Tests pass", met: true, evidence: "All 12 passed" }], usage: { tokens: 0, ms: 0, continuations: 0 }, limits: { maxContinuations: 3 } } } as unknown as Conversation;
+    await real.store.saveConversation(conv, { raw: true });
+    real.set({ convs: await real.store.listConversations() });
+    await act(async () => { await real.open(conv.id); });
+    for (const content of ["one", "two"]) await act(async () => { await real.pinContext({ kind: "text", label: content, content }); });
+    await act(() => { real.toggleInspector(true, "context"); });
+    await show();
+    byLabel("Unpin one").focus();
+    await act(async () => { byLabel("Unpin one").click(); });
+    await settle();
+    await show();
+    await settle();
+    expect(document.activeElement).toBe(byLabel("Unpin two"));
+    await act(() => { real.toggleInspector(true, "plan"); });
+    await show();
+    const evidence = q("details.ag-fold > summary");
+    expect([evidence.textContent, evidence.parentElement?.textContent]).toEqual(["Evidence", "EvidenceAll 12 passed"]);
+    drawn.mockRestore();
+  });
+
   it("keeps the genuinely empty Run tab even if an unrelated session has a run", async () => {
     await draw({ ...base, session: { ...base.session, running: true, runId: "another-run", conversationId: "another-chat" } });
     expect(status()).toBe("No run yet. Send a message and its steps, cost and changes show here.");

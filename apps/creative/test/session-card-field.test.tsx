@@ -485,3 +485,16 @@ it("says how to start a new line until the first card is sent with it in sight, 
   await type(el, "Second");
   expect(hint()).toBeUndefined();
 });
+
+it("says that a pasted list can go in as cards, and that words left behind are kept", async () => {
+  await open();
+  const field = addField(), said = () => field.closest("form")?.querySelector('.lane-add-said[role="status"]')?.textContent;
+  expect(said()).toBe("");
+  await paste(field, "One\nTwo\nThree");
+  expect(said()).toBe("This is a list. Press Tab for “Add 3 cards”.");
+  await type(field, "Half a thought");
+  expect(said()).toBe("");
+  field.focus();
+  await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(said()).toBe("Kept as a draft");
+});

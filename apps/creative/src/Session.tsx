@@ -1667,9 +1667,11 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
           <CardField
             ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : namesOff ? anonPlaceholder(lane.add) : lane.add}
             placeholder={namesOff ? anonPlaceholder(lane.add) : lane.add} rests value={text} onInput={onType} onEnter={add} onPaste={onPaste}
-            offer={offer ? <Button size="sm" onClick={addAll}>{pasteOffer(offer.lines.length, !!offer.more)}</Button> : leftWords && text !== "" ? <span class="draft-kept" role="status">{DRAFT_KEPT}</span> : undefined}
+            offer={offer ? <Button size="sm" onClick={addAll}>{pasteOffer(offer.lines.length, !!offer.more)}</Button> : leftWords && text !== "" ? <span class="draft-kept">{DRAFT_KEPT}</span> : undefined}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
+          {/* In the page before its words are: the offer under the field came without a sound. */}
+          <span class="sr-only lane-add-said" role="status">{offer ? `This is a list. Press Tab for “${pasteOffer(offer.lines.length, !!offer.more)}”.` : leftWords && text !== "" ? DRAFT_KEPT : ""}</span>
           {text.trim() !== "" ? <IconButton icon="plus" label={lane.add} onClick={add} /> : <SketchButton lane={lane.id} title={lane.title} />}
         </form>
       )}
@@ -1839,11 +1841,13 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
   // The start section eases in when a running session ends here, not when the page opens on an ended one.
   const lastPhase = useRef<string | null>(null);
   const eased = useRef(false);
-  const begin = () => {
+  const begin = (e: MouseEvent) => {
     if (starting) return;
+    const button = e.currentTarget as HTMLElement, had = document.activeElement === button;
     swapped.current = true;
     setStarting(true);
-    void Promise.resolve(onStart()).finally(() => setStarting(false));
+    // The button is off while it starts, and a browser then takes the keyboard from it: when it did not start, it is given back.
+    void Promise.resolve(onStart()).finally(() => { setStarting(false); if (had) setTimeout(() => { if (button.isConnected && focusLost()) button.focus({ preventScroll: true }); }, 0); });
   };
   const slimNow = slim && snap?.phase === "idle" && !lobby;
   useLayoutEffect(() => { onLine?.(slimNow); }, [slimNow, onLine]);
@@ -5015,12 +5019,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // A start that failed says so in the place of the "not started" line, so that notice holds its button; it goes once the start is made.
   const [startingAgain, setStartingAgain] = useState(false);
-  const startAgain = () => {
+  const startAgain = (e: MouseEvent) => {
+    const button = e.currentTarget as HTMLElement, had = document.activeElement === button;
     const made = startingAgain ? undefined : ctxRef.current.live?.start({ title: opening.title, kind: opening.kind });
     if (!made) return;
     setStartingAgain(true);
     made.then((r) => { if (r.ok) setNotice((n) => (n?.text === START_FAILED ? null : n)); }, () => {});
-    void host(made, START_FAILED)?.finally(() => setStartingAgain(false));
+    void host(made, START_FAILED)?.finally(() => { setStartingAgain(false); if (had) setTimeout(() => { if (button.isConnected && focusLost()) button.focus({ preventScroll: true }); }, 0); });
   };
 
   // The voting rules are one entry of the room, written whole: the last person to set them wins.
@@ -5392,6 +5397,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // move or label it, so the keyboard waits on the warm-up itself.
     const warmUp = lost.closest(".warm-say, .warm-change") && screen.current?.querySelector<HTMLElement>(".warm.on, .warm.over");
     if (warmUp) { warmUp.focus({ preventScroll: true }); return; }
+    // A start that failed: the notice took the place of the slim line, with the button to try again.
+    const again = lost.closest("section.start") && screen.current?.querySelector<HTMLElement>(".creative-notice[data-tone=danger] button");
+    if (again) { again.focus({ preventScroll: true }); return; }
     const moved = (lost.closest(".card[data-card]") as HTMLElement | null)?.dataset.card;
     const home = moved ? lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(moved)}"]`) : null;
     const stays = moved !== undefined && letGone.current.delete(moved);

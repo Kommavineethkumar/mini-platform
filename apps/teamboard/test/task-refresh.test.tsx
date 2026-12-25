@@ -264,15 +264,21 @@ describe("task sheet comments", () => {
     const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Reply");
     const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     const post = must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]'));
-    await act(() => must(buttons()[0]).click());
+    expect(buttons().map(b => b.getAttribute("aria-label"))).toEqual(Array(2).fill(`Reply to ${first.author.name}`));
+    await act(async () => { must(buttons()[0]).click(); await vi.advanceTimersByTimeAsync(20); });
+    expect(document.activeElement).toBe(input);
+    const went = [...root.querySelectorAll('.sr-only[role="status"]')].find(e => e.previousElementSibling === root.querySelector(".cm-list + div, .cm-list ~ div"));
     await act(() => {
       input.value = body;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       must(buttons()[1]).click(); // May happen before the typed value has repainted.
     });
     expect(input.value).toBe(body);
+    expect(went?.textContent).toBe("");
     await act(() => post.click());
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: first.id }]]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(went?.textContent).toBe("Comment posted");
   });
 
   const sharedTask: Task = { ...task, projectId: "p1" };
@@ -960,6 +966,8 @@ describe("board mentions", () => {
     expect(onOpen).not.toHaveBeenCalled();
     const open = rows.find(row => row.textContent?.includes(task.body))?.querySelector("button");
     expect(open?.textContent).toBe("Open task");
+    // Several of these stand in one list: each says which mention it is about.
+    expect(document.getElementById(open?.getAttribute("aria-describedby") ?? "")?.textContent).toContain(task.body);
     await act(() => open?.click());
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(task.taskId, expect.any(Function));
     expect(sdk.mini.portal.request.mock.calls).toEqual([["acct", "GET", "orgs/org_1/notifications"]]);

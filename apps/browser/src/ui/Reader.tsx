@@ -132,17 +132,19 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
         const cells = (r: string[]) => Array.from({ length: wide }, (_, k) => drawn([{ text: r[k] ?? "" }], b.cellLinks?.[b.rows.indexOf(r)]?.[k], links));
         return (
           <Fragment key={i}>
-            <div class="reader-table" data-tb={i}>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+            <section class="reader-table" data-tb={i} tabIndex={0} aria-label="Table">
               <table>
                 {b.head && first && <thead><tr>{cells(first).map((c, k) => <th key={k} scope="col">{c}</th>)}</tr></thead>}
                 <tbody>{(b.head ? rest : b.rows).map((r, k) => <tr key={k}>{cells(r).map((c, n) => <td key={n}>{c}</td>)}</tr>)}</tbody>
               </table>
-            </div>
+            </section>
             <ReaderTableActions rows={b.rows} head={b.head} page={{ url: article.url, title: article.title }} tab={tabRef} />
           </Fragment>
         );
       }
-      case "code": return <pre key={i} data-b={i}>{text(b, marks, i, links)}</pre>;
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: long lines scroll here, and must be reachable to scroll from the keyboard.
+      case "code": return <pre key={i} data-b={i} tabIndex={0} aria-label="Code">{text(b, marks, i, links)}</pre>;
       case "li": {
         const previous = all[i - 1];
         if (!b.listStart && previous?.t === "li" && previous.ordered === b.ordered) return null;

@@ -1,6 +1,7 @@
 // Where the keyboard goes when the control it was on goes away (its row was deleted, its notice dismissed), and lists that
 // are one Tab stop with arrow keys. Both watch the list itself, so rows that come and go on their own (a run that ends, a
 // search that answers) are covered too. Neither takes focus from anywhere: they act only when it would fall to the page.
+import { focusNear, focusPlace } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef } from "preact/hooks";
 
@@ -81,6 +82,22 @@ export function useKeepFocus<T extends HTMLElement>(ref: RefObject<T>, next: (le
   const live = useRef(next);
   live.current = next;
   useEffect(() => (ref.current ? keepFocus(ref.current, (left) => live.current(left), o) : undefined), []);
+}
+
+/**
+ * `useKeepFocus` that goes to the control nearest the one that left (the kit's `focusNear`), for a panel of many small parts.
+ * A button that only turns itself off for a while keeps the keyboard. `skip`: parts that look after the keyboard themselves.
+ */
+export function useKeepFocusNear<T extends HTMLElement>(ref: RefObject<T>, skip?: string): void {
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    let place: ReturnType<typeof focusPlace> = null;
+    const into = (e: FocusEvent) => { const t = e.target as HTMLElement; place = skip && t.closest(skip) ? null : focusPlace(t, root); };
+    root.addEventListener("focusin", into);
+    const stop = keepFocus(root, ({ gone }) => { if (place?.el === gone && root.isConnected) focusNear(place, root); return null; });
+    return () => { root.removeEventListener("focusin", into); stop(); };
+  }, []);
 }
 
 /** `useKeepFocus` for an element that is not there from the start, or is swapped for another: the ref to put on it. */

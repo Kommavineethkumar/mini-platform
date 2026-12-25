@@ -2142,9 +2142,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <p class="gate-p">Checking again does not resend the move. Forgetting only removes it from this device.</p>
         <ul class="move-list">{pendingChecks.map((entry) => (
           <li key={entry.generation}>
-            <span>{tasks.find((task) => task.id === entry.taskId)?.title ?? "Task not shown on this board"}</span>
-            <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "check")}>Check again</Button>
-            <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "forget")}>Forget on this device</Button>
+            <span id={`pending-${entry.generation}`}>{tasks.find((task) => task.id === entry.taskId)?.title ?? "Task not shown on this board"}</span>
+            <Button size="sm" describedBy={`pending-${entry.generation}`} disabled={checking !== null} onClick={() => void actOnCompletion(entry, "check")}>Check again</Button>
+            <Button size="sm" describedBy={`pending-${entry.generation}`} disabled={checking !== null} onClick={() => void actOnCompletion(entry, "forget")}>Forget on this device</Button>
           </li>
         ))}</ul>
       </section>
