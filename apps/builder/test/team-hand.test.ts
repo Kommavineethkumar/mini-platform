@@ -64,6 +64,17 @@ describe("handing an app over", () => {
     await asha.keepHand(key);
     expect(ben.hand(key)).toBeUndefined();
   });
+  it("is not taken while the word only waits on the device, where somebody else can still be first", async () => {
+    const { team, asha, ben, key } = await three();
+    await asha.offerHand(key, "");
+    team.state.waits = true;
+    await expect(ben.takeHand(key, "b1")).rejects.toThrow("You're offline");
+    expect(ben.hand(key)).toBeDefined();
+    expect(ben.hand(key)?.next).toBeUndefined();
+    team.state.waits = false;
+    await ben.takeHand(key, "b1");
+    expect(asha.hand(key)?.next).toMatchObject({ by: "Ben" });
+  });
   it("stays with its maker who thinks again, whoever took it or takes it at that moment", async () => {
     const { team, asha, ben, chen, key } = await three(), rows = team.of("team-apps");
     await asha.offerHand(key, "");

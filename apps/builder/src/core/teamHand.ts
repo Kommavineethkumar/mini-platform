@@ -11,6 +11,7 @@ import { isRecord, line, ownerOf, words } from "./teamText";
 
 /** The most that the note to whoever carries on may say, in characters. */
 export const MAX_HAND_NOTE = 600;
+const OFFLINE = "You're offline. Carry on with it once you're connected, so that two people don't.";
 
 export interface TeamHand {
   /** What the maker wants the next one to know. */
@@ -102,8 +103,10 @@ export function teamHands({ room, me, called, keyOf, list, run }: Here): TeamHan
       const now = hand(key);
       if (!now) throw new Error("This app isn't looking for someone any more.");
       if (ownerOf(key) === me || (now.next && !now.next.mine)) throw new Error(now.next ? `${now.next.by} already carries on with this app.` : "This app is yours already.");
-      if (room.status !== "live") throw new Error("You're offline. Carry on with it once you're connected, so that two people don't.");
+      if (room.status !== "live") throw new Error(OFFLINE);
       await run(() => room.update(takeId(key), { v: 1, app: key, by: called, as: keyOf(projectId) }));
+      // The connection went at that moment: it only waits here, and somebody else can be first.
+      if (room.get(takeId(key))?.pending) { await remove(takeId(key)); throw new Error(OFFLINE); }
       // Two people can press at the same moment: the one the team heard from first has it.
       // And its maker can have kept it at that moment.
       const first = hand(key)?.next;
