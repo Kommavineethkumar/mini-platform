@@ -280,13 +280,15 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-dayh .d1 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .sb-dayh .d2 { font-size: var(--fs-meta); color: var(--sb-label2); margin-top: 1px; }
 /* Not a grid: an hour can hold hundreds of rows, and WebKit lays out and draws all that a grid cell holds again when one row in it changes. */
+/* The column of times grows with the text, so "12 AM" keeps its room at the edge and beside the line. */
+.sb-slot, .sb-now { --sb-time: max(44px, calc(44px * var(--text-scale, 1))); }
 .sb-slot { display: flex; flex: none; }
 .sb-slot > .bd { flex: 1; }
-.sb-slot .tm { flex: 0 0 44px; font-size: var(--fs-meta); color: var(--sb-label3); text-align: right; padding: var(--sp-25) var(--sp-15) 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sb-slot .tm { flex: 0 0 var(--sb-time); font-size: var(--fs-meta); color: var(--sb-label3); text-align: right; padding: var(--sp-25) var(--sp-15) 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sb-slot .bd { position: relative; padding: var(--sp-05) 0 var(--sp-1); min-width: 0; }
 .sb-slot .bd::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--sb-sep); }
 .sb-slot .sb-item { margin-left: var(--sp-15); margin-right: var(--sp-2); }
-.sb-now { display: grid; grid-template-columns: 44px minmax(0, 1fr); height: 16px; align-items: center; flex: none; }
+.sb-now { display: grid; grid-template-columns: var(--sb-time) minmax(0, 1fr); min-height: 16px; align-items: center; flex: none; }
 .sb-now .tm { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--danger-ink, var(--sb-red)); text-align: right; padding-right: var(--sp-15); font-variant-numeric: tabular-nums; }
 .sb-now .ln { height: 1.5px; background: var(--sb-red); position: relative; margin-right: var(--sp-25); border-radius: 1px; }
 .sb-now .ln::before { content: ""; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--sb-red); }
