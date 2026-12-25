@@ -317,6 +317,10 @@
     "./days": {
       "types": "./src/days.ts",
       "default": "./src/days.ts"
+    },
+    "./undo": {
+      "types": "./src/undo.ts",
+      "default": "./src/undo.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

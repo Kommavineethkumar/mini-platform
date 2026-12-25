@@ -1,11 +1,12 @@
 // Habits' actions: the one place that reads and writes, for the view, the Agent, the launcher and the widget alike.
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { findScreen, tickScreen, todayWidget } from "./cards";
 import { type Habit, type HabitView, type HistoryView, historyView, howOften, type Mark, planOn, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
-import { backTo, type Change, changed, changedBack, checkNameFree, cleanDay, conflict, type Details, findHabit, invalid, newHabit, skipped, ticked, type TickInput, type Undo, type Which } from "./edits";
+import { backTo, type Change, changed, changedBack, heldBy, checkNameFree, cleanDay, conflict, type Details, findHabit, invalid, newHabit, skipped, ticked, type TickInput, type Undo, type Which } from "./edits";
 import { type FileActions, fileActions } from "./fileActions";
 import { follow, type Followed } from "./follow";
 import { remind } from "./remind";
@@ -18,7 +19,7 @@ type OneHabit = { habit: HabitView };
 type Marked = OneHabit & { undo: Undo | null };
 export interface Deleted { id: string; name: string; when: string }
 /** Which habit, for an action whose `name` is a new name. */
-type Update = Change & { id?: string; habit?: string };
+type Update = Change & { id?: string; habit?: string; /** What the change that this takes back left. */ expected?: Record<string, unknown> };
 export type Actions = FileActions & {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
   "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
@@ -103,11 +104,12 @@ export default defineWorker<Actions>({
     return { ...await one(ctx, h, today), undo: { action: "habits.delete.v1", input: { id: h.id }, title: `Take off “${h.name}”` } };
   },
   async "habits.update.v1"(input, ctx) {
-    const { id, habit, ...asked } = input ?? {};
+    const { id, habit, expected, ...asked } = input ?? {};
     const today = localDay(), habits = await readHabits(ctx), target = findHabit(habits, { id, name: habit });
     let was = target;
     const h = await changeHabit(ctx, target.id, (stored) => {
       was = stored;
+      if (!isStill(expected, heldBy(stored))) throw conflict(`“${stored.name}” was changed again since, so it was left as it is.`);
       const next = changed(stored, asked, today);
       if (next.name !== stored.name) checkNameFree(habits, next);
       return next;

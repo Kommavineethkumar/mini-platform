@@ -720,6 +720,10 @@
             "type": "string",
             "description": "Anything else worth knowing",
             "maxLength": 4000
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [
@@ -895,6 +899,10 @@
           "change": {
             "type": "boolean",
             "description": "Correct the loan it has now"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [
@@ -1061,6 +1069,10 @@
           "mistake": {
             "type": "boolean",
             "description": "It was never lent: takes the loan away without keeping it"
+          },
+          "loan": {
+            "type": "object",
+            "description": "For Undo only: the loan that was shown. If it was lent out again since, nothing happens."
           }
         }
       },
