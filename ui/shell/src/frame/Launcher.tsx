@@ -296,7 +296,7 @@ export function Launcher() {
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library", "installed"); }}>Manage apps</Button>
           {tips ? (
             <>
-              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>{formatShortcut("Enter")}</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
+              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>{formatShortcut("Enter")}</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>{g.pinned.length > 1 && <span><Kbd>{formatShortcut("Alt+Shift+ArrowLeft")}</Kbd><Kbd>{formatShortcut("Alt+Shift+ArrowRight")}</Kbd> move a pin</span>}
               <span><Kbd>esc</Kbd> close</span>
             </>
           ) : <Button size="sm" kind="ghost" onClick={showTips}>{MORE_LABEL}</Button>}

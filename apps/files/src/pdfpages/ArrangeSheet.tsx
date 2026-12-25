@@ -248,7 +248,7 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
   </div>;
 
   return <><Sheet title={cut ? "Split into separate files" : "Arrange pages"} sub={cut ? "Each new PDF goes into one new folder. Your files stay as they are." : "Nothing leaves this device, and your files stay as they are."} width={760} scrim onClose={close} footer={footer}>
-    <span class="sr-only" role="status">{said || (opening ? `Opening ${opening.name}` : saving ? "Saving" : "")}</span>
+    <span class="sr-only" role="status">{said || (opening ? `Opening ${opening.name}` : saving ? "Saving" : pages.length ? `${pagesWord(pages.length)} ready` : "")}</span>
     {trouble && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setTrouble("")}>{trouble}</Banner>}
     {!trouble && cantGo.length > 0 && !quiet.has("not in") && <Banner tone="warn" dismissLabel="Dismiss message" onDismiss={() => setQuiet(new Set([...quiet, "not in"]))}>{cantGo.slice(0, 3).join(" ")}{cantGo.length > 3 && ` And ${cantGo.length - 3} more.`}</Banner>}
     {bar}
@@ -273,7 +273,7 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
           </>} />;
       })}
     </ul>
-    {pages.length > 0 && <p class="papers-hint">{cut === "marks" ? "Press each page a new file should start with." : cut ? "" : `Press a page to pick it, or twice to read it.${pages.length > 1 ? " Drag pages to change their order." : ""}`}</p>}
+    {pages.length > 0 && <p class="papers-hint">{cut === "marks" ? "Press each page a new file should start with." : cut ? "" : `Press a page to pick it, or twice to read it.${pages.length > 1 ? " Drag pages to change their order, or press Shift and an arrow key." : ""}`}</p>}
     {notes.length > 0 && <ul class="pdfp-notes">{notes.map((note) => <li key={note}><Icon name="info" size={13} /><span>{note}</span></li>)}</ul>}
     <LeftOut motion={leftOut} label="Left out" title="Left out" says="Press a page to put it back." some={outShown.length > 0}>
       {outShown.map((page) => { const look = table.looks.get(lookKey(page)), of = sourceOf(page); return <li key={page.id} data-flip-key={page.id}><button type="button" class="papers-add" disabled={still} title={of?.name} aria-label={`Put page ${page.at + 1} of ${stemOf(of?.name ?? "")} back`} onClick={() => { act(putBack(deck, page.id), "Put back"); focusOn.current = page.id; setNear(page.id); }}>

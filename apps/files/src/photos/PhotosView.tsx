@@ -80,7 +80,14 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
     const img = root.current?.querySelector<HTMLElement>(".ph-zoom > .ph-whole"), box = img?.parentElement;
     if (img && box) setView(moved(view, -x * box.clientWidth / 4, -y * box.clientHeight / 4, Number.parseFloat(img.style.width), Number.parseFloat(img.style.height), { w: box.clientWidth, h: box.clientHeight }));
   };
-  const goTo = (index: number) => { if (large && index >= 0 && index < list.length) setLarge({ ...large, at: index }); };
+  const goTo = (index: number) => {
+    const to = list[index];
+    if (!large || !to || index === at) return;
+    const was = choices.get(to.id);
+    setLarge({ ...large, at: index });
+    // The arrows changed the photo, and a screen reader heard nothing.
+    setSaid(`${to.shots.length > 1 ? `${to.shots.length} photos of the same moment` : "Photo"}, ${index + 1} of ${list.length}${was ? `, ${SAYS[was].toLowerCase()}` : ""}`);
+  };
   const toRows = () => { if (unit) active.current = unit.id; if (unit) place.current = { id: unit.id, offset: -120 }; setLarge(undefined); setView(WHOLE); };
 
   const pickedHere = unit && picked.id === unit.id ? picked.paths : new Set(unit?.shots.filter((shot) => choiceOf(state, shot.photo) === "keep").map((shot) => shot.photo.path));
@@ -152,7 +159,7 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
     else if (key === " " && !el.closest?.("button:not(.ph-pick)")) { e.preventDefault(); if (!e.repeat) lookCloser(); }
     else if (does && choosing) { e.preventDefault(); if (!e.repeat) choose(does); }
     else if (key === "z" || key === "Backspace") { e.preventDefault(); if (!e.repeat && choosing) undo(); }
-    else if (many && /^[1-9]$/.test(key)) { const shot = unit?.shots[Number(key) - 1]; if (shot) { e.preventDefault(); pick(shot.photo.path); } }
+    else if (many && /^[1-9]$/.test(key)) { const shot = unit?.shots[Number(key) - 1]; if (shot) { e.preventDefault(); setSaid(`Photo ${key} ${pickedHere.has(shot.photo.path) ? "not picked" : "picked"}`); pick(shot.photo.path); } }
   };
   const resize = (step: number) => setRow((was) => { const next = Math.min(ROW_SIZES.length - 1, Math.max(0, was + step)); if (next !== was) void store.setSize(next).catch(() => {}); return next; });
 
@@ -220,7 +227,7 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
   }
   // The keys belong to the whole view, wherever in it the focus is.
   return <section ref={root} class="photos" role="dialog" aria-modal="true" aria-label={`Photos in ${name}`} tabIndex={-1} data-mini-region="photos" data-mini-region-label="Photos" onKeyDown={onKey}>
-    <span ref={live} class="sr-only" role="status">{said && large ? `${said}. ${left} to go.` : ""}</span>
+    <span ref={live} class="sr-only" role="status">{said && large ? `${said}.${choosing ? ` ${left} to go.` : ""}` : ""}</span>
     {body}
   </section>;
 }

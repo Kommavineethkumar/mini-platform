@@ -1669,6 +1669,23 @@ describe("Prompt 42 screens: the author captures and publishes", () => {
     const viewer = await mount(<PlaybookRunPanel c={host({ role: "viewer", kv, runs: [run] }).c} run={run} />);
     expect(button(viewer, "Save as playbook")).toBeUndefined();
   });
+
+  it("keeps the keyboard in the panel when a button goes with its press", async () => {
+    const drawn = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); // no layout here: everything shows
+    const press = async (r: Element, text: string) => { button(r, text)?.focus(); await click(r, text); };
+    const run = authorRun();
+    const panel = await mount(<PlaybookRunPanel c={host({ role: "member", kv: new MemoryKv(), runs: [run] }).c} run={run} />);
+    await press(panel, "Save as playbook");
+    expect(panel.querySelector(".pb-form")?.contains(document.activeElement)).toBe(true);
+    render(null, panel); panel.remove(); root = undefined;
+    const { kv } = await seeded();
+    const page = await mount(<PlaybooksPage c={host({ role: "member", kv }).c} />);
+    await press(page, "Use");
+    expect(document.activeElement).toBe(button(page, "Playbooks"));
+    await press(page, "Playbooks");
+    expect(document.activeElement).toBe(button(page, "Use"));
+    drawn.mockRestore();
+  });
 });
 
 describe("Prompt 42 screens: a teammate runs the playbook", () => {

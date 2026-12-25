@@ -293,3 +293,13 @@ it("from picked items takes the photos and says what stays behind", async () => 
   expect(pages()).toEqual(["lease page 1.jpg", "lease page 2.jpg"]);
   expect(sheet()?.textContent).toContain("Old lease.pdf is not in it. Only photos can go in here; pages of a PDF can't be added.");
 });
+
+it("Done on one page goes back to that page's card, and the end of the looking is said", async () => {
+  await mount(PHOTOS);
+  await open();
+  expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("3 pages ready");
+  await act(() => cards()[1]?.focus());
+  await press(cards()[1]); await settle();
+  await press(button("Done")); await settle();
+  expect((document.activeElement as HTMLElement).title).toBe("lease page 2.jpg");
+});

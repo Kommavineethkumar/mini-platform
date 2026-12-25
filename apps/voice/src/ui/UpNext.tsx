@@ -23,11 +23,16 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
     if (any && !had.current && box.current && personActed()) settle(box.current, SETTLE_SM);
     had.current = any;
   }, [any]);
-  if (!any) return null;
-  const stop = () => { onAdding?.(false); setText(""); };
+  // The line under the list may come with the words in it, which is not read out: the one that is always here says them too.
+  useEffect(() => { if (note) setSaid(note.said); }, [note]);
+  const spoken = <span class="sr-only" role="status">{said}</span>;
+  if (!any) return spoken;
+  // Cancel, Add and the last row's Remove go with their own press: the keyboard goes to the text that is open, or to the box for one.
+  const onward = () => { const page = box.current?.closest(".vbody"); (page?.querySelector<HTMLElement>(".rd-play:not(:disabled)") ?? page?.querySelector<HTMLElement>(".rd-text, .vcard textarea, .vcard button"))?.focus({ preventScroll: true }); };
+  const stop = () => { if (box.current?.querySelector(".un-add")?.contains(document.activeElement)) onward(); onAdding?.(false); setText(""); };
   const add = () => { const what = readPasted(text); if (!what) return; stop(); void reader.add(what); };
   const min = next.reduce((n, x) => n + x.min, 0);
-  return (
+  return <>
     <section ref={box} class="un" aria-label="Up next">
       {inReader ? next.length > 0 && (
         <div class="un-line">
@@ -37,7 +42,7 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
       ) : (
         <div class="hist-head"><h3 class="cap">Up next<span class="faint num"> · {next.length === 1 ? "1 text" : `${next.length} texts`}, {minutes(min)}</span></h3>{start && <LinkButton onClick={() => void reader.readNow(next[0].id)}>Read them</LinkButton>}</div>
       )}
-      {shown && next.length > 0 && <NextList reader={reader} next={next} onSaid={setSaid} />}
+      {shown && next.length > 0 && <NextList reader={reader} next={next} onSaid={setSaid} onEmpty={onward} />}
       {!inReader && next.length > 0 && <p class="sub read-note">One after another, then gone from here. A text waits on this device for {KEPT_DAYS} days at most.</p>}
       {adding && (
         <form class="un-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); stop(); } }}>
@@ -45,13 +50,13 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
           <div class="btns"><Button size="sm" type="submit" disabled={!text.trim()}>Add to up next</Button><Button size="sm" kind="ghost" onClick={stop}>Cancel</Button></div>
         </form>
       )}
-      {note && !(open && note.id) && <p class="un-said sub" role="status"><span>{note.said}</span>{note.id && next.some((x) => x.id === note.id) && inReader && <LinkButton size="inline" onClick={() => void reader.readNow(note.id)}>Read it now</LinkButton>}</p>}
-      <span class="sr-only" role="status">{said}</span>
+      {note && !(open && note.id) && <p class="un-said sub"><span>{note.said}</span>{note.id && next.some((x) => x.id === note.id) && inReader && <LinkButton size="inline" onClick={() => void reader.readNow(note.id)}>Read it now</LinkButton>}</p>}
     </section>
-  );
+    {spoken}
+  </>;
 }
 
-function NextList({ reader, next, onSaid }: { reader: Reader; next: readonly NextUp[]; onSaid: (s: string) => void }) {
+function NextList({ reader, next, onSaid, onEmpty }: { reader: Reader; next: readonly NextUp[]; onSaid: (s: string) => void; /** The last row is about to go. */ onEmpty: () => void }) {
   const list = useRef<HTMLOListElement>(null);
   const [held, setHeld] = useState("");
   /** Moved with the keys: the handle keeps the keyboard although its row was drawn somewhere else. */
@@ -110,7 +115,7 @@ function NextList({ reader, next, onSaid }: { reader: Reader; next: readonly Nex
   };
   const remove = (row: NextUp) => {
     const i = at(row.id), then = next[i + 1] ?? next[i - 1];
-    if (then) focus.current = { id: then.id, sel: ".ib:last-child" };
+    if (then) focus.current = { id: then.id, sel: ".ib:last-child" }; else onEmpty();
     reader.removeNext(row.id);
     onSaid(`Removed ${row.title}.`);
   };

@@ -196,6 +196,7 @@ it("moves on when the person shown is marked away, and shows the text when copyi
   await press(nextButton()); await press(nextButton()); await press(nextButton());
   await press(byText("Copy summary"));
   expect(view()?.querySelector("textarea")?.value).toContain("Stand-up, Team · Launch");
+  expect(view()?.querySelector('[role="alert"]')?.textContent).toContain("Copying is not available here.");
 });
 
 it("remembers the guide on this device, reads it forgivingly, and says when time is past it without alarm", async () => {

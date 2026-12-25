@@ -248,6 +248,8 @@ function ScopedCheckPanel({ project }: { project: string }) {
           } catch (e) { if (edits.current === revision) throw e; }
         });
       }}>Preview</Button></div>
+      {/* The preview opens under a button that keeps the keyboard, and nothing said that it came. */}
+      <p class="sr-only" role="status">{preview ? "The preview is below." : ""}</p>
       {preview ? <section class="stack" aria-label="Preview">
         <p><strong>When:</strong> {preview.when.rule}. First run: <span class="num">{preview.when.next}</span>.</p>
         <p><strong>Who reads it:</strong> {preview.audience.map(m => m.name).join(", ")}. <span class="muted">{preview.definitions.audience}</span></p>

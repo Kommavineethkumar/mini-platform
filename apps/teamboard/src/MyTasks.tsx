@@ -5,7 +5,7 @@ import { userAddress } from "@mini/types";
 import { bare, dayString, dueInfo, explain, isAssignedTo, isBotTask } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
-import { AssigneeMark, BotRun } from "./parts";
+import { AssigneeMark, BotRun, KeepsFocus } from "./parts";
 import { openElsewhere } from "./openElsewhere";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { dueGroups } from "./dueGroups";
@@ -213,8 +213,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         </div>
       )}
       <WhereNote every={every} />
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a second way between the tasks inside it */}
-      {everywhere ? <EverywhereList every={every} ctx={ctx} today={today} /> : <div ref={listRef} class="panel-scroll" onKeyDown={(e) => walkRows(e, listRef.current)}>
+      {/* A task finished elsewhere leaves the list, and "Try again" once it worked: the keyboard that was on it goes on to what is beside it. */}
+      {everywhere ? <EverywhereList every={every} ctx={ctx} today={today} /> : <KeepsFocus box={listRef} class="panel-scroll" onKeyDown={(e) => walkRows(e, listRef.current)}>
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
         <BackLine kept={kept} meId={meId} tasks={everyones} onShow={() => setHanding("back")} onDismiss={() => { putAway(); toHandMenu(); }} />
         {meId && open.length > 0 && <HandedToMe api={api} ctx={ctx} meId={meId} tasks={open} asked={asked} onOpen={openTask} />}
@@ -247,7 +247,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
           </div>
         ))}
         {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} onBack={refresh} onList={setEveryones} />}
-      </div>}
+      </KeepsFocus>}
       {handing === "back" && <BackToWork api={api} ctx={ctx} meId={meId} today={today} onOpen={openTask} onChanged={refresh} onSeen={putAway} onClose={() => { setHanding(""); toHandMenu(); }} />}
       {handing === "over" && <HandMany api={api} ctx={ctx} meId={meId} tasks={open} today={today} onChanged={refresh} onClose={() => setHanding("")} />}
     </div>

@@ -17,6 +17,9 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(focus ?? null);
+  // Back put the keyboard on the first milestone, whichever one was looked at.
+  const last = useRef(focus ?? null);
+  if (editing) last.current = editing;
   // Going between the list and a milestone is a step inside one sheet: the sheet stays where it is and what it holds
   // settles (styles.css, .mini-sheet[data-step]). The marker sits just before the sheet, to find it by.
   const at = useRef<HTMLSpanElement>(null);
@@ -60,7 +63,8 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
             const late = m.status !== "closed" && (p.total === 0 || p.done < p.total) ? -(daysUntil(m.dueDate ?? null, dayString(new Date())) ?? 0) : 0;
             return (
               <li key={m.id}>
-                <button type="button" class="ms-row" onClick={() => go(m.id)}>
+                {/* biome-ignore lint/a11y/noAutofocus: Back goes to the milestone that was left, not to the first. */}
+                <button type="button" class="ms-row" autoFocus={m.id === last.current} onClick={() => go(m.id)}>
                   <span class="ms-main">
                     <span class="ms-name">{m.title}</span>
                     <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}{late > 0 && <span class="ms-late"> · {late} {late === 1 ? "day" : "days"} late</span>}</span>

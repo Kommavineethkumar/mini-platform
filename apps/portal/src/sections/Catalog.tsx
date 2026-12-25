@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, confirmDialog, EmptyState, Failed, Note, Page, PageHead, QuietSelect, SaidWith, SearchBox, StatusPill, toast, useResource } from "../kitx";
+import { Async, confirmDialog, EmptyState, Failed, Note, Page, PageHead, QuietSelect, SaidWith, SaysFound, SearchBox, StatusPill, toast, useResource } from "../kitx";
 import { mayTry } from "../perms";
 import { FitTable, useNarrow } from "../fitTable";
 import { useSession } from "../session";
@@ -145,12 +145,14 @@ function Listings({ show, changes, onOpen }: { /** The picker of views, first on
         {narrowed && <LinkButton tone="muted" onClick={() => { setStatus(""); setPlace(""); }}>Clear</LinkButton>}
       </fieldset>}
       </search>
+      {/* The table changes under a search, a status or a place, and an empty one takes its line of words along. */}
+      <SaysFound text={res.data && (q.trim() || narrowed) ? (rows.length ? `${plural(rows.length, "listing")} found` : "No listings match") : ""} />
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title="No listings yet" sub="Publish an app, or approve what members request, and it shows up here." />}>
         {() => rows.length === 0
           ? <EmptyState icon="search" title="No listings match" sub={q.trim() ? "Try an app name, a version or who asked for it." : "No app fits both choices above."}
               action={<Button onClick={() => { setQ(""); setStatus(""); setPlace(""); }}>Show all apps</Button>} />
           : <>
-            {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.length}</span> of {plural(all, "listing")}</p>}
+            {q.trim() !== "" && <p class="muted" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.length}</span> of {plural(all, "listing")}</p>}
             <ListingTable rows={rows} onOpen={onOpen} bundle={bundle.data} />
           </>}
       </Async>
@@ -519,11 +521,12 @@ function PublishedOnboardingSettings({ account, org, workspace, current }: {
     <h3>Published onboarding settings</h3>
     <p class="muted">Shows where the published settings come from, separately from your draft. It does not show why an app is required or whether teammates can receive or install it.</p>
     <Button size="sm" disabled={state === "reading"} onClick={() => void check()}>Check published onboarding settings</Button>
-    {state === "reading" && <p role="status">Checking published onboarding settings…</p>}
     {state === "unknown" && <Failed error="Published onboarding settings could not be confirmed." />}
+    {/* What came of the check is read out too, as in a listing's own sheet: only "Checking…" was. */}
+    <div role="status">{state === "reading" && <p>Checking published onboarding settings…</p>}
     {Array.isArray(state) && (state.length ? <ul>{state.map(row =>
       <li key={row.packageId}><strong>{row.name ?? "App name unavailable"}</strong> · {onboardingSourceWords[row.source]}</li>,
-    )}</ul> : <p role="status">No published onboarding apps were returned for this workspace.</p>)}
+    )}</ul> : <p>No published onboarding apps were returned for this workspace.</p>)}</div>
   </section>;
 }
 
@@ -563,8 +566,8 @@ function WorkspaceListingEvidence({ account, org, workspace, pins, nameOf, curre
   return <section aria-label="Workspace listing evidence">
     <p>Compare saved requirements with approved, unblocked listings directly in this workspace. Inherited offers and member eligibility aren’t checked. This is not an install check.</p>
     <Button size="sm" disabled={state === "reading"} onClick={() => void check()}>{state === "idle" ? "Check workspace listing versions" : "Check again"}</Button>
-    {state === "reading" && <p role="status">Checking workspace listing evidence…</p>}
     {state === "unknown" && <Failed error="Workspace listing evidence is unknown. Check again." />}
+    <div role="status">{state === "reading" && <p>Checking workspace listing evidence…</p>}
     {Array.isArray(state) && <ul>{pins.map(pin => {
       const versions = state.filter(row => row.packageId === pin.packageId).map(row => row.version);
       const match = pin.version
@@ -574,7 +577,7 @@ function WorkspaceListingEvidence({ account, org, workspace, pins, nameOf, curre
         <strong>{nameOf(pin.packageId)}</strong>{versions.length ? ` · ${versions.join(", ")}` : " · No direct listings found"}
         <div>{match}</div>
       </li>;
-    })}</ul>}
+    })}</ul>}</div>
   </section>;
 }
 

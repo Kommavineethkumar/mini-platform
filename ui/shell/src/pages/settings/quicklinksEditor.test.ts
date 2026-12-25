@@ -116,6 +116,16 @@ describe("QuicklinksEditor add focus", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith("palette.quicklinks", [...value, { title: "GitHub", url: "https://github.com" }]);
   });
 
+  it("says that the name is missing with the name's field", () => {
+    add.focus();
+    const [, address] = addRow(0);
+    type(address, "github.com");
+    act(() => add.focus());
+    const name = field("Quicklink 2 name");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(name.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Give it a name");
+  });
+
   it("saves the finished rows while another is not finished, and says one is waiting", async () => {
     add.focus();
     const [name] = addRow(0);

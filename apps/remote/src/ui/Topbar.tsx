@@ -1,6 +1,6 @@
 // The desktop's top bar, from Remote: live activities (progress, countdowns, buttons), status items, and the
 // system switches (Do Not Disturb, Presenting, Agent mode).
-import { Badge, Icon } from "@mini/kit";
+import { Badge, Icon, Segmented } from "@mini/kit";
 import type { RemoteLiveActivity, RemoteSnapshot, RemoteStatusItem } from "../protocol";
 import { activityClock, clockMoves } from "../model";
 import { FeedbackIcon, useNow } from "./bits";
@@ -88,13 +88,8 @@ export function SystemToggles({ ctl, compact }: { ctl: RemoteCtl; compact?: bool
         <FeedbackIcon state={ctl.feedback.set_presenting} icon="eyeoff" />Presenting
       </button>
       {!compact && <span class="muted sys-label" aria-hidden="true">What the agent may do</span>}
-      <span class="seg" role="radiogroup" aria-label="What the agent may do">
-        {(["read", "ask", "full"] as const).map((m) => (
-          <button type="button" role="radio" aria-checked={shell.agentMode === m} class={shell.agentMode === m ? "on" : ""} onClick={() => mode(m)}>
-            {m === "read" ? "Look only" : m === "ask" ? "Ask first" : "Make changes"}
-          </button>
-        ))}
-      </span>
+      <Segmented kind="choice" label="What the agent may do" value={shell.agentMode} onChange={mode}
+        items={[{ value: "read", label: "Look only" }, { value: "ask", label: "Ask first" }, { value: "full", label: "Make changes" }]} />
     </div>
   );
 }

@@ -11,12 +11,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc.embedded .rc-page { padding-top: var(--sp-3); gap: var(--sp-35); }
 /* The open tab's panel, laid out as the page was. Another tab settles into place (useSettle). */
 .rc-tab { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
-.rc-head { display: flex; align-items: center; gap: var(--sp-25); }
+/* With large text the search and New take a second row. On one row New lay over Groups. */
+.rc-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); }
 .rc-head .grow { flex: 1; }
 .rc-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 /* The line with the search stays while the cards go under it, and what takes focus stops below it. */
 .rc-stay { position: sticky; top: 0; z-index: 2; /* style-ok: above the cards, below the bar's dry run and sheets */ margin: calc(-1 * var(--sp-2)) calc(-1 * var(--sp-1)); padding: var(--sp-2) var(--sp-1); background: var(--ground); }
-.rc-gal :is(.rc-card, .rc-foldb, .rc-sec), .rc-sec { scroll-margin-top: 60px; /* style-ok: the height of that line */ }
+.rc-gal :is(.rc-card, .rc-foldb, .rc-sec), .rc-sec { scroll-margin-top: calc(60px * var(--text-scale, 1)); /* style-ok: the height of that line, two rows of it in the largest text */ }
 
 /* The gallery (ui/Gallery.tsx): a heading and small cards for each chore. */
 .rc-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-5) var(--sp-2); min-width: 0; }

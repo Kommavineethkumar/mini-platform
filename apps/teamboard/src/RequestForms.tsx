@@ -271,6 +271,7 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
   const box = useRef<HTMLDivElement>(null), fresh = useRef<string | null>(null);
   const wrong = draftProblems(d, p.store.list, was?.id), set = (patch: Partial<FormDraft>) => setD((x) => ({ ...x, ...patch }));
   const edit = (id: string, patch: Partial<AskDraft>) => setD((x) => ({ ...x, asks: x.asks.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
+  const [placed, setPlaced] = useState("");
   const move = (id: string, by: -1 | 1) => setD((x) => { const i = x.asks.findIndex((a) => a.id === id), to = i + by, asks = [...x.asks], [a] = asks.splice(i, 1); if (i < 1 || to < 1 || to > asks.length || !a) return x; asks.splice(to, 0, a); return { ...x, asks }; });
   const add = () => { const a = addedAsk(); fresh.current = a.id; set({ asks: [...d.asks, a] }); };
   const drop = (id: string) => { const i = d.asks.findIndex((a) => a.id === id); fresh.current = d.asks[i + 1]?.id ?? d.asks[i - 1]?.id ?? null; set({ asks: d.asks.filter((a) => a.id !== id) }); };
@@ -305,10 +306,12 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
         <Field label="Name" value={d.name} placeholder="Design request" error={tried ? wrong.name : undefined} onInput={(v) => set({ name: v.slice(0, NAME_MAX) })} />
         <TextArea label="What it is for (optional)" value={d.about} rows={2} maxLength={ABOUT_MAX} placeholder="For anything that needs a designer. We look at new requests every morning." onInput={(v) => set({ about: v })} />
         <h3 class="cap">Questions</h3>
+        {/* The keyboard stays on the button that moved it, and where the question went was not said. */}
+        <span class="sr-only" role="status">{placed}</span>
         <ol class="rf-asks">{d.asks.map((a, i) => (
           <li key={a.id} class="rf-ask" data-ask={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}>
             <EditAsk ask={a} at={i} count={d.asks.length} error={tried ? wrong[a.id] : undefined} due={d.asks.some((x) => x.kind === "due" && x.id !== a.id)}
-              onEdit={(patch) => edit(a.id, patch)} onMove={(by) => move(a.id, by)} onDrop={() => drop(a.id)} />
+              onEdit={(patch) => edit(a.id, patch)} onMove={(by) => { move(a.id, by); setPlaced(`${a.label.trim() ? `“${a.label.trim()}”` : "The question"} is ${i + 1 + by} of ${d.asks.length} now.`); }} onDrop={() => drop(a.id)} />
           </li>
         ))}</ol>
         {d.asks.length < MAX_ASKS ? <div><Button size="sm" icon="plus" onClick={add}>Add a question</Button></div> : <p class="muted rf-note">A form has up to {MAX_ASKS} questions.</p>}
