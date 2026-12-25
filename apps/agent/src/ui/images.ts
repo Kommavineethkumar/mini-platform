@@ -135,6 +135,12 @@ export function dragHasFiles(dt: DataTransfer | null | undefined): boolean {
   return Array.from(dt.types ?? []).includes("Files") || (dt.files?.length ?? 0) > 0;
 }
 
+/** A dragged or copied file that the window was told of and not given, as on Linux: a list of addresses that reads as empty. A link's can be read. */
+export function fileNotHanded(dt: DataTransfer | null | undefined): boolean {
+  if (!dt || dragHasFiles(dt) || !Array.from(dt.types ?? []).includes("text/uri-list")) return false;
+  return !dt.getData("text/plain") && !dt.getData("text/uri-list");
+}
+
 /** An image payload as a Blob (to run a screenshot through the same checks and shrinking as a file). */
 export function blobOf(img: ImageData): Blob {
   const bin = atob(img.data);
