@@ -1,3 +1,4 @@
+import { wordsIn } from "./memory/text";
 import type { Run } from "./types";
 
 type Contact = { id: string; name: string };
@@ -19,7 +20,7 @@ function candidates(output: unknown): Contact[] {
   });
 }
 
-const words = (s: string) => ` ${s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+const words = (s: string) => ` ${wordsIn(s.normalize("NFC").toLowerCase()).join(" ")} `;
 
 /** Check the run's recorded lookups, including on resume. A narrower query from the model is not a user choice. */
 export function ambiguousContact(run: Run, action: string, input: unknown): boolean {

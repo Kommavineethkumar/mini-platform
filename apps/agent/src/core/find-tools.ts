@@ -2,7 +2,7 @@
 // a whole app's at once: the Browser's alone are about 13,700 tokens, sent again with every step that follows. `find_tools`
 // takes a few words about what is to be done and loads only the handful of tools that fit them. It looks at names, titles,
 // descriptions and argument names with the word index memory search uses (./memory/text.ts), on this device: no model call.
-import { stem } from "./memory/text";
+import { stem, wordsIn } from "./memory/text";
 import { actionNamespace, isConnectAction, type ToolMap } from "./tools";
 import type { ActionInfo } from "./types";
 
@@ -30,7 +30,7 @@ const KEEP_ABOVE = 0.3;
 /** Memory search leaves out "note" and "remember" as words that say nothing; here they name an app and an action. */
 const NOTHING = new Set("a an the and or but if so to of in on at by for with from into my me i it its this that is are be do does did what which when where why how can could should please".split(" "));
 const words = (text: string): string[] =>
-  text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !NOTHING.has(w)).map(stem);
+  wordsIn(text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, "")).filter((w) => w.length > 1 && !NOTHING.has(w)).map(stem);
 
 /** Words people and actions use for the same thing. Everyday ones only, so nothing is made to match by force. */
 const SAME: readonly (readonly string[])[] = [
