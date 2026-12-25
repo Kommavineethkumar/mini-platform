@@ -1,6 +1,6 @@
 // Tables: open a CSV or Excel file, find, sort, type, save. The desk (desk.ts) holds the files; this file draws it, listens to Mini
 // and to the keys, and shows one line at a time about what needs saying.
-import { asksFirstStep, Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
+import { asksFirstStep, Banner, Button, Dialog, Field, formatShortcut, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
 import { makeAppRequest, mini } from "@mini/sdk";
 import type { Column } from "@mini/tables";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -285,10 +285,19 @@ export function App() {
 
   // ---- dropping a file ---------------------------------------------------------------------------------------
   const holdsFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  // On Linux the window hears of a file and is not given it: a list of addresses that reads as empty. A link's can be read.
+  const mayBeUngiven = (e: DragEvent) => { const types = Array.from(e.dataTransfer?.types ?? []); return !types.includes("Files") && types.includes("text/uri-list") && !types.includes("text/plain"); };
   const drop = {
-    onDragOver: (e: DragEvent) => { if (holdsFiles(e)) { e.preventDefault(); setDropping(true); } },
+    onDragOver: (e: DragEvent) => { if (holdsFiles(e)) { e.preventDefault(); setDropping(true); } else if (mayBeUngiven(e)) e.preventDefault(); },
     onDragLeave: (e: DragEvent) => { if (!root.current?.contains(e.relatedTarget as Node | null)) setDropping(false); },
-    onDrop: (e: DragEvent) => { setDropping(false); if (!holdsFiles(e)) return; e.preventDefault(); void openFiles(e.dataTransfer?.files ?? []); },
+    onDrop: (e: DragEvent) => {
+      setDropping(false);
+      if (holdsFiles(e)) { e.preventDefault(); void openFiles(e.dataTransfer?.files ?? []); return; }
+      if (!mayBeUngiven(e) || e.dataTransfer?.getData("text/uri-list")) return;
+      e.preventDefault();
+      const first = file || teamTable ? `Press ${formatShortcut("Mod+O")}, then` : "Press";
+      mini.ui.toastError(`Linux doesn't hand Tables a dropped file. ${first} the button to open a file from this computer.`);
+    },
   };
 
   const way = (w: Way) => ({
