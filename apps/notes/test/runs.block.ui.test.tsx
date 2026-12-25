@@ -476,7 +476,7 @@ describe("a recipe note's schedule", () => {
     // The engine says no: back on the button that was pressed.
     await push("Schedule");
     at().blur(); // a browser takes the keyboard from a button that turns off
-    await act(async () => { answer({ ok: false, reason: "failed", message: "Recipes said no" } as ScheduleOutcome); });
+    await act(async () => { answer({ ok: false, reason: "invalid", message: "Recipes said no" } as ScheduleOutcome); });
     await tick();
     expect(at()).toBe(button("Schedule"));
     await push("Schedule");
