@@ -24,7 +24,7 @@ import { criticallyDamped, sampleCurve } from "./curve";
 import { barClip, clipPath, dockRect, geometry, LIQUID_FLOAT, stageClip, type Geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv, type PlayHandle } from "./modeController";
 import { isDown, isUp, readShortcut, shortcutLabel } from "./shortcut";
-import { dock, firstTimeHere, globalShortcut, ISLAND_ITEM_ID, markRegistered, NO_SYSTEM_KEYS_TOLD, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
+import { dock, firstTimeHere, globalShortcut, ISLAND_ITEM_ID, markRegistered, NO_SYSTEM_KEYS_TOLD, pillW, refusedWords, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
 import { VoiceRim } from "./VoiceRim";
@@ -330,7 +330,8 @@ export function IslandHost() {
         // A desktop without system-wide shortcuts (GNOME before 48, many Wayland desktops) refuses the usual key at every start. Nobody
         // chose anything then, and the key works inside Mini: Settings › Voice says so, and no notice does.
         if (failed === lastGood && !globalShortcut.value.supported) return true;
-        toast(`${shortcutLabel(failed)} could not be used${x.reason ? `: ${x.reason}` : ""}. Keeping ${shortcutLabel(lastGood)}.`, { icon: "warn" });
+        const said = refusedWords(failed, lastGood, x.reason, shortcutLabel);
+        if (said) toast(said, { icon: "warn" });
         if (failed !== lastGood) {
           shortcut.value = lastGood;
           const owner = settingsOwner();
