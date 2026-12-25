@@ -214,6 +214,37 @@ export function recipientsOf(input: unknown): Recipients {
   return { told: somebody ? told : [...told, ...talk, ...account], stray, names, account: somebody ? account : [], hidden };
 }
 
+/** Where a calendar's guests stand: "attendees", "guest_emails", "required_attendees", "invite". */
+const GUESTS = /^(?:\w+_)?(?:attendees?|guests?|invitees?|invited|invites?|participants?)(?:_(?:list|e?mails?|names?|ids?|address(?:es)?|to_(?:add|invite)))?$|^(?:people|persons?|contacts?|with)$/;
+/** Fields that hold the person's own address in a call to a calendar. */
+const OWN_MAIL = /^(?:calendar(?:_id)?|user_google_email|organi[sz]er(?:_e?mail)?|host_e?mail)$/;
+
+/**
+ * Whom an event invites: a calendar mails its guests, whatever the call is named. A name counts only where guests stand, an
+ * address anywhere. How many come ("guests": 4) is nobody, and neither is the person, who is on their own event.
+ */
+export function guestsOf(input: unknown, addressOnly: boolean): Recipients {
+  const guests: unknown[] = [], mailed: string[] = [], own: string[] = [];
+  const mails = (v: unknown): string[] => (typeof v === "string" ? mailsIn(plain(v.slice(0, MOST_TEXT))) : isRecord(v) ? mails(v.email ?? v.address ?? v.emailAddress) : []);
+  const walk = (v: unknown, depth: number) => {
+    if (depth > 12) return;
+    if (Array.isArray(v)) for (const x of v) walk(x, depth + 1);
+    else if (isRecord(v)) for (const [raw, x] of Object.entries(v)) {
+      const k = keyOf(raw);
+      if (OWN_MAIL.test(k) || ACCOUNT.test(k)) own.push(...mails(x));
+      else if (GUESTS.test(k)) { if (typeof x !== "boolean") guests.push(...(Array.isArray(x) ? x : [x]).filter((g) => !(isRecord(g) && (g.self === true || g.organizer === true)))); }
+      else if (KEY.test(k) && !NOT_WHOM.test(k) && (typeof x === "string" || Array.isArray(x))) mailed.push(...(Array.isArray(x) ? x : [x]).filter((y): y is string => typeof y === "string" && y.includes("@")));
+      else walk(x, depth + 1);
+    }
+  };
+  walk(input, 0);
+  const all = recipientsOf(input), got = recipientsOf({ attendees: [...guests, ...mailed] });
+  // A guest who is only an id ({ id: "U0ABCDE123" }) is somebody, and nobody can read who.
+  const blank = !addressOnly && guests.some((g) => isRecord(g) && Object.keys(g).length > 0 && !recipientsOf({ attendees: [g] }).told.length);
+  const count = (r: Recipient) => !r.at && /^\d{1,6}$/.test(r.name ?? ""), mine = (r: Recipient) => !!r.at && own.some((o) => mailbox(o) === mailbox(r.at!));
+  return { told: got.told.filter((r) => !count(r) && !mine(r) && (!addressOnly || r.at)), stray: all.stray.filter((r) => !mine(r)), names: [], account: [], hidden: all.hidden || got.hidden || blank };
+}
+
 const decoded = (w: string) => { if (!/%[0-9a-f]{2}/i.test(w)) return w; try { return decodeURIComponent(w); } catch { return w; } };
 /** Whom a command writes to: the addresses and numbers in its words, and the words themselves. */
 export function inCommand(c: Command): { at: Recipient[]; words: string[]; hidden: boolean } {

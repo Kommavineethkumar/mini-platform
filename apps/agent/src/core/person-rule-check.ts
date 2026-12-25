@@ -8,7 +8,7 @@ import { classifyActionRisk } from "./permissions";
 import { moneyWords } from "./money-words";
 import { commandsOf, deletes, DOWNLOADERS, installs, MAILERS, sends, type Command } from "./ready-hooks";
 import type { PersonRule, RuleCheck, RuleKind, RuleOutcome, RuleWhen } from "./person-rules";
-import { fold, inCommand, recipientsOf, whoIs, type Recipients, type WhoDoubt } from "./person-rule-people";
+import { fold, guestsOf, inCommand, recipientsOf, whoIs, type Recipients, type WhoDoubt } from "./person-rule-people";
 import { amountOf } from "./stain-amount";
 import { sameCurrency } from "@mini/sdk/stain-amount";
 import type { ActionInfo, RiskClass } from "./types";
@@ -275,10 +275,10 @@ function textAt(input: unknown, key: RegExp): string[] {
 export interface Doubt extends WhoDoubt { money?: true }
 
 const TO_ALL = new Set(["publish", "deploy", "release", "tweet", "post", "upload"]);
-function peopleHit(check: RuleCheck, c: Judged, doubt: Doubt): boolean | "unclear" {
+function peopleHit(check: RuleCheck, c: Judged, doubt: Doubt, guests?: Recipients): boolean | "unclear" {
   const who = whoIs(check.people ?? [], doubt);
   // A command says whom it writes to among its words, if it does.
-  if (c.commands) {
+  if (c.commands && !guests) {
     const all = c.commands.filter(sends).map((x) => inCommand(x)), at = all.flatMap((x) => x.at), hidden = all.some((x) => x.hidden);
     // A word that is the name alone may be whom it goes to; the name in a longer text is what it says.
     const alone = all.some((x) => x.words.some(who.exactly)), inText = !alone && all.some((x) => x.words.some(who.mentioned));
@@ -293,13 +293,13 @@ function peopleHit(check: RuleCheck, c: Judged, doubt: Doubt): boolean | "unclea
     const live = c.commands.filter(sends);
     return live.some((x) => MAILERS.has(x.program)) ? true : live.some((x) => DOWNLOADERS.has(x.program) && !x.args.some((a) => /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i.test(a))) ? "unclear" : false;
   }
-  const { told, stray, names, account, hidden } = c.to ??= recipientsOf(c.input);
+  const { told, stray, names, account, hidden } = guests ?? (c.to ??= recipientsOf(c.input));
   const real = told.filter((r) => !r.id && !r.bare), bare = told.filter((r) => r.bare), ids = told.some((r) => r.id);
   if (check.othersOnly) {
     const each = real.map(who.only);
     if (each.includes(false)) return true;
     if (hidden || ids || each.includes("unclear") || stray.some((r) => who.only(r) !== true)) return "unclear";
-    return each.length || check.kind === "book" ? false : "unclear";
+    return each.length || guests || check.kind === "book" ? false : "unclear";
   }
   if (real.some(who.is) || (!real.length && bare.some(who.is))) return true;
   if (check.kind === "book" && textAt(c.input, TITLE).some(who.mentioned)) return true;
@@ -307,7 +307,7 @@ function peopleHit(check: RuleCheck, c: Judged, doubt: Doubt): boolean | "unclea
   // A page, a post or a release goes to nobody by name.
   if (!told.length && wordsIn(c).slice(1).some((w) => TO_ALL.has(w)) && !wordsIn(c).some((w) => w === "reply" || w === "message")) return false;
   // A name alone may be the name of anything.
-  return check.kind === "book" || real.length ? false : "unclear";
+  return guests || check.kind === "book" || real.length ? false : "unclear";
 }
 
 const appKey = (id: string) => fold(id.replace(/^dev\.mini\./, ""));
@@ -397,14 +397,24 @@ function costHit(c: RuledCall, over: number, cur = ""): boolean | "unclear" {
 
 // ---------------------------------------------------------------- one rule, one call
 
+/** What is on a calendar. A table or a room is booked for a guest too, but only an address there gets mail. */
+const ON_CALENDAR = new Set(["event", "events", "meeting", "meetings", "appointment", "appointments", "calendar", "googlecalendar"]);
+/** The guests of an event, for a rule about whom the agent writes to: "Never email Sam" is about an invite to Sam too. */
+function invited(check: RuleCheck, c: Judged): Recipients | undefined {
+  if (check.kind !== "send" || !check.people?.length || c.kinds.has("send") || !c.kinds.has("book")) return undefined;
+  const to = guestsOf(c.input, !wordsIn(c).some((w) => ON_CALENDAR.has(w)));
+  return to.told.length || to.stray.length || to.hidden ? to : undefined;
+}
+
 /** Whether a check is about this call. "unclear" when it may be, and only the person can tell. */
 function checkHits(check: RuleCheck, c: Judged, clock: RuleClock, doubt: Doubt = {}): boolean | "unclear" {
-  if (!c.kinds.has(check.kind)) return false;
+  const guests = invited(check, c);
+  if (!c.kinds.has(check.kind) && !guests) return false;
   if (check.apps?.length && !appHit(check.apps, c)) return false;
   if (check.sites?.length && !siteHit(check.sites, c)) return false;
   let unclear = false;
   const part = (hit: boolean | "unclear"): boolean => { if (hit === "unclear") unclear = true; return hit !== false; };
-  if (check.people?.length && !part(peopleHit(check, c, doubt))) return false;
+  if (check.people?.length && !part(peopleHit(check, c, doubt, guests))) return false;
   if (check.over !== undefined) {
     const cost = costHit(c, check.over, check.cur);
     if (cost === "unclear") doubt.money = true;
@@ -466,7 +476,7 @@ export function judgeCall(rules: readonly PersonRule[], call: RuledCall, clock: 
   for (const c of calls) for (const rule of live) {
     if (!rule.check) continue;
     const doubt: Doubt = {}, hit = checkHits(rule.check, c, clock, doubt);
-    if (hit === true && rule.check.then === "stop") return { rule, then: "stop", reason: `Your rule ${quoted(rule)} stopped this step.` };
+    if (hit === true && rule.check.then === "stop") return { rule, then: "stop", reason: `Your rule ${quoted(rule)} stopped this step${invited(rule.check, c) ? ", because an invite mails its guests" : ""}.` };
     if (hit && !ask) ask = { rule, then: "ask", reason: hit === "unclear" ? unsure(rule, rule.check, doubt) : `Your rule ${quoted(rule)} asks you first.` };
   }
   return ask;
