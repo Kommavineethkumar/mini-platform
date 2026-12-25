@@ -48,6 +48,16 @@ const submit = async () => await act(async () => {
 });
 afterEach(() => render(null, root));
 
+it("reads out that a field's name is taken, and ties it to the name", async () => {
+  mount(data(board));
+  await act(() => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add field"), "Add field").click());
+  const name = must(root.querySelector<HTMLInputElement>("#fe-name"), "name input");
+  await act(() => { name.value = "Status"; name.dispatchEvent(new InputEvent("input", { bubbles: true })); });
+  const said = must(document.getElementById(name.getAttribute("aria-describedby") ?? ""), "what is wrong");
+  expect(said.textContent).toBe('"Status" is already built in.');
+  expect(said.getAttribute("role")).toBe("alert");
+});
+
 it("lets the keyboard select a custom field type using radio-group arrows", async () => {
   const { put } = mount(data(board));
   const add = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Add field");

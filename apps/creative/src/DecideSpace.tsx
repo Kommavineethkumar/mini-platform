@@ -2,7 +2,7 @@
 // reasons land; the impact and effort square takes everyone's own placing at once and shows where the group put each
 // choice and how far apart people are; and deciding is a moment, with a stamp, that leaves a record.
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, motionLevel, Tabs } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import {
@@ -10,6 +10,7 @@ import {
   newDecision, newKey, nudge, oneLine, placeAt, placeText, reasonId, recordText, spotId, spotText, ZONE_NAME,
   type ChoiceView, type Decision, type DecisionView, type Reason, type Side, type Spot, viewOf,
 } from "./decide";
+import { focusLost } from "./keepFocus";
 import { hashOf } from "./lightUp";
 import type { Entry, Item, Person } from "./model";
 import { explain, type Room } from "./rooms";
@@ -154,15 +155,24 @@ function DecidePanel({ view, room, me, runs, readonly, hues, stamped, onClose, o
   };
   const reopen = () => room.patch(view.id, { done: null } as Partial<Item>, d).then(() => onSay("Open again"), fail("Couldn't open it again"));
   const hint = view.hint;
+  // Decide, a choice and "Not yet" each take the pressed button away: the keyboard stays in the panel, at what came instead.
+  const panel = useRef<HTMLElement>(null);
+  const step = d.done ? ".dz-chosen-text" : choosing ? ".dz-chooser-say" : ".dz-decide";
+  const wasAt = useRef(step);
+  useLayoutEffect(() => {
+    if (wasAt.current === step) return;
+    wasAt.current = step;
+    if (focusLost()) panel.current?.querySelector<HTMLElement>(step)?.focus({ preventScroll: true });
+  }, [step]);
   return (
-    <section class={`dz-panel${d.done ? " dz-done" : ""}`} aria-label={`Weighing up: ${d.q}`}>
+    <section ref={panel} class={`dz-panel${d.done ? " dz-done" : ""}`} aria-label={`Weighing up: ${d.q}`}>
       <header class="dz-head">
         <div class="dz-titles">
           <h2 class="dz-q">{d.q}</h2>
           <p class="dz-who">{view.people.length > 0 ? `Weighed by ${namesText(view.people)}` : `Put by ${d.by.name}. Nobody has weighed in yet.`}</p>
         </div>
         {!d.done && !choosing && <Tabs items={MODES} value={mode} onChange={setMode} label="How to weigh it" />}
-        {!d.done && mayDecide && !choosing && <Button kind="primary" size="sm" icon="check" onClick={() => setChoosing(true)}>Decide</Button>}
+        {!d.done && mayDecide && !choosing && <Button kind="primary" size="sm" icon="check" class="dz-decide" onClick={() => setChoosing(true)}>Decide</Button>}
         <IconButton icon="x" label="Close for me" onClick={onClose} />
       </header>
       {d.done ? (
@@ -334,23 +344,35 @@ function SquareView({ view, room, me, readonly, hues, onError }: {
     if (wait.current) { clearTimeout(wait.current); wait.current = null; }
     if (w?.over) write(drag.card, w.at);
   };
+  // A choice placed from the tray, or taken off the square, is another button there: the keyboard goes along with it.
+  const wrap = useRef<HTMLDivElement>(null);
+  const follow = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const to = follow.current === null ? null : wrap.current?.querySelector<HTMLElement>(follow.current);
+    if (!to) return;
+    follow.current = null;
+    if (focusLost()) to.focus({ preventScroll: true });
+  });
+  const goWith = (card: string, to: "dz-mine" | "dz-chip") => { follow.current = `.${to}[data-choice="${CSS.escape(card)}"]`; };
   const key = (c: ChoiceView) => (e: KeyboardEvent) => {
     if (readonly) return;
     if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
+      if (c.mine) goWith(c.card, "dz-chip");
       room.remove(spotId(view.id, c.card, me.id)).catch((err: unknown) => onError(`Couldn't take it off: ${explain(err)}`));
       return;
     }
     const next = nudge(c.mine ?? { impact: 50, effort: 50 }, e.key, e.shiftKey);
     if (!next) return;
     e.preventDefault();
+    if (!c.mine) goWith(c.card, "dz-mine");
     write(c.card, next);
   };
-  const place = (c: ChoiceView) => () => { if (!readonly) write(c.card, { impact: 50, effort: 50 }); };
+  const place = (c: ChoiceView) => () => { if (!readonly) { goWith(c.card, "dz-mine"); write(c.card, { impact: 50, effort: 50 }); } };
   const tray = view.choices.filter((c) => !c.mine && drag?.card !== c.card);
   const differ = view.hint?.kind === "differ" ? view.hint.card : null;
   return (
-    <div class="dz-square-wrap">
+    <div ref={wrap} class="dz-square-wrap">
       <div class="dz-square-frame">
         <span class="dz-axis dz-axis-impact" aria-hidden="true">Impact <Icon name="up" size={12} /></span>
         <section class="dz-square" ref={square} aria-label="Impact and effort square" onPointerMove={move} onPointerUp={drop} onPointerCancel={() => setDrag(null)}>
@@ -376,7 +398,7 @@ function SquareView({ view, room, me, readonly, hues, onError }: {
             if (!at) return null;
             return (
               <At key={`m${c.card}`} impact={at.impact} effort={at.effort} class={`dz-at-mine${live ? " dz-dragging" : ""}`}>
-                <button type="button" class="dz-mine" disabled={readonly} aria-label={`${c.text}, your place: ${placeText(at.impact, at.effort)}. Arrow keys move it, Delete takes it off.`}
+                <button type="button" class="dz-mine" data-choice={c.card} disabled={readonly} aria-label={`${c.text}, your place: ${placeText(at.impact, at.effort)}. Arrow keys move it, Delete takes it off.`}
                   onPointerDown={grab(c.card, true)} onKeyDown={key(c)}>{c.n}</button>
               </At>
             );
@@ -389,7 +411,7 @@ function SquareView({ view, room, me, readonly, hues, onError }: {
           ? <p class="dz-none">You've placed every choice. Drag one to move it.</p>
           : <p class="dz-tray-say">{readonly ? "Not placed by you" : "Drag each choice onto the square, or press it to start in the middle."}</p>}
         {tray.map((c) => (
-          <button key={c.card} type="button" class="dz-chip" disabled={readonly} onPointerDown={grab(c.card, false)} onClick={place(c)} onKeyDown={key(c)}
+          <button key={c.card} type="button" class="dz-chip" data-choice={c.card} disabled={readonly} onPointerDown={grab(c.card, false)} onClick={place(c)} onKeyDown={key(c)}
             aria-label={`Place ${c.text} on the square`}>
             <span class="dz-n" aria-hidden="true">{c.n}</span>{oneLine(c.text, 40)}
           </button>
@@ -415,7 +437,7 @@ function DecideChooser({ view, onPick, onCancel }: { view: DecisionView; onPick:
   const top = Math.max(...view.choices.map((c) => c.weight));
   return (
     <div class="dz-chooser">
-      <p class="dz-chooser-say">Which one did you decide on?</p>
+      <p class="dz-chooser-say" tabIndex={-1}>Which one did you decide on?</p>
       <ul class="dz-chooser-list">
         {view.choices.map((c) => (
           <li key={c.card}>
@@ -458,7 +480,7 @@ function DecidedRecord({ view, hues, stamped, mayDecide, readonly, onReopen, onA
             ))}
           </span>
         )}
-        <p class="dz-chosen-text">{c.text}</p>
+        <p class="dz-chosen-text" tabIndex={-1}>{c.text}</p>
         <p class="dz-chosen-why">{recordText(view)}</p>
         <p class="dz-chosen-by">Decided by {done.by.name}</p>
       </div>

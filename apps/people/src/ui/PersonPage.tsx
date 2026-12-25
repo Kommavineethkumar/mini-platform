@@ -12,7 +12,7 @@ import { type At, Connected, type ConnectedProps } from "./Connected";
 import { copyText } from "@mini/kit/src/copyText";
 import { dialled, mailLink, safeLink } from "./device";
 import { howSoon } from "./days";
-import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
+import { dayProblem, type Form, formOf, PersonFields, tidyForm, WRONG_ID } from "./PersonFields";
 import { hasNamesake } from "../core/beside";
 import { KeepInTouchSection, type KeepInTouchProps } from "./KeepInTouchSection";
 import { Face, PagePhoto, type PagePhotoProps, PhotoRows } from "./Photo";
@@ -283,9 +283,9 @@ function EditPerson({ contact: c, form, onForm, onSave, onReload, tags, back }: 
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape leaves the fields, from any of them
     <div class="pp-edit" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); if (asking) onFormFocus(e.currentTarget, () => setAsking(false)); else leave(); } }}>
       <header class="pp-page-head">{back}<Face name={shownName(c)} size={28} photo={c.photo} /><h1 class="pp-edit-title"><bdi>{shownName(c)}</bdi></h1></header>
-      <PersonFields form={form} onForm={onForm} tags={tags} onSave={() => void save()} />
+      <PersonFields form={form} onForm={onForm} tags={tags} onSave={() => void save()} refused={!!error} />
       <div class="pp-edit-foot">
-        {error && <ErrorNote error={error} />}
+        {error && <ErrorNote id={WRONG_ID} error={error} />}
         {conflict ? (
           <div class="pp-ask" role="alert">
             <p>This card changed somewhere else after you opened it. What you typed is still here.</p>

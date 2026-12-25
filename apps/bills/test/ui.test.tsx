@@ -494,8 +494,7 @@ describe("the morning reminder", () => {
   it("is turned on with a time from More, and off again", async () => {
     await add("Music", 119);
     await mount();
-    await press("More"); await press("Remind me in the morning");
-    await act(async () => { document.querySelector<HTMLElement>('[role="switch"][aria-label="Morning reminder"]')?.click(); });
+    await press("More"); await press("Remind me in the morning"); // on already: Save is all that is left
     await confirm();
     expect(text()).toContain("Reminder on, at");
     expect(shell.settings).toEqual({ remind: true, remindAt: "09:00" });

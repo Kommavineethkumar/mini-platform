@@ -26,6 +26,7 @@ import type { LinkData, LinkListing } from "./portfolioLinks";
 import type { FeedPage } from "./projectChanges";
 import type { ConnectedSource, LinkedReview, ReviewItemKind, ReviewSource } from "./externalReview";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
+import { keepRead, keptInstead, pageReads } from "./keptReads";
 import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
 
 let account = "";
@@ -86,15 +87,16 @@ function cacheSet(key: string, value: unknown): void {
 
 function fetchAndCache<T>(targetAccount: string, path: string, key: string): Promise<T> {
   // A fresh read must start its own request: an older reply may predate the change the person is checking.
-  const existing = freshReadDepth > 0 ? undefined : portalInFlightGets.get(key);
+  const fresh = freshReadDepth > 0, mayBeKept = !fresh || pageReads();
+  const existing = fresh ? undefined : portalInFlightGets.get(key);
   if (existing) return existing as Promise<T>;
   const p: Promise<T> = Promise.resolve(mini.portal.request<T>(targetAccount, "GET", path, undefined))
     .then((res) => {
-      if (portalInFlightGets.get(key) === p) cacheSet(key, res);
+      if (portalInFlightGets.get(key) === p) { cacheSet(key, res); keepRead(targetAccount, path, res); }
       return res as T;
-    })
-    .catch((e) => {
-      throw toPortalError(e);
+    }, (e) => {
+      const failed = toPortalError(e);
+      return keptInstead<T>(targetAccount, path, failed, mayBeKept);
     })
     .finally(() => {
       if (portalInFlightGets.get(key) === p) portalInFlightGets.delete(key);

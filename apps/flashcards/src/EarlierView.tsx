@@ -56,7 +56,7 @@ export function TakenOutCards({ team, deck, out, tell, onClose }: { team: TeamDe
   async function back(card: TakenOut) {
     if (busy.current) return;
     busy.current = true;
-    try { const undo = await team.bringBack(deck.id, card); setError(""); tell(`${card.front} is back for everyone in ${team.place}.`, undo); } catch (e) { setError(words(e)); }
+    try { const undo = await team.bringBack(deck.id, card); setError(""); tell(undo ? `${card.front} is back for everyone in ${team.place}.` : `Somebody put ${card.front} back already.`, undo); } catch (e) { setError(words(e)); }
     busy.current = false;
   }
   return (

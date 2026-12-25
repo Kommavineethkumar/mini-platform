@@ -67,7 +67,8 @@ const LISTS = ["notes", "gifts", "promises", "talks"] as const;
 type Entry = Note | Gift | Promised | Talk;
 /** One field, or one entry of a list, as it was and as it became. Kept with the person, so an old phone number is never in an answer. */
 type Step = { field: (typeof FIELDS)[number]; was?: unknown; now?: unknown } | { list: (typeof LISTS)[number]; id: string; at: number; was?: Entry; now?: Entry };
-export interface Change { id: string; steps: Step[] }
+/** `undone`: it was taken back, and `steps` are what that did, so it can be made again. */
+export interface Change { id: string; steps: Step[]; undone?: true }
 
 /** As JSON with its keys in order: what comes back from storage may have them in another. */
 const plain = (v: unknown): string | undefined => JSON.stringify(v, (_k, x) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
@@ -100,6 +101,14 @@ export function takeBack(p: Person, steps: readonly Step[]): Person {
     Object.assign(next, { [s.list]: entries });
   }
   return next;
+}
+
+/** The change a take-back names, or with `again` the one that was taken back. */
+function changeFor(changes: readonly Change[], id: string, again: boolean): Change {
+  const c = changes.find((x) => x.id === id);
+  if (c?.undone && !again) throw problem("That change was taken back already.", "conflict");
+  if (!c || !!c.undone !== again) throw problem(again ? "That change can no longer be made again." : "That change is too long ago to take back.", "not_found");
+  return c;
 }
 
 // ---------------------------------------------------------------- the host
@@ -177,17 +186,26 @@ async function open(ctx: WorkerCtx, id: string) {
 }
 export async function readPerson(ctx: WorkerCtx, id: string): Promise<Person> { const { card, was } = await open(ctx, id); return personOf(card, was); }
 
-/** Changes one person as they are now, and keeps how to take it back. `change` is absent when nothing changed. `takes`: this is the
- *  taking back of that change, which is then no longer kept, and is none itself: so the ones before it stay to be taken back too. */
-export function changePerson(ctx: WorkerCtx, id: string, make: (p: Person, changes: readonly Change[]) => Person, takes?: string): Promise<{ person: Person; change?: string }> {
+/** Changes one person as they are now, and keeps how to take it back. `change` is absent when nothing changed. */
+export function changePerson(ctx: WorkerCtx, id: string, make: (p: Person) => Person): Promise<{ person: Person; change?: string }> {
   return trying(async () => {
     const { before, part, page, cards, card, was } = await open(ctx, id);
-    const person = personOf(card, was), next = make(person, was.changes), steps = stepsBetween(person, next);
+    const person = personOf(card, was), next = make(person), steps = stepsBetween(person, next);
     if (!steps.length) return { person };
     const change = newId(), nextCard = cardOf(next);
-    const changes = takes === undefined ? [...was.changes, { id: change, steps }].slice(-CHANGES_MAX) : was.changes.filter((c) => c.id !== takes);
+    const changes = [...was.changes, { id: change, steps }].slice(-CHANGES_MAX);
     const ok = await commit(ctx, before, { [part]: shard(peopleOver(before[part], cards.map((c) => (c.id === id ? nextCard : c)))), [page]: isObj(before[page]) ? pageOver(before[page], card.name, pageOf(next, changes)) : pageOf(next, changes) });
     return ok ? { person: next, change } : null;
+  });
+}
+/** Takes one of the last changes back, or with `again` makes one again. It stays under its own id, turned round, so it can go either way. */
+export function turnChange(ctx: WorkerCtx, id: string, change: string, again: boolean): Promise<Person> {
+  return trying(async () => {
+    const { before, part, page, cards, card, was } = await open(ctx, id);
+    const person = personOf(card, was), c = changeFor(was.changes, change, again), next = takeBack(person, c.steps), nextCard = cardOf(next);
+    const turned: Change = { id: c.id, steps: stepsBetween(person, next), ...(again ? {} : { undone: true }) }, left = pageOf(next, was.changes.map((x) => (x === c ? turned : x)));
+    const ok = await commit(ctx, before, { [part]: shard(peopleOver(before[part], cards.map((x) => (x.id === id ? nextCard : x)))), [page]: isObj(before[page]) ? pageOver(before[page], card.name, left) : left });
+    return ok ? next : null;
   });
 }
 const pageOf = (p: Person, changes: Change[] = []) => ({ v: 1, ...(p.phone ? { phone: p.phone } : {}), ...(p.email ? { email: p.email } : {}), ...(p.address ? { address: p.address } : {}), notes: p.notes, gifts: p.gifts, ...(p.promises.length ? { promises: p.promises } : {}), talks: p.talks, ...(changes.length ? { changes } : {}) });
@@ -212,7 +230,7 @@ function steps<T>(all: readonly T[], most: number, chars: number, size: (x: T) =
 }
 const lengthOf = (v: unknown): number => JSON.stringify(v)?.length ?? 0;
 
-/** `bin` is where someone who comes back was kept, and `kept` how: they come back as they were stored. */
+/** `bin` is where someone who comes back was kept, and `kept` how: they come back as they were stored, with how to take back what was changed before they went. */
 export async function addPeople(ctx: WorkerCtx, people: readonly { person: Person; bin?: string; kept?: { card: unknown; page: unknown } }[]): Promise<void> {
   for (const some of steps(people, STEP, STEP_CHARS, (p) => lengthOf(p.person))) {
     await trying(async () => {

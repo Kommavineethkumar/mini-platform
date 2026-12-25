@@ -86,7 +86,8 @@ function MakeStackDialog({ ask }: { ask: MakeStackAsk }) {
           return <Checkbox key={keyOf(e)} checked={on} disabled={!on && full} label={e.title} onChange={(v) => flip(e, v)} />;
         })}
       </fieldset>
-      {full && <div class="mk-stack-note">A group holds {MAKE_STACK_MAX} tabs at most.</div>}
+      {/* There before it has words, so it is said when the last tick turns the other boxes off. */}
+      <div role="status" style={{ display: "contents" }}>{full && <div class="mk-stack-note">A group holds {MAKE_STACK_MAX} tabs at most.</div>}</div>
       <ErrorNote error={err} />
     </Dialog>
   );

@@ -155,7 +155,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
       {(!isMine(at) ? at.freeSeats !== 0 : (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : at.freeSeats ? "Take a free seat" : "It is for me too"}</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
     </Popover>}
-    {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
+    {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={(see) => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`, undefined, undefined, see); }} />}
     {linking && <LinkPage b={linking} page={pages.of(linking.id)} shared={!!trip.shared} pages={pages} onClose={() => setLinking(null)} />}
     {open?.kind === "add" && <BookingForm trip={trip} people={data.people} mine={open.mine} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "paste" && <PasteBooking trip={trip} people={data.people} onSave={save()} onClose={() => setOpen(null)} />}

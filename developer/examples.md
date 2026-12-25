@@ -161,7 +161,9 @@ Creating, updating and restoring are `local`; listing and searching are `none`; 
 const kv = {
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Note | null> => {
     const r = await ctx.cap<{ value?: Note | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: KEY_PREFIX + id, expectedWorkspace });
-    return r?.value ?? null;
+    const note = r?.value ?? null;
+    if (note !== null && !isNote(note)) throw unread("That note");
+    return note;
   },
   set: (ctx: WorkerCtx, n: Note, expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: KEY_PREFIX + n.id, value: n, expectedWorkspace }),
 };

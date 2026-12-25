@@ -986,6 +986,8 @@ export function openView(req: OpenRequest): string | null {
   }
   let viewId = req.viewId;
   let slot = req.slot;
+  /** A view opened with what an app sent it: with no room for one more pane it takes the place of a neighbour, never of the one sent from. */
+  let sheet = false;
   if (req.appId !== CORE) {
     const app = appById.value.get(req.appId);
     if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
@@ -1003,7 +1005,7 @@ export function openView(req: OpenRequest): string | null {
     }
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
-    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) { sheet = true; req = { ...req, placement: "beside" }; }
     // A pane that arrives with the light (state/glowOpen.ts) was opened by an app, not by the person: it comes beside what they
     // are looking at, never in its place (the Agent's own chat, when that is the one pane open).
     if (req.arrive && slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined) req = { ...req, placement: "beside" };
@@ -1090,7 +1092,7 @@ export function openView(req: OpenRequest): string | null {
   const r = lOpen(
     layout.value,
     { appId: req.appId, viewId: viewId, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
+    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive || sheet ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.

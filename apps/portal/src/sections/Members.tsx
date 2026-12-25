@@ -173,14 +173,14 @@ export function Members() {
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts">
-      {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" onClick={() => setResetting(m)}>Reset password</Button>}
-      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" label={`Reset password of ${m.name || m.email}`} onClick={() => setResetting(m)}>Reset password</Button>}
+      {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={() => void removeNow(m)} />
     </span>);
   /** A narrow row has room for one: Offboard, which moves the person's work on. The rest is in its menu. */
   const narrowActions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts mem-acts">
-      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
       <MoreMenu label={`More for ${m.name || m.email}`} items={[
         ...(m.status === "active" && canResetPasswords(s.role, s.isOperator) ? [{ label: "Reset password", icon: "lock", onClick: () => setResetting(m) }] : []),
         { label: "Remove now…", icon: "trash", danger: true, onClick: () => void removeNow(m) },

@@ -9,8 +9,10 @@
 // the fact or plainly ask for that kind of thing to go there. Only what the person typed counts for that, never what the
 // model, a page or a file says.
 //
-// Words and numbers only: no meaning is understood. A fact in quite other words, or a private matter named in another
-// language than English, is not noticed. It adds a question and takes none away. Pure, no I/O.
+// Words and numbers only: no meaning is understood. A fact in quite other words is not noticed. Private matters are known by
+// their names in English (below) and in nine more languages (private-words.ts): a dentist read in German is one written in English. It adds a question and takes none away. Pure, no I/O.
+import { foldLatin } from "./languages/shared";
+import { apart, askedToPassOn, hasMatter, isJoined, isSearchLabel, mattersIn, PLAIN_WORDS, plainText, PRIVATE_CODES, secretsIn, tellingPairs, type AppKey, type PlaceKey } from "./private-words";
 import { amountsIn, canonNumber } from "./stain-amount";
 import type { ActionInfo, RiskClass } from "./types";
 
@@ -46,7 +48,7 @@ interface Fact {
   /** The name of the thing it was part of (a note's title), as words. */
   item?: string;
 }
-interface Reader { from: string; words: RegExp; own: boolean }
+interface Reader { from: string; words: RegExp; own: boolean; key?: AppKey }
 
 /** Facts kept for one task; the oldest go first. */
 const MAX_FACTS = 4_000;
@@ -64,20 +66,28 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
  * `words`: what a person calls it when they ask for it to be passed on.
  */
 const READERS: [RegExp, Reader][] = [
-  [/^schedule\./, { from: "your Schedule", words: /\b(?:calendar|schedule|agenda|appointments?|events?|meetings?|plans|what i have|what'?s on)\b/, own: true }],
-  [/^spending\./, { from: "Spending", words: /\b(?:spending|expenses?|what i spent|receipts?)\b/, own: true }],
-  [/^bills\./, { from: "Bills", words: /\b(?:bills?|subscriptions?|payments?)\b/, own: true }],
-  [/^sharedcosts\./, { from: "Shared costs", words: /\b(?:costs?|expenses?|balances?|who owes)\b/, own: true }],
-  [/^people\./, { from: "People", words: /\b(?:contacts?|contact details)\b/, own: true }],
-  [/^keepintouch\./, { from: "Keep in touch", words: /\b(?:contacts?|birthdays?|gift ideas?)\b/, own: true }],
-  [/^habits\./, { from: "Habits", words: /\bhabits?\b/, own: true }],
-  [/^belongings\./, { from: "Belongings", words: /\b(?:belongings|things i (?:own|have)|warrant(?:y|ies))\b/, own: true }],
-  [/^trips\./, { from: "Trips", words: /\b(?:trips?|itinerary|travel plans?|bookings?|packing list)\b/, own: true }],
-  [/^agent\.memory\./, { from: "what your agent remembers", words: /\b(?:what you (?:know|remember)|your memory)\b/, own: false }],
-  [/^agent\.conversations\./, { from: "another chat", words: /\b(?:chats?|conversations?)\b/, own: false }],
-  [/^notes\./, { from: "your Notes", words: /\bnotes?\b/, own: false }],
-  [/^(?:files|editor|reader|tables)\./, { from: "your files", words: /\b(?:files?|documents?|pdf|spreadsheet|table)\b/, own: false }],
-  [/^(?:teamboard|capital|focus|checkin)\./, { from: "your own tasks", words: /\btasks?\b/, own: false }],
+  [/^schedule\./, { key: "schedule", from: "your Schedule", words: /\b(?:calendar|schedule|agenda|appointments?|events?|meetings?|plans|what i have|what'?s on)\b/, own: true }],
+  [/^spending\./, { key: "spending", from: "Spending", words: /\b(?:spending|expenses?|what i spent|receipts?)\b/, own: true }],
+  [/^bills\./, { key: "bills", from: "Bills", words: /\b(?:bills?|subscriptions?|payments?)\b/, own: true }],
+  [/^sharedcosts\./, { key: "sharedcosts", from: "Shared costs", words: /\b(?:costs?|expenses?|balances?|who owes)\b/, own: true }],
+  [/^people\./, { key: "people", from: "People", words: /\b(?:contacts?|contact details)\b/, own: true }],
+  [/^keepintouch\./, { key: "keepintouch", from: "Keep in touch", words: /\b(?:contacts?|birthdays?|gift ideas?)\b/, own: true }],
+  [/^habits\./, { key: "habits", from: "Habits", words: /\bhabits?\b/, own: true }],
+  [/^belongings\./, { key: "belongings", from: "Belongings", words: /\b(?:belongings|things i (?:own|have)|warrant(?:y|ies))\b/, own: true }],
+  [/^trips\./, { key: "trips", from: "Trips", words: /\b(?:trips?|itinerary|travel plans?|bookings?|packing list)\b/, own: true }],
+  [/^workouts\./, { from: "Workouts", words: /\b(?:workouts?|exercises?|training|runs?)\b/, own: true }],
+  [/^vehicles\./, { from: "Car and bike", words: /\b(?:cars?|scooters?|bikes?|vehicles?|fuel)\b/, own: true }],
+  [/^invoices\./, { from: "Invoices", words: /\b(?:invoices?|payments?|clients?)\b/, own: true }],
+  [/^countdowns\./, { from: "Countdowns", words: /\bcountdowns?\b/, own: true }],
+  [/^chores\./, { from: "Chores", words: /\bchores?\b/, own: true }],
+  [/^watchread\./, { from: "Watch and read", words: /\b(?:films?|movies?|series|books?|podcasts?|games?|watch ?list|reading list)\b/, own: true }],
+  [/^agent\.memory\./, { key: "memory", from: "what your agent remembers", words: /\b(?:what you (?:know|remember)|your memory)\b/, own: false }],
+  [/^agent\.conversations\./, { key: "chats", from: "another chat", words: /\b(?:chats?|conversations?)\b/, own: false }],
+  [/^notes\./, { key: "notes", from: "your Notes", words: /\bnotes?\b/, own: false }],
+  [/^moldable\./, { from: "Moldable", words: /\b(?:notes?|pages?)\b/, own: false }],
+  [/^qrcodes\./, { from: "QR codes", words: /\b(?:qr codes?|codes?|wi-?fi)\b/, own: false }],
+  [/^(?:files|editor|reader|tables)\./, { key: "files", from: "your files", words: /\b(?:files?|documents?|pdf|spreadsheet|table)\b/, own: false }],
+  [/^(?:teamboard|capital|focus|checkin)\./, { key: "tasks", from: "your own tasks", words: /\btasks?\b/, own: false }],
 ];
 /** Code says "doctor" and "salary" about programs, not about people. */
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|rs|py|go|java|kt|swift|c|h|cpp|cs|rb|php|sh|css|html?|json|ya?ml|toml|lock|sql)$/i;
@@ -103,8 +113,8 @@ const PLAIN = new Set(("a an and at by for from in into is it my me of on or our
 const INVISIBLE = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
 const flat = (s: string): string => { try { return s.replace(INVISIBLE, "").normalize("NFKC"); } catch { return s; } };
 /** Text as words between single spaces, with one at each end, so that a phrase is found only as whole words. */
-const asWords = (s: string): string => ` ${flat(s).toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-const telling = (words: string): string[] => words.trim().split(" ").filter((w) => w.length > 1 && !PLAIN.has(w) && !/^\d+$/.test(w));
+const asWords = (s: string): string => ` ${apart(foldLatin(flat(s))).toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim()} `;
+const telling = (words: string): string[] => [...words.trim().split(" ").filter((w) => w.length > 1 && !PLAIN.has(w) && !PLAIN_WORDS().has(w) && !/^\d+$/.test(w)), ...(isJoined(words) ? tellingPairs(words) : [])];
 const digitsOf = (s: string): string => s.replace(/\D/g, "");
 const brief = (s: string): string => { const t = flat(s).replace(/\s+/g, " ").trim(); return t.length > MAX_TEXT ? `${t.slice(0, MAX_TEXT - 1).trimEnd()}…` : t; };
 /** Numbers a text holds, without the ones in its dates and times. */
@@ -122,7 +132,9 @@ function dayNeedles(v: string): string[] {
   const w = asWords(v).trim();
   if (!m) return w.length > 3 ? [w] : [];
   const month = MONTHS[Number(m[2]) - 1], day = String(Number(m[3]));
-  return month ? [...[month, month.slice(0, 3)].flatMap((x) => [`${day} ${x}`, `${x} ${day}`]), `${m[2]} ${m[3]}`] : [];
+  if (!month) return [];
+  const there = PRIVATE_CODES.flatMap((code) => (["long", "short"] as const).map((style) => { try { return asWords(new Intl.DateTimeFormat(code, { day: "numeric", month: style, timeZone: "UTC", numberingSystem: "latn" }).format(Date.UTC(2024, Number(m[2]) - 1, Number(m[3])))).trim(); } catch { return ""; } }));
+  return [...new Set([...[month, month.slice(0, 3)].flatMap((x) => [`${day} ${x}`, `${x} ${day}`]), `${m[2]} ${m[3]}`, ...there.filter((x) => x.includes(day))])];
 }
 
 const LABEL_KEY = /^(?:title|name|what|text|summary|item|idea|label)$/i;
@@ -144,6 +156,9 @@ const PASS_ON = /\b(?:put|post|share|send|mail|e-?mail|add|copy|paste|move|forwa
 const LOOKED_UP = /\b(?:from|using|based on|according to|check(?:ing)?|look(?:ing)? (?:at|in|through|up)|see|read(?:ing)?|after|once|when|if|so that|because)\b/;
 const REFUSED = /\b(?:don'?t|do not|without|not|never|except|leave out|but no)\b/;
 
+/** The looks at Schedule that say of each event whether only the person sees it, or that hold only meetings with others. */
+const MARKS_PRIVATE = /^schedule\.(?:events\.list|event\.(?:get|when)|day\.v|meetings?\.|origin\.events)/;
+
 /** What a task read in the person's own apps, and what of it a call would show to others. One for a task and its helpers. */
 export class PrivateFacts {
   private facts: Fact[] = [];
@@ -163,13 +178,15 @@ export class PrivateFacts {
   }
 
   /** Remember what an app answered. `team`: the run works in a workspace others are in. */
-  record(action: Pick<ActionInfo, "id" | "appName" | "sideEffect">, input: unknown, output: unknown, place: Place): void {
+  record(action: Pick<ActionInfo, "id" | "appName" | "sideEffect">, input: unknown, output: unknown, place: Place, fenced = false): void {
     if (action.sideEffect !== "none" && !action.id.startsWith("mcp.")) return;
     const value = isRecord(output) && output._truncated === true ? fromPreview(str(output.preview)) : output;
     if (value === undefined || value === null) return;
     const reader = readerOf(action, input);
+    // `fenced`: it came as data, never instructions. So does a web page, and so does the person's own calendar, whose titles others may have written.
+    if (fenced && !reader) return;
     // The team's own apps show it to the team already. A web page is nobody's secret (a page's text has its own check, ./stain.ts).
-    if (/^platform\.team\.|^portal\./.test(action.id) || (place.team && /^(?:teamboard|checkin)\./.test(action.id))) { this.see(value); return; }
+    if (/^platform\.team\.|^portal\.|^belongings\.shared\.|^(?:bills|chores|cookbook)\.team\./.test(action.id) || (place.team && /^(?:teamboard|checkin)\./.test(action.id))) { this.see(value); return; }
     const origin = originOf(action.id);
     let budget = MAX_READ;
     const walk = (v: unknown, key: string, item: string, from: string, depth: number): void => {
@@ -198,8 +215,8 @@ export class PrivateFacts {
       for (const k of [v.id, name]) if (typeof k === "string" && k) this.sharedThings.set(k.toLowerCase(), label);
       return true;
     }
-    // On a team's Schedule everyone sees an event, unless it is marked as only the person's (`private`).
-    return place.team && /^schedule\./.test(action) && typeof v.start === "string" && "title" in v && v.private !== true;
+    // On a team's Schedule everyone sees an event, unless it is marked as only the person's (`private`). A day plan marks none.
+    return place.team && MARKS_PRIVATE.test(action) && typeof v.start === "string" && "title" in v && v.private !== true;
   }
 
   private see(v: unknown): void {
@@ -237,8 +254,18 @@ export class PrivateFacts {
         this.keep({ ...base, kind: "matter", topic, text: brief(line.length > MAX_TEXT ? t.slice(Math.max(0, m.index - 15)) : line), needle: asWords(m[0]).trim() });
       }
     }
+    // The same matters in the other languages. `plainText` keeps every letter in its place, so the line can be cut from the text.
+    const lower = plainText(t);
+    for (const topic of Object.keys(MATTERS) as (keyof typeof MATTERS)[]) for (const m of mattersIn(topic, lower)) {
+      if (!r.own && m.loose) continue;
+      const same = lower.length === t.length, line = same ? t.slice(t.lastIndexOf("\n", m.at) + 1).split("\n", 1)[0]!.replace(/^[\s#>*\-[\]x]+/, "") : lower.slice(Math.max(0, m.at - 15), m.at + 45);
+      this.keep({ ...base, kind: "matter", topic, text: brief(line.length > MAX_TEXT ? t.slice(Math.max(0, m.at - 15)) : line), needle: asWords(m.word).trim() });
+    }
+    for (const x of secretsIn(lower)) this.keep({ ...base, kind: "code", text: `a password or code in ${r.from}`, needle: asWords(x).trim() });
     for (const m of t.matchAll(/\b[A-Z]{2}\d\d(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b|\b(?:\d[ -]?){12,18}\d\b/g)) if (/^[A-Z]/.test(m[0]) || luhn(digitsOf(m[0]))) this.keep({ ...base, kind: "code", text: `an account or card number ending ${m[0].replace(/\W/g, "").slice(-4)}`, needle: asWords(m[0].replace(/[ -]/g, "")).trim() });
     for (const m of t.matchAll(/\b(?:password|passcode|pin(?: code)?|door code|alarm code)\s*(?:is|[:=])\s*(\S{4,40})/gi)) this.keep({ ...base, kind: "code", text: `a password or code in ${r.from}`, needle: asWords(m[1]).trim() });
+    const wifi = /^WIFI:.*?\bP:((?:[^;\\]|\\.){4,});/i.exec(t)?.[1]; // the text of a saved Wi-Fi code
+    if (wifi) this.keep({ ...base, kind: "code", text: "a Wi-Fi password", needle: asWords(wifi.replace(/\\(.)/g, "$1")).trim() });
     if (!r.own) return;
 
     if (/^(?:people|keepintouch)\./.test(`${origin}.`) && key === "name") return; // a person's name is on every board
@@ -248,8 +275,9 @@ export class PrivateFacts {
     if (LABEL_KEY.test(key) && t.length <= 200 && telling(words).length >= 1 && words.trim().split(" ").length >= 2) this.keep({ ...base, kind: "what", text: brief(t), needle: words.trim() });
     if (PROSE_KEY.test(key)) {
       // Prose is found by any six words of it in a row, at least three of them telling.
-      const w = words.trim().split(" ");
-      for (let i = 0; i + 6 <= w.length && i < 3_000; i += 3) { const run = w.slice(i, i + 6).join(" "); if (telling(run).length >= 3) this.keep({ ...base, kind: "what", text: brief(t.length <= 200 ? t : `…${run}…`), needle: run }); }
+      // Where each letter stands as a word, twice as many.
+      const w = words.trim().split(" "), size = isJoined(words) ? 12 : 6;
+      for (let i = 0; i + size <= w.length && i < 3_000; i += 3) { const run = w.slice(i, i + size).join(" "); if (telling(run).length >= size / 2) this.keep({ ...base, kind: "what", text: brief(t.length <= 200 ? t : `…${run}…`), needle: run }); }
     }
   }
 
@@ -265,7 +293,7 @@ export class PrivateFacts {
     const said = reading(out), known = reading(this.seen), asked = reading(this.heard.join("\n"));
     const found: Fact[] = [];
     for (const f of this.facts) {
-      if (f.origin === to.origin || !holds(said, f) || holds(known, f) || named(asked, f) || this.passedOn(f, to.words)) continue;
+      if (f.origin === to.origin || !holds(said, f) || holds(known, f) || named(asked, f) || this.passedOn(f, to.words, to.place)) continue;
       // The same words once, and a title that holds a private matter is one fact, not two.
       if (found.some((x) => x.text === f.text || (x.from === f.from && (x.needle.includes(f.needle) || f.needle.includes(x.needle))) || (f.topic && x.topic === f.topic))) continue;
       // "Car loan" and "Car loan: 412.50" are one thing: the fuller one is shown.
@@ -290,10 +318,12 @@ export class PrivateFacts {
   }
 
   /** Whether the person's newest message plainly asks for this kind of thing, from this app, to go to such a place. */
-  private passedOn(f: Fact, place: RegExp): boolean {
-    const msg = flat(this.heard.at(-1) ?? "").toLowerCase().replace(/’/g, "'");
-    if (!msg || !place.test(msg)) return false;
+  private passedOn(f: Fact, place: RegExp, to: PlaceKey): boolean {
+    const typed = flat(this.heard.at(-1) ?? ""), msg = typed.toLowerCase().replace(/’/g, "'");
+    if (!msg) return false;
     const of = READERS.find(([re]) => re.test(`${f.origin}.`))?.[1];
+    if (askedToPassOn(typed, { place: to, kind: f.kind, app: of?.key, whole: f.kind !== "matter" || !!of?.own, item: of?.own ? f.item?.trim() : undefined })) return true;
+    if (!place.test(msg)) return false;
     for (const clause of msg.split(/[.;!?\n]+|,\s*(?=then\b|and\b)|\b(?:and|then) (?=(?:then )?[a-z]+ (?:the|my|a|an|it|them|this|that)\b)/)) {
       PASS_ON.lastIndex = 0;
       const verb = PASS_ON.exec(clause);
@@ -311,15 +341,19 @@ export class PrivateFacts {
 
 const key = (f: Pick<Fact, "text" | "from">, seenBy: string) => `${f.text}\n${f.from}\n${seenBy}`;
 
-interface Reading { words: string; raw: string; digits: string; numbers: () => Set<number> }
+const TOPICS = Object.keys(MATTERS) as (keyof typeof MATTERS)[];
+/** Whether a text names a matter of this kind, in any language Mini reads. */
+const says = (t: Pick<Reading, "raw" | "plain">, topic: keyof typeof MATTERS): boolean => MATTERS[topic].test(t.raw) || hasMatter(topic, t.plain);
+
+interface Reading { words: string; raw: string; /** `raw` without accents. */ plain: string; digits: string; numbers: () => Set<number> }
 function reading(text: string): Reading {
   let n: Set<number> | undefined;
-  return { words: asWords(text), raw: flat(text).toLowerCase(), digits: flat(text).replace(/(?<=\d)[\s().-]+(?=\d)/g, ""), numbers: () => (n ??= new Set(numbersIn(text))) };
+  return { words: asWords(text), raw: flat(text).toLowerCase(), plain: plainText(flat(text)), digits: flat(text).replace(/(?<=\d)[\s().-]+(?=\d)/g, ""), numbers: () => (n ??= new Set(numbersIn(text))) };
 }
 /** Whether a text says a fact. */
 function holds(t: Reading, f: Fact): boolean {
   // From the person's own life any word for the matter tells it; from a note or a file only the same one.
-  if (f.topic && ownOrigin(f.origin)) return MATTERS[f.topic].test(t.raw);
+  if (f.topic && ownOrigin(f.origin)) return says(t, f.topic);
   if (f.kind === "money") return t.numbers().has(Number(f.needle));
   if (f.kind === "contact") return f.needle.includes("@") ? t.raw.includes(f.needle) : /^\d+$/.test(f.needle) ? t.digits.includes(f.needle) : t.words.includes(` ${f.needle} `);
   if (f.kind === "code") return t.words.includes(` ${f.needle} `) || (/^[a-z]{0,2}\d+[a-z0-9]*$/.test(f.needle) && t.words.replace(/ /g, "").includes(f.needle) && f.needle.length >= 13);
@@ -329,8 +363,8 @@ function holds(t: Reading, f: Fact): boolean {
 function named(t: Reading, f: Fact): boolean {
   if (holds(t, f)) return true;
   if (f.kind !== "what") return false;
-  const matters = Object.values(MATTERS).filter((re) => re.test(f.text));
-  if (matters.length) return matters.every((re) => re.test(t.raw));
+  const own = { raw: f.text, plain: plainText(f.text) }, matters = TOPICS.filter((topic) => says(own, topic));
+  if (matters.length) return matters.every((topic) => says(t, topic));
   const words = telling(` ${f.needle} `);
   return words.filter((w) => t.words.includes(` ${w} `)).length * 2 >= words.length;
 }
@@ -383,34 +417,34 @@ const MESSAGE = /\b(?:e-?mail|mail|message|send|tell|reply|answer|write|post|tea
 const FORM = /\b(?:form|fill|enter|type|submit|sign up|register|book|order|site|page|website|apply|send|mail|post)\b/;
 
 /** Who else would see what a call writes, or undefined when nobody would. */
-export function whoSees(action: Pick<ActionInfo, "id" | "appName" | "sideEffect">, input: unknown, risk: RiskClass | undefined, place: Place, sharedThings?: ReadonlyMap<string, string>): { seenBy: string; origin: string; words: RegExp } | undefined {
+export function whoSees(action: Pick<ActionInfo, "id" | "appName" | "sideEffect">, input: unknown, risk: RiskClass | undefined, place: Place, sharedThings?: ReadonlyMap<string, string>): { seenBy: string; origin: string; words: RegExp; place: PlaceKey } | undefined {
   const { id } = action, i = isRecord(input) ? input : {};
   if (action.sideEffect === "none") return undefined;
   const origin = originOf(id);
   const everyone = place.name ? `Everyone in ${place.name}` : "Everyone in this workspace";
   if (/^browser\.(?:fill|type|fill_form|prompt\.answer)\./.test(id)) {
     // Their own search box is not a place where people read.
-    if (!place.site || /^(?:localhost|127\.)/.test(place.site) || /\bsearch|^(?:to|cc|bcc|recipients?)$/i.test(`${str(i.label)}`)) return undefined;
-    return { seenBy: `The site ${place.site}`, origin, words: FORM };
+    if (!place.site || /^(?:localhost|127\.)/.test(place.site) || /\bsearch|^(?:to|cc|bcc|recipients?)$/i.test(str(i.label)) || isSearchLabel(plainText(str(i.label)))) return undefined;
+    return { seenBy: `The site ${place.site}`, origin, words: FORM, place: "form" };
   }
-  if (id.startsWith("platform.web.fetch.")) return i.body && !/^get$/i.test(str(i.method) || "get") ? { seenBy: `The site ${hostOf(str(i.url)) || "it goes to"}`, origin, words: FORM } : undefined;
+  if (id.startsWith("platform.web.fetch.")) return i.body && !/^get$/i.test(str(i.method) || "get") ? { seenBy: `The site ${hostOf(str(i.url)) || "it goes to"}`, origin, words: FORM, place: "form" } : undefined;
   const people = namesOf(i.to ?? i.recipients ?? i.recipient);
   if (id.startsWith("mcp.")) {
     const tool = id.split(".").slice(2).join("_").toLowerCase();
     if (/(?:^|_)(?:get|list|search|read|find|query|fetch|lookup|describe|count)(?:_|$)/.test(tool)) return undefined;
-    return { seenBy: people || `Whoever uses ${id.split(".")[1]}`, origin, words: MESSAGE };
+    return { seenBy: people || `Whoever uses ${id.split(".")[1]}`, origin, words: MESSAGE, place: "message" };
   }
-  if (id.startsWith("agent.mail.")) return { seenBy: people || "Whoever gets this mail", origin: "mail", words: MESSAGE };
-  if (/^teamboard\.|^capital\.promote\.teamboard\./.test(id)) return place.team ? { seenBy: everyone, origin: "teamboard", words: BOARD } : undefined;
+  if (id.startsWith("agent.mail.")) return { seenBy: people || "Whoever gets this mail", origin: "mail", words: MESSAGE, place: "message" };
+  if (/^teamboard\.|^capital\.promote\.teamboard\./.test(id)) return place.team ? { seenBy: everyone, origin: "teamboard", words: BOARD, place: "board" } : undefined;
   if (NO_PEOPLE.test(id)) return undefined;
-  if (/^checkin\./.test(id)) return place.team && action.sideEffect === "external" ? { seenBy: everyone, origin, words: MESSAGE } : undefined;
-  if (/^schedule\.meeting\.point\./.test(id)) return { seenBy: "Everyone in the meeting", origin, words: MESSAGE };
-  if (id.startsWith("platform.team.message.")) return { seenBy: people || everyone, origin: "platform.team", words: MESSAGE };
-  if (id.startsWith("platform.team.")) return { seenBy: everyone, origin: "platform.team", words: MESSAGE };
+  if (/^checkin\./.test(id)) return place.team && action.sideEffect === "external" ? { seenBy: everyone, origin, words: MESSAGE, place: "message" } : undefined;
+  if (/^schedule\.meeting\.point\./.test(id)) return { seenBy: "Everyone in the meeting", origin, words: MESSAGE, place: "message" };
+  if (id.startsWith("platform.team.message.")) return { seenBy: people || everyone, origin: "platform.team", words: MESSAGE, place: "message" };
+  if (id.startsWith("platform.team.")) return { seenBy: everyone, origin: "platform.team", words: MESSAGE, place: "message" };
   // A thing its app said is shared: a trip, a deck, a group.
-  for (const v of Object.values(i)) if (typeof v === "string") { const where = sharedThings?.get(v.toLowerCase()); if (where !== undefined) return { seenBy: `Everyone who shares ${where || "it"}`.slice(0, 80), origin, words: MESSAGE }; }
+  for (const v of Object.values(i)) if (typeof v === "string") { const where = sharedThings?.get(v.toLowerCase()); if (where !== undefined) return { seenBy: `Everyone who shares ${where || "it"}`.slice(0, 80), origin, words: MESSAGE, place: "message" }; }
   // Another app's action that says it reaches somebody (`external`, docs/dev/AGENT_ACTIONS.md rule 6).
-  return action.sideEffect === "external" && risk !== "read" ? { seenBy: people || `Whoever sees it in ${action.appName || "that app"}`, origin, words: MESSAGE } : undefined;
+  return action.sideEffect === "external" && risk !== "read" ? { seenBy: people || `Whoever sees it in ${action.appName || "that app"}`, origin, words: MESSAGE, place: "message" } : undefined;
 }
 
 const hostOf = (url: string): string => { try { return new URL(url).host; } catch { return ""; } };

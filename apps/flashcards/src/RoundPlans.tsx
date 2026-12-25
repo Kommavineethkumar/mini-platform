@@ -51,7 +51,7 @@ function usePlanActs(team: TeamDecks, tell: Tell) {
     setAdding("");
   }
   async function callOff(p: Plan) {
-    try { await team.planRound(p.id, p.name, null); tell("The live round is called off.", async () => { await team.planRound(p.id, p.name, p.at); }); } catch (e) { tell(words(e)); }
+    try { tell("The live round is called off.", await team.planRound(p.id, p.name, null)); } catch (e) { tell(words(e)); }
   }
   const more = (p: Plan) => [
     { label: "Change the time", icon: "clock" as const, onSelect: () => setChange(p) },
@@ -102,9 +102,9 @@ export function PlanRound({ team, deck, was, tell, onClose }: { team: TeamDecks;
   const first = useRef(clockOf(was ?? tomorrowAtTen())).current;
   const [date, setDate] = useState(first.date), [time, setTime] = useState(first.time);
   async function keep(at: number) {
-    const before = await team.planRound(deck.id, deck.name, at);
+    const back = await team.planRound(deck.id, deck.name, at);
     onClose();
-    tell(`The live round is ${whenWords(at, Date.now())}.`, async () => { await team.planRound(deck.id, deck.name, before); });
+    tell(`The live round is ${whenWords(at, Date.now())}.`, back);
   }
   const save = () => {
     const at = new Date(`${date}T${time}`).getTime(), now = Date.now();

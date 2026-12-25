@@ -1,7 +1,7 @@
 import { type ArriveActions, arriveActions } from "./across/receive";
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, holdsNoWords, wordsOutOfReach, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, holdsNoWords, wordsOutOfReach, isImage, isPdf, nextFreeName, previewOf, contentHash, tooLarge, unifiedDiff } from "./core";
 import { madeActions, type MadeActions } from "./made/actions";
 import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
@@ -19,7 +19,7 @@ import { tidyActions, type TidyActions } from "./tidyActions";
 import { inside, keeper, originStore } from "./story/origins";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
-import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoFromTrash, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { type WordsActions, wordsActions } from "./words/readWords";
 import { type InsideActions, insideActions } from "./words/searchWords";
@@ -36,7 +36,7 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFi
   "files.trash.v1": { input: { path: string; expectedRevision?: string; expectedState?: string }; output: { item: TrashItem; undo?: FilesUndo } };
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
   "files.trash.look.v1": { input: { id: string }; output: TrashLook };
-  "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean } };
+  "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean; undo: FilesUndo } };
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
   "files.move.v1": { input: { path: string; to: string; name?: string; makeFolder?: boolean }; output: { path: string; from: string; text: string; trackingIncomplete?: true; undo?: FilesUndo } };
@@ -593,7 +593,7 @@ export default defineWorker<FilesActions>({
     const size = meta.size ?? 0;
     const recordRecent = () => input.trackRecent === false ? undefined : noteRecent(ctx, path, size, meta.mtime ?? Date.now());
     if (isPdf(path) || isImage(path)) { await recordRecent(); return { path, size, preview: previewOf(path, "", size) }; }
-    if (size > maxBytes) return { path, size, preview: { kind: "oversize", size, summary: `Preview limited to ${formatBytes(maxBytes)}.` } };
+    if (size > maxBytes) return { path, size, preview: { kind: "oversize", size, summary: tooLarge(size) } };
     try {
       const { content } = await readWire(ctx, path);
       await recordRecent();
@@ -778,7 +778,7 @@ export default defineWorker<FilesActions>({
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     await handle.restored(ctx, from, item.id, path);
     await origins.follow(ctx, inside(`${slot}/${name}`, path), path);
-    return { path, from, keptBoth: path !== from };
+    return { path, from, keptBoth: path !== from, undo: undoFromTrash(path) };
   },
 
   async "files.trash.empty.v1"(_input, ctx) {

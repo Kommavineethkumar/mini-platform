@@ -240,12 +240,12 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
           await refresh();
         }); return ok; }} />}
       {dlg?.kind === "renameWs" && <NameDialog title="Rename workspace" initialName={dlg.ws.name} initialSlug={dlg.ws.slug} confirmLabel="Save" onClose={() => setDlg(null)}
-        onSubmit={(v) => run({ done: `Renamed to ${v.name}`, fail: renamedFirst(dlg) }, () => api.patchWorkspace(bare(dlg.ws.id), v, { name: nameShown(dlg, dlg.ws.name) }), refresh)} />}
+        onSubmit={(v) => run({ done: `Renamed to ${v.name}`, fail: renamedFirst(dlg) }, () => api.patchWorkspace(bare(dlg.ws.id), renamed({ ...dlg.ws, name: nameShown(dlg, dlg.ws.name) }, v), { name: nameShown(dlg, dlg.ws.name) }), refresh)} />}
       {dlg?.kind === "team" && <TeamDialog ws={dlg.ws} onClose={() => setDlg(null)} onSaved={refresh} />}
       {dlg?.kind === "newProject" && <NameDialog title={`New project in ${dlg.ws.name}`} confirmLabel="Create project" onClose={() => setDlg(null)}
         onSubmit={(v) => run({ done: `${v.name} created` }, () => api.createProject(bare(dlg.ws.id), v), refresh)} />}
       {dlg?.kind === "renameProject" && <NameDialog title="Rename project" initialName={dlg.p.name} initialSlug={dlg.p.slug} confirmLabel="Save" onClose={() => setDlg(null)}
-        onSubmit={(v) => run({ done: `Renamed to ${v.name}`, fail: renamedFirst(dlg) }, () => api.patchProject(bare(dlg.p.id), v, { name: nameShown(dlg, dlg.p.name) }), refresh)} />}
+        onSubmit={(v) => run({ done: `Renamed to ${v.name}`, fail: renamedFirst(dlg) }, () => api.patchProject(bare(dlg.p.id), renamed({ ...dlg.p, name: nameShown(dlg, dlg.p.name) }, v), { name: nameShown(dlg, dlg.p.name) }), refresh)} />}
 
       {projectSheet && (
         <Sheet title={projectSheet.p.name} sub={`Project in ${projectSheet.ws.name}`} onClose={() => setProjectSheet(null)}>
@@ -256,6 +256,8 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   );
 }
 
+/** Only what was changed: the name or the short name that somebody else gave it meanwhile stays. */
+const renamed = (was: { name: string; slug: string }, now: { name: string; slug: string }): { name?: string; slug?: string } => ({ ...(now.name !== was.name ? { name: now.name } : {}), ...(now.slug !== was.slug ? { slug: now.slug } : {}) });
 /** The name a rename starts from: the one the dialog opened with, or a teammate's newer one once the person was told it. */
 const toldNames = new WeakMap<object, string>();
 const nameShown = (dlg: object, opened: string) => toldNames.get(dlg) ?? opened;

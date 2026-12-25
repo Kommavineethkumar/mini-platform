@@ -2,7 +2,7 @@
 // messages that take a change back.
 import { Chip, EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Beside } from "./Beside";
 import { ChoreList, type Held, type ListedChore, type RowActions } from "./ChoreList";
 import { Counted, useSettled } from "./motion";
@@ -105,6 +105,20 @@ export function Frame({ wide, view, open, page, onClose, children, rest }: { wid
   // The page opens after the whole list, so a chore opened with the keyboard takes it along; Escape brings it back.
   const beside = useRef<HTMLElement>(null), along = useRef(false);
   useEffect(() => { if (along.current) beside.current?.focus(); along.current = false; }, [wide && open?.id]);
+  // The open chore was deleted or shared from its page, which had the keyboard: it goes back to its row, and on to the next one with it (ChoreList), or to
+  // the one that took its place when the row went at once.
+  const near = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    if (wide && open) {
+      const ids = [...main.current?.querySelectorAll<HTMLElement>("li[data-id]") ?? []].map((li) => li.dataset.id ?? ""), at = ids.indexOf(open.id);
+      near.current = [open.id, ...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0)).reverse()];
+      return;
+    }
+    const left = near.current;
+    near.current = [];
+    if (!document.hasFocus()) return;
+    for (const id of left) { if (document.activeElement && document.activeElement !== document.body) return; focusRow(id); }
+  });
   useKeepFocus(main);
   // The first chore, and the last one gone: another page. Rows are moved by the list (ChoreList.tsx).
   useListMotion(main, [], { view, ready: !!view });

@@ -1,4 +1,5 @@
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
@@ -8,9 +9,9 @@ import {
 } from "./core";
 import { dateText, localDay, weekday } from "./days";
 import { peopleDates } from "./forSchedule";
-import { comingWidget, findScreen, PAGE_ROWS } from "./glances";
+import { capital, comingWidget, findScreen, PAGE_ROWS } from "./glances";
 import { APP, remind } from "./remind";
-import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, full, newId, readCards, readCardsNear, readPages, readPerson, restorePeople, takeBack } from "./store";
+import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, full, newId, readCards, readCardsNear, readPages, readPerson, restorePeople, turnChange } from "./store";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -46,13 +47,14 @@ export type Actions = {
   "keepintouch.promise.update.v1": { input: { id: string; promise: string; text?: string; by?: string; done?: string }; output: Changed };
   "keepintouch.talk.update.v1": { input: { id: string; talk: string; date?: string; note?: string }; output: Changed };
   "keepintouch.entry.remove.v1": { input: { id: string; entry: string }; output: Changed };
-  "keepintouch.undo.v1": { input: { id: string; change: string }; output: { person: PersonRow } };
+  "keepintouch.undo.v1": { input: { id: string; change: string; again?: boolean }; output: { person: PersonRow; undo: Undo } };
   "keepintouch.person.delete.v1": { input: Which & Many; output: { deleted: Named[]; undo: Undo } };
   "keepintouch.person.restore.v1": { input: Which & Many; output: { restored: Named[]; undo: Undo } };
   "keepintouch.deleted.v1": { input: Record<string, never>; output: { people: (Named & { when: string })[] } };
   "keepintouch.people.import.v1": { input: { people: Incoming[] }; output: { added: Named[]; undo: Undo } };
   "keepintouch.people.export.v1": { input: { after?: number }; output: { people: Whole[]; next?: number } };
   "keepintouch.dates.list.v1": { input: DatesInput; output: DatesList };
+  "keepintouch.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "keepintouch.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "keepintouch.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
   "keepintouch.launcher.find.v1": { input: { query?: string; cursor?: string }; output: LauncherAnswer };
@@ -230,12 +232,8 @@ export default defineWorker<Actions>({
   "keepintouch.entry.remove.v1": (input, ctx) => change(ctx, input?.id, (p) => removeEntry(p, input.entry), () => "Put it back"),
 
   async "keepintouch.undo.v1"(input, ctx) {
-    const { person } = await changePerson(ctx, input?.id, (p, changes) => {
-      const c = changes.find((x) => x.id === input.change);
-      if (!c) throw problem("That change was taken back already, or is too long ago to take back.", "not_found");
-      return takeBack(p, c.steps);
-    }, input?.change);
-    return { person: rowOf(cardOf(person), today()) };
+    const { id, change } = input ?? {}, again = input?.again === true, person = await turnChange(ctx, id, change, again);
+    return { person: rowOf(cardOf(person), today()), undo: { action: "keepintouch.undo.v1", input: { id, change, ...(again ? {} : { again: true }) }, title: again ? `Take the change to ${person.name} back` : `Make the change to ${person.name} again` } };
   },
 
   async "keepintouch.person.delete.v1"(input, ctx) {
@@ -271,6 +269,13 @@ export default defineWorker<Actions>({
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input);
     return { icon: "users", dates: datesInRange(peopleDates(await readCards(ctx), range, today()), range) };
+  },
+
+  // A name and when they last talked, and nothing else the person keeps about them: the list it is shown in may be on a shared screen.
+  async "keepintouch.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today(), people = (await readCards(ctx)).map((c) => rowOf(c, day)).sort(byName);
+    return linkedItems(input, people.map((p) => ({ key: mineKey(p.id), title: p.name, kind: "Person", ...(p.lastText ? { detail: capital(p.lastText) } : {}) })));
   },
 
   async "keepintouch.remind.v1"(_input, ctx) {

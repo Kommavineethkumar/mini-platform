@@ -40,9 +40,10 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
   // Read once: what comes along does not change under the person while they choose, or while it is made.
   const read = useResource(async () => {
     if (!row) return undefined;
-    const [details, milestones, board] = await Promise.all([detailsOf(row), api.orMissing(api.milestones(projectId)), api.projectBoard(projectId)]);
+    // The portal's word, not what was read before a lost connection: it is written into another project.
+    const [details, milestones, board] = await api.withFreshPortalReads(() => Promise.all([detailsOf(row), api.orMissing(api.milestones(projectId)), api.projectBoard(projectId)]));
     return { of: projectId, bring: bringFrom({ ...details, milestones: milestones ?? [], ...board }) };
-  }, [s.account, projectId], !row, []);
+  }, [s.account, projectId], !row, [], true);
   // The project picked before stays in `read` until the next one is there: never brought along under the new one's name.
   const bring = !row ? NOTHING : read.data?.of === projectId ? read.data.bring : undefined;
   const [draft, setDraft] = useState<Choice>({ name: "", workspace: "", targetDate: "", milestones: true, tasks: true, columns: true, description: true });
@@ -127,7 +128,7 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
           </div>
         </div> : <p class="muted" style={{ margin: 0 }}>{row.name} has nothing to bring along yet.</p>}
         <div class="hint">People, comments and shared items stay behind.{held && ` ${held}`}</div>
-        {elsewhere && brings && <p style={{ margin: 0 }}>Everyone in {place.name} can see what you bring along.</p>}
+        {elsewhere && brings && <p style={{ margin: 0 }} data-tells>Everyone in {place.name} can see what you bring along.</p>}
       </>)}
       <ErrorNote error={problem} />
     </Dialog>

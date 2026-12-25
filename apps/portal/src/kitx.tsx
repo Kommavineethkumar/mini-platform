@@ -8,6 +8,7 @@ import type { LiveScope } from "./live";
 import { avatarLook, initialsOf } from "./avatar";
 import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
+import { pageRead } from "./keptReads";
 import { withFreshPortalReads } from "./portal";
 import { Count, answered } from "./moves";
 import { useSaidOver } from "./reach";
@@ -118,24 +119,28 @@ export function flushReloads(detail: unknown, live: readonly LiveScope[] | undef
 /**
  * Load data when `deps` change; keeps the previous value while reloading. `skip` pauses loading. `live` names the
  * scopes whose changes the data shows (see `flushReloads`); a resource on a screen that live refresh reaches should
- * declare it, so that a change to tasks does not refetch the catalog.
+ * declare it, so that a change to tasks does not refetch the catalog. `portalsWord`: never what was kept from before a lost
+ * connection (keptReads.ts), for what is written on from here.
  */
-export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[]): Resource<T> & { captureSet: () => (v: T) => void } {
+export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[], portalsWord = false): Resource<T> & { captureSet: () => (v: T) => void } {
   const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean; loadedAt?: number }>({ error: null, loading: !skip });
   const seq = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const liveRef = useRef(live);
   liveRef.current = live;
+  const shown = useRef(false);
+  shown.current = state.data !== undefined;
   const loadInternal = useCallback(async (forceFresh: boolean) => {
     const mine = ++seq.current;
+    const ended = portalsWord || (forceFresh && shown.current) ? undefined : pageRead();
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await (forceFresh ? withFreshPortalReads(() => fnRef.current()) : fnRef.current());
       if (mine === seq.current) setState({ data, error: null, loading: false, loadedAt: Date.now() });
     } catch (e) {
       if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false, loadedAt: s.loadedAt }));
-    }
+    } finally { ended?.(); }
   }, []);
   const reload = useCallback(() => loadInternal(true), [loadInternal]);
   useEffect(() => {

@@ -82,10 +82,12 @@ export function StepRow({ step, me, canWrite, host, board, making, onMake, onOpe
 export interface StepDraft { text: string; who: Person; due: string }
 
 /** What, who and by when. The words are the only thing that has to be typed. */
-export function StepForm({ start, people, me, onSave, onClose, onDraft }: {
+export function StepForm({ start, people, me, onSave, onClose, onDraft, onType }: {
   start: StepDraft | null; people: readonly Person[]; me: string;
   /** False when it was not kept: the form stays as it is. */
   onSave: (step: StepDraft) => Promise<boolean>; onClose: () => void; /** What is typed so far, so closing the dialog does not lose it. */ onDraft?: (text: string) => void;
+  /** The same, for a step that is there already: a teammate can take it away meanwhile. */
+  onType?: (text: string) => void;
 }) {
   const box = useRef<HTMLFieldSetElement>(null);
   const [text, setText] = useState(start?.text ?? "");
@@ -97,7 +99,7 @@ export function StepForm({ start, people, me, onSave, onClose, onDraft }: {
   useLayoutEffect(() => { input()?.focus(); }, []);
   const person = people.find((p) => p.id === who), problem = lineProblem(text), editing = !!start?.text && !onDraft;
   const now = useRef(text);
-  const typed = (t: string) => { now.current = t; setText(t); onDraft?.(t); };
+  const typed = (t: string) => { now.current = t; setText(t); onDraft?.(t); onType?.(t); };
   const save = async () => {
     const words = oneLine(text);
     if (!words || problem || !person || sending.current) return;

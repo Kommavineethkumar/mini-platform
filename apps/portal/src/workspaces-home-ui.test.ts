@@ -450,6 +450,22 @@ it.each(["latest", "too long", "cancel"] as const)("honors the %s workspace team
   else expect(state.patchTeam).not.toHaveBeenCalled();
 });
 
+it("renames a workspace without sending the short name it was opened with", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockClear();
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await act(() => { [...root.querySelectorAll<HTMLElement>("button")].find(b => b.getAttribute("aria-label") === "More for Product")?.click(); });
+  await act(() => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent === "Rename")?.click(); });
+  const editor = root.querySelector('[role="dialog"]') ?? document.querySelector('[role="dialog"]');
+  const field = editor?.querySelector("input"), save = [...(editor?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Save");
+  if (!field || !save) throw new Error("Missing rename controls");
+  await act(() => { field.value = "Product team"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { save.click(); });
+  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ name: "Product team" });
+});
+
 it("saves a team description only after composition finishes", async () => {
   state.role = "admin";
   state.workspaces = [ws("product", "Product", "admin")];

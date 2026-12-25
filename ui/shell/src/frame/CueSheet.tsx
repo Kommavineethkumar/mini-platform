@@ -332,17 +332,17 @@ function CueDetail({ s, c }: { s: Sheet; c: Cue }) {
           <input value={title} maxLength={MAX_TITLE} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} onBlur={() => { if (title.trim() && title !== c.title) renameCue(c.id, title); }}
             onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); }} />
         </label>
-        {!live && <button type="button" class="cs-quiet" onClick={() => { goToCue(i); }}>Go to this step</button>}
+        {!live && <button type="button" class="cs-quiet" aria-label={`Go to this step: ${c.title}`} onClick={() => { goToCue(i); }}>Go to this step</button>}
       </div>
       <div class="cs-row">
         <div class="cs-mini"><Miniature room={asRoom(c.id, c.title, c.desk)} size="small" /></div>
         <div class="cs-grow">
           <p class="cs-note">Sets the desk to {deskWords(c)}.</p>
           <div class="cs-row">
-            <button type="button" class="cs-quiet" onClick={() => { setCueDesk(c.id); }}>Use the desk as it is now</button>
+            <button type="button" class="cs-quiet" aria-label={`Use the desk as it is now for ${c.title}`} onClick={() => { setCueDesk(c.id); }}>Use the desk as it is now</button>
             <button type="button" class="cs-quiet" aria-label={`Move ${c.title} up`} title="Move up" disabled={i === 0} onClick={() => moveCueBy(c.id, -1)}><Icon name="up" size={12} /></button>
             <button type="button" class="cs-quiet" aria-label={`Move ${c.title} down`} title="Move down" disabled={i === s.cues.length - 1} onClick={() => moveCueBy(c.id, 1)}><Icon name="down" size={12} /></button>
-            <button type="button" class="cs-quiet" onClick={() => { removeCueWithUndo(c.id); }}>Remove</button>
+            <button type="button" class="cs-quiet" aria-label={`Remove ${c.title}`} onClick={() => { removeCueWithUndo(c.id); }}>Remove</button>
           </div>
         </div>
       </div>

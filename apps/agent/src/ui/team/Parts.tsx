@@ -4,7 +4,7 @@ import { ago, Banner, Button, Dialog, EmptyPanel, LinkButton, Select, Spinner, T
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { shareWords } from "../../core/team/jobs";
 import type { Part } from "../../core/team/parts";
-import type { SharedChat, StandItem } from "../../core/team/shared";
+import { cutTo, type SharedChat, type StandItem } from "../../core/team/shared";
 import type { Mate } from "../../core/team/wants";
 import type { TeamHost } from "./useTeamChats";
 
@@ -17,13 +17,17 @@ export function PartLine({ host, chat, item, mine, now, onStart, onError }: Part
   const [busy, setBusy] = useState(false);
   const [telling, setTelling] = useState(false);
   const [asking, setAsking] = useState(false);
-  const box = useRef<HTMLSpanElement>(null), moved = useRef(false);
+  const box = useRef<HTMLSpanElement>(null), moved = useRef(false), sent = useRef(false);
   const part = host.part(chat, item.text), own = !!part && part.by.id === host.me?.id, off = busy || !host.partsLive;
+  // What a dialog here was about is over once the line changes hands, and it doesn't come back with the line.
+  const has = part?.id;
+  useEffect(() => { setAsking(false); setTelling(false); }, [has === undefined]);
   // The button that was pressed is gone, so the keyboard goes to what took its place.
   useLayoutEffect(() => {
     if (!moved.current || busy) return;
     moved.current = false;
-    if (document.activeElement === document.body || !document.activeElement) box.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    if (sent.current || document.activeElement === document.body || !document.activeElement) box.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    sent.current = false;
   });
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -38,20 +42,20 @@ export function PartLine({ host, chat, item, mine, now, onStart, onError }: Part
     return <span ref={box} class={want ? "tc-part" : "tc-part tc-open"}>
       {want && <><span class={forMe || (mine && want.is === "no") ? "tc-mark" : undefined}>{(forMe || (mine && want.is === "no")) && <i aria-hidden="true" />}{said}</span><small>{ago(want.at, now)}</small></>}
       {!mine && !host.readOnly && <Button size="sm" disabled={off} label={`I'll do this: ${item.text}`} title="Teammates see that you are on it" onClick={() => void act(() => host.take(chat, item.text))}>I'll do this</Button>}
-      {forMe && !host.readOnly && <LinkButton size="sm" disabled={still} onClick={() => void act(() => host.cant(want))}>I can't</LinkButton>}
+      {forMe && !host.readOnly && <LinkButton size="sm" disabled={still} label={`I can't do this: ${item.text}`} onClick={() => void act(() => host.cant(want))}>I can't</LinkButton>}
       {mine && !host.readOnly && want?.is !== "asked" && <Button size="sm" kind="ghost" disabled={still} label={`Ask someone to do this: ${item.text}`} onClick={() => setAsking(true)}>{want ? "Ask someone else…" : "Ask someone…"}</Button>}
-      {mine && !host.readOnly && want && <LinkButton size="sm" disabled={still} onClick={() => void act(() => host.unask(want))}>{want.is === "asked" ? "Take back" : "Clear"}</LinkButton>}
-      {asking && <AskDialog host={host} chat={chat} text={item.text} onClose={() => setAsking(false)} />}
+      {mine && !host.readOnly && want && <LinkButton size="sm" disabled={still} label={`${want.is === "asked" ? "Take back" : "Clear"}: ${item.text}`} onClick={() => void act(() => host.unask(want))}>{want.is === "asked" ? "Take back" : "Clear"}</LinkButton>}
+      {asking && <AskDialog host={host} chat={chat} text={item.text} onSent={() => { moved.current = true; sent.current = true; }} onClose={() => setAsking(false)} />}
     </span>;
   }
-  const who = own ? "You" : part.by.name, at = ago(part.at, now);
+  const back = own ? part.is === "done" ? "Not done yet" : "Give back" : "Clear", who = own ? "You" : part.by.name, at = ago(part.at, now);
   return <span ref={box} class="tc-part">
     <span class="tc-mark"><i aria-hidden="true" />{part.is === "done" ? `${who} did this` : `${who} ${own ? "are" : "is"} on this`}</span><small>{at}</small>
     {own && part.is === "on" && <>
-      <LinkButton size="sm" onClick={() => onStart(item.text)}>Start in my own chat</LinkButton>
-      <LinkButton size="sm" disabled={off || !host.tipsLive} onClick={() => setTelling(true)}>It's done…</LinkButton>
+      <LinkButton size="sm" label={`Start in my own chat: ${item.text}`} onClick={() => onStart(item.text)}>Start in my own chat</LinkButton>
+      <LinkButton size="sm" disabled={off || !host.tipsLive} label={`It's done: ${item.text}`} onClick={() => setTelling(true)}>It's done…</LinkButton>
     </>}
-    {(own || mine) && !host.readOnly && <LinkButton size="sm" disabled={off} onClick={() => void act(() => host.give(part))}>{own ? part.is === "done" ? "Not done yet" : "Give back" : "Clear"}</LinkButton>}
+    {(own || mine) && !host.readOnly && <LinkButton size="sm" disabled={off} label={`${back}: ${item.text}`} onClick={() => void act(() => host.give(part))}>{back}</LinkButton>}
     {telling && <DoneDialog host={host} chat={chat} part={part} text={item.text} onClose={() => setTelling(false)} />}
   </span>;
 }
@@ -73,8 +77,8 @@ function DoneDialog({ host, chat, part, text, onClose }: { host: TeamHost; chat:
   return <Dialog title="This part is done" sub={text} width={520} onClose={onClose}
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={sending || !live} onClick={() => void go()}>{sending ? "Telling…" : `Tell ${chat.by.name}`}</Button></>}>
     <div class="tc-share">
-      <TextArea label="What came of it (optional)" rows={4} value={note} disabled={sending} onInput={(v) => setNote(v.slice(0, NOTE_CHARS))} placeholder="What did you find or decide?" />
-      <p class="tc-says">{chat.by.name} is told in their inbox, and can put this in their own chat, so their agent knows. Everyone in {host.team} can read it.</p>
+      <TextArea label="What came of it (optional)" rows={4} value={note} disabled={sending} onInput={(v) => setNote(cutTo(v, NOTE_CHARS))} placeholder="What did you find or decide?" />
+      <p class="tc-says" data-tells>{chat.by.name} is told in their inbox, and can put this in their own chat, so their agent knows. Everyone in {host.team} can read it.</p>
       {!live && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>
@@ -82,7 +86,7 @@ function DoneDialog({ host, chat, part, text, onClose }: { host: TeamHost; chat:
 }
 
 /** Whom to ask. The list comes from the portal when this opens, so it is the team as it is now. */
-function AskDialog({ host, chat, text, onClose }: { host: TeamHost; chat: SharedChat; text: string; onClose: () => void }) {
+function AskDialog({ host, chat, text, onSent, onClose }: { host: TeamHost; chat: SharedChat; text: string; onSent: () => void; onClose: () => void }) {
   const [mates, setMates] = useState<readonly Mate[]>(), [failed, setFailed] = useState(""), [turn, setTurn] = useState(0);
   const [pick, setPick] = useState("");
   const [sending, setSending] = useState(false);
@@ -98,7 +102,7 @@ function AskDialog({ host, chat, text, onClose }: { host: TeamHost; chat: Shared
     if (sending || !to || !host.wantsLive) return;
     setError("");
     setSending(true);
-    try { await host.askFor(chat, text, to); if (alive.current) onClose(); }
+    try { await host.askFor(chat, text, to); if (alive.current) { onSent(); onClose(); } }
     catch (e) { if (alive.current) { setError(shareWords(e)); setSending(false); } }
   };
   return <Dialog title="Ask someone to do this" sub={text} width={520} onClose={onClose}
@@ -109,7 +113,7 @@ function AskDialog({ host, chat, text, onClose }: { host: TeamHost; chat: Shared
           : !mates.length ? <EmptyPanel size="compact" icon="users" title="Nobody to ask yet" body={`Nobody else in ${host.team} can take this on. People who can only look aren't listed.`} />
             : <>
               <Select label="Who" value={pick} disabled={sending} onChange={setPick} options={[{ value: "", label: "Pick a teammate" }, ...mates.map((m) => ({ value: m.person.id, label: m.label }))]} />
-              <p class="tc-says">They are told in their inbox, and take it on or say that they can't. Everyone in {host.team} can see whom you asked. Your agent does nothing by it.</p>
+              <p class="tc-says" data-tells>They are told in their inbox, and take it on or say that they can't. Everyone in {host.team} can see whom you asked. Your agent does nothing by it.</p>
             </>}
       {!host.wantsLive && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}

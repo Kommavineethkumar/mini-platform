@@ -1,5 +1,6 @@
 // Spending's actions. The one place that writes: the view, the launcher and the Agent all come through here, so they follow
 // the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
+import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
@@ -11,7 +12,7 @@ import {
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { FILE_MAX, type FileChoices, type FileRead, readFile, ROWS_MAX, toCsv } from "./csv";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
-import { dayOf, isDay, isMonth, monthOf, monthTitle } from "./days";
+import { dayOf, dayTitle, isDay, isMonth, monthOf, monthTitle } from "./days";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
 import { chosenBefore, guessCategory, type Learned, learn } from "./guess";
 import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, planImport } from "./importPlan";
@@ -86,7 +87,7 @@ export type Actions = {
   "spending.update.v1": { input: { id: string } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
   "spending.categories.set.v1": { input: { entries: { id: string; category: string }[] }; output: { changed: number; message: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
-  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string } };
+  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string; /** Left out where the entry was in Spending already. */ undo?: Undo } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
@@ -97,6 +98,7 @@ export type Actions = {
   "spending.import.preview.v1": { input: FilesInput; output: PreviewOut };
   "spending.import.v1": { input: FilesInput; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
   "spending.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
+  "spending.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "spending.copy.list.v1": { input: Record<string, never>; output: { copies: CopyOut[] } };
   "spending.copy.restore.v1": { input: { id: string }; output: { added: number; message: string } };
   "spending.copy.file.v1": { input: { id: string }; output: { name: string; text: string } };
@@ -368,7 +370,7 @@ export default defineWorker<Actions>({
       if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.` }; }
       d.put(e);
       const entry = entryOut(e, d.book);
-      return { entry, message: saying("Brought back", entry, e.amount, d.book) };
+      return { entry, message: saying("Brought back", entry, e.amount, d.book), undo: { action: "spending.delete.v1", input: { id }, title: `Delete ${nameOf(entry)} again` } };
     });
   },
 
@@ -556,6 +558,15 @@ export default defineWorker<Actions>({
     return { removed, message: `Took back ${entriesWord(removed)} from ${file.name}.${stayed > 0 ? ` ${stayed === 1 ? "1 you changed or deleted since was" : `${stayed} you changed or deleted since were`} left as ${stayed === 1 ? "it is" : "they are"}.` : ""}${categories ? ` ${categories === 1 ? "A category" : `${categories} categories`} it brought went too.` : ""}` };
   },
 
+  async "spending.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), most = "keys" in ask ? ask.keys.length : ask.limit, now = today(), { book } = await read(ctx), found: LinkedItem[] = [];
+    await eachMonth(ctx, (_month, entries) => {
+      found.push(...linkedItems(input, entries.map((e) => { const category = categoryName(book, e.cat); return { key: mineKey(e.id), title: e.what || category, kind: e.back ? "Refund" : "Payment", detail: `${dayTitle(e.date, now)}, ${category}` }; })).items);
+      return found.length >= most;
+    });
+    return { items: found.slice(0, most) };
+  },
   async "spending.copy.list.v1"(_input, ctx) { return { copies: await listCopies(ctx) }; },
   async "spending.copy.restore.v1"(input, ctx) { return bringBack(ctx, input?.id); },
   async "spending.copy.file.v1"(input, ctx) { return copyFile(ctx, input?.id); },

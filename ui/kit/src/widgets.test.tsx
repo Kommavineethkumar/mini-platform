@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "preact/test-utils";
 import { render } from "preact";
 import { Icon } from "./components";
 import { ADD_WAIT_MS, RedactedBody, Ring, Said, WidgetBody, WidgetCard, WidgetDetail, WidgetStateLine, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
@@ -472,6 +473,20 @@ describe("doing things in place", () => {
     const add = { id: "t.add.v1", label: "Add", field: "title" }, actions = [{ id: "t.join.v1", label: "Join" }];
     const rows = (d: object) => { render(<WidgetDetail size="m" data={{ kind: "list", items, ...d }} act={{ run: () => true }} />, root); const n = root.querySelectorAll(".wv-title").length; render(null, root); return n; };
     expect([rows({ add }), rows({ actions }), rows({ add, actions })]).toEqual([2, 2, 1]);
+  });
+
+  it("a medium card with no room for \"+1 more\" under its rows says it in its box, until there are words in it", async () => {
+    const items = ["A", "B", "C"].map((title) => ({ title, subtitle: "Today" })), add = { id: "t.add.v1", label: "Add", field: "title" };
+    const show = (list: object[]) => render(<WidgetDetail size="m" data={{ kind: "list", value: list.length, subtitle: "due", items: list as never, add }} act={{ run: () => true }} />, root);
+    show(items);
+    expect(root.querySelector(".wv-add")?.textContent).toContain("+1 more");
+    const input = root.querySelector<HTMLInputElement>(".wv-add input") as HTMLInputElement;
+    input.value = "D";
+    await act(async () => { input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.querySelector(".wv-add")?.textContent).not.toContain("more");
+    render(null, root);
+    show(items.slice(0, 2));
+    expect(root.textContent).not.toContain("more");
   });
 
   it("says Add for a box that adds, and Send for one that asks or describes", async () => {

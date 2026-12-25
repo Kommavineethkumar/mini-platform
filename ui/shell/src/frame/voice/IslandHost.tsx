@@ -28,7 +28,7 @@ import { dock, firstTimeHere, globalShortcut, ISLAND_ITEM_ID, markRegistered, NO
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
 import { VoiceRim } from "./VoiceRim";
-import { bringVoiceFramesAfterFirstScreen, voiceFramesDue } from "./afterPage";
+import { voiceFramesDue } from "./afterPage";
 import { fullScreen } from "../../state/fullScreen";
 import { windowChromePlatform } from "../../state/windowOps";
 import { CAPTION_W } from "../../state/windowState";
@@ -138,7 +138,6 @@ export function IslandHost() {
   const appKey = `${app ? `${app.id}@${app.version}` : ""}|${voice ? `${voice.id}@${voice.version}` : ""}`;
 
   const due = voiceFramesDue.value;
-  useEffect(bringVoiceFramesAfterFirstScreen, []);
 
   useEffect(() => {
     wireIsland();
@@ -364,7 +363,7 @@ export function IslandHost() {
       ctrl.reset();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appKey]);
+  }, [appKey, due]); // `due`: the island's box is placed here, and before that there is no box to place
 
   // The presenter's link: the shell keeps the Island app's `bar` view mounted for as long as it is installed and enabled.
   const mic = micActive.value;

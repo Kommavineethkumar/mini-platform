@@ -3,6 +3,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineKey } from "@mini/sdk/linked";
 import { Button, EmptyPanel, ErrorNote, IconButton, LinkButton, ListRow, MenuItem, MenuSep, Pill, Popover, Select, Skeleton, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -60,6 +61,18 @@ export function App() {
   const close = () => setDialog(null);
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
+  // One that is linked to something in another app, once the vehicles are here.
+  const [linked, setLinked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !shown) return;
+    const car = shown.cars.find((c) => mineKey(c.id) === linked);
+    setLinked(null);
+    if (!car) failed(new Error("That vehicle is not there any more."));
+    else if (dialog) failed(new Error("Finish or close what is open in Car and bike first."));
+    else setWanted(car.id);
+  }, [linked, shown]);
+  useEffect(() => { mini.shared?.linkable?.(book ? { key: mineKey(book.vehicle.id), title: book.vehicle.name } : null); }, [book?.vehicle.id, book?.vehicle.name]);
   function tell(text: string, { undo, vehicle }: Changed) {
     const id = ++toastId.current;
     const back = async () => {

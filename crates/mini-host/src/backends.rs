@@ -25,8 +25,10 @@ pub trait VaultApi: Send + Sync {
     fn export_all(&self) -> MiniResult<Vec<Value>> {
         Err(vault_unavailable())
     }
-    /// Add an item from a backup (JSON as `export_all` gave it) keeping its id; `false` when the id exists.
-    fn import_item(&self, _item: Value) -> MiniResult<bool> {
+    /// Add items from a backup (JSON as `export_all` gave them), keeping their ids, together with what `write` writes in the
+    /// database: both or neither (`mini_caps::vault::Vault::import_items`). `write` keeps the mark it is given with its own
+    /// rows; an empty one means that nothing is added. Returns how many were.
+    fn import_items(&self, _items: Vec<Value>, _write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
         Err(vault_unavailable())
     }
 }

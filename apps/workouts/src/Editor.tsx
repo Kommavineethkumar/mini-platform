@@ -40,13 +40,16 @@ export function Editor(p: EditorProps) {
     // The keyboard goes to the first field of the exercise that was added.
     setTimeout(() => { const card = box.current?.querySelector<HTMLElement>(`[data-key="${key}"]`); card?.scrollIntoView?.({ block: "nearest" }); card?.querySelector<HTMLElement>("input")?.focus(); }, 60);
   }
-  const move = (key: string, by: -1 | 1): void => change((list) => {
-    const i = list.findIndex((x) => x.key === key), a = list[i], b = list[i + by];
-    if (!a || !b) return list;
-    const next = [...list];
-    next[i] = b; next[i + by] = a;
-    return next;
-  });
+  const move = (key: string, by: -1 | 1, name: string): void => {
+    change((list) => {
+      const i = list.findIndex((x) => x.key === key), a = list[i], b = list[i + by];
+      if (!a || !b) return list;
+      const next = [...list];
+      next[i] = b; next[i + by] = a;
+      return next;
+    });
+    desk.say(`${name}, now ${items.findIndex((x) => x.key === key) + by + 1} of ${items.length}.`);
+  };
   const remove = (item: OpenItem, name: string): void => {
     const at = items.indexOf(item);
     change((list) => list.filter((i) => i.key !== item.key));
@@ -67,7 +70,7 @@ export function Editor(p: EditorProps) {
         return e && (
           <ExerciseCard key={item.key} desk={desk} item={item} exercise={e} last={p.last.get(item.ex)} onSet={p.onSet}
             change={(sets) => change((list) => list.map((x) => (x.key === item.key ? { ...x, sets: sets(x.sets) } : x)))}
-            onUp={i > 0 ? () => move(item.key, -1) : undefined} onDown={i < items.length - 1 ? () => move(item.key, 1) : undefined} onRemove={() => remove(item, e.name)} />
+            onUp={i > 0 ? () => move(item.key, -1, e.name) : undefined} onDown={i < items.length - 1 ? () => move(item.key, 1, e.name) : undefined} onRemove={() => remove(item, e.name)} />
         );
       })}
       {items.length > 0 && <div class="editor-add"><Button icon="plus" haspopup="dialog" onClick={() => setPicking(true)}>Add exercise</Button></div>}

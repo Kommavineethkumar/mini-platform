@@ -63,7 +63,7 @@ export async function makeTask(o: {
   catch (e) { return codeOf(e) === "collab_conflict" ? { is: "taken" } : refused(`No task was made. ${sentence(e)}`); }
   const giveUp = () => room.remove(id, { ifSeq: place.seq }).catch(() => { /* free again after MAKING_MS */ });
   // Kept on this device only: nobody else knows yet, so two people could both go on.
-  if (place.pending) { await room.remove(id).catch(() => {}); return refused(OFFLINE); }
+  if (place.pending) { await room.remove(id, { ifSeq: before?.seq ?? 0 }).catch(() => {}); return refused(OFFLINE); }
   if (!o.current()) { await giveUp(); return { is: "gone" }; }
 
   const since = before?.at ?? place.at ?? now();

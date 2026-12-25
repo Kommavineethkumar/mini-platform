@@ -55,7 +55,8 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   // Mini draws who else has it open, its discussion and "Hand to a teammate" around the list, or the chore that is open.
   const key = open?.chore.id ?? (list ? LIST : undefined), title = open?.chore.name ?? "Shared chores";
   useEffect(() => { show(key ? { key, title } : null); }, [key, title]);
-  useEffect(() => () => show(null), []);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: open.chore.id, title: open.chore.name } : null); }, [open?.chore.id, open?.chore.name]);
+  useEffect(() => () => { show(null); mini.shared?.linkable?.(null); }, []);
   useEffect(() => {
     if (!wanted || !list) return;
     if (wanted === LIST) setOpenId(null); else if (find(wanted)) setOpenId(wanted); else failed(new Error("That chore is not on the shared list any more."));

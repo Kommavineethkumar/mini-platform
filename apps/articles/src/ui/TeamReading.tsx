@@ -16,13 +16,13 @@ const quote = (why: string) => <p class="team-why" dir="auto">{`“${why}”`}</
 export const teamRow = (id: string): string => `shared:${id}`;
 
 export async function sayRead(store: Store, team: TeamReading, a: TeamArticle, read: boolean): Promise<void> {
-  try { await team.markRead(a, read); store.say(read ? `${team.place} sees that you read it` : `Not marked as read for ${team.place} any more`); }
+  try { await team.markRead(a, read); store.say(team.offline ? `${team.place} sees that once you are back online` : read ? `${team.place} sees that you read it` : `Not marked as read for ${team.place} any more`); }
   catch (e) { store.failed(read ? "Could not mark it as read." : "Could not take your mark back.", e); }
 }
 export async function takeOff(store: Store, team: TeamReading, a: TeamArticle): Promise<void> {
   try {
     const undo = await team.takeOff(a);
-    store.toast({ text: `Taken off ${team.place}'s list.`, sub: a.title, duration: 8000, actions: [{ label: "Undo", run: async () => { try { await undo(); } catch (e) { store.failed("Could not put it back.", e); } } }] });
+    store.toast({ text: team.offline ? `It leaves ${team.place}'s list once you are back online.` : `Taken off ${team.place}'s list.`, sub: a.title, duration: 8000, actions: [{ label: "Undo", run: async () => { try { await undo(); } catch (e) { store.failed("Could not put it back.", e); } } }] });
   } catch (e) { store.failed("Could not take it off.", e); }
 }
 
@@ -89,7 +89,7 @@ export function ShareDialog({ store, team, article, onClose, onList }: { store: 
     setBusy(true); setError(null);
     try {
       const undo = await team.share({ ...article, why });
-      store.toast({ text: `Shared with ${team.place}.`, sub: article.title, duration: 8000, actions: [
+      store.toast({ text: team.offline ? `${team.place} gets it once you are back online.` : `Shared with ${team.place}.`, sub: article.title, duration: 8000, actions: [
         { label: "See the list", run: onList },
         { label: "Undo", run: async () => { try { await undo(); } catch (e) { store.failed("Could not take it back.", e); } } },
       ] });
@@ -101,7 +101,7 @@ export function ShareDialog({ store, team, article, onClose, onList }: { store: 
       <div class="team-share">
         <div><p class="team-title" dir="auto">{article.title}</p><p class="team-address">{address}</p></div>
         <TextArea ariaLabel="Why it is worth reading" placeholder="Why it is worth reading, if you like" rows={3} maxLength={WHY_MAX} value={why} onInput={setWhy} />
-        <p class="team-note">{`Everyone in ${team.place} sees the title, this address, your line and your name. Your highlights, and how far you read, stay with you.`}{address.includes("?") && " Look at the address first: what comes after the “?” is sometimes a code of your own."}</p>
+        <p class="team-note" data-tells>{`Everyone in ${team.place} sees the title, this address, your line and your name. Your highlights, and how far you read, stay with you.`}{address.includes("?") && " Look at the address first: what comes after the “?” is sometimes a code of your own."}</p>
         {error && <ErrorNote error={error} />}
       </div>
     </Dialog>

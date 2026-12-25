@@ -2,6 +2,7 @@
 // Monday, the last working day), "weeks" (every N weeks, counted from a date) and "once" (one date). Here a form becomes days;
 // core.ts turns a day and a time into an instant in the routine's zone, so 09:00 stays 09:00 across daylight saving, and the
 // host is given the exact dates (`calendarSlots`). Pure: no DOM, no storage, no clock.
+import { saidAt } from "./saidClock";
 import type { ScheduleForm } from "./core";
 
 export type CalendarKind = "monthly" | "weeks" | "once";
@@ -160,11 +161,11 @@ export function monthOnWords(on: MonthOn): string {
 /** A calendar form in words, with its time: "On the 15th of each month at 09:00", "Every 2 weeks on Tuesday at 09:00". */
 export function calendarWords(f: ScheduleForm): string {
   const on = readMonthOn(f.on), day = readDay(f.date);
-  if (f.kind === "monthly") return on ? `On ${monthOnWords(on)} of each month at ${f.at}` : "Not set";
+  if (f.kind === "monthly") return on ? `On ${monthOnWords(on)} of each month at ${saidAt(f.at)}` : "Not set";
   if (!day || calendarProblem(f)) return "Not set";
-  if (f.kind === "once") return `Once, on ${dayWords(day)} at ${f.at}`;
+  if (f.kind === "once") return `Once, on ${dayWords(day)} at ${saidAt(f.at)}`;
   const n = Number(f.every);
-  return `${n === 1 ? "Every week" : `Every ${n} weeks`} on ${dayName(weekdayOf(day))} at ${f.at}`;
+  return `${n === 1 ? "Every week" : `Every ${n} weeks`} on ${dayName(weekdayOf(day))} at ${saidAt(f.at)}`;
 }
 
 /** What a choice means where a month or a week does not fit it, said under the choice; null when there is nothing to say. */
