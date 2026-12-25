@@ -102,7 +102,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one asks, two answer, one reads, and no
     scope = await be(vera);
     await readNext(scope);
     expect((await now(scope)).over[0].made?.map((m) => standsOf(m, scope))).toEqual([{ is: "open", title: "Which day for the review? Thursday" }]);
-    scope = await be(asha); await now(scope);
+    scope = await be(asha);
+    // Asha had the form up from before that: a second task of the same poll is not made.
+    expect(await makeOfPoll(scope, closed, "Book Thursday", null)).toMatch(/^A teammate has made a task of this poll already: “Which day for the review\? Thursday”/);
+    expect((await now(scope)).over[0].made?.length).toBe(1);
     await reopenPoll(scope, key);
     const { undo } = await dropPoll(scope, key);
     expect((await now(scope)).open).toEqual([]);

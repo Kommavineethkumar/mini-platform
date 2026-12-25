@@ -113,7 +113,7 @@ export interface SetPage { id: string; url: string; title: string; profile?: str
  * tabs were made for already, snoozed until the time. `opened`: when it last opened, and how many times in a row before that nobody
  * looked at it.
  */
-export interface PageSet { id: string; name: string; color: string; pages: SetPage[]; when: SnoozeRepeat; day: string; ready?: string; opened?: { at: number; unread: number } }
+export interface PageSet { id: string; name: string; color: string; pages: SetPage[]; when: SnoozeRepeat; day: string; ready?: string; opened?: { at: number; unread: number }; /** When its last time was found to be missed for good. */ missed?: number }
 
 export interface TabsState {
   tabs: Tab[];

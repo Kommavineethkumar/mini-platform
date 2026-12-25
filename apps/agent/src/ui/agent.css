@@ -2146,6 +2146,9 @@ button.todo-strip:hover { background: var(--hover); }
    Composer.tsx) is taken back from the lower spacer, so the stack is centred on its idle height and grows downwards
    only: typing a second line never moves the card up. */
 .composer-wrap.hero::before, .composer-wrap.hero::after { content: ""; flex: 1 0 0; }
+/* The space over the card is a share of the pane, not half of what is left: what fits today, bots and team news come in a moment
+   later under it, and the box the person is typing in stays where it is. */
+.composer-wrap.hero::before { flex: 0 1 24%; }
 .composer-wrap.hero::after { margin-top: calc(-1 * var(--hero-grow)); }
 .ag-attached-total { margin: 0 var(--sp-3); }
 .composer-wrap.hero .ag-attached-total { margin: var(--sp-2) var(--sp-6) 0; }
@@ -2189,9 +2192,9 @@ button.todo-strip:hover { background: var(--hover); }
 .hero-skills { padding: 26px var(--sp-6) 0; }
 .hero-skills-h { font-size: var(--fs-lead); color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.5); margin-bottom: var(--sp-3); }
 .hero-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.hero-chip { height: 31px; max-width: 100%; padding: 0 var(--sp-3) 0 var(--sp-25); border: 0; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--hero-chip); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: inset 0 0 0 1px var(--hero-rim); transition: box-shadow var(--dur-fast) var(--ease); }
-.hero-chip svg { color: var(--muted); flex: none; }
-.hero-chip:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
+.hero-chip, .hero-more { height: 31px; max-width: 100%; padding: 0 var(--sp-3) 0 var(--sp-25); border: 0; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--hero-chip); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: inset 0 0 0 1px var(--hero-rim); transition: box-shadow var(--dur-fast) var(--ease); }
+.hero-chip svg, .hero-more svg { color: var(--muted); flex: none; }
+.hero-chip:hover, .hero-more:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
 /* "Your bots" under the skills: the same chips, each led by the bot's avatar in the state it is in now */
 .hero-bots { padding-top: 22px; }
 .hero-bots-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
@@ -2213,7 +2216,7 @@ button.todo-strip:hover { background: var(--hover); }
   .composer.hero .bar .pick { height: 40px; }
   .mini .composer.hero .send { width: 40px; height: 40px; }
   .composer.hero { --ag-hero-send: var(--sp-10); }
-  .hero-chip { height: 40px; }
+  .hero-chip, .hero-more { height: 40px; }
 }
 /* No artwork where contrast is asked for or colours are forced: the lines on it go back to the page inks. */
 @media (prefers-contrast: more), (forced-colors: active) {
@@ -2236,7 +2239,7 @@ button.todo-strip:hover { background: var(--hover); }
   :root .ag-hero { --hero-glass: var(--sheet); --hero-chip: var(--raised); }
 }
 @media (forced-colors: active) {
-  .composer.hero, .hero-chip, .hero-notes { border: 1px solid CanvasText; }
+  .composer.hero, .hero-chip, .hero-more, .hero-notes { border: 1px solid CanvasText; }
   .pick.hero-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 

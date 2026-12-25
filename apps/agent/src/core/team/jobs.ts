@@ -301,10 +301,10 @@ export async function tell(desk: Desk, room: ListRoom, chatId: string, on: boole
   if (!known) throw new ShareProblem("This chat was shared from another device. Change this there.");
   if (!on) await hush(room, [chatId]);
 }
-/** Take away what was said of these chats. */
+/** Take away what was said of these chats, as it stands here: without a connection this waits, and what a teammate says meanwhile is theirs. */
 export async function hush(room: ListRoom, ids: readonly string[]): Promise<void> {
-  const there = ids.filter((id) => room.get(id)).slice(0, 50);
-  if (there.length) await room.batch(there.map((id) => ({ op: "del" as const, id })));
+  const there = ids.flatMap((id) => room.get(id) ?? []).slice(0, 50);
+  if (there.length) await room.batch(there.map(({ id, seq, pending }) => ({ op: "del" as const, id, ...(seq && !pending ? { ifSeq: seq } : {}) })));
 }
 /** Clear what this person's devices said of chats that are no longer shared. */
 export async function sweepDoing(desk: Desk, room: ListRoom): Promise<void> {
