@@ -61,7 +61,8 @@ it("sends what is new on the page only for a page whose words a routine uses", a
 });
 
 it("says what changed in one line, whatever the watch waits for", () => {
-  const now = new Date(2026, 11, 24).getTime(), of = (e: object, rule: object = { kind: "change" }) => pageWords({ seq: 1, kind: "match", at: 5, watch: { id: "w_1", url: "", title: "", ask: "" }, ...e } as WatchEvent, watch({ rule }), now);
+  const one = (...a: Parameters<typeof pageWords>) => { const { added: _a, removed: _r, lines: _l, ...rest } = pageWords(...a); return rest; };
+  const now = new Date(2026, 11, 24).getTime(), of = (e: object, rule: object = { kind: "change" }) => one({ seq: 1, kind: "match", at: 5, watch: { id: "w_1", url: "", title: "", ask: "" }, ...e } as WatchEvent, watch({ rule }), now);
   expect(of({ added: ["Doors 7 pm", "", "Now 12 March 2027"], gone: ["Doors 8 pm"] })).toEqual({ news: "Doors 7 pm · Now 12 March 2027", was: "Doors 8 pm", date: "2027-03-12" });
   expect(of({ gone: ["Sold out"] })).toEqual({ news: "Gone: Sold out" });
   expect(of({})).toEqual({ news: "The page changed" });
@@ -70,6 +71,18 @@ it("says what changed in one line, whatever the watch waits for", () => {
   expect(of({ price: { n: 3900, u: "INR" } }, { kind: "stock" })).toEqual({ news: "It can be bought now · ₹3,900", price: "₹3,900" });
   expect(of({ posts: { n: 2, list: [{ title: "One" }, { title: "Two" }] } }, { kind: "posts" })).toEqual({ news: "One · Two" });
   expect(of({ added: ["x".repeat(900)] }).news).toHaveLength(200);
+});
+
+it("says line by line what is new on the page and what is gone", () => {
+  const of = (e: object, rule: object = { kind: "change" }) => { const { added, removed, lines } = pageWords({ seq: 1, kind: "match", at: 5, watch: { id: "w_1", url: "", title: "", ask: "" }, ...e } as WatchEvent, watch({ rule }), 0); return [added, removed, lines]; };
+  expect(of({ added: ["Doors 7 pm", "", "Row\nA"], gone: ["Doors 8 pm"] })).toEqual(["Doors 7 pm\nRow A", "Doors 8 pm", "New: Doors 7 pm\nNew: Row A\nGone: Doors 8 pm"]);
+  expect(of({ gone: ["Sold out"] })).toEqual([undefined, "Sold out", "Gone: Sold out"]);
+  expect(of({ quote: "Book now" }, { kind: "says", words: "book now" })).toEqual([undefined, undefined, "New: Book now"]);
+  expect(of({})).toEqual([undefined, undefined, "The page changed"]);
+  expect(of({ added: ["Rs 3900"], gone: ["Rs 4300"], price: { n: 3900, u: "INR", was: 4300 } }, { kind: "price" })).toEqual([undefined, undefined, "New: ₹3,900\nBefore: ₹4,300"]);
+  const posts = of({ posts: { n: 14, list: Array.from({ length: 14 }, (_, i) => ({ title: `Post ${i}` })) } }, { kind: "posts" });
+  expect(posts[2]?.split("\n")).toHaveLength(13);
+  expect(posts[0]).toMatch(/Post 11\nand 2 more$/);
 });
 
 it("adds what a page last said for the preview, only when it is asked for", async () => {

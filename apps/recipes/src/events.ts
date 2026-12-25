@@ -11,6 +11,8 @@ export interface EventThing {
   use: string;
   /** The most characters of it, when that is not a name's (`TEXT_MAX`). Longer is left out: half an address opens nothing. */
   max?: number;
+  /** It has several lines, which an answer that takes several keeps. In any other it is one line, cut like a name. */
+  lined?: true;
   /** Not every one has it, so an answer that is not required stays empty without it. */
   maybe?: true;
   /**
@@ -89,6 +91,8 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
       { key: "url", types: ["url", "text"], use: "the page that changed", max: 2000 }, TITLE("what the page is called"),
       { key: "news", types: ["text"], use: "what is new on the page", maybe: true, ticked: true }, { key: "was", types: ["text"], use: "what it said before", maybe: true, ticked: true },
       { key: "price", types: ["text"], use: "the new price", maybe: true, ticked: true }, { key: "date", types: ["text"], use: "the day that the news names", maybe: true, ticked: true },
+      { key: "lines", types: ["text"], use: "every line that changed, new and gone", maybe: true, ticked: true, lined: true },
+      { key: "added", types: ["text"], use: "the lines that are new", maybe: true, ticked: true, lined: true }, { key: "removed", types: ["text"], use: "the lines that are gone", maybe: true, ticked: true, lined: true },
     ],
     outside: true, each: { key: "watchId", words: "for each page" },
   },
@@ -285,7 +289,7 @@ export function answersFromEvent(event: EventRef, payload: unknown, inputs: read
     if (key === undefined) continue;
     const thing = knownEvent(event)?.things.find((t) => t.key === key);
     const raw = Object.hasOwn(p, key) ? p[key] : undefined;
-    const v = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : typeof raw === "string" ? (i.type !== "text" ? raw.trim() : event === FINISHED && i.multiline ? lines(raw) : typeof event === "object" && i.multiline ? lines(raw).slice(0, RECORD_TEXT_MAX) : oneLine(raw, thing?.max)) : "";
+    const v = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : typeof raw === "string" ? (i.type !== "text" ? raw.trim() : (event === FINISHED || thing?.lined) && i.multiline ? lines(raw) : typeof event === "object" && i.multiline ? lines(raw).slice(0, RECORD_TEXT_MAX) : oneLine(raw, thing?.max)) : "";
     if (!v) {
       if (!i.required && (i.type === "text" || thing?.maybe)) { out[i.name] = ""; continue; } // a block or a page without a name is common
       throw new Error(`“${i.label}” uses ${useOf(event, key)}, and ${event === FINISHED ? (typeof p.recipe === "string" ? `“${oneLine(p.recipe)}”` : "it") : knownEvent(event)?.app ?? "the app"} did not say. Nothing was run.`);

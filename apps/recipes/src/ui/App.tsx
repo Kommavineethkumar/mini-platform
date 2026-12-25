@@ -612,7 +612,7 @@ export function App() {
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "page" && (
-        <RoutineSheet key={`page ${panel.pick.id} ${panel.watch.id}`} recipe={find(panel.pick.id) ?? panel.pick.recipe} start={pageStart(panel.pick, panel.watch)} idea recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team} onKeep={find(panel.pick.id) ? undefined : () => api.keepNew(panel.pick.recipe)}
+        <RoutineSheet key={`page ${panel.pick.id} ${panel.watch.id}`} recipe={find(panel.pick.id) ?? panel.pick.recipe} start={pageStart(panel.pick, panel.watch, find(panel.pick.id))} idea recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team} onKeep={find(panel.pick.id) ? undefined : () => api.keepNew(panel.pick.recipe)}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "made" && (
