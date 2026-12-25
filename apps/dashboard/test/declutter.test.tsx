@@ -246,6 +246,26 @@ describe("the builder's form", () => {
     expect(fold).toBeDefined();
     s.dispose();
   });
+
+  it("asks before what was typed is lost, and closes at once while nothing was", async () => {
+    const s = new Store({ host: host({ actions: async () => [] }), kv: { async get() { return null; }, async set() {} } });
+    await s.load();
+    const open = async () => { modal.value = { t: "builder" }; await act(async () => { render(<StoreCtx.Provider value={s}><Builder /></StoreCtx.Provider>, root); }); await settle(); };
+    const escape = async () => { await act(async () => { document.querySelector('[role="dialog"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+    const asks = () => document.body.textContent?.includes("Leave without saving?");
+    await open(); await escape();
+    expect([asks(), modal.value]).toEqual([false, null]);
+    render(null, root);
+    await open();
+    await press("Ask the agent to build this widget");
+    const box = root.querySelector<HTMLTextAreaElement>("textarea");
+    await act(async () => { if (box) { box.value = "My bills this week"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await escape();
+    expect([asks(), modal.value]).toEqual([true, { t: "builder" }]);
+    await press("Keep editing");
+    expect([asks(), box?.value]).toEqual([false, "My bills this week"]);
+    s.dispose();
+  });
 });
 
 describe("widgets at rest", () => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Disclosure, EmptyPanel, Field, Icon, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
+import { AppIcon, Button, Dialog, Disclosure, EmptyPanel, Field, Icon, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
 import { KIND_DEFAULT_SIZE } from "../core/builtins";
 import { buildWidgetRequest } from "../core/prompt";
 import { applyMap, arrayPaths, getPath, listPaths, suggestMap, type PathInfo } from "../core/mapping";
@@ -57,6 +57,12 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   const [asked, setAsked] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const askingNow = useRef(false);
+  /** Something was chosen or typed that would be lost: Escape and a press beside the window ask first. */
+  const work = useRef(false), [leaving, setLeaving] = useState(false);
+  const close = () => (modal.value = null), words = useRef(false);
+  words.current = !!desc.trim() && asked === null;
+  // The window keeps the first way out it is given, so this looks at how things are when it is called.
+  const leave = () => { if (work.current || words.current) setLeaving(true); else close(); };
 
   useEffect(() => { store.host.actions().then((a) => { setActions(a); const want = edit?.custom.source.action ?? seedAction; if (want) { const f = a.find((x) => x.id === want); if (f) pick(f, edit?.custom.source.input); } }).catch((e) => setLoadErr(asDashError(e).message)); }, []);
 
@@ -92,10 +98,11 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   };
   useEffect(() => { if (edit && sel && run === "idle") void runIt(); }, [sel?.id]);
 
-  const changeTemplate = (t: Kind) => { setTemplate(t); setSize(KIND_DEFAULT_SIZE[t] ?? "m"); if (sample !== undefined) setMap(suggestMap(t, sample)); else setMap({}); };
-  const set = <K extends keyof MapSpec>(k: K, v: MapSpec[K] | string) => setMap((m) => ({ ...m, [k]: v === "" ? undefined : v }));
-  const setItem = (k: string, v: string) => setMap((m) => ({ ...m, item: { ...(m.item ?? {}), [k]: v || undefined } }));
-  const setSeries = (k: string, v: string) => setMap((m) => ({ ...m, series: { path: "", x: "", y: "", ...(m.series ?? {}), [k]: v } }));
+  const changeTemplate = (t: Kind) => { work.current = true; setTemplate(t); setSize(KIND_DEFAULT_SIZE[t] ?? "m"); if (sample !== undefined) setMap(suggestMap(t, sample)); else setMap({}); };
+  const remap: typeof setMap = (to) => { work.current = true; setMap(to); };
+  const set = <K extends keyof MapSpec>(k: K, v: MapSpec[K] | string) => remap((m) => ({ ...m, [k]: v === "" ? undefined : v }));
+  const setItem = (k: string, v: string) => remap((m) => ({ ...m, item: { ...(m.item ?? {}), [k]: v || undefined } }));
+  const setSeries = (k: string, v: string) => remap((m) => ({ ...m, series: { path: "", x: "", y: "", ...(m.series ?? {}), [k]: v } }));
 
   const root = useMemo(() => OBJ_PATHS(sample), [sample]);
   const arrays = useMemo(() => arrayPaths(sample), [sample]);
@@ -130,11 +137,11 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   const prevState = { status: (run === "ok" && data ? "ok" : run === "error" ? "error" : run === "running" ? "loading" : "loading") as "ok" | "error" | "loading", data: data ?? undefined, error: runErr ?? undefined };
 
   return (
-    <Modal title={edit ? `Edit “${edit.custom.title}”` : "Build a widget"} sub="Pick what to read, see what it returns, then choose how to show it." width={1040} onClose={() => (modal.value = null)}
+    <Modal title={edit ? `Edit “${edit.custom.title}”` : "Build a widget"} sub="Pick what to read, see what it returns, then choose how to show it." width={1040} onClose={leave}
       footer={<>
         <span class="muted bd-hint">{!sel ? "Start by picking an action." : run !== "ok" ? "Run the action to see its output." : data?.kind === "empty" ? "The template shows nothing yet: map a field." : ""}</span>
         <span style={{ flex: 1 }} />
-        <Button onClick={() => (modal.value = null)}>Cancel</Button>
+        <Button onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={!ready} onClick={save}>{edit ? "Save changes" : "Add to dashboard"}</Button>
       </>}>
       <div class="bd">
@@ -173,7 +180,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
             <section>
               <h4><span class="n">2</span>Fill in its input</h4>
               {sel.description && <p class="muted">{sel.description}</p>}
-              <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={next => { resetPreview(); setRaw(next); }} />
+              <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={next => { work.current = true; resetPreview(); setRaw(next); }} />
               <div class="row-r"><Button icon="play" disabled={run === "running" || Object.keys(built.errors).length > 0} onClick={runIt}>{run === "running" ? "Running…" : sample === undefined ? "Run and see the output" : "Run again"}</Button></div>
               {runErr && <p class="bad-t" role="alert">{runErr}</p>}
               {sample !== undefined && (
@@ -218,12 +225,12 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
                     <div class="lbl">Columns</div>
                     {(map.columns ?? []).map((c, i) => (
                       <div class="col-r">
-                        <Field label={undefined} value={c.title} placeholder="Title" onInput={(v) => setMap((m) => ({ ...m, columns: (m.columns ?? []).map((x, j) => (j === i ? { ...x, title: v } : x)) }))} />
-                        <PathField label="" value={c.path} onChange={(v) => setMap((m) => ({ ...m, columns: (m.columns ?? []).map((x, j) => (j === i ? { ...x, path: v } : x)) }))} paths={arrFirst} />
-                        <button type="button" class="ib" aria-label={`Remove column ${c.title || i + 1}`} title={`Remove column ${c.title || i + 1}`} onClick={() => setMap((m) => ({ ...m, columns: (m.columns ?? []).filter((_, j) => j !== i) }))}><Icon name="x" size={13} /></button>
+                        <Field label={undefined} value={c.title} placeholder="Title" onInput={(v) => remap((m) => ({ ...m, columns: (m.columns ?? []).map((x, j) => (j === i ? { ...x, title: v } : x)) }))} />
+                        <PathField label="" value={c.path} onChange={(v) => remap((m) => ({ ...m, columns: (m.columns ?? []).map((x, j) => (j === i ? { ...x, path: v } : x)) }))} paths={arrFirst} />
+                        <button type="button" class="ib" aria-label={`Remove column ${c.title || i + 1}`} title={`Remove column ${c.title || i + 1}`} onClick={() => remap((m) => ({ ...m, columns: (m.columns ?? []).filter((_, j) => j !== i) }))}><Icon name="x" size={13} /></button>
                       </div>
                     ))}
-                    <Button size="sm" icon="plus" onClick={() => setMap((m) => ({ ...m, columns: [...(m.columns ?? []), { title: "", path: "" }] }))}>Add column</Button>
+                    <Button size="sm" icon="plus" onClick={() => remap((m) => ({ ...m, columns: [...(m.columns ?? []), { title: "", path: "" }] }))}>Add column</Button>
                   </div>
                 </>}
                 {template === "chart" && <>
@@ -243,8 +250,8 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
           {sel && (
             <section>
               <h4><span class="n">4</span>Name it</h4>
-              <Field label="Title" value={title} onInput={setTitle} placeholder="My widget" />
-              <Select label="Refresh" value={refresh} options={REFRESH} onChange={setRefresh} />
+              <Field label="Title" value={title} onInput={(v) => { work.current = true; setTitle(v); }} placeholder="My widget" />
+              <Select label="Refresh" value={refresh} options={REFRESH} onChange={(v) => { work.current = true; setRefresh(v); }} />
             </section>
           )}
         </div>
@@ -259,6 +266,8 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
           {sample !== undefined && <div class="row-c"><Segmented<Size> label="Preview size" items={(["s", "m", "l", "xl"] as Size[]).map((s) => ({ value: s, label: s.toUpperCase() }))} value={size} onChange={setSize} /></div>}
         </aside>
       </div>
+      {leaving && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setLeaving(false)}
+        footer={<><Button onClick={() => setLeaving(false)}>Keep editing</Button><Button kind="danger" onClick={() => { setLeaving(false); requestAnimationFrame(close); }}>Discard</Button></>} />}
     </Modal>
   );
 }

@@ -445,6 +445,24 @@ describe("a thought beside a highlight", () => {
     } finally { write.mockRestore(); }
   });
 
+  it("keeps a thought that was being written while another page is in front, except on a private one", async () => {
+    const gather = { url: article.url, title: article.title }, away = () => show(undefined, { ...article, url: "https://example.com/other", title: "Other" }, { id: "t2" });
+    await show(gather, article, { id: "t1" });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    await typeInto(root.querySelector("textarea"), "Half a thought");
+    await away();
+    expect(root.querySelector("textarea")).toBeNull();
+    await show(gather, article, { id: "t1" });
+    const box = must(root.querySelector("textarea"), "The thought field");
+    expect(box.value).toBe("Half a thought");
+    expect(document.activeElement).not.toBe(box);
+    await key(box, "Enter"); await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Half a thought");
+    await away(); await show(gather, article, { id: "t1" });
+    expect(root.querySelector("textarea")).toBeNull();
+  });
+
   it("keeps deliberate newer focus when a thought save finishes", async () => {
     await show({ url: article.url, title: article.title });
     select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");

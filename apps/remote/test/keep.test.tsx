@@ -94,6 +94,20 @@ describe("the box on the phone", () => {
     expect(p.said()).toBe("Taken back.");
   });
 
+  it("pastes beside what is typed already, and never in its place", async () => {
+    const reads = vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ readText: async () => "https://example.com/menu" } as Clipboard);
+    try {
+      const p = phone(() => ({ ok: true }), { snapshot: snapshot({ apps: [AGENT] }) }), box = p.root.querySelector("textarea")!;
+      await p.type("Read this ");
+      box.setSelectionRange(10, 10);
+      await p.press("Paste clipboard");
+      expect(box.value).toBe("Read this https://example.com/menu");
+      await p.type("");
+      await p.press("Paste clipboard");
+      expect(box.value).toBe("https://example.com/menu");
+    } finally { reads.mockRestore(); }
+  });
+
   it("fills the one the words read like, in a row that never moves, and starts from where the last one went", async () => {
     const p = phone(() => ({ ok: true, output: {} }));
     const row = () => [...p.root.querySelectorAll(".keep-to .tb-btn")].map((b) => `${b.textContent}${b.classList.contains("on") ? "*" : ""}`);

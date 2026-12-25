@@ -2424,6 +2424,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
               if (words && flavour) c.noteClipboardStain?.(words, flavour);
               if (words) pasteCheck.check(words, e.currentTarget);
               const files = imageFiles(e.clipboardData);
+              // A copied PDF, Word, Excel or PowerPoint file is read as a dropped one is. Some computers put its name beside it as text.
+              const named = words?.split(/\r?\n/), docs = documentFiles(e.clipboardData).filter((f) => !named || named.includes(f.name));
+              if (docs.length) { e.preventDefault(); takeDocuments(docs); }
+              else if (!words && !files.length && e.clipboardData?.files?.length) c.set?.({ error: OFFICE_ATTACH.refused });
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.
               if (!e.clipboardData?.getData("text/plain")) e.preventDefault();
