@@ -46,7 +46,7 @@ export function HandoverTop({ hands, quiet }: { hands: Handovers; quiet: boolean
   };
   return <div ref={root} class="hands">
     <span class="sr-only" role="status">{hands.heard}</span>
-    {gone && <p class="hand-gone"><span role="status">{gone}</span> <LinkButton label="Close this note" onClick={dismiss}>OK</LinkButton></p>}
+    {gone && <p class="hand-gone"><span role="status">{gone}</span> <LinkButton label="Dismiss this note" onClick={dismiss}>Dismiss</LinkButton></p>}
     {hands.lost && <p class="hand-gone" role="status">{hands.lost}</p>}
     {top.map(h => <HandoverCard key={h.who} h={h} hands={hands} card />)}
     {draft ? <section class="lab-card" aria-labelledby="hand-title">

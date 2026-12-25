@@ -179,7 +179,7 @@ it("asks a teammate what came of it once the writer is back, and says so if it w
   await click("Take back what you said: “Book the room”");
   await inRoom(() => { puts(asha, [], { back: "2026-12-16", closed: true }); });
   expect(root.textContent).toContain("Asha has closed the handover, so your last answer may not have been seen.");
-  await click("Close this note");
+  await click("Dismiss this note");
   expect(root.textContent).not.toContain("may not have been seen");
 });
 

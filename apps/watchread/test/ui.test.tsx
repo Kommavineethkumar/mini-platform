@@ -215,13 +215,13 @@ describe("changing and deleting", () => {
 describe("files", () => {
   const file = async (name: string, content: string) => { const el = document.querySelector<HTMLInputElement>('input[type="file"]'); await act(async () => { Object.defineProperty(el, "files", { value: [new File([content], name)], configurable: true }); el?.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(20); };
   it("brings in a list after showing it, says which rows it could not read, and takes it back later", async () => {
-    await seed("Dune book"); await mount(); await press("More"); await press("Bring in a list");
+    await seed("Dune book"); await mount(); await press("More"); await press("Import a list");
     await file("notes.txt", "hello\nworld"); expect(top()?.textContent).toContain("no column named Title or Name"); expect(text()).not.toContain("Add 0");
     await file("goodreads.csv", "Title,Author,Exclusive Shelf,Date Read,My Rating\nDune,Frank Herbert,read,2020/01/01,5\nCirce,Madeline Miller,read,2024/02/11,4\n,Nobody,read,,\nEmma,Jane Austen,to-read,,0");
     expect([...document.querySelectorAll(".wr-sample tbody tr")].map((r) => [...r.children].map((c) => c.textContent))).toEqual([["Circe", "Book", "Finished 11 Feb 2024"], ["Emma", "Book", "To watch or read"]]);
     expect(top()?.textContent).toContain("1 title is already here, so it is not added again."); expect(top()?.textContent).toContain("1 row could not be read"); expect(top()?.textContent).toContain("Row 4");
     await press("Add 2 titles"); expect(rows("To watch or read")).toEqual(["Emma", "Dune"]); expect(text()).toContain("Added 2 titles from goodreads.csv.");
-    await press("More"); await press("Bring in a list"); expect(top()?.textContent).toContain("Last time: 2 titles from goodreads.csv, today."); await press("Take them back"); expect(rows("To watch or read")).toEqual(["Dune"]);
+    await press("More"); await press("Import a list"); expect(top()?.textContent).toContain("Last time: 2 titles from goodreads.csv, today."); await press("Take them back"); expect(rows("To watch or read")).toEqual(["Dune"]);
   });
   it("copies the list as text", async () => {
     await seed("Dune book from Ravi"); await mount(); await press("More"); await press("Take your list out");

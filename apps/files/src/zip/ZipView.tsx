@@ -164,7 +164,7 @@ export function ZipView(p: ZipViewProps) {
       <ul class="zip-stay">{stay.slice(0, 100).map((one, i) => <li key={i}><b>{one.name}</b><span>{one.why}</span></li>)}</ul>
       {stay.length > 100 && <p class="zip-more">And {(stay.length - 100).toLocaleString("en-US")} more.</p>}
     </Disclosure>}
-    {items.length >= FILTER_FROM && <label class="search-row zip-find"><Icon name="search" size={14} /><input value={words} placeholder="Filter this zip…" aria-label="Filter what is in this zip" onInput={(e) => { setWords(e.currentTarget.value); top.current = 0; if (list.current) list.current.scrollTop = 0; }}
+    {items.length >= FILTER_FROM && <label class="search-row zip-find"><Icon name="search" size={14} /><input value={words} placeholder="Filter this zip" aria-label="Filter what is in this zip" onInput={(e) => { setWords(e.currentTarget.value); top.current = 0; if (list.current) list.current.scrollTop = 0; }}
       onKeyDown={(e) => { if (e.key === "Escape" && words && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setWords(""); } else if (e.key === "ArrowDown") { e.preventDefault(); list.current?.focus(); } }} />
       {words && <span class="muted" role="status">{countFiles(rows.length)}</span>}</label>}
     {rows.length > 0 ? <ZipList rows={rows} items={items} states={here?.states} ticked={ticked} cursor={cursor} label="What is in this zip" boxRef={list} top={top}

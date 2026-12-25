@@ -45,7 +45,7 @@ it("tells Mini's own items from the person's, and says what each is for", () => 
 
 it("a vault with only Mini's items offers the first steps, and keeps Mini's folded and out of the list", async () => {
   await start();
-  expect(button("Bring in passwords from a browser")).toBeDefined();
+  expect(button("Import passwords from a browser")).toBeDefined();
   expect(button("New item")).toBeDefined();
   expect(host.querySelector(".item-list")).toBeNull();
   expect(host.querySelector('input[type="search"]')).toBeNull();

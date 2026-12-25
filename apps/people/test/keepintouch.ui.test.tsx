@@ -18,7 +18,7 @@ const asha = (more: Partial<Contact> = {}) => person("Asha Rao", {
 const open = async (a = asha(), o: Parameters<typeof mount>[2] = {}) => { await mount(App, [a, person("Zoe Park")], { left: { person: a.id, top: 0 }, ...o }); await flush(); return a; };
 const section = () => root.querySelector('[data-app="keepintouch"]');
 const line = () => section()?.querySelector("p")?.textContent;
-const ADD = "Add them", BRING = "Bring in from Keep in touch…";
+const ADD = "Add them", BRING = "Import from Keep in touch…";
 const changes = () => ["person.add", "talked"].flatMap((a) => kit.asked(a));
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 10) }); kit = keepInTouch(); store.other = kit.run; });
@@ -176,7 +176,7 @@ it("brings everyone in through the look of an import: matched, nothing written b
   await press("More");
   await press(BRING);
   expect(kit.asked("person.get")).toHaveLength(2);
-  expect(root.querySelector("main h1")?.textContent).toBe("Bring in from Keep in touch");
+  expect(root.querySelector("main h1")?.textContent).toBe("Import from Keep in touch");
   expect(says()).toContain("1 person to add. 1 you already have gets something new.");
   expect(says()).toContain("Notes, gift ideas, talks and how you know them stay in Keep in touch.");
   expect(says()).not.toContain("Reading Keep in touch…");
@@ -207,11 +207,11 @@ it("brings nothing in when someone cannot be read, passes over someone deleted m
   await kit.add("Tomas Lind");
   await mount(App, []); await flush();
   kit.failing.set("keepintouch.person.get.v1", { code: "worker_error", message: "Busy" });
-  await press("Bring in from Keep in touch");
+  await press("Import from Keep in touch");
   expect(says()).toContain("Keep in touch could not be read, so nothing was brought in.");
   kit.failing.clear();
   store.other = (action, input) => (input as { id?: string }).id === gone.id ? Promise.reject(Object.assign(new Error("That person is not here."), { code: "not_found" })) : kit.run(action, input);
-  await press("Bring in from Keep in touch");
+  await press("Import from Keep in touch");
   expect(button("Add 1 person")).toBeTruthy();
 });
 
