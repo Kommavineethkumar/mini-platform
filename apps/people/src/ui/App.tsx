@@ -61,6 +61,8 @@ type Place =
   | { at: "import"; fileName: string; read: FileRead; plan: ImportPlan; there?: number; list?: { count: number; kept: () => void } };
 
 const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+/** On Linux the window hears of a dropped file and is not given it: a list of addresses that reads as empty. A link's can be read. */
+const mayBeUngiven = (e: DragEvent) => { const types = [...(e.dataTransfer?.types ?? [])]; return !types.includes("Files") && types.includes("text/uri-list") && !types.includes("text/plain"); };
 /** Only pictures are held. A window that does not say what is held before it is dropped answers no. */
 const holdsPicture = (e: DragEvent) => { const held = [...(e.dataTransfer?.items ?? [])]; return held.length > 0 && held.every((i) => i.type.startsWith("image/")); };
 
@@ -500,9 +502,9 @@ export function App() {
   const takesPicture = !!photoOn || (onBox && !picks.on && !showing);
   const drag = {
     onDragEnter: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current++; setDropping(takesPicture && holdsPicture(e) ? "picture" : "file"); } },
-    onDragOver: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } },
+    onDragOver: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } else if (mayBeUngiven(e)) e.preventDefault(); },
     onDragLeave: (e: DragEvent) => { if (hasFiles(e) && --over.current <= 0) { over.current = 0; setDropping(false); } },
-    onDrop: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current = 0; setDropping(false); const files = [...(e.dataTransfer?.files ?? [])]; if (takesPicture && files.length && files.every(saysPicture)) void (photoOn ? setPhoto(photoOn, files) : addPhoto(files)); else void readFiles(files); } },
+    onDrop: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current = 0; setDropping(false); const files = [...(e.dataTransfer?.files ?? [])]; if (takesPicture && files.length && files.every(saysPicture)) void (photoOn ? setPhoto(photoOn, files) : addPhoto(files)); else void readFiles(files); } else if (mayBeUngiven(e) && !e.dataTransfer?.getData("text/uri-list")) { e.preventDefault(); say("Linux doesn't hand People a dropped file.", { ...(takesPicture ? { sub: "For a picture, press the photo." } : {}), kind: "warn", actions: [{ label: "Choose contacts file", run: choose }] }); } },
   };
 
   // ---- keys

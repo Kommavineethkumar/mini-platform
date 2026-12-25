@@ -4,7 +4,7 @@
 // of its own for a screen reader.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Icon, MenuItem, Popover } from "@mini/kit";
+import { Avatar, Icon, MenuItem, platformKind, Popover } from "@mini/kit";
 import type { Contact } from "../types";
 import { ACCEPT, saysPicture } from "./drawPhoto";
 import { covered, typing } from "./focus";
@@ -74,7 +74,7 @@ export function TakePhoto({ name, has, over, file, boxes, small, onFiles, onRemo
   return (
     <>
       <button type="button" class="pp-photo" ref={root} data-over={over ? "" : undefined} data-small={small ? "" : undefined} aria-label={has ? `Photo${of}` : `Add a photo${of}`} aria-haspopup={has ? "menu" : undefined} aria-expanded={has ? !!menu : undefined}
-        title={has ? "Change or remove the photo" : "Add a photo. You can also paste a picture, or drop one here"}
+        title={has ? "Change or remove the photo" : `Add a photo. You can also paste a picture${platformKind() === "linux" ? "" : ", or drop one here"}`}
         onClick={(e) => { if (!has) { choose(); return; } const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}>
         {children}
         <span class="pp-photo-mark" aria-hidden="true"><Icon name="image" size={14} /></span>

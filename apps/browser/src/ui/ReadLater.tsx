@@ -22,7 +22,7 @@ import { useStepSettle } from "./rowMotion";
 import { focusFell } from "./focusFell";
 import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import { LaterReading, type LaterReader } from "./LaterReading";
-import { LaterReadyList, LaterReadyOffer } from "./LaterReady";
+import { LaterReadyList, LaterReadyNeeds, LaterReadyOffer } from "./LaterReady";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
 import "./ReadLater.css";
@@ -217,6 +217,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
           {(all.length > LATER_SEARCH_FROM || search) && <ListFilterField value={search} onInput={setSearch} label="Search Read later" placeholder="Search Read later" count={isSearching ? `${rows.length} found` : undefined} />}
         </div>
       )}
+      {status === "ready" && above && <LaterReadyNeeds />}
       {copies >= LATER_COPIES_MAX && <p class="muted">{LATER_COPIES_MAX} pages have a saved copy, the most Mini keeps. A new one takes the place of the page you read longest ago.</p>}
       {status === "ready" && !waiting && all.length > 0 && !isSearching && <p class="muted">Nothing is waiting. These are the pages you have read.</p>}
       {status === "ready" && !rows.length && !(above && ready.length) && (isSearching

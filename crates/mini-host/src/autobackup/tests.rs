@@ -342,6 +342,53 @@ fn only_its_own_older_files_go_and_only_down_to_the_number_kept() {
     assert_eq!(names.len(), others.len() + 1 + 2, "{names:?}");
 }
 
+/// A vault with its own passphrase is locked at each start, so most backups can be without the passwords.
+#[test]
+fn the_newest_backup_with_the_passwords_stays_when_newer_ones_have_none() {
+    let f = Fx::new();
+    let vault = f.state().vault().unwrap().clone();
+    vault.create(json!({ "kind": "login", "name": "Bank", "username": "sam", "password": "pw", "site": "https://bank.example" })).unwrap();
+    let f = f.on(json!({ "includeVault": true }));
+    assert!(made(f.auto.look()));
+    assert!(made(f.after(DAY_MS)));
+    let good = f.names();
+    vault.lock().unwrap();
+    for _ in 0..5 {
+        assert!(made(f.after(DAY_MS)));
+    }
+    let names = f.names();
+    assert_eq!(names.len(), 3, "the newest two and the one with the passwords: {names:?}");
+    assert_eq!(names[0], good[1], "the newer of the two that have them");
+    assert_eq!(f.open(&names[0], &BackupSecret::Passphrase("correct horse battery"))["vault"].as_array().unwrap().len(), 1);
+    // The next one with the passwords takes its place.
+    vault.unlock(None).unwrap();
+    assert!(made(f.after(DAY_MS)));
+    assert_eq!(f.names().len(), 2);
+    assert!(!f.names().contains(&good[1]));
+}
+
+/// The plan as the Mini before kept it does not say which files have the passwords: the files themselves do.
+#[test]
+fn a_backup_with_the_passwords_from_an_earlier_mini_stays_too() {
+    let f = Fx::new();
+    let vault = f.state().vault().unwrap().clone();
+    vault.create(json!({ "kind": "login", "name": "Bank", "username": "sam", "password": "pw", "site": "https://bank.example" })).unwrap();
+    let f = f.on(json!({ "includeVault": true }));
+    assert!(made(f.auto.look()));
+    let good = f.names()[0].clone();
+    vault.lock().unwrap();
+    assert!(made(f.after(DAY_MS)));
+    let mut plan = f.state().store.kv_get(NS, PLAN).unwrap().unwrap();
+    for file in plan["files"].as_array_mut().unwrap() {
+        file.as_object_mut().unwrap().remove("vault");
+    }
+    f.state().store.kv_set(NS, PLAN, &plan).unwrap();
+    for _ in 0..3 {
+        assert!(made(f.after(DAY_MS)));
+    }
+    assert_eq!((f.names().len(), &f.names()[0]), (3, &good));
+}
+
 #[test]
 fn a_backup_of_the_same_size_that_someone_put_there_is_not_taken_for_its_own() {
     let f = Fx::new().on(json!({ "keep": 1 }));

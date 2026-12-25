@@ -18,7 +18,7 @@ export const isShopRule = (r: Rule): r is ShopRule => r.kind === "price" || r.ki
 // ------------------------------------------------------------------ the words
 
 const SIGN = String.raw`(?:[a-z]{1,2})?\$|[€£¥₹₩₺₽₪฿₫₴₦]|rs\.?|[a-z]{3}(?![a-z])|kr\.?|zł|kč|rupees?|dollars?|euros?|pounds?`;
-const AMOUNT = String.raw`(?<s1>${SIGN})?\s*(?<n>\d[\d.,]*)\s*(?<x>k|lakhs?|lacs?|crores?)?(?:\s*(?<s2>${SIGN}))?`;
+const AMOUNT = String.raw`(?<s1>${SIGN})?\s*(?<n>\d[\d.,]*)\s*(?<x>k|thousand|lakhs?|lacs?|l|crores?|cr)?(?:\s*(?:and\s+)?(?<n2>\d{1,2}(?:\.\d{1,2})?)\s*(?<x2>k|thousand|lakhs?|lacs?|l))?(?![a-z])(?:\s*(?<s2>${SIGN}))?`;
 const THING = String.raw`(?:(?:the|its|this|that)\s+)?(?:price|cost|item|product|it|this)(?:\s+(?:here|on\s+(?:it|this\s+page|the\s+page)|of\s+(?:it|this)))?`;
 const GOES = String.raw`(?:(?:is|gets?|goes?|falls?|drops?|comes?|costs?|sells?|down|to|now|for|at|reaches|hits)\s+)`;
 const re = (s: string) => new RegExp(`^${s}$`, "iu");
@@ -47,15 +47,18 @@ export function typedNumber(raw: string): number | null {
   const n = Number(`${(dec < 0 ? s : s.slice(0, dec)).replace(/[.,]/g, "")}${dec < 0 ? "" : `.${tail}`}`);
   return Number.isFinite(n) && n > 0 && n < 1e12 ? n : null;
 }
-const TIMES: Record<string, number> = { k: 1e3, l: 1e5, c: 1e7 };
+const TIMES: Record<string, number> = { k: 1e3, t: 1e3, l: 1e5, c: 1e7 };
 const WORD: Record<string, string> = { r: "INR", d: "$", e: "EUR", p: "GBP" };
 function moneyOf(g: Record<string, string | undefined>): { n: number; u?: string } | null {
   const n = typedNumber(g.n ?? ""), sign = (g.s1 ?? g.s2 ?? "").toLowerCase();
   if (n === null) return null;
-  const by = TIMES[(g.x ?? "").slice(0, 1).toLowerCase()] ?? 1;
-  if (!sign) return { n: n * by };
+  const times = (x = "") => TIMES[x.slice(0, 1).toLowerCase()] ?? 1, by = times(g.x), more = g.n2 ? Number(g.n2) * times(g.x2) : 0;
+  // "1 crore 20 lakh" is one amount; "20 lakh 1 crore" is none.
+  if (more >= by && more > 0) return null;
+  const all = Math.round((n * by + more) * 100) / 100;
+  if (!sign) return { n: all };
   const u = /^(?:rupee|dollar|euro|pound)/.test(sign) ? WORD[sign[0] ?? ""] ?? "" : /^[a-z]{3}$/.test(sign) ? (isCurrency(sign.toUpperCase()) ? sign.toUpperCase() : "") : signOf(sign);
-  return u ? { n: n * by, u } : null;
+  return u ? { n: all, u } : null;
 }
 /** The currency of a sign, or the sign itself where many countries share it. */
 function signOf(sign: string): string {
