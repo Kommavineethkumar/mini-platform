@@ -40,6 +40,7 @@ import { Today } from "./Today";
 import { WentOff, useWentOff } from "./WentOff";
 import { updatesCommand, type UpdatesWire } from "../pageupdates";
 import { PageUpdates, usePageUpdates } from "./PageUpdates";
+import { Kept, KeptWords } from "./kept";
 
 type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
 
@@ -52,6 +53,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const s = ctl.snapshot;
   const activeShell = ctl.target.source === "relay" && s.relayShell ? s.relayShell : s.shell;
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
+  const [kept] = useState(() => new KeptWords());
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
   const [timing, setTiming] = useState(false);
   // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
@@ -131,6 +133,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
       {ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void ctl.source.refresh()} />}
 
       <main ref={body} class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === shownTab)!.label}>
+        <Kept.Provider value={kept}>
         {shownTab === "controls" && (
           <>
             {top}
@@ -178,6 +181,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             )}
           </>
         )}
+        </Kept.Provider>
       </main>
 
       <div class={`m-strip${pocket && pocketPrefs.docked ? ` pocket-docked hand-${pocketPrefs.hand}` : ""}`}>

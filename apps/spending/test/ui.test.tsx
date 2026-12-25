@@ -99,6 +99,25 @@ describe("first run", () => {
     await press("Undo");
     expect(page()).toContain("Write down what you spend");
   });
+  it("keeps the rough sums it could not add, and adds only those the next time", async () => {
+    await open();
+    await press("Add the month so far");
+    await type("Food", "4200"); await type("Home", "15000"); await type("Fun", "800");
+    const call = shell.call;
+    let adds = 0;
+    shell.call = async (action, input) => { if (action === "spending.add.v1" && ++adds === 2) throw new Error("The entry could not be saved. Try again."); return call?.(action, input); };
+    await press("Add ₹20,000");
+    const says = document.querySelector("[role=dialog] [role=alert]")?.textContent;
+    expect(says).toMatch(/^The entry could not be saved\. Try again\. Added already: \w+\. The rest is still here\.$/);
+    expect(all("[role=dialog] input").map((i) => (i as HTMLInputElement).value).filter(Boolean)).toHaveLength(2);
+    await press(/^Add ₹/, ".mini-dialog .btn.primary");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.querySelector(".side")?.textContent).toContain("₹20,000 spent");
+    expect(rows()).toHaveLength(3);
+    expect(told()).toContain("Added ₹20,000 for December so far.");
+    await press("Undo");
+    expect(page()).toContain("Write down what you spend");
+  });
   it("has the entry line ready when Mini asks for the first step, and leaves a month alone", async () => {
     await open({ startWith: "first" });
     expect(document.activeElement).toBe(control(LINE));

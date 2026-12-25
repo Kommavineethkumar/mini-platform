@@ -25,9 +25,11 @@ vi.mock("@mini/sdk", async (orig) => {
 });
 import { zipFile } from "@mini/bring/zip";
 import { createTestHost } from "@mini/sdk/testing";
+import { homeOf } from "@mini/types/region";
 import manifest from "../manifest.json";
 import { App } from "../src/App";
-import { dateText, localDay } from "../src/days";
+import { weekLabels } from "../src/HabitPage";
+import { dateText, localDay, parseDate } from "../src/days";
 import worker, { type Actions } from "../src/worker";
 import { fakeSchedule } from "./schedule";
 
@@ -36,7 +38,10 @@ const table = worker as unknown as Record<string, (i: unknown, c: unknown) => Pr
 const run = <K extends keyof Actions & string>(action: K, input: Actions[K]["input"]) => (table[action] as (i: unknown, c: unknown) => Promise<unknown>)(input, host.ctx) as Promise<Actions[K]["output"]>;
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
+/** Where the person is, for the first day of their week. */
+const livesIn = (country: string) => { Object.assign(globalThis, { miniHome: homeOf({ country }) }); };
 beforeEach(() => {
+  livesIn("GB");
   plan = fakeSchedule();
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 9, 0), caps: plan.caps });
   fake.settings = {}; fake.cap = (c, op, args) => host.ctx.cap(c, op, args);
@@ -333,6 +338,18 @@ describe("a habit's own page", () => {
     await press("Back");
     expect(focused()).toContain("Read");
   });
+  it("starts its weeks on the day the person's weeks do, as Schedule does, and tells the worker", async () => {
+    livesIn("US");
+    // A Sunday, a Monday and a Wednesday, and one on the Saturday before.
+    const { habit } = await run("habits.add.v1", { name: "Run", times: 3, from: "2026-12-01" });
+    for (const date of ["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-23"]) await run("habits.tick.v1", { id: habit.id, date });
+    await open();
+    expect(text()).toContain("3 of 3 this week");
+    await press("Run, 3 of 3 this week");
+    expect([...root.querySelectorAll(".cal thead th")].map((h) => h.textContent)).toEqual(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    const last = [...root.querySelectorAll(".cal tbody tr")].at(-1);
+    expect([...last?.querySelectorAll("button") ?? []].map((b) => b.textContent)).toEqual(["20", "21", "22", "23", "24"]);
+  });
   it("says how much of an amount is done, and takes it there too", async () => {
     await run("habits.add.v1", { name: "Drink water", amount: 8, unit: "glasses" });
     await open(); await press("Drink water");
@@ -478,12 +495,14 @@ describe("a habit that ticks itself", () => {
 });
 
 describe("the evening reminder", () => {
-  it("is off until it is turned on, and turned off again", async () => {
+  it("is off until it is saved, with the switch on already, and turned off again", async () => {
     await run("habits.add.v1", { name: "Read" });
     await open();
     expect(plan.entries.size).toBe(0);
+    await press("More"); await press("Remind me in the evening"); await press("Cancel");
+    expect(plan.entries.size).toBe(0);
     await press("More"); await press("Remind me in the evening");
-    await press("Evening reminder"); await type("Time", "21:30"); await press("Save");
+    await type("Time", "21:30"); await press("Save");
     expect(plan.entries.get("evening")?.spec.at).toBe("21:30");
     expect(fake.settings).toEqual({ remind: true, remindAt: "21:30" });
     expect(document.body.textContent).toContain("Reminder on, at");
@@ -518,4 +537,10 @@ describe("to a screen reader (a11y)", () => {
     await press("Wednesday 23 December: not done"); await press("Done");
     expect(status()).toMatch(/^Wednesday 23 December: done\./);
   });
+});
+
+it("says which year a month beside the calendar is in, once two are in view", () => {
+  const from = (date: string, weeks: number) => Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (_, d) => (parseDate(date) ?? 0) + w * 7 + d));
+  expect(weekLabels(from("2026-11-02", 6))).toEqual(["Nov", "", "", "", "Dec", ""]);
+  expect(weekLabels(from("2025-12-08", 10))).toEqual(["Dec", "2025", "", "Jan", "2026", "", "", "Feb", "", ""]);
 });

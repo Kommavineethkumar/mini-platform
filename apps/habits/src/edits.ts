@@ -1,6 +1,7 @@
 // What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
 // to do. Pure: the worker reads and writes.
 import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Pause, type Plan, planOn, pausedOn, pauseOn, plannedPause, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
+import { isStill } from "@mini/sdk/undo";
 import { DAY_IDS, dateText, longDate, parseDate, wordList } from "./days";
 
 const problem = (code: string, message: string): Error => Object.assign(new Error(message), { code });
@@ -241,6 +242,12 @@ function seen(h: Habit): string {
   return JSON.stringify([h.name, h.from, plans.map((p) => [p.from, p.every, p.days, p.times, p.amount, p.unit]), pauses.map((p) => [p.from, p.to]), h.stopped, h.ticksWith?.app, h.ticksWith?.name]);
 }
 
+/** The parts of a habit that a change is about, each as it stands now. */
+export function heldBy(h: Habit): Record<string, unknown> {
+  const p = h.plans[h.plans.length - 1] as Plan;
+  return { name: h.name, from: h.from, plan: [p.every, p.days, p.times, p.amount, p.unit], ticksWith: [h.ticksWith?.app, h.ticksWith?.name], stopped: h.stopped !== undefined, pauses: h.pauses.map((x) => [x.from, x.to]) };
+}
+
 /** The pause of `h` as a change gives it, from today or from the day it begins. */
 const pauseAsked = (p: Pause, today: number, now: Habit): Change => {
   const until = p.to === undefined ? {} : { pausedUntil: dateText(p.to) };
@@ -254,6 +261,7 @@ const pauseAsked = (p: Pause, today: number, now: Habit): Change => {
  */
 export function changedBack(was: Habit, now: Habit, today: number): Undo | null | undefined {
   if (seen(was) === seen(now)) return null;
+  const old = heldBy(was), expected = Object.fromEntries(Object.entries(heldBy(now)).filter(([k, v]) => !isStill({ [k]: v }, old)));
   const input: Change = {}, plan = was.plans[was.plans.length - 1] as Plan, nowPlan = now.plans[now.plans.length - 1] as Plan;
   if (was.name !== now.name) input.name = was.name;
   if (was.from !== now.from) input.from = dateText(was.from);
@@ -267,7 +275,7 @@ export function changedBack(was: Habit, now: Habit, today: number): Undo | null 
     try {
       const back = changed(now, asked, today);
       // Stopped again, it is stopped from today: the days between were days off either way.
-      if (seen(back) === seen(was) || (input.stopped === true && back.name === was.name)) return { action: "habits.update.v1", input: { id: was.id, ...asked }, title: `Put “${was.name}” back as it was` };
+      if (seen(back) === seen(was) || (input.stopped === true && back.name === was.name)) return { action: "habits.update.v1", input: { id: was.id, ...asked, expected }, title: `Put “${was.name}” back as it was` };
     } catch { /* not one that is taken */ }
   }
   return undefined;

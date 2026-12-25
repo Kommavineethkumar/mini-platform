@@ -110,6 +110,14 @@ describe("a call made again", () => {
 });
 
 describe("a file that cannot take a row", () => {
+  it("comes with the next try when the file is empty only while somebody saves it", async () => {
+    const t = setup("Time,Value,Page\r\n"), all = t.text() ?? "";
+    t.host.put("Rates.csv", "");
+    t.host.after = (op) => { if (op === "read") t.host.put("Rates.csv", all); };
+    expect((await t.add([ONE])).answer).toMatchObject({ added: 0, why: "changed", wait: true });
+    expect((await t.add([ONE])).answer).toMatchObject({ added: 1 });
+  });
+
   it("says why and whether to wait, and writes nothing", async () => {
     const now = 10 * 86_400_000, text = "Time,Value,Page\n";
     const cases: [Parameters<ReturnType<typeof setup>["add"]>[1], (h: FakeHost) => void, string, boolean][] = [

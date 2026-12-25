@@ -29,7 +29,7 @@ import { BotFace } from "./BotFace";
 import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
 import { KeptLines } from "./KeptLines";
-import { messageBox } from "./keyFocus";
+import { messageBox, useKeepFocusNear } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { PathName } from "./PathName";
 import { TimelinePane } from "./TimelinePane";
@@ -190,17 +190,16 @@ function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: stri
         {goal.successCriteria.map((criterion) => <li key={criterion.id} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>
           <span class="ag-goal-mark" data-met={criterion.met ? "" : undefined} role="img" aria-label={criterion.met ? "Met" : "Not met"}>{criterion.met && <Icon name="check" size={9} stroke={2} />}</span>
           <span style={{ flex: 1 }}>{criterion.text}</span>
-          {criterion.evidence && <span class="muted" title={criterion.evidence} aria-label={`Evidence: ${criterion.evidence}`}>Evidence</span>}
+          {criterion.evidence && <details class="ag-fold muted"><summary>Evidence</summary>{criterion.evidence}</details>}
         </li>)}
       </ul> : empty("The agent has not proposed success criteria yet.")}
       <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>{usage.map((line) => <div key={line}>{line}</div>)}</div>
       {reason && <div class="muted" style={{ fontSize: "var(--fs-meta)", overflowWrap: "anywhere" }}>{reason}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        {goal.status === "active" && <Button size="sm" onClick={() => editGoal("pause")}>Pause</Button>}
-        {(goal.status === "paused" || goal.status === "blocked") && <>
-          <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>
-          <Button size="sm" onClick={() => void reviewChange()}>Review model change</Button>
-        </>}
+        {/* Pause and Resume are one button, so the keyboard stays on it as it turns. */}
+        {goal.status === "active" ? <Button key="turn" size="sm" onClick={() => editGoal("pause")}>Pause</Button>
+          : (goal.status === "paused" || goal.status === "blocked") && <Button key="turn" size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>}
+        {(goal.status === "paused" || goal.status === "blocked") && <Button size="sm" onClick={() => void reviewChange()}>Review model change</Button>}
         <Button size="sm" kind="ghost" onClick={() => editGoal("clear")}>Clear</Button>
       </div>
       {review && <Dialog title="Review goal model change" onClose={cancelChange}
@@ -860,6 +859,12 @@ function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; l
   );
 }
 
+/** A pin taken out, a rule removed, a run stopped: its button is gone after the press, and the keyboard goes to what is beside it. */
+function KeepsPlace({ box }: { box: { current: HTMLDivElement | null } }) {
+  useKeepFocusNear(box, ".ag-changes, .ag-agents, .ag-tree");
+  return null;
+}
+
 /** The inspector: a column beside the thread, or (`sheet`) a panel over it on a narrow screen. */
 export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: boolean }) {
   const visit = useRef(0);
@@ -942,6 +947,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           <IconButton icon="x" size={14} label="Close inspector" onClick={close} />
         </div>
         <div ref={body} class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={panelName}>
+          <KeepsPlace box={body} />
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
           {tab === "run" ? <RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /> : tab === "agents" ? (
             <>

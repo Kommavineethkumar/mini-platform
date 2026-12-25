@@ -146,7 +146,7 @@ export function PartsList({ view, name, onClose }: { view: EditorView; name: str
               </div>
             );
           })}
-          {!rows.length && <EmptyPanel size="inline" icon={null} title={got.waiting && waits < AGAIN ? "Reading the file…" : got.parts.length ? `No ${words.one} matches “${q}”.` : rule ? `This file has no ${words.many}.` : "This kind of file has no parts to list."} />}
+          {!rows.length && <EmptyPanel size="inline" icon={null} title={got.waiting && waits < AGAIN ? "Reading the file…" : got.parts.length ? `No ${words.one} matches “${q}”.` : rule ? `This file has no ${words.many}.` : "This kind of file has no parts to list."} announce />}
           {!q.trim() && got.parts.length > MAX_ROWS && <EmptyPanel size="inline" icon={null} title={`The first ${MAX_ROWS} of ${got.parts.length.toLocaleString()}. Type to find the rest.`} />}
           {got.partial && <EmptyPanel size="inline" icon={null} title="This file is long, so only its first part could be read." />}
         </div>

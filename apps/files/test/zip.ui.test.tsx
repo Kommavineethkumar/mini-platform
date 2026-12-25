@@ -212,3 +212,14 @@ it("offers Unpack in a zip's own menu and Make a zip in any other", async () => 
   await until(() => expect(root.textContent).toContain("Unpacked 4 files into “Trip”."));
   expect(paths()).toContain("Trip/Plan.md");
 });
+
+it("says how the unpacking went, and how many files a filter leaves, in lines that were there before", async () => {
+  await mount({}, { "Many.zip": Array.from({ length: 14 }, (_, i) => ({ name: `f${i}.txt`, data: `${i}` })) });
+  await open("Many.zip");
+  const said = root.querySelector('.zip-view > [role="status"]'), found = root.querySelector('.zip-find [role="status"]'), field = root.querySelector<HTMLInputElement>(".zip-find input");
+  expect([said?.textContent, found?.textContent]).toEqual(["", ""]);
+  await act(() => { if (field) { field.value = "f13"; field.dispatchEvent(new Event("input", { bubbles: true })); } });
+  expect(found?.textContent).toBe("1 file");
+  await press(buttonIn(card(), "Unpack"));
+  await until(() => expect(said?.textContent).toContain("Unpacked 14 files"));
+});

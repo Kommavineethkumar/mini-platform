@@ -121,3 +121,14 @@ it("suggests a health again for the next check-in after one is posted", async ()
   await click("Draft from my tasks");
   expect(health().value).toBe("off_track");
 });
+
+it("says what was added, or what is still missing, in a line that was there before", async () => {
+  state.tasks = [task("1", "Ship it", "done"), dueNow("2", "Plan the launch")];
+  await mount(App);
+  const said = [...root.querySelectorAll('.composer > .sr-only[role="status"]')].at(-1);
+  expect(said?.textContent).toBe("");
+  await click("Post check-in");
+  expect(said?.textContent).toBe("Write a line in one of the boxes, or choose how it is going. Nothing was posted.");
+  await click("Draft from my tasks");
+  expect(said?.textContent).toMatch(/^Added .* from your tasks/);
+});

@@ -278,13 +278,16 @@ function EditPerson({ contact: c, form, onForm, onSave, onReload, tags, back }: 
     catch (e) { if (isConflict(e)) setConflict(true); else setError(explain(e)); }
     finally { setBusy(false); }
   };
+  // "Save what you changed?" goes with its own Save: when that is refused, the keyboard goes to the Save that stays.
+  const foot = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error && !busy && document.activeElement === document.body) foot.current?.querySelector<HTMLElement>("button")?.focus(); }, [error, busy, asking]);
   const leave = () => { if (dirty) { setAsking(true); requestAnimationFrame(() => keep.current?.querySelector("button")?.focus()); } else onForm(null); };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape leaves the fields, from any of them
     <div class="pp-edit" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); if (asking) onFormFocus(e.currentTarget, () => setAsking(false)); else leave(); } }}>
       <header class="pp-page-head">{back}<Face name={shownName(c)} size={28} photo={c.photo} /><h1 class="pp-edit-title"><bdi>{shownName(c)}</bdi></h1></header>
       <PersonFields form={form} onForm={onForm} tags={tags} onSave={() => void save()} refused={!!error} />
-      <div class="pp-edit-foot">
+      <div class="pp-edit-foot" ref={foot}>
         {error && <ErrorNote id={WRONG_ID} error={error} />}
         {conflict ? (
           <div class="pp-ask" role="alert">

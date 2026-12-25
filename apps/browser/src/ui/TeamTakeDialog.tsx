@@ -7,6 +7,7 @@ import { useOcclusion } from "../tabActions";
 import { teamPlace, teamTakes } from "../teamPages";
 import { myTake, removeTake, saveTake, teamTakeAsk } from "../teamTakes";
 import { useFocusBack } from "./focusFell";
+import { Scrolls } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamTakeDialog() {
@@ -49,9 +50,9 @@ function Ask({ page }: NonNullable<typeof teamTakeAsk.value>) {
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); } }}>
         <p class="tl-page tp-small"><b dir="auto">{teamPageName(page)}</b></p>
         {others.length > 0 && (
-          <ul class="ts-has" aria-label="What teammates took from it">
+          <Scrolls as="ul" class="ts-has" label="What teammates took from it" of={others.length}>
             {others.map((o) => <li key={o.id} dir="auto"><b>{o.by.name || "A teammate"}</b>{": "}{o.take}</li>)}
-          </ul>
+          </Scrolls>
         )}
         <TextArea label="Your takeaway" value={text} onInput={setText} rows={3} maxLength={TAKE_MAX} disabled={busy} placeholder="Book before 5 March, it doubles after" hint="A sentence or two, for whoever has no time to read it." />
         {error && <ErrorNote error={error} />}

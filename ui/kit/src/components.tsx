@@ -23,6 +23,7 @@ import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./pla
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
 import { stacksMarkThemselves } from "./toastsBehind";
+import { useUnsaved } from "./unsaved";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -1184,6 +1185,7 @@ function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; q
   const now = typed === undefined || typed === null || typed === false ? "" : JSON.stringify(typed);
   const [opened] = useState(now), [asking, setAsking] = useState(false), live = useRef({ now, onClose });
   live.current = { now, onClose };
+  useUnsaved(!!onClose && now !== opened);
   if (!onClose) return { question: null };
   return {
     leave: () => { if (live.current.now === opened) live.current.onClose?.(); else setAsking(true); },
@@ -1601,14 +1603,19 @@ export function KV({ rows, keyWidth = 140 }: { rows: [ComponentChildren, Compone
   );
 }
 
-/** Relative time like "2 min ago", "Yesterday", "Mon". */
+/** "Dec 3", with its year once the day by itself could be taken for a newer one. */
+export const pastDay = (ms: number, now: number): string => {
+  const far = now - ms > 300 * 86_400_000 && new Date(ms).getFullYear() !== new Date(now).getFullYear();
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(far ? { year: "numeric" } : {}) });
+};
+/** Relative time like "2 min ago", "Yesterday", "Dec 3", "Dec 28, 2025". */
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
   if (s < 45) return "Just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   if (s < 172800) return "Yesterday";
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return pastDay(ms, now);
 }
 /** `ago` in the middle of a sentence ("Saved just now", "edited Dec 3"): only the words that open a sentence lose their capital, a month never does. */
 export function agoInline(ms: number, now = Date.now()): string {

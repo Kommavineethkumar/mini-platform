@@ -2,6 +2,7 @@
 // selected row, with a field to find one. The first is what Return does on the row itself.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd, formatShortcut, useLeaving } from "@mini/kit";
+import { SaidWhenSettled } from "../../pages/common/said";
 import { findActions } from "./findIn";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
 import { listJump } from "./listKeys";
@@ -17,6 +18,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
   useLayer(onClose);
   const found = useMemo(() => (q.trim() ? findActions(actions, q) : [...actions]), [actions, q]);
   const cur = found[Math.min(sel, found.length - 1)];
+  const none = find ? "Nothing matches." : "No action matches.";
   const pick = (a: RowAction | undefined) => { if (!a) return; onClose(); a.run(); };
   const show = (i: number) => list.current?.querySelectorAll('[role="option"]')[i]?.scrollIntoView?.({ block: "nearest" });
   const go = (i: number) => { setSel(i); show(i); };
@@ -43,6 +45,8 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
             role="combobox" aria-expanded="true" aria-controls="lp-actions-list" aria-activedescendant={cur ? `lp-act-${cur.id}` : undefined}
             onInput={(e) => { setQ(e.currentTarget.value); setSel(0); }} onKeyDown={onKey} />
         </div>
+        {/* Said here, because the line in the list below is only seen. */}
+        <SaidWhenSettled text={found.length ? "" : none} />
         <div class="lp-actions-list" id="lp-actions-list" ref={list} role="listbox" aria-label={find ? title : "Actions"}>
           {found.map((a, i) => (
             <button type="button" key={a.id} id={`lp-act-${a.id}`} role="option" aria-selected={a === cur} tabIndex={-1}
@@ -52,7 +56,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
               {i === 0 && !q && !a.key && a.on === undefined ? <Kbd>{formatShortcut("Enter")}</Kbd> : a.key && <Kbd>{formatShortcut(a.key)}</Kbd>}
             </button>
           ))}
-          {!found.length && <div class="lp-actions-none">{find ? "Nothing matches." : "No action matches."}</div>}
+          {!found.length && <div class="lp-actions-none">{none}</div>}
         </div>
       </div>
     </>

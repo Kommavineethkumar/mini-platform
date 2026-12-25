@@ -154,6 +154,8 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
   return <><Sheet title="Shared files" sub={sub} width={1040} scrim onClose={onClose}>
     <div class="sr-only" role="status">{said}</div>
     <div class="sr-only" role="status">{quiet}</div>
+    {/* The list changed under the filter, and only a screen reader did not know to what. */}
+    <div class="sr-only" role="status">{!filtered ? "" : found.size ? `${plural(found.size, "file")} found` : rows.length ? `No shared file matches “${query.trim()}”.` : ""}</div>
     {host.state === "loading" ? <EmptyPanel kind="loading" title="Opening shared files" />
       : host.state === "failed" ? <EmptyPanel kind="error" title="Shared files can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: host.retry }} />
         : host.state === "removed" ? <EmptyPanel icon="lock" title="You no longer have access" body={`Ask someone in ${host.team} if you need to see its shared files.`} />
@@ -183,7 +185,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
                   {apart && <p class="shelf-quiet">{apartWords(apart)} <button ref={undo} type="button" class="shelf-link" disabled={busy || !groups.online} onClick={() => void change(apart.name, async () => { await groups.putBack(apart); setApart(undefined); setQuiet(`“${apart.name}” is back`); })}>Undo</button></p>}
                   {trouble && <Banner tone="danger" role="alert" onDismiss={() => setTrouble("")}>{trouble}</Banner>}
                   {!rows.length && <p class="shelf-quiet">Nothing shared yet.</p>}
-                  {!found.size && !!rows.length && query && <p class="shelf-quiet" role="status">No shared file matches “{query.trim()}”.</p>}
+                  {!found.size && !!rows.length && query && <p class="shelf-quiet">No shared file matches “{query.trim()}”.</p>}
                 </div>}
                 {(both || detail) && <section ref={pane} tabIndex={-1} class="shelf-pane" aria-label={file ? file.name : "Shared file"}>
                   {file ? <Detail key={file.id} host={host} file={file} groups={groups} told={told !== undefined} now={now} back={narrow ? () => choose(undefined) : undefined} />

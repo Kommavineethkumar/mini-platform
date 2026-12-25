@@ -94,6 +94,16 @@ describe("the switch", () => {
   });
 });
 
+describe("a note that changed elsewhere", () => {
+  it("is read again while it is open, and not once it was deleted or another note was opened", async () => {
+    await start(false);
+    await press(row("Offsite")); await fire("storage.changed", { key: "note:n_plan" }); await wait(400);
+    expect(mocks.api.get.mock.calls.map((c) => c[0])).toEqual(["n_plan"]);
+    await fire("storage.changed", { key: "note:n_plan" }); await press(row("Caterer")); await wait(400);
+    expect(mocks.api.get).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the way in from the list", () => {
   it("is there once a note links to another or something is to tidy; until then a note's More menu opens the page", async () => {
     const all = mocks.db;

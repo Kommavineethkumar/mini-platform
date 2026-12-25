@@ -23,7 +23,7 @@ const MAY_NOT = "This phone may not do that. Connect it again with full access t
 export function TeamShelf({ digest, online, send, haptic, newId = newCmdId }: TeamShelfProps) {
   const [open, setOpen] = useState(false);
   const top = useRef<HTMLButtonElement>(null);
-  const { busy, said, press } = usePress({ last: digest?.last, online, newId, mayNot: MAY_NOT });
+  const { busy, said, press } = usePress({ card: "shelf", last: digest?.last, online, newId, mayNot: MAY_NOT });
   if (!digest?.items.length) return null;
 
   const { place, items, where } = digest;

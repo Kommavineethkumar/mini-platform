@@ -171,7 +171,8 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
       ) : (
         <div class="ls-run">
           {run.status === "running" && <div class="ls-busy" role="status" aria-live="polite"><Spinner />{run.label ? `${run.label}…` : "Working…"}</div>}
-          {run.status === "done" && <section class="ls-answer" data-selectable="" aria-label="Answer">{run.answer}</section>}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {run.status === "done" && <section class="ls-answer" data-selectable="" tabIndex={0} aria-label="Answer">{run.answer}</section>}
           {run.status === "error" && <div class="ls-error" role="alert"><Icon name="warn" size={14} />{run.error}</div>}
           {run.status !== "running" && (
             <div class="ls-actions">

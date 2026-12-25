@@ -63,6 +63,9 @@ describe("history helpers", () => {
     expect(categoryCounts(hours)[0]).toEqual({ category: "Learning", count: 2 });
     expect(groupByDay(hours, today).map(g => [g.label, g.hours.map(h => h.id)])).toEqual([["Today", ["b", "a"]], ["Yesterday", ["c"]], ["Mon, Dec 14", ["d"]]]);
     expect(weekSummary(hours, today)).toEqual({ logged: 3, topCategory: "Learning" });
+    // A Sunday is in the week where weeks begin on one.
+    expect(weekSummary([{ id: "s", date: "2026-12-13", category: "Learning", status: "completed" }], "2026-12-17", 7).logged).toBe(1);
+    expect(weekSummary([{ id: "s", date: "2026-12-13", category: "Learning", status: "completed" }], "2026-12-17").logged).toBe(0);
   });
 });
 
@@ -75,10 +78,12 @@ describe("HistoryList", () => {
     if (!input) throw new Error("no search");
     await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); });
     expect(document.activeElement).toBe(input);
+    const said = host.querySelector('[role="status"]');
+    expect(said?.textContent).toBe("");
     await act(() => { input.value = "chapter"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(host.querySelectorAll("article")).toHaveLength(1);
     expect(host.querySelector("mark")?.textContent).toBe("chapter");
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("1 of 4 hours");
+    expect(said?.textContent).toBe("1 of 4 hours");
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(input.value).toBe("");
     expect(host.querySelectorAll("article")).toHaveLength(4);

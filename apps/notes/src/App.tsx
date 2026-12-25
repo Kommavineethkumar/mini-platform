@@ -114,6 +114,8 @@ const ONLY_TAGS = /^\n\n#[^\n]*$/;
 const UNDO = "Undo";
 /** How soon a note is saved once a teammate's edit was laid into it. */
 const MERGED_SAVE_MS = 400;
+/** A save waits for this pause in typing, and never longer than the second after a first letter that is not kept yet. */
+const PAUSE_MS = 700, SAVE_WITHIN_MS = 2000;
 /** No rows of ours are drawn (another app's shelf is), so there is nothing for list motion to follow. */
 const NO_ROWS: readonly string[] = [];
 
@@ -232,6 +234,8 @@ export function App() {
   const uncheckedSave = useRef<{ id: string; text: string; ws: string | undefined; account: string | undefined }>();
   const unconfirmedSave = "Notes could not confirm this save. Your draft is still open.";
   const timer = useRef<number>();
+  /** When the typing that waits for a save began. */
+  const typingSince = useRef(0);
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
   const workspace = useRef(mini.context?.workspace);
   const saving = useRef(false);
@@ -660,7 +664,11 @@ export function App() {
     window.clearTimeout(timer.current);
     if (store.current === api && uncheckedSave.current) return;
     setSave("idle");
-    if (!composingNote()) timer.current = window.setTimeout(runSave, 700);
+    if (composingNote()) return;
+    // Someone who writes without a pause has it kept too, so Mini closing on them costs a few words and not the page.
+    const now = Date.now();
+    if (now - typingSince.current > SAVE_WITHIN_MS + PAUSE_MS || now < typingSince.current) typingSince.current = now;
+    timer.current = window.setTimeout(() => { typingSince.current = 0; void runSave(); }, Math.max(0, Math.min(PAUSE_MS, typingSince.current + SAVE_WITHIN_MS - now)));
   };
 
   /** Settle an edit conflict: the chosen text becomes the note and is saved on top of the version that was refused. */
@@ -748,7 +756,11 @@ export function App() {
       if (roomRef.current || typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (ws && ws !== workspace.current)) return;
       if ("id" in s && key === KEY_PREFIX + s.id) {
         window.clearTimeout(followOpen);
-        followOpen = window.setTimeout(() => { void readOpenNote(s.id); }, 300);
+        followOpen = window.setTimeout(() => {
+          // Deleting the open note is such a change too: a note no longer open here is not read again.
+          const open = selRef.current;
+          if ("id" in open && open.id === s.id) void readOpenNote(s.id);
+        }, 300);
         return;
       }
       window.clearTimeout(follow);

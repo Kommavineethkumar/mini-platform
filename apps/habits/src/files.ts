@@ -109,7 +109,9 @@ export function readHabitsFile(input: { text: string; habits?: string; loop?: bo
   if (last && columnKey(head) === "date" && (last.cells[0] ?? "").trim() === KEPT) return ownFile(table, last.cells, input.dayFirst, today, newId);
   if (input.loop) return wide(table, input, today, input.habits === undefined ? undefined : loopHabits(input.habits));
   const at = guessColumns(table.columns, { name: ["habit", "habit name", "task", "task name", "title", "name", "activity"], date: ["date", "entry date", "day", "completed at", "completion date", "timestamp"], status: ["status", "entry type", "state", "completed", "done", "result", "value"] });
-  if (at.name >= 0 && at.date >= 0) return list(table, at, input.dayFirst, today);
+  // A column called "Habit 1" or "Evening task" that holds only marks is a habit of its own, not a column of names.
+  const names = table.rows.slice(0, 50).map((r) => (r.cells[at.name] ?? "").trim()).filter(Boolean);
+  if (at.name >= 0 && at.date >= 0 && !(names.length && names.every((n) => readPlain(n) !== null))) return list(table, at, input.dayFirst, today);
   return wide(table, input, today);
 }
 type Table = ReturnType<typeof readTable>;

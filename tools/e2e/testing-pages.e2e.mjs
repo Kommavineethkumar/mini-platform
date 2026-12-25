@@ -145,7 +145,7 @@ try {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /Search, open or ask/ }).first().click();
     await page.waitForTimeout(400);
-    await page.getByPlaceholder("Do something here, or search everything").fill("run test"); await page.waitForTimeout(900);
+    await page.getByRole("combobox", { name: "Search, open or ask" }).fill("run test"); await page.waitForTimeout(900);
     await snap(page, "pages-launcher");
   });
 } catch (e) { console.log(`  FAIL ${e.stack}`); process.exitCode = 1; } finally {

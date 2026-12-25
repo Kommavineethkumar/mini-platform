@@ -1,6 +1,9 @@
-// Labs live check for the Browser app's eight labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset,
-// xray) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
+// Live check for eight of the Browser's tools that began in Labs (hands, lookagain, askwhere, gathered, downloads, readerzoom,
+// typeset, xray) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
 // Browser's own frame. Every step asserts what a person would see with the switch on, and that it is gone with it off.
+// Since 2026-12-24 five of them are in Labs with four switches (typeset and readerzoom are one, Reader extras: ad874fc56a), and three
+// are ordinary settings of the Browser: gathered and downloads, on for everyone (2b30720d8c), and lookagain, whose switch is on
+// Watched pages (7c54028810; browser-visited-changes.e2e.mjs has that page).
 // Not in gate-list.txt. Needs the built shell, the packed apps and the Chromium engine pack:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
 //   node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
@@ -11,7 +14,7 @@ import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
-import { browserMenuRow, check, done, openLabsTab, setup } from "./lib.mjs";
+import { browserMenuRow, check, done, openLabsTab, openLibrary, setup } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -20,14 +23,12 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const BROWSER = "dev.mini.browser";
 const LABS = {
-  labsHands: "Pause the Agent's pointer", labsLookAgain: "What changed on a page", labsAskWhere: "Answer a site under its address", labsGathered: "Gathered highlights",
-  labsDownloads: "A card for finished downloads", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "Other sites a page contacts",
+  labsHands: "Pause the Agent's pointer", labsAskWhere: "Answer a site under its address", labsReaderExtras: "Reader extras", labsXray: "Other sites a page contacts",
 };
 // Each switch's row on the Labs page, by the lab's id in the registry.
-const ROWS = {
-  labsHands: "hands", labsLookAgain: "lookagain", labsAskWhere: "askwhere", labsGathered: "gathered", labsDownloads: "downloads",
-  labsZoom: "readerzoom", labsTypeset: "typeset", labsXray: "xray",
-};
+const ROWS = { labsHands: "hands", labsAskWhere: "askwhere", labsReaderExtras: "typeset", labsXray: "xray" };
+// The three that left Labs: whether each is on for a new person, and the row it had there.
+const LEFT = { labsGathered: [true, "gathered"], labsDownloads: [true, "downloads"], labsLookAgain: [false, "lookagain"] };
 const SHORT ="The keeper reads the tide ledger aloud each evening.";
 
 // One site: an article (whose text changes with `version`), a page that asks for the location, a download, a picture from
@@ -92,7 +93,7 @@ const waitFor = async (what, fn, ms = 10000) => {
 };
 
 try {
-  await check("before the Browser is installed its eight switches are there, off, and cannot be turned on", async () => {
+  await check("before the Browser is installed its four switches are there, off, and cannot be turned on", async () => {
     await shellPage.goto(t.host.url); await shellPage.waitForTimeout(2000);
     await shellPage.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
     await toLabs();
@@ -101,9 +102,14 @@ try {
     for (const k of Object.keys(LABS)) {
       assert.equal(await labSwitch(k).getAttribute("aria-checked"), "false", `${k} reads off`);
       assert.equal(await labSwitch(k).isDisabled(), true, `${k} cannot be turned on`);
-      const row = shellPage.locator(`[data-setting="lab-${ROWS[k]}"]`);
-      assert.match(await row.textContent(), /Needs Browser, which is not installed/, `${k} says why`);
     }
+    // Why is said once, above the Browser's rows, and not on each of them (e2ac040c7c).
+    const group = shellPage.locator("details.lab-group", { has: shellPage.locator(`[data-setting="lab-${ROWS.labsXray}"]`) });
+    for (const k of Object.keys(LABS)) assert.equal(await group.locator(`[data-setting="lab-${ROWS[k]}"]`).count(), 1, `${k} is among the Browser's switches`);
+    const why = group.getByText("Browser is not installed", { exact: true });
+    assert.equal(await why.count(), 1, "the group says why");
+    assert.equal(await why.isVisible(), true, "in sight");
+    assert.match(await group.textContent(), /Install it from the Library to use these switches/);
   });
 
   for (const a of [BROWSER, "dev.mini.engine.chromium", "dev.mini.agent"]) await t.host.install(a);
@@ -114,6 +120,21 @@ try {
       assert.equal(await labSwitch(k).isDisabled(), false, `${k} can be turned on`);
       assert.equal(await labSwitch(k).getAttribute("aria-checked"), "false", `${k} reads off`);
     }
+    assert.equal(await shellPage.getByText("Browser is not installed", { exact: true }).count(), 0, "nothing says that it is missing any more");
+  });
+  await check("the three that left Labs have no row there: the Browser's own page has them, highlights and the download card on, what changed off", async () => {
+    for (const [k, [, id]] of Object.entries(LEFT)) assert.equal(await shellPage.locator(`[data-setting="lab-${id}"]`).count(), 0, `${k} is not in Labs`);
+    await openLibrary(shellPage);
+    await shellPage.getByRole("tab", { name: /^Installed/ }).click();
+    await shellPage.getByRole("row", { name: /^Browser/ }).getByText("Browser", { exact: true }).click();
+    const row = (k) => shellPage.locator(`[data-app-setting="${k}"]`);
+    await row("labsGathered").waitFor({ state: "attached" });
+    await shellPage.locator("details", { has: row("labsGathered") }).locator("summary").click();
+    for (const [k, [on]] of Object.entries(LEFT)) {
+      assert.equal(await row(k).getByRole("switch").isVisible(), true, `${k} has a switch`);
+      assert.equal(await row(k).getByRole("switch").getAttribute("aria-checked"), String(on), `${k} reads ${on ? "on" : "off"}`);
+    }
+    for (const k of Object.keys(LABS)) assert.equal(await row(k).count(), 0, `${k} is in Labs only`);
   });
   await call("PUT", "/api/v1/settings", { "browser.engine": "dev.mini.engine.chromium" });
   await call("PUT", "/api/v1/settings", { "agent.mode": "full" });
@@ -156,11 +177,17 @@ try {
     await page.getByRole("button", { name: /^Reload and show what changed/ }).first().click();
     await until("the change chip", async () => (await tid("band-changes").count()) === 1, 15000);
     assert.match((await tid("band-changes").getAttribute("aria-label")) ?? "", /Changed since/);
+    // This Reload shows what changed by itself, so a press on the chip puts that away, and the next one brings it back.
+    const panel = frame.locator(".la-panel");
+    await until("the changed paragraph is shown", async () => (await panel.count()) === 1 && /14 dollars/.test((await panel.textContent()) ?? ""));
     await tid("band-changes").click();
-    await until("the changed paragraph is shown", async () => /14 dollars/.test((await frame.locator("body").textContent()) ?? ""));
+    await until("the chip puts it away", async () => (await panel.count()) === 0);
+    await tid("band-changes").click();
+    await until("the chip shows the changed paragraph", async () => (await panel.count()) === 1 && /14 dollars/.test((await panel.textContent()) ?? ""));
     await shot("lookagain");
     await set("labsLookAgain", false);
     assert.equal(await tid("band-changes").count(), 0, "the chip goes with the switch");
+    assert.equal(await panel.count(), 0, "and so does what it showed");
     assert.equal(await page.getByRole("button", { name: /^Reload and show what changed/ }).count(), 0, "Reload is not Look again any more");
   });
 
@@ -186,6 +213,8 @@ try {
     assert.equal(await frame.locator(".reader mark.hl").count(), 1, "the kept mark is back with the switch");
   });
 
+  // The two parts of Reader extras are looked at one at a time by the keys they had, which count until the one switch is moved
+  // (apps/browser/src/core/joinedSwitches.ts); the step after them moves it.
   await check("typeset: the open article is set as a typeset page with its mark kept, and goes back to the plain Reader", async () => {
     await set("labsTypeset", true);
     await until("the typeset page", async () => (await frame.locator(".typeset").count()) === 1);
@@ -212,6 +241,17 @@ try {
     assert.equal(await frame.locator(".zoom-control").count(), 0, "the control goes with the switch");
     assert.equal(await words() >= full - 5, true, "the whole article is back");
     assert.equal(modelCalls.length, before + 1, "nothing more was sent");
+  });
+
+  await check("Reader extras: the one switch in Labs brings the typeset page and Short, and takes both away", async () => {
+    await set("labsReaderExtras", true);
+    await until("the typeset page", async () => (await frame.locator(".typeset").count()) === 1);
+    assert.equal(await frame.locator(".zoom-control").getByText("Short", { exact: true }).count(), 1, "Short is offered on it");
+    await shot("reader-extras");
+    await set("labsReaderExtras", false);
+    assert.equal(await frame.locator(".typeset").count(), 0);
+    assert.equal(await frame.locator(".zoom-control").count(), 0);
+    assert.equal(await frame.locator(".reader").count(), 1, "the plain Reader is back");
     // While Reader is open its button moves to the band if there is room.
     const leave = page.getByRole("button", { name: /^Leave reader mode/ }).first();
     if (await leave.isVisible()) await leave.click();
@@ -276,6 +316,12 @@ try {
     const tabId = opened.output?.tabId;
     assert.ok(tabId, `the agent opened a tab: ${JSON.stringify(opened).slice(0, 200)}`);
     await frame.waitForTimeout(3500);
+    // The Agent's tab opens behind the person's (3b8c02a2b6), so watching it work is a press on its row in the sidebar.
+    const active = async () => (await call("POST", "/api/v1/actions/invoke", { action: "browser.tabs.list.v1", input: {} })).output?.tabs.find((x) => x.active)?.id;
+    assert.notEqual(await active(), tabId, "the person's own tab stays in front");
+    await page.locator(`.sidebar [data-entry$="${tabId}"] button.sb-r`).click();
+    await until("the Agent's tab in front", async () => (await active()) === tabId);
+    await frame.waitForTimeout(1500);
     const snap = await act("browser.snapshot.v1", { tabId });
     const lines = String(snap.output?.outline ?? "").split("\n");
     const refOf = (w) => /\[ref=([^\]]+)\]/.exec(lines.find((l) => l.includes(w)) ?? "")?.[1];
