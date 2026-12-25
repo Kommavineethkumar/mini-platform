@@ -110,7 +110,7 @@ describe("a page that works on a board", () => {
     const { ops, live, shots } = setup();
     live.aim(aim(1));
     await run(1000);
-    expect((ops.made[0]?.bounds as Rect).x).toBeLessThan(-900);
+    expect((ops.made[0] as unknown as { bounds: Rect }).bounds.x).toBeLessThan(-900);
     const over = ops.calls.indexOf("setBounds w1 over");
     expect(over).toBeGreaterThan(-1);
     expect(shots.get(url(1), "near")?.width).toBe(1280);

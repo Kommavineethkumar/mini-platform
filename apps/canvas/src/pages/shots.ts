@@ -72,7 +72,7 @@ export function createShots({ kv, tell, now = Date.now, draw = drawing }: ShotsH
   const held = new Map<string, Held>();
   let index: Record<string, number> | null = null, over = false;
   const quiet = (p: Promise<unknown>) => void p.catch(() => {});
-  const of = (url: string): Held => { let h = held.get(url); if (!h) held.set(url, (h = { known: null, seen: 0 })); return h; };
+  const of = (url: string): Held => { const was = held.get(url); if (was) return was; const h: Held = { known: null, seen: 0 }; held.set(url, h); return h; };
   const close = (p: Picture | undefined) => { if (p) setTimeout(() => { p.close?.(); if (typeof HTMLCanvasElement !== "undefined" && p instanceof HTMLCanvasElement) { p.width = 0; p.height = 0; } }, 600); };
 
   /** Lets go of the pictures of one size past its number, the ones seen longest ago first. */

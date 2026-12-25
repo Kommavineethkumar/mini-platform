@@ -74,7 +74,8 @@ export function drawPage(g: CanvasRenderingContext2D, page: BoardPage, s: BoxSha
   g.lineWidth = (at ? 1.5 : 1) / zoom;
   if (px >= 12) {
     g.save();
-    if (at) g.strokeStyle = pal.accent; else { g.strokeStyle = pal.ink; g.globalAlpha *= 0.14; }
+    // Just outside its edge: a working page lies on all of the card.
+    if (at) { const o = 1 / zoom; g.beginPath(); g.rect(-o, -o, s.w + 2 * o, s.h + 2 * o); g.strokeStyle = pal.accent; g.lineWidth = 2 / zoom; } else { g.strokeStyle = pal.ink; g.globalAlpha *= 0.14; }
     g.stroke();
     g.restore();
   }

@@ -140,7 +140,7 @@ export function createLive(host: LiveHost) {
   /** While it works: what the person does there, and a picture never older than a moment. */
   const follow = async () => {
     const p = aim && pages.get(aim.id);
-    if (!p || p.at !== "over") return;
+    if (p?.at !== "over") return;
     const was = p.seen, s = await look(p);
     if (over || p.over || p.at !== "over") return;
     if (s?.leave) { host.leave(p.of, s.leave); if (p.at !== "over") return; }

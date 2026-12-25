@@ -32,7 +32,7 @@ export const STEP_MS = 420;
 const land = (t: number) => 1 - (1 - t) ** 4;
 const NOTE_MS = 6000;
 /** What stands over the board and would lie under a working page. The first ones make way while the person is in a page. */
-const OVER = ".sel-float, .colour-bar, .canvas-overview, .board-dock, .toast-wrap > *, .mini-toast, .laser-pill, .pages-over";
+const OVER = ".sel-float, .colour-bar, .canvas-overview, .board-dock, .toast-wrap > *, .mini-toast, .laser-pill, .mini-menu, .mini-scrim, .mini-sheet, [role='menu'], [role='dialog'], [role='listbox']";
 
 const VIEWS = "mini.canvas.pages.views.v1", VIEWS_MAX = 40;
 const num = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -161,7 +161,7 @@ export function useBoardPages(host: PagesHost): BoardPages {
     const c = live.current.canvasRef.current, app = c?.closest(".canvas-app");
     if (!c || !app) return false;
     const o = c.getBoundingClientRect(), x = o.left + on.x, y = o.top + on.y;
-    for (const el of Array.from(app.querySelectorAll<HTMLElement>(OVER))) {
+    for (const el of Array.from(app.ownerDocument.querySelectorAll<HTMLElement>(OVER))) {
       if (bar.current?.contains(el)) continue;
       const r = el.getBoundingClientRect();
       if (r.width && r.height && r.left < x + on.w && r.right > x && r.top < y + on.h && r.bottom > y && getComputedStyle(el).visibility !== "hidden") return false;
@@ -315,8 +315,11 @@ export function useBoardPages(host: PagesHost): BoardPages {
   const working = !!at && self?.live.state(at.id) === "here";
   useEffect(() => {
     if (!working) return;
-    const t = setInterval(() => { const n = st.current.near, box = n && live.current.layout().bounds(n.id); if (box && !clear(onScreen(box, live.current.vpRef.current))) { settleOff(); rest(400); } }, 250);
-    return () => clearInterval(t);
+    const look = () => { const n = st.current.near, box = n && live.current.layout().bounds(n.id); if (box && !clear(onScreen(box, live.current.vpRef.current))) { settleOff(); rest(300); } };
+    // As it is put there, and again a moment later: a menu can grow into place.
+    const seen = typeof MutationObserver === "function" ? new MutationObserver(look) : null, t = setInterval(look, 300);
+    seen?.observe(document.body, { childList: true, subtree: true });
+    return () => { seen?.disconnect(); clearInterval(t); };
   }, [working]);
   // In a page, with the keyboard on the board: the arrows go along the row, Enter into the page and Escape out.
   useEffect(() => {
