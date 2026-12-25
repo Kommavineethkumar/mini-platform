@@ -284,6 +284,7 @@ export function App() {
   const [sayOn, setSayOn] = useState(() => { try { return cursorSayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const sayOnRef = useRef(sayOn);
   sayOnRef.current = sayOn;
+  const sayVisit = useRef(0);
   const sayHandle = useRef<SayHandle | null>(null);
   // Laser (Labs, laser.ts): whether the switch is on, and whether the laser is in hand (K, the command menu, Stop).
   const [laserLabOn, setLaserLabOn] = useState(() => { try { return laserLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -458,7 +459,12 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = loopsLab(s); if (on !== loopsRef.current) { loopsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = gapsLab(s); if (on !== gapsRef.current) { gapsRef.current = on; invalidate(); } }), []);
-  useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => {
+    const on = cursorSayLab(s);
+    if (on !== sayOnRef.current) sayVisit.current++;
+    sayOnRef.current = on;
+    setSayOn(on);
+  }), []);
   useEffect(() => mini.on("settings", (s) => {
     const on = laserLab(s);
     laserLabRef.current = on;
@@ -641,7 +647,13 @@ export function App() {
     const undo = [
       commands.register({ id: "look.copy", label: "Copy look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && ctx.selection.length === 1, run: () => void borrowAct.current("copy") }),
       // Cursor chat (Labs): after the menu has closed and given the board its focus back, so the bubble keeps it.
-      commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => { requestAnimationFrame(() => { sayHandle.current?.open(); }); } }),
+      commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => {
+        const owner = readableCopyTarget(), visit = sayVisit.current, handle = sayHandle.current;
+        if (!sayOnRef.current || !owner?.() || !handle) return;
+        requestAnimationFrame(() => {
+          if (sayOnRef.current && sayVisit.current === visit && owner() && sayHandle.current === handle) handle.open();
+        });
+      } }),
       // Laser (Labs): one entry that turns it on and off.
       commands.register({ id: "laser.toggle", label: "Laser pointer", keywords: ["laser", "point", "pointer", "show", "highlight", "circle"], enabled: () => laserLabRef.current, run: () => void laserAct.current() }),
       commands.register({ id: "look.paste", label: "Paste look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
