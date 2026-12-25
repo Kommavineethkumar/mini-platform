@@ -73,7 +73,12 @@ export function pictureCards(pics: readonly { picture: SmallPicture; caption: st
   });
   return { doc, top };
 }
-const DRAWN = /^image\/(?:png|jpeg|webp|gif|bmp|avif)$/;
+/** Any picture is tried: a Mac opens a phone's HEIC photo and a TIFF, and another computer may not. What does not open is said by name.
+ *  An SVG is a board saved by another tool (bring/read.ts). */
+const PICTURE = /^image\/(?!svg)/;
+/** Pictures some systems give no type. */
+const PICTURE_NAME = /\.(?:heic|heif|tiff?|avif|jxl)$/i;
+const isPicture = (f: { type: string; name?: string }): boolean => (f.type ? PICTURE.test(f.type) : PICTURE_NAME.test(f.name ?? ""));
 /**
  * Whether a drag can hold picture files, asked while it is still over the board. Its files name their type then in some engines;
  * WebKit says only "Files" and nothing else, so that drag is taken and looked at when it lands. A file with an address beside it,
@@ -82,10 +87,17 @@ const DRAWN = /^image\/(?:png|jpeg|webp|gif|bmp|avif)$/;
 export function mayHoldPictures(d: { types: readonly string[]; items?: ArrayLike<{ kind: string; type: string }> | null; files?: ArrayLike<File> | null }): boolean {
   if (!d.types.includes("Files")) return false;
   const known = [...Array.from(d.items ?? []).filter((i) => i.kind === "file"), ...Array.from(d.files ?? [])];
-  return known.length ? known.some((f) => DRAWN.test(f.type)) : d.types.length === 1;
+  return known.length ? known.some(isPicture) : d.types.length === 1;
 }
 /** The picture files a paste or a drop carries. */
-export const pictureFiles = (d: { files?: ArrayLike<File> | null } | null | undefined): File[] => (d?.files ? Array.from(d.files).filter((f) => DRAWN.test(f.type)) : []);
+export const pictureFiles = (d: { files?: ArrayLike<File> | null } | null | undefined): File[] => (d?.files ? Array.from(d.files).filter(isPicture) : []);
+/** What is said when `missed` of the `all` pictures did not open, and what to do about it. */
+export function missedWords(missed: readonly string[], all: number): string {
+  const [first = "", ...rest] = missed.map((n) => (n.length > 40 ? `${n.slice(0, 39).trimEnd()}…` : n) || "The picture");
+  if (all === 1) return `${first} could not be opened. Save it as a PNG or JPEG, then add it again.`;
+  const names = !rest.length ? first : rest.length === 1 ? `${first} and ${rest[0]}` : `${first} and ${rest.length} more`;
+  return `${missed.length === all ? "None of the pictures" : `${missed.length} of ${all} pictures`} could ${missed.length === all ? "" : "not "}be opened: ${names}. Save ${rest.length ? "them as PNG or JPEG, then add them" : "it as a PNG or JPEG, then add it"} again.`;
+}
 export const picturesWords = (n: number): string => (n === 1 ? "The picture is on the board." : `${n} pictures are on the board.`);
 
 // ------------------------------------------------------------------ drawing
