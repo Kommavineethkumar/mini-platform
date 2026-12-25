@@ -8,6 +8,7 @@ import { mineId, mineKey } from "@mini/sdk/linked";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures, useKeepFocus } from "@mini/kit";
+import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { useWide } from "@mini/kit/src/useWide";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
@@ -375,6 +376,7 @@ export function App() {
   const way: Tab = onTeam ? "team" : running && tab !== "team" ? tab : "list";
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
+  useBesidePlace(whole, ".bi-main", wide ? open?.id ?? shownSub?.key : null);
   useBeside(main, beside, wide ? (open?.id ?? shownSub?.key ?? "") : "");
   const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMine={(b) => void payItMyself(b)} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })}
     watches={watches} change={list.priceChanges.find((c) => c.id === open.id)} onUse={(c) => void takePrice(c)} onStays={(c) => void priceStays(c)} onCancel={(id) => void cancel(id)} onChoose={(b, key) => void choosePrice(b, key)} onOpenPage={(url) => void openPage(url)} onUnlink={(b) => void unlinkPage(b)} />;
