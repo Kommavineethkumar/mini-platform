@@ -115,7 +115,7 @@ export function App() {
   const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
   useKeepFocus(all);
   useBesidePlace(all, ".bl-main", wide ? open?.id ?? openShared?.key : null);
-  useListMotion(all, wide && (open ?? openShared) ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", ready: !!list });
+  useListMotion(all, wide && (open ?? openShared) ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", aside: true, ready: !!list });
   useListMotion(first, NONE, { view: teamTab ? "team" : rows.length ? "" : "none", ready: !!list });
 
   useEffect(() => mini.on("params", (p) => { const id = thingOf(p), key = sharedOf(p); if (id) { setOnTeam(false); setOpenId(id); } if (key) setSent(key); }), []);

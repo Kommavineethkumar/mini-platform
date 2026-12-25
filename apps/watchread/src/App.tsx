@@ -102,7 +102,7 @@ export function App() {
   useEffect(() => setPicked(null), [key]);
   useKeepFocus(all);
   useBesidePlace(all, ".wr-main", wide ? open?.id : null);
-  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.wr-main, .wr-beside)", ready: !!list });
+  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.wr-main, .wr-beside)", aside: true, ready: !!list });
 
   /** In a wide pane the page opens after the whole list, so a title opened with the keyboard takes it along; Escape brings it back. */
   const openTitle = (id: string, keyboard: boolean) => { goAlong.current = keyboard; setOpenId(id); if (keyboard && id === openId) beside.current?.focus(); };

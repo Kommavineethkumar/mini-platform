@@ -123,7 +123,7 @@ export function App() {
   // On what is there from the first render: the lists are not.
   useKeepFocus(all);
   useBesidePlace(all, ".kt-main", wide ? open?.id : null);
-  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.kt-main, .kt-beside)", ready: !!home });
+  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.kt-main, .kt-beside)", aside: true, ready: !!home });
   useListMotion(first, NONE, { view: people.length ? "" : "none", ready: !!home });
   useListMotion(lists, [...comingKeys(coming), ...passed.map((p) => `passed ${p.id}`), ...promises.map((o) => `promise ${o.promise}`), ...hello.map((r) => `hello ${r.id}`), ...found.map((r) => `all ${r.id}`)], { view: `${query}|${here}` });
 

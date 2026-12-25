@@ -125,7 +125,7 @@ export function Frame({ wide, view, open, page, onClose, children, rest }: { wid
   useListMotion(main, [], { view, ready: !!view });
   useBesidePlace(root, ".ch-main", wide ? open?.id : null);
   // A chore opens beside the list: the list slides to the side it makes room on.
-  useListMotion(root, ["list"], { selector: ":scope > .ch-main", layout: wide && open ? "beside" : "alone", ready: !!view });
+  useListMotion(root, ["list"], { selector: ":scope > .ch-main", aside: true, layout: wide && open ? "beside" : "alone", ready: !!view });
   return (
     <main ref={root} class="mini-root chores" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">Chores</h1>
