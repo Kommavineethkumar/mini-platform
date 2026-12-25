@@ -200,11 +200,10 @@ it("says that a drag moved one of its days, and can still make it that date alon
   const was = kept();
   const block = need(root.querySelector<HTMLElement>(`button[data-event="${THU}"]`), "thursday");
   await act(async () => { block.focus(); block.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true })); await new Promise((r) => setTimeout(r, 0)); });
-  // Said once the keys rest.
-  await vi.waitFor(() => expect(button("Change only Thu, Feb 8")).toBeTruthy(), { timeout: 2000 });
+  // Said once the keys rest, the words a moment after the button beside them.
+  await vi.waitFor(() => { expect(button("Change only Thu, Feb 8")).toBeTruthy(); expect(root.textContent).toContain("Every Thursday was changed. The other days stay as they were."); }, { timeout: 2000 });
   expect(kept().find((e) => e.id === THU)?.start).toBeGreaterThan(at(25, 18, 1));
   expect(kept().find((e) => e.id === ID)?.start).toBe(at(23, 18, 1));
-  expect(root.textContent).toContain("Every Thursday was changed. The other days stay as they were.");
   expect(root.textContent).not.toContain("changed every time it repeats");
   await press("Change only Thu, Feb 8");
   expect(kept().filter((e) => e.repeat)).toEqual(was.map((e) => (e.id === THU ? { ...e, skipped: ["2024-02-08"] } : e)));
