@@ -7,6 +7,7 @@ import { MAIL_MAX, cleanMail, cleanName, keptFor, whatWords, type Coming } from 
 import { closeComing, comingSheet, dropComing, keepComing, keyFor, readComing, undoComing, type ComingRead, type Kept } from "../state/comingStore";
 import { WORDS_MAX, cleanWords } from "../state/firstDay";
 import { openHelp } from "../state/firstDayStore";
+import { canInvite, openInvite } from "../state/inviteStore";
 import type { Member } from "../state/newHere";
 import { dayFromKey } from "../state/starterSets";
 import { STARTER_APPS } from "../state/starterApps";
@@ -24,6 +25,8 @@ export function ComingDialog() {
 const due = (key: string | null): string => dayFromKey(key ?? "")?.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) ?? "";
 /** In the list of who was invited: somebody who is not on it. */
 const OTHER = "-";
+/** The notice that offers an invite waits longer: it is the next step, and it says two things. */
+const ASK_MS = 12_000;
 
 function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
   const place = placeName(scope), word = placeWord(scope), me = scope.self?.id ?? "", board = starterAppHere(STARTER_APPS.task.id);
@@ -45,7 +48,8 @@ function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
   const invited = read?.invited ?? [], list = !edit && invited.length > 0;
   const change = (c: Coming) => { setEdit(c); setName(c.name); setWords(c.words); setTask(c.task?.id ?? ""); setTitle(""); setHere(null); setWrong({}); setError(undefined); top.current?.querySelector("input")?.focus(); };
   const fresh = () => { setEdit(null); setName(""); setMail(""); setTyping(false); setWords(""); setTask(""); setTitle(""); setHere(null); };
-  const undoable = (said: string, k: Kept) => toast(said, { action: "Undo", undo: true, onAction: () => { void undoComing(scope, k); } });
+  /** `ask`: the address of somebody who has no invite yet, so the notice offers it. */
+  const undoable = (said: string, k: Kept, ask?: string | null) => toast(said, { action: "Undo", undo: true, onAction: () => { void undoComing(scope, k); }, ...(ask ? { ttl: ASK_MS, second: { label: "Invite them…", run: () => { openInvite(ask); } } } : {}) });
 
   const keep = async () => {
     if (busy || !read || !any) return;
@@ -59,7 +63,8 @@ function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
       if (member) { if (live.current) { setHere(member); setBusy(false); } return; }
       const k = await keepComing(scope, { key, name: called }, { words: left, task: task ? { id: task.id, title: task.title } : null, ...(written ? { write: written } : {}) });
       if (live.current) closeComing();
-      undoable(`Ready for ${called}. They find it on Home here`, k);
+      const ask = address && canInvite.peek() && !read.invited.some((i) => i.mail === address) ? address : null;
+      undoable(`Ready for ${called}. They find it on Home ${ask ? "once they join" : "here"}`, k, ask);
     } catch (e) {
       const why = (e as Error).message;
       if (live.current) { setError(why); setBusy(false); setTurn(turn + 1); } else toast(why, { icon: "warn" });

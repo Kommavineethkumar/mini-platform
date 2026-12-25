@@ -216,6 +216,8 @@ describe("what a row opens", () => {
     // The project and the person themselves still open.
     expect(launcherPlace({ section: "members", invite: at, workspace: "ws_1" }, now)).toEqual({ section: "members", params: { invite: "1", inviteTo: "ws_1" } });
     expect(launcherPlace({ section: "members", invite: at, workspace: "a/b" }, now)?.params).toEqual({ invite: "1" });
+    expect(launcherPlace({ section: "members", invite: at, mail: "drew@mini.test" }, now)?.params).toEqual({ invite: "1", inviteMail: "drew@mini.test" });
+    for (const mail of ["drew", "a@mini.test, b@mini.test", "a@mini.test b@mini.test", 7]) expect(launcherPlace({ section: "members", invite: at, mail }, now)?.params).toEqual({ invite: "1" });
     for (const invite of [old, "1", 1, undefined]) expect(launcherPlace({ section: "members", workspace: "ws_1", invite }, now)).toBeUndefined();
     for (const give of [old, "yes", 1, undefined]) expect(launcherPlace({ section: "people", person: "u1", give }, now)?.params).toEqual({ person: "u1" });
     expect(placeOf({ section: "projects", project: "p1", board: old })?.params).toEqual({ project: "p1" });
