@@ -98,6 +98,13 @@ export async function change<T>(ctx: Ctx, key: string, next: (cur: T | null) => 
   throw Object.assign(new Error("Articles was changing this in two places at once. Try again."), { code: "conflict" });
 }
 
+/** What is about to be written over must have been read: a list that was not is left as it is, and the person is told. */
+export function rowsToChange<T>(v: unknown, what: string): T[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Articles, or a backup, may bring them back.`), { code: "conflict" });
+  return v as T[];
+}
+
 // ------------------------------------------------------------------ sites
 
 export const siteList = async (ctx: Ctx): Promise<StoredSite[]> => (await all<StoredSite>(ctx, PREFIX.site)).map((e) => e.value).filter((s) => typeof s.id === "string" && typeof s.feed === "string");
@@ -107,7 +114,13 @@ export const followedBy = (sites: readonly StoredSite[]): Map<string, string> =>
 
 // ------------------------------------------------------------------ the person's words
 
-export async function wordsKept(ctx: Ctx): Promise<Word[]> { const v = await get<Word[]>(ctx, KEYS.chosen); return Array.isArray(v) ? v : []; }
+const isWord = (w: Word | null): w is Word => typeof w?.id === "string" && typeof w.text === "string" && typeof w.kind === "string";
+export async function wordsKept(ctx: Ctx): Promise<Word[]> { const v = await get<Word[]>(ctx, KEYS.chosen); return Array.isArray(v) ? v.filter(isWord) : []; }
+/** The words for a change: those that can be read, and the rows that cannot, which stay with them. */
+export function wordsToChange(cur: unknown): { words: Word[]; rest: Word[] } {
+  const rows = rowsToChange<Word>(cur, "Your words");
+  return { words: rows.filter(isWord), rest: rows.filter((w) => !isWord(w)) };
+}
 export const chosenNow = async (ctx: Ctx): Promise<Chosen> => chosenOf(await wordsKept(ctx));
 
 // ------------------------------------------------------------------ posts
@@ -143,14 +156,15 @@ export async function syncFresh(ctx: Ctx, siteIds: readonly string[], now = Date
 
 /** Deletes for good what a person let go of more than KEPT_DAYS ago, with everything under it. */
 export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
-  const over = (k: Kept<unknown>) => !(now - k.keptAt <= KEPT_DAYS * 86_400_000);
+  // Only when it is known to be that long: a record whose day cannot be read is not deleted for it.
+  const over = (k: Kept<unknown>) => typeof k.keptAt === "number" && now - k.keptAt > KEPT_DAYS * 86_400_000;
   for (const { key, value } of await all<Kept<StoredSite>>(ctx, PREFIX.keptSite)) {
     if (!over(value)) continue;
     const id = key.slice(PREFIX.keptSite.length);
     // Followed again since: its posts are in use, and only the old record goes.
     if (!(await get(ctx, KEYS.site(id)))) {
       await deleteAll(ctx, [KEYS.posts(id), ...(await keysUnder(ctx, bodiesOf(id))), ...(await keysUnder(ctx, linesOf(id))), KEYS.words(`s:${id}`), KEYS.reword(`s:${id}`)]);
-      await change<Word[]>(ctx, KEYS.chosen, (cur) => (cur?.some((w) => w.siteId === id) ? cur.filter((w) => w.siteId !== id) : undefined));
+      await change<Word[]>(ctx, KEYS.chosen, (cur) => (Array.isArray(cur) && cur.some((w) => w?.siteId === id) ? cur.filter((w) => w?.siteId !== id) : undefined));
     }
     await del(ctx, key);
   }

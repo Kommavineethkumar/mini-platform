@@ -1,6 +1,7 @@
 // What bringing in a file of references keeps, and the way back: the details of each PDF that matched, beside what the Reader found in
 // it (cite/kept.ts `given`; what the person typed stands before both), and which works went to a reading list, by a short mark, so
 // the same file brought again only offers what is new. By workspace, in the Reader's own storage on this device. Pure but for that.
+import { isUnread } from "../stored";
 import { parseCiteDetails, type CiteDetails } from "@mini/sdk/cite";
 import { loadCite, updateCite } from "../cite/kept";
 import type { PlacesKv } from "../place";
@@ -58,7 +59,8 @@ export async function giveDetails(kv: Kv, workspace: string, name: string, match
   let n = 0;
   for (const { ref, path } of matches) {
     let gave = false;
-    await updateCite(kv, workspace, path, (k) => { gave = !k.own; return gave ? { ...k, given: ref.details } : k; });
+    // One PDF whose details cannot be read keeps them, and the rest still get theirs.
+    await updateCite(kv, workspace, path, (k) => { gave = !k.own; return gave ? { ...k, given: ref.details } : k; }).catch((e: unknown) => { gave = false; if (!isUnread(e)) throw e; });
     if (gave) n++;
   }
   return n;
@@ -77,7 +79,7 @@ export async function takeBackRefs(kv: Kv, workspace: string): Promise<number> {
     if (!now) return k;
     n++;
     return before ? { ...rest, given: before } : rest;
-  });
+  }).catch((e: unknown) => { if (!isUnread(e)) throw e; });
   const gone = new Set(last.listed);
   await change(kv, workspace, ({ listed }) => ({ listed: listed.filter((m) => !gone.has(m)) }));
   return n;

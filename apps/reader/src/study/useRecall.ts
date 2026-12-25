@@ -5,9 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import type { Excerpt } from "./model";
 import {
-  EMPTY_RECALL, dueNow, nextDue, nextWords, rate, readRecall, recallKey, strength, waitWords, writeRecall,
+  EMPTY_RECALL, dueNow, nextDue, nextWords, rate, readRecall, recallKey, strength, waitWords, writeRecallOver,
   type Grade, type Recall, type Strength,
 } from "./recall";
+import { isUnread, UNREAD } from "../stored";
 import type { StudyApi } from "./useStudy";
 import type { ScrollerStudy } from "../view/PageScroller";
 
@@ -119,11 +120,11 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
     if (!k || !where || !ws) return;
     setLoaded((l) => (l && l.key === where ? { key: where, recall: { ...l.recall, [id]: rate(l.recall[id], g, at) } } : l));
     writes.current = writes.current.then(async () => {
-      const stored = readRecall(await k.get(where, ws));
+      const raw = await k.get(where, ws), stored = readRecall(raw);
       const next = { ...stored, [id]: rate(stored[id], g, at) };
-      await k.set(where, writeRecall(next), ws);
+      await k.set(where, writeRecallOver(raw, next), ws);
       if (keyRef.current === where) setLoaded({ key: where, recall: next });
-    }).catch(() => { depsRef.current.tell("Couldn't save that review. It will come back next time."); });
+    }).catch((e: unknown) => { depsRef.current.tell(isUnread(e) ? UNREAD : "Couldn't save that review. It will come back next time."); });
   }, []);
 
   const due = useMemo(() => (key ? dueNow(study.study, recall, now).length : 0), [key, study.study, recall, now]);

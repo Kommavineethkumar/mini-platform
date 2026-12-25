@@ -2,6 +2,7 @@
 import { createTestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import manifest from "../manifest.json";
+import { tally } from "../src/core";
 import worker, { type Actions } from "../src/worker";
 
 let host: ReturnType<typeof createTestHost>, restore: () => void;
@@ -52,4 +53,19 @@ it("a file that stopped halfway can be brought in again without doubles, and wha
   expect(await run("habits.import.v1", { text, name: "habits.csv" })).toMatchObject({ added: 1 });
   expect(await names()).toEqual(["Read", "Walk"]);
   expect(await run("habits.import.v1", { text })).toMatchObject({ added: 0 });
+});
+
+it("a year of ticks that cannot be read is said on opening, and its days are never shown as not done", async () => {
+  const id = await read(), walk = (await run("habits.add.v1", { name: "Walk", from: "2026-12-01" })).habit.id;
+  await run("habits.tick.v1", { id: walk });
+  host.kv.set(`ticks:${id}:2026`, "{\"v\":1,");
+  const { habits } = await run("habits.list.v1", {}), h = habits.find((x) => x.id === id);
+  expect(h).toMatchObject({ note: "The ticks of 2026 could not be read", today: { state: "unread" }, run: { count: 0 } });
+  expect(h?.recent.map((d) => d.state)).toEqual(Array(7).fill("unread"));
+  // It is not counted as one still to do.
+  expect(tally(habits)).toMatchObject({ done: 1, total: 1, text: "1 of 1 done" });
+  expect(tally(habits.filter((x) => x.id === id)).text).toBe("Ticks could not be read");
+  expect((await run("habits.history.v1", { id, weeks: 2 } as never)).text).not.toContain("not done");
+  await expect(run("habits.tick.v1", { id })).rejects.toThrow("could not be read");
+  expect(host.kv.get(`ticks:${id}:2026`)).toBe("{\"v\":1,");
 });

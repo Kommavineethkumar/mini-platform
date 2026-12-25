@@ -103,7 +103,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     let live = true;
     let room: TeamRecipes | null = null;
     let off = () => {};
-    openTeamRecipes(mini.collab, (words, item) => mini.shared?.did?.(words, item)).then((r) => {
+    openTeamRecipes(mini.collab, (words, item) => mini.shared?.did?.(words, item), (key) => mini.shared?.gone?.(key)).then((r) => {
       if (!live) { r?.close(); return; }
       room = r;
       if (r) off = r.onChange(() => setVersion((n) => n + 1));

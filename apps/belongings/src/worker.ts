@@ -16,7 +16,7 @@ import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, ty
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
 import { keepMorning, morningOf, readReminded, reminder } from "./reminder";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
-import { type SharedList, sharedList, type TeamCopy } from "./teamGlance";
+import { type SharedList, sharedList, type TeamCopy, teamLinks } from "./teamGlance";
 import {
   compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
@@ -45,7 +45,7 @@ export type Actions = {
   "belongings.photo.first.v1": { input: PhotoOf; output: Changed };
   "belongings.photo.remove.v1": { input: PhotoOf; output: Changed };
   "belongings.deleted.v1": { input: Record<string, never>; output: { deleted: Deleted[] } };
-  "belongings.restore.v1": { input: { id: string }; output: { name: string } };
+  "belongings.restore.v1": { input: { id: string }; output: { name: string; undo: Undo } };
   "belongings.deleted.clear.v1": { input: Record<string, never>; output: { cleared: number } };
   "belongings.import.v1": { input: { import?: string; name?: string; things: GivenThing[] }; output: { import?: string; /** The id each thing got, in the order given, or null for one that is there already. */ ids: (string | null)[]; undo?: Undo } };
   "belongings.import.photo.v1": { input: { import: string; id: string; photo: string; thumb: string }; output: { added: boolean } };
@@ -330,7 +330,7 @@ export default defineWorker<Actions>({
     if (thing) {
       const kept = (await get(ctx, binKey(thing.id))) as Bin | null;
       await ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries: { [THING + thing.id]: kept?.thing ?? thing }, deleteKeys: [binKey(thing.id)] });
-      return { name: thing.name };
+      return { name: thing.name, undo: { action: "belongings.delete.v1", input: { id: thing.id }, title: `Delete ${quoted(thing.name)} again` } };
     }
     if (!cut) throw problem("That was deleted for good, or is already back.", "not_found");
     if (things.some((b) => b.thing.id === cut.thing)) throw problem(`Bring back ${quoted(cut.name)} first, then its photo.`, "conflict");
@@ -339,7 +339,7 @@ export default defineWorker<Actions>({
       const photos = cut.first ? [cut.photo, ...t.photos] : [...t.photos, cut.photo];
       return [{ ...t, photos }, { ...await coverFor(ctx, t, photos), deleteKeys: [cutKey(cut.photo)] }];
     });
-    return { name: after.name };
+    return { name: after.name, undo: { action: "belongings.photo.remove.v1", input: { id: after.id, photo: cut.photo }, title: `Remove the photo of ${quoted(after.name)} again` } };
   },
 
   async "belongings.deleted.clear.v1"(_input, ctx) {
@@ -391,7 +391,9 @@ export default defineWorker<Actions>({
   // By name and place, never a price or a serial number: the list it is shown in may be on a shared screen.
   async "belongings.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
-    return linkedItems(input, (await readAll(ctx)).sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}) })));
+    const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    const own = all.sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}) }));
+    return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
   },
 
   async "belongings.remind.v1"(_input, ctx) {

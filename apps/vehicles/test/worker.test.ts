@@ -165,3 +165,18 @@ describe("the widget", () => {
     expect([w.items?.length, w.items?.[0]?.title, w.items?.[1]?.title, w.footer?.text]).toEqual([8, "Swift: Insurance", "Activa: Paper 1", "2 more"]);
   });
 });
+
+describe("vehicles.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["vehicles.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["vehicles.linked.items.v1"]["output"]>(worker, "vehicles.linked.items.v1", input, { actor: actor as never });
+  it("names one by its key or by words, and leaves out one that was deleted", async () => {
+    const { id } = await add();
+    await add("Activa", { kind: "scooter" });
+    const row = { key: `mine:${id}`, title: "Swift", kind: "Vehicle", detail: "Car" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:car:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "swift" }, AGENT)).toEqual({ items: [row] });
+    await run("vehicles.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "swift" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});

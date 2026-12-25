@@ -2,8 +2,8 @@
 // and not with the field, so a line half written when a block ends, or one that could not be saved, is still there after.
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { cleanThought, PARKED_KEY, PARKED_MAX, parseParked, withoutThought, withThought, type Thought } from "./parkedThoughts";
-import { changeKey, readKey } from "./store";
+import { cleanThought, notThoughts, PARKED_KEY, PARKED_MAX, parseParked, withoutThought, withThought, type Thought } from "./parkedThoughts";
+import { changeKey, NOT_READ, readKey, rowsToChange } from "./store";
 
 const FULL = `${PARKED_MAX} thoughts are parked, the most Focus keeps. Clear one to make room.`;
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -62,10 +62,10 @@ export function useParked(on: boolean, workspace: string | undefined): Parked {
   /** Answers why it could not be done, or undefined when it was. */
   const change = (ws: string, fn: (list: Thought[]) => Thought[] | null): Promise<string | undefined> => {
     const run = last.current.then(() => changeKey(mini, PARKED_KEY, ws, (stored) => {
-      const list = parseParked(stored), next = fn(list);
+      const odd = notThoughts(rowsToChange(stored)), list = parseParked(stored), next = fn(list);
       if (!next) throw new Error(FULL);
-      return next === list ? stored : next.length ? next : undefined;
-    })).then((stored) => { show(ws, stored); return undefined; }, (e: unknown) => (e instanceof Error && e.message === FULL ? FULL : "It could not be saved on this device."));
+      return next === list ? stored : next.length || odd.length ? [...odd, ...next] : undefined;
+    })).then((stored) => { show(ws, stored); return undefined; }, (e: unknown) => (e instanceof Error && (e.message === FULL || e.message === NOT_READ) ? e.message : "It could not be saved on this device."));
     last.current = run;
     return run;
   };

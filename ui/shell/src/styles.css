@@ -107,8 +107,8 @@ a.btn { text-decoration: none; }
 .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl) .ib:is([data-on="1"], [aria-expanded="true"]) { color: var(--tb-ink); }
 .tb-right :is(.tb-chip, .tb-st):not([data-tint]), .tb-right .tb-st:not([data-tint]) .tb-st-t { color: var(--tb-ink); }
 /* Groups are told apart by space, never by a line: 4 px inside a group and 12 px before the next one, so app actions, Inbox,
-   the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as four groups. */
-.tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
+   who can see this, the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as five groups. */
+.tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
 /* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
 :is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--tb-fill, var(--sel)); color: var(--tb-ink, var(--ink)); }
 .tb-ctl { position: relative; display: inline-flex; }
@@ -191,6 +191,19 @@ a.btn { text-decoration: none; }
 @media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
 @media (forced-colors: active) { .island-card { outline: 1px solid CanvasText; } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
+/* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
+.island .isl-more { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
+.island .isl-dot { display: inline-flex; }
+.island .isl-n { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.island-slot { flex: none; }
+/* A long title keeps the whole first line; its buttons then sit under it, at the end. */
+.island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
+.isl-tools { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.island-card .isl-act[data-stale] { opacity: .6; }
+/* Under the row's words, past its icon. */
+.island-card :is(.isl-body, .isl-kv) { flex-basis: 100%; font-size: var(--fs-sm); padding-left: 22px; }
+.island-card .isl-body { padding-bottom: var(--sp-05); }
+.island-card .isl-kv { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); }
@@ -622,7 +635,7 @@ body { overscroll-behavior: none; }
   .tb-layouts { display: none; }
   .topband { gap: var(--sp-05); padding-right: var(--sp-15); }
   .tb-right { gap: var(--sp-05); }
-  .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
+  .tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
   .island { max-width: min(520px, calc(100vw - 210px)); }
   .shell { --card-gap: 6px; }
   .main { right: calc(max(6px, var(--card-gap)) + var(--safe-right)); bottom: calc(max(6px, var(--card-gap)) + var(--safe-bottom)); }
@@ -997,10 +1010,11 @@ img.mini-app-icon[src$="#jelly"] {
   filter:
     drop-shadow(0 calc(var(--jelly-s) * 0.012) calc(var(--jelly-s) * 0.012) var(--icon-edge))
     drop-shadow(calc(var(--jelly-s) * 0.02) calc(var(--jelly-s) * 0.045) calc(var(--jelly-s) * 0.05) var(--icon-fall));
-  /* Drawn once and kept: without it every repaint of the sidebar works the two shadows of all its icons out again, which
-     was half the wait when the person switches apps. The filter makes a stacking context already, so nothing moves. */
-  will-change: transform;
 }
+/* The pinned icons are drawn once and kept: without it each repaint of the sidebar works their two shadows out again, a good
+   part of the wait when the person switches apps. On the icon's box, not on the image: a kept image has its own filter worked
+   out again on every frame of any app, and scrolling a list was slower for it. */
+.sb-pins .mini-icon-stack { will-change: transform; }
 
 /* Mini's mark on the About page (settings/MiniMark.tsx): the flower, with its eyes as a second image laid over it, so
    they can blink once after the page opens. The eyes close toward their own centre line, 31 of the 64 rows down. */

@@ -20,7 +20,7 @@ export interface TeamCardsProps {
 
 const NOT_TAKEN = "Your computer did not take that. Try again.";
 /** It was paired with less than full access. */
-const MAY_NOT = "This phone may not do that. Pair it again with full access to answer from it.";
+const MAY_NOT = "This phone may not do that. Connect it again with full access to answer from it.";
 
 export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: TeamCardsProps) {
   /** The last press and what the link said of it. What the computer did comes in the digest. */

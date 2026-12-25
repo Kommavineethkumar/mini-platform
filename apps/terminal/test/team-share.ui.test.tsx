@@ -1100,9 +1100,10 @@ describe("a runbook", () => {
     await openTeam();
     await press("[data-prow]", "npm test");
     await press("button", "Stop sharing");
-    await until(() => expect(dids().at(-1)).toEqual(["stopped sharing it", "Something from Terminal"]));
-    const keys = shell.posted.filter(([t]) => t === "shared.did").map(([, p]) => (p.item as { key?: string } | undefined)?.key);
-    expect(new Set(keys).size).toBe(1);
+    const key = (shell.posted.find(([t]) => t === "shared.did")?.[1].item as { key: string } | undefined)?.key;
+    expect(key).toBeTruthy();
+    await until(() => expect(shell.posted).toContainEqual(["shared.gone", { key }]));
+    expect(dids()).toEqual([["shared a command", "npm test"]]);
   });
 
   it("tells the team what was done to one, once the workspace has it, and nothing of what waits", async () => {

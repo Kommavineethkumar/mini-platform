@@ -10,10 +10,11 @@ import { openShared } from "../state/sharedItems";
 import { STARTER_APPS } from "../state/starterApps";
 import { dayFromKey } from "../state/starterSets";
 import { placeName } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./nextThing.css";
 import "./kickOff.css";
 
@@ -25,8 +26,8 @@ export const since = (at: number): string => { const t = ago(at); return /^\p{Lu
 /** `quiet`: words and titles are held back, because Mini is locked or the person is presenting. */
 export function KickOffCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = kicked.value;
+  useHomeTaps(place, kickCame);
   useEffect(() => { void lookKick(); }, [place, online]);
-  useEffect(() => { eventTaps.add(kickCame); return () => { eventTaps.delete(kickCame); }; }, []);
   if (!it || quiet) return null;
   const { kick, scope } = it, name = placeName(scope), meets = it.meets && it.meets.end > Date.now() ? it.meets : null;
   return (

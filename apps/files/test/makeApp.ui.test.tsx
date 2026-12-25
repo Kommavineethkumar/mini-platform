@@ -28,7 +28,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => {
   h.settings = {}; h.oversize = false; h.params = {};
-  h.apiRead.mockImplementation(async (path: string) => ({ path, preview: h.oversize ? { kind: "oversize", size: 3_000_000, summary: "Preview limited to 976.6 KB." } : previewOf(path, h.text), revision: "r" }));
+  h.apiRead.mockImplementation(async (path: string) => ({ path, preview: h.oversize ? { kind: "oversize", size: 3_000_000, summary: "At 2.9 MB, it is too large to show here." } : previewOf(path, h.text), revision: "r" }));
   h.read.mockImplementation(async () => ({ data: btoa(h.text), eof: true }));
   h.send.mockResolvedValue({ ok: true, handler: "dev.mini.builder/view:main", status: "opened" });
   makeAppSwitch.set(true);

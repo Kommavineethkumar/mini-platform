@@ -6,7 +6,9 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import { OFFLINE, ShareProblem } from "../../core/team/copy";
 import { checkGuide, GUIDE_ROOM, type Guide, guideKey, guideOf, type Kept } from "../../core/team/guide";
 import { keepGuide, type ListRoom, removeGuide } from "../../core/team/jobs";
+import { named } from "../../core/team/names";
 import type { Controller } from "../controller";
+import { useNames } from "./names";
 import { useRoom } from "./rooms";
 
 export interface GuideDesk {
@@ -31,8 +33,8 @@ export async function follow(c: Controller, scope: CollabScope, guide: Guide | u
 
 export function useTeamGuide(c: Controller, scope: CollabScope): GuideDesk {
   const { room, failed, retry } = useRoom(c.mini, GUIDE_ROOM, scope.key, checkGuide);
-  const live = useCollabRoom(room);
-  const now = useMemo(() => guideOf(live.entries), [live.entries]);
+  const live = useCollabRoom(room), names = useNames(c.mini, scope, live.entries);
+  const now = useMemo(() => guideOf(named(live.entries, names)), [live.entries, names]);
   const me = scope.self?.id ? { id: scope.self.id, name: (scope.self.name || "Someone").trim() || "Someone" } : undefined;
   // What is under way stops when the dialog closes or the team changes.
   const visit = useRef(new AbortController());

@@ -3,7 +3,7 @@
 // it sends back is a question checked against the table, and code counts. No DOM; the model is behind `Door`.
 import type { Question, Sheet } from "@mini/tables";
 import type { Desk, SheetView } from "./desk";
-import { modelAnswer, modelRequest, read } from "./parts";
+import { modelAnswer, modelRequest, read, say, unadded } from "./parts";
 import { type ModelWent, unsure, WORKING } from "./words";
 
 /** The person's model, as far as Tables needs one. */
@@ -49,8 +49,10 @@ export class Asker {
     const sent = went !== "unasked";
     // What the person has typed meanwhile stays in the field.
     const field = v.talk.words;
-    if (question) { desk.ask(question, { words: field, byModel: true }, f, v); return; }
-    const note = unsure(mine.missed, went, !!mine.question, headings(v.shown, v.starters));
+    // Rows counted where a sum was asked for look like an answer: what keeps the column from being added up is said beside them.
+    const why = (question ?? mine.question)?.measure.of === "rows" || (!question && !mine.question) ? unadded(v.shown, words) : null, said = why ? say.unaddedWords(v.shown, why) : undefined;
+    if (question) { desk.ask(question, { words: field, byModel: true, ...(said ? { note: said } : {}) }, f, v); return; }
+    const note = said ?? unsure(mine.missed, went, !!mine.question, headings(v.shown, v.starters));
     if (mine.question) desk.ask(mine.question, { words: field, note, sent }, f, v); else desk.putAway({ words: field, note, sent }, f, v);
   }
 

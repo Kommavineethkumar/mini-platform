@@ -111,7 +111,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
       inspect(value, name);
     } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
   };
-  /** Cells from a spreadsheet and JSON records are data, not a script: they open like a file, and one press puts them in the script after all. */
+  /** Cells from a spreadsheet, CSV text and JSON records are data, not a script: they open like a file, and one press puts them in the script after all. */
   const pasteTable = (cells: string, from: number, to: number): boolean => {
     const was = text.current ?? "", rows = pastedTable(cells, was.slice(0, from));
     if (!rows) return false;

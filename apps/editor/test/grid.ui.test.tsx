@@ -183,6 +183,19 @@ it("adds and deletes rows and columns from the menu, and sums a selection", asyn
   expect(doc().split("\n")[0]).toBe("owner,amount");
 });
 
+it("fits a column to its text from the menu, as a double press on its edge does", async () => {
+  await open("items.csv"); await ready();
+  await key("Home", { ctrlKey: true });
+  const width = () => must(grid().querySelector<HTMLElement>('.g-head [data-c="0"]')).style.width;
+  const grip = must(grid().querySelector<HTMLElement>('.g-head [data-c="0"] .g-grip'));
+  const pointer = async (type: string, clientX: number) => { await act(async () => { grip.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, buttons: 1 }), { pointerType: "mouse", pointerId: 1 })); }); };
+  await pointer("pointerdown", 0); await pointer("pointermove", 300); await pointer("pointerup", 300);
+  const wide = width();
+  await key("F10", { shiftKey: true });
+  await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "Fit column to its text")).click(); });
+  expect(Number.parseInt(width(), 10)).toBeLessThan(Number.parseInt(wide, 10));
+});
+
 it("copies a block and pastes one, making the rows it needs", async () => {
   await open("items.csv"); await ready();
   await key("Home", { ctrlKey: true }); await key("ArrowRight", { shiftKey: true }); await key("ArrowDown", { shiftKey: true });

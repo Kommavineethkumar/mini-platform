@@ -53,6 +53,19 @@ function isProjectInfo(value: unknown): value is ProjectInfo {
 const parseProjects = (raw: unknown): ProjectInfo[] =>
   Array.isArray(raw) ? raw.filter(isProjectInfo) : [];
 
+const cannotRead = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Builder, or a backup, may bring it back.`), { code: "conflict" });
+/** The list for a change. An app is found by its row alone, so a list that cannot be read is not written over, and a row that cannot stays in it (`rest`). */
+function projectsToChange(raw: unknown): { list: ProjectInfo[]; rest: ProjectInfo[] } {
+  if (raw !== undefined && raw !== null && !Array.isArray(raw)) throw cannotRead("The list of your apps");
+  return { list: parseProjects(raw), rest: Array.isArray(raw) ? raw.filter((row) => row !== null && !isProjectInfo(row)) : [] };
+}
+/** A kept app, or nothing when there is one and it cannot be read: opened as an empty one, the next change would be saved over it. */
+function reviveKept(raw: unknown): Draft | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const d = revive(raw, DEFAULT_BLUEPRINT), app = (raw as { app?: unknown }).app;
+  return app && !d.app ? null : d;
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message.trim();
   if (typeof error === "string" && error.trim()) return error.trim();
@@ -194,8 +207,8 @@ export class Store {
     const current = await this.readRaw(CURRENT);
     const bp = typeof current === "string" ? current : DEFAULT_BLUEPRINT;
     if (bp.startsWith("project:")) {
-      const raw = await this.readRaw(bp);
-      if (raw) return revive(raw, DEFAULT_BLUEPRINT);
+      const raw = await this.readRaw(bp), kept = raw ? reviveKept(raw) : null;
+      if (kept) return kept;
     }
     const raw = await this.readRaw(draftKey(bp));
     return raw ? revive(raw, bp) : draftOf(bp);
@@ -225,9 +238,9 @@ export class Store {
     if (!ready.length) return;
     try {
       // The session may know only some projects if an earlier index read failed.
-      const stored = parseProjects(await this.kv.get(PROJECTS));
+      const { list, rest } = projectsToChange(await this.kv.get(PROJECTS));
       const ids = new Set(ready.map(({ id }) => id));
-      const next = [...stored.filter(({ id }) => !ids.has(id)), ...ready];
+      const next = [...rest, ...list.filter(({ id }) => !ids.has(id)), ...ready];
       await this.kv.set(PROJECTS, next);
       this.memory.set(PROJECTS, next);
       for (const { id } of ready) this.pendingProjects.delete(id);
@@ -291,7 +304,9 @@ export class Store {
     await this.saves;
     const raw = await this.readRaw(`project:${id}`);
     if (!raw) throw new Error("This project could not be found.");
-    return revive(raw, DEFAULT_BLUEPRINT);
+    const kept = reviveKept(raw);
+    if (!kept) throw cannotRead("This app");
+    return kept;
   }
   /**
    * The project as kept, when another Builder view changed it after this one last read or saved it (`mine`); null when it did not.
@@ -304,7 +319,8 @@ export class Store {
     if (this.dirty.has(key)) return null;
     const raw = await this.readRaw(key);
     if (!raw || this.readFailed) return null;
-    const kept = revive(raw, DEFAULT_BLUEPRINT);
+    const kept = reviveKept(raw);
+    if (!kept) return null;
     return JSON.stringify(kept) === JSON.stringify(revive(JSON.parse(JSON.stringify(mine)), DEFAULT_BLUEPRINT)) ? null : kept;
   }
   /** The app this Mini knows as `appId`: its project, or null when Builder does not keep it here. */
@@ -366,7 +382,8 @@ export class Store {
       const stored = parseProjects(this.memory.get(PROJECTS));
       if (this.kv) {
         try {
-          const next = parseProjects(await this.kv.get(PROJECTS)).filter((p) => p.id !== id);
+          const { list, rest } = projectsToChange(await this.kv.get(PROJECTS));
+          const next = [...rest, ...list.filter((p) => p.id !== id)];
           await this.kv.set(PROJECTS, next);
           this.memory.set(PROJECTS, next);
         } catch (e) {
@@ -448,9 +465,9 @@ export class History<T> {
 
 /** The project list with a row for this app, for one kept outside the studio. What a row it had already says of when it was made stays. */
 export function withRow(raw: unknown, d: Draft & { projectId: string }, now: number): ProjectInfo[] {
-  const list = parseProjects(raw), known = list.find((entry) => entry.id === d.projectId);
+  const { list, rest } = projectsToChange(raw), known = list.find((entry) => entry.id === d.projectId);
   const createdAt = known ? known.createdAt : now;
-  return [...list.filter((entry) => entry !== known), {
+  return [...rest, ...list.filter((entry) => entry !== known), {
     id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(createdAt ? { createdAt } : {}), ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(d.app ? { mark: markOf(d) } : {}),
   }];
 }
@@ -463,8 +480,9 @@ export function withRow(raw: unknown, d: Draft & { projectId: string }, now: num
  */
 export async function addDraft(kv: KvLike, d: Draft & { projectId: string }, now = Date.now()): Promise<void> {
   const key = `project:${d.projectId}`;
+  projectsToChange(await kv.get(PROJECTS)); // no room for its row: nothing is written
   await kv.set(key, d);
-  const rest = parseProjects(await kv.get(PROJECTS)).filter((entry) => entry.id !== d.projectId);
-  await kv.set(PROJECTS, [...rest, { id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now }]);
+  const { list, rest } = projectsToChange(await kv.get(PROJECTS));
+  await kv.set(PROJECTS, [...rest, ...list.filter((entry) => entry.id !== d.projectId), { id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now }]);
   await kv.set(CURRENT, key);
 }

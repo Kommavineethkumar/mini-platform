@@ -342,6 +342,13 @@ export function keptOf(v: unknown): Kept {
   return { v: 1, ...(now ? { now } : {}), runs: runs.slice(0, RUNS_MOST), ...(o.into === "under" ? { into: "under" as const } : {}) };
 }
 
+/** The same, for a change: what cannot be read (a newer Notes wrote it, or it was cut short) must not be written over. */
+export function keptToChange(v: unknown): Kept {
+  const o = v as { now?: { answers?: unknown } | null; runs?: unknown } | null | undefined;
+  if (o && (typeof o !== "object" || Array.isArray(o) || (o.now && !Array.isArray(o.now.answers)) || (o.runs && !Array.isArray(o.runs)))) throw new Error("What was kept of this list could not be read.");
+  return keptOf(v);
+}
+
 // ---------------------------------------------------------------- keys
 
 export type Press = Verdict | "back" | "on" | "leave";

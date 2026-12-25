@@ -224,6 +224,15 @@ describe("describing a diagram", () => {
     expect(await shapes()).toHaveLength(0);
   });
 
+  it("says with the count that some lines of the answer were not read", async () => {
+    call.mockReturnValueOnce(answer(`${FLOW}\n  end`));
+    await mount();
+    await describe_("How we ship a release");
+    expect(need(panel(), "the panel").querySelector('ul[aria-label="Warnings"]')?.textContent).toContain("Line 4");
+    expect(need(panel(), "the panel").querySelector<HTMLElement>('ul[aria-label="Warnings"]')?.tabIndex).toBe(0);
+    expect(status()).toMatch(/^Flowchart: adds .* 1 line was not read\.$/);
+  });
+
   it("opens from the command menu, and Back returns to the description without inserting", async () => {
     call.mockReturnValueOnce(answer("mindmap\n  Launch\n    Plan\n    Build"));
     await mount();

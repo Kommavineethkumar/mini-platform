@@ -4,6 +4,11 @@
 .card-more:hover { color: var(--ink); }
 .task-wrap.can-pick > .card-more { right: calc(var(--sp-15) + 2 * (var(--hit-sm) + var(--sp-1))); }
 .task-wrap:is(.can-pick[data-picking], .dragging, .task-fly, [data-flying]) > .card-more { display: none; }
+/* The title's first line steps aside for both buttons, or for all three while tasks can be picked, so none of its words is under one. */
+@media (hover: hover) {
+  .task-wrap:has(> .card-more) .t-title::before { width: var(--sp-12); }
+  .task-wrap.can-pick:has(> .card-more) .t-title::before { width: calc(var(--sp-12) + var(--hit-sm) + var(--sp-1)); }
+}
 /* By touch a press opens the task, and an unseen button would catch it. */
 @media (hover: none) { .card-more { display: none; } }
 @media (prefers-reduced-motion: reduce) { .card-more { transition: none; } }

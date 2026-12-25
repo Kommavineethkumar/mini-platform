@@ -1,8 +1,9 @@
 // The action input sheet: a form generated from an action's JSON schema, and the confirmation for destructive or
 // external actions. In the strip it is one horizontal row; elsewhere a small card.
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, NumberField, Toggle } from "@mini/kit";
 import { coerceForm, initialValues, needsConfirm, schemaFields, type FormField, type FormValues } from "../model";
+import { focusFree } from "./bits";
 import type { RemoteCtl, SheetRequest } from "./state";
 
 export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetRequest; compact?: boolean }) {
@@ -13,6 +14,10 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
   const confirm = req.confirm ?? needsConfirm(req.action);
   const close = () => ctl.setSheet(null);
   const set = (k: string, v: string | boolean) => { setValues((x) => ({ ...x, [k]: v })); setErrors((e) => { const n = { ...e }; delete n[k]; return n; }); };
+
+  // Enter in a field asks for the confirmation, which takes the fields away: the keyboard goes on to Cancel, never to the yes.
+  const actions = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (confirming && focusFree()) actions.current?.querySelector<HTMLElement>("button")?.focus(); }, [confirming]);
 
   async function submit(e?: Event) {
     e?.preventDefault();
@@ -37,7 +42,7 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
         </div>
       )}
       {confirming && <p class="sheet-confirm" role="alert">{confirm}</p>}
-      <div class="sheet-actions">
+      <div class="sheet-actions" ref={actions}>
         <Button kind="ghost" size="sm" onClick={close}>Cancel</Button>
         <Button kind={confirming && req.action?.sideEffect === "destructive" ? "danger" : "primary"} size="sm" type="submit">{confirming ? "Yes, run it" : confirm && !fields.length ? "Run…" : "Run"}</Button>
       </div>

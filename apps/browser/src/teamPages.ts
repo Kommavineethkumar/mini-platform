@@ -273,7 +273,8 @@ export async function removeTeamPage(id: string): Promise<string | null> {
   if (!was) return null;
   // Two people who added one page at the same moment have an entry each, drawn as one row: with only the first gone, the row would be back.
   const same = "url" in was ? at.room.entries().filter((e) => e.id.startsWith("p:") && "url" in e.value && laterKey(e.value.url) === laterKey(was.url)).map((e) => e.id) : [id];
-  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
+  // Mini lets go of the page's name in what it keeps for the team.
+  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); for (const x of same) mini.shared?.gone?.(x); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
 }
 
 /** Put a page the person took off back as it was: theirs only, so it is in their own name again. */

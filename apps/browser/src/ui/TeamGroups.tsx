@@ -131,7 +131,7 @@ function StopDialog({ row, onClose, onStop }: { row: TeamGroupRow; onClose(): vo
   return (
     <Dialog alert title={`Stop sharing “${row.name}”?`} width={380} onClose={onClose}
       footer={<><Button onClick={onClose}>Keep sharing</Button><Button kind="danger" onClick={onStop}>Stop sharing</Button></>}>
-      <p>{`${row.pages.length ? `The group and its ${count(row.pages.length)} leave the team’s list.` : "The group leaves the team’s list."} Everyone keeps the tabs they have open.`}</p>
+      <p data-tells>{`${row.pages.length ? `The group and its ${count(row.pages.length)} leave the team’s list.` : "The group leaves the team’s list."} Everyone keeps the tabs they have open.`}</p>
     </Dialog>
   );
 }

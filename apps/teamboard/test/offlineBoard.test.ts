@@ -1,7 +1,8 @@
 // A team board without a connection: what is changed is kept, shown, and sent once, and never takes the place of a teammate's newer change.
 import { describe, expect, it } from "vitest";
-import type { BoardData, Task } from "../src/core";
+import type { BoardData, Comment, Task } from "../src/core";
 import { fitting, folded, offlineBoard, onlyHere, overlay, type OfflineBoard, type OfflineOptions } from "../src/offlineBoard";
+import { fittingTalks } from "../src/keptTalk";
 import type { BoardApi, NewTask, TaskPatch } from "../src/portal";
 
 const ME = { id: "u1", name: "Asha" };
@@ -12,6 +13,7 @@ const task = (id: string, more: Partial<Task> = {}): Task => ({ id, boardId: "b"
 /** A Portal that can be cut off, lose an answer or hang, with the merge rule of `task_discussion.rs`. */
 function portal() {
   const p = {
+    said: [] as Comment[],
     tasks: [task("a"), task("b", { order: 1 }), task("c", { column: "doing" })] as Task[], up: true, hang: undefined as Promise<void> | undefined, lose: 0, asked: [] as string[], refuse: undefined as unknown, clock: 100, workflow: undefined as unknown,
     data: (): BoardData => structuredClone({ board: { id: "b", workspaceId: "ws", projectId: null, columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], fields: [], ...(p.workflow ? { reviewWorkflow: p.workflow } : {}) },
       tasks: p.tasks, people: [{ id: "u1", name: "Asha" }, { id: "u2", name: "Ben" }], can: { write: true, delete: true, columns: true } }) as unknown as BoardData,
@@ -43,8 +45,12 @@ function portal() {
     updateTask: (id: string, patch: TaskPatch) => p.write(`change ${id}`, () => p.patch(id, patch)),
     moveTask: (id: string, to: string | { column: string }) => p.write(`move ${id}`, () => p.patch(id, { column: typeof to === "string" ? to : to.column })),
     deleteTask: (id: string) => p.write(`delete ${id}`, () => { p.tasks = p.tasks.filter((t) => t.id !== id); }),
-    comments: async () => [{ id: "c1" }],
-    addComment: async () => ({ id: "c2" }),
+    comments: async (id: string) => { if (!p.up) throw fail("upstream_error"); return structuredClone(p.said.filter((c) => c.taskId === id)); },
+    addComment: (id: string, body: string, _via?: string, parent?: string) => p.write(`say ${body}`, () => {
+      if (!p.tasks.some((t) => t.id === id)) throw fail("not_found");
+      const c = { id: `c${++p.clock}`, taskId: id, author: ME, via: null, body, createdAt: p.clock, thread: { parentId: parent ?? null, reactions: [] } };
+      p.said.push(c); return c;
+    }),
   } as unknown as BoardApi;
   return Object.assign(p, { api });
 }
@@ -283,4 +289,114 @@ it("folds changes of one task into one, from what it was before the first", () =
   expect(two).toMatchObject({ at: 5, patch: { title: "y", fields: { g: 3 }, assignee: null }, base: { title: "a", fields: { g: null }, assignee: "user:u1", assigneeLabel: "Asha" } });
   expect(two.patch.fields).toEqual({ g: 3 });
   expect(overlay(portal().data(), [{ kind: "change", id: "gone", at: 1, title: "", patch: { title: "x" }, base: {} }]).tasks).toHaveLength(3);
+});
+
+describe("comments without a connection", () => {
+  const words = (text: string) => ({ text, marks: [] });
+  const say = (b: OfflineBoard, id: string, body: string, parent?: string) => b.say({ id, title: id }, words(body), body, parent);
+
+  it("shows the ones read last, also after a restart, and none that were never read", async () => {
+    const p = portal(), store = storage(), b = open(p, store);
+    await b.api.addComment("a", "Ready for a look");
+    await b.api.board();
+    expect((await b.comments("a")).at).toBeUndefined();
+    await settle();
+    p.up = false;
+    for (const x of [b, open(p, store)]) {
+      const was = await x.comments("a");
+      expect(was.rows.map((c) => c.body)).toEqual(["Ready for a look"]);
+      expect(was.at).toBeGreaterThan(0);
+      await expect(x.comments("b")).rejects.toMatchObject({ code: "upstream_error" });
+    }
+  });
+
+  it("keeps what is said, in order, over a restart, and sends each once", async () => {
+    const { p, store, b } = await cutOff();
+    expect(await say(b, "a", "One")).toBeNull();
+    expect(await say(b, "a", "Two", "c0")).toBeNull();
+    expect(p.asked).toEqual([]);
+    expect(b.now()).toMatchObject({ count: 2, waiting: new Set(), marked: new Set(["a"]) });
+    b.close();
+    const again = open(p, store);
+    p.up = true;
+    await again.api.board();
+    expect(p.asked).toEqual(["say One", "say Two"]);
+    expect(p.said.map((c) => c.thread?.parentId)).toEqual([null, "c0"]);
+    expect(again.now()).toMatchObject({ count: 0, says: [] });
+    await again.api.board();
+    expect(p.said).toHaveLength(2);
+  });
+
+  it("goes with the task it was written on when that is only here too", async () => {
+    const { p, b } = await cutOff();
+    const made = await b.api.createTask({ title: "New" });
+    await say(b, made.id, "On the new one");
+    expect(await b.comments(made.id)).toEqual({ rows: [] });
+    p.up = true;
+    await b.api.board();
+    expect(p.said).toMatchObject([{ taskId: b.sentAs(made.id), body: "On the new one" }]);
+    expect(b.now().count).toBe(0);
+  });
+
+  it("goes away with a task that is deleted here", async () => {
+    const { p, b } = await cutOff();
+    const made = await b.api.createTask({ title: "New" });
+    await say(b, made.id, "Never mind"); await say(b, "a", "Stays");
+    await b.api.deleteTask(made.id);
+    expect(b.now().says.map((s) => s.body)).toEqual(["Stays"]);
+    p.up = true; await b.api.board();
+    expect(p.said.map((c) => c.body)).toEqual(["Stays"]);
+  });
+
+  it("does not post a comment twice when only the answer was lost, or it hung", async () => {
+    const { p, b } = await cutOff();
+    p.up = true; await b.api.board();
+    p.lose = 1;
+    expect(await say(b, "a", "Lost")).toBeNull();
+    expect(p.said).toHaveLength(1);
+    await b.api.board();
+    expect(p.said.map((c) => c.body)).toEqual(["Lost"]);
+    let go = () => {};
+    p.hang = new Promise<void>((r) => { go = r; });
+    expect(await say(b, "a", "Slow")).toBeNull();
+    p.hang = undefined; go();
+    await b.api.board();
+    expect(p.said.map((c) => c.body)).toEqual(["Lost", "Slow"]);
+    expect(b.now().count).toBe(0);
+  });
+
+  it("does not post twice when Mini closed while it was sent", async () => {
+    const { p, store, b } = await cutOff();
+    await say(b, "a", "Once");
+    p.up = true; p.lose = 1;
+    await b.api.board();
+    expect(b.now().count).toBe(1);
+    const again = open(p, store);
+    await again.api.board();
+    expect(p.said).toHaveLength(1);
+    expect(again.now().count).toBe(0);
+  });
+
+  it("can be taken back to write on, and hands the words back when the Portal does not take them", async () => {
+    const { p, b } = await cutOff();
+    await say(b, "a", "Half a tho");
+    expect(await b.unsay(b.now().says[0].id)).toEqual(words("Half a tho"));
+    expect(b.now().count).toBe(0);
+    await say(b, "b", "For a task that goes");
+    p.tasks = p.tasks.filter((t) => t.id !== "b");
+    p.up = true;
+    await b.api.board();
+    expect(b.now().refused).toMatchObject([{ title: "b", say: { body: "For a task that goes" } }]);
+    p.tasks.push(task("b"));
+    await b.useMine(b.now().refused[0].id);
+    await b.api.board();
+    expect(p.said.map((c) => c.body)).toEqual(["For a task that goes"]);
+    expect(b.now()).toMatchObject({ refused: [], count: 0 });
+  });
+
+  it("keeps the comments of the tasks read last", () => {
+    const row = { rows: [{ body: "x".repeat(100) }] as Comment[] };
+    const kept = fittingTalks({ v: 1, tasks: { old: { at: 1, ...row }, mid: { at: 2, ...row }, fresh: { at: 3, ...row } } }, 300);
+    expect(Object.keys(kept.tasks)).toEqual(["fresh", "mid"]);
+  });
 });

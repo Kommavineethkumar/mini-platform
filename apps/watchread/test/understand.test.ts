@@ -28,6 +28,13 @@ describe("one line", () => {
     ["Dune, Frank Herbert, book, 1965", { name: "Dune", kind: "book", by: "Frank Herbert", year: 1965 }],
     ["Pachinko on my shelf", { name: "Pachinko", where: "My shelf" }],
   ]));
+  it("takes the name after a title in quotes as who made it, unless it is a place or a kind", () => all([
+    ["“The Covenant of Water” - Abraham Verghese", { name: "The Covenant of Water", kind: "book", by: "Abraham Verghese" }],
+    ['"Tomorrow, and Tomorrow, and Tomorrow" by Gabrielle Zevin, from Ravi', { name: "Tomorrow, and Tomorrow, and Tomorrow", kind: "book", by: "Gabrielle Zevin", from: "Ravi" }],
+    ["“Past Lives” – Celine Song, film, 2023", { name: "Past Lives", kind: "film", by: "Celine Song", year: 2023 }],
+    ["“Ted Lasso” - Apple TV+", { name: "Ted Lasso", where: "Apple TV+" }],
+    ["“Fleabag” - Series", { name: "Fleabag", kind: "series" }],
+  ]));
   it("reads how long it takes and the season somebody is at", () => all([
     ["Past Lives film, 105 min", { name: "Past Lives", kind: "film", length: "evening" }],
     ["Inside, 55 min", { name: "Inside", length: "short" }],

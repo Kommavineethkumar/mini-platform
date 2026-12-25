@@ -86,7 +86,7 @@ describe("the card", () => {
     expect(root.textContent).toContain("There may be newer changes.");
     answer = { ok: false, status: "failed", error: { code: "forbidden", message: "no" } } as unknown as RemoteCommandResult;
     await press("Plan b");
-    expect(root.textContent).toContain("Pair it again with full access");
+    expect(root.textContent).toContain("Connect it again with full access");
     await show(digest(), false);
     expect(button("Plan b").disabled).toBe(true);
     expect(root.textContent).toContain("Waiting for your computer.");

@@ -6,11 +6,14 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { OrgNotification } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
-import { discussionTitle } from "@mini/types/itemDiscussion";
+import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { HostError, api } from "../api/client";
 import { resetAnswersForTests } from "../state/inboxAnswer";
 import { inboxItems, inboxOpen } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
+import { resetDiscussionsForTests } from "../state/itemDiscussions";
+import { entryValue } from "../state/itemDiscussionsLogic";
+import { momentTaps } from "../state/sharedItems";
 import { apps, contexts } from "../state/store";
 import { must } from "../testSupport";
 import { InboxButton } from "./Inbox";
@@ -33,7 +36,7 @@ const show = async (n: OrgNotification, ...more: OrgNotification[]) => {
   sent = n.body; gets = [];
   vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string) => {
     if (method === "GET") gets.push(path);
-    if (path.includes("/messages")) return { messages: [{ id: "ms_1", conversation: "cv_1", seq: 7, from: "user:ana", subject: "question", body: sent, mentions: [], hops: 0, at: Date.now() }] };
+    if (path.includes("/messages")) return { messages: [{ id: "ms_1", conversation: "cv_1", seq: 7, from: "user:ana", subject: "question", body: sent, mentions: sent.includes("Does this look good?") ? ["user:u"] : [], hops: 0, at: Date.now() }] };
     return method === "GET" ? { notifications: [n, ...more] } : {};
   }) as unknown as typeof api.portal);
   inboxItems.value = toItems("a", "o", "Acme", [n, ...more]);
@@ -79,6 +82,18 @@ it("says who sees a pick under the first question only, and under the next one o
   press("Green");
   await settle();
   expect(lines()).toEqual(["Everyone in Design sees who picked what.", "Pick one or several. "]);
+});
+
+it("tells the team's rules what was said of a look", async () => {
+  const heard: unknown[] = [], tap = (i: { appId: string; key: string; title: string }, m: unknown) => { heard.push([i.appId, i.key, i.title, m]); };
+  const id = discussionEntryId("dev.mini.canvas", "c_1"), ana = { id: "ana", name: "Ana" };
+  room.read.mockImplementation(async (_s: unknown, name: string) => ({ head: 1, gone: [], entries: name === "items" ? [entry(id, "ana", entryValue({ id, app: "dev.mini.canvas", key: "c_1", title: "Launch map", conversation: "cv_1", count: 1, lastSeq: 7, lastAt: 1, last: ana } as never))] : [] }));
+  momentTaps.add(tap);
+  await show(note("@{user:u} Does this look good?\n1. Looks good\n2. Needs changes"));
+  press("Needs changes");
+  await settle();
+  momentTaps.delete(tap); resetDiscussionsForTests();
+  expect(heard).toEqual([["dev.mini.canvas", "c_1", "Launch map", { m: "changes" }]]);
 });
 
 it("chooses several first and sends them together", async () => {

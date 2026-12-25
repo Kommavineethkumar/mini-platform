@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { TEXT_MOST } from "../src/ownActions";
+import { readSigns } from "../src/service";
 import worker from "../src/worker";
 
 const DAY = 86_400_000, KEY = "checkin:local:local%3Aone::updates", GONE = "checkin:local:local%3Aone::deleted";
@@ -209,4 +210,34 @@ describe("what the manifest says of them", () => {
     expect((await del({ id: made.id }, ctx)).deleted).toBe(true);
     expect((await list({}, ctx)).checkins).toEqual([]);
   });
+});
+
+describe("the deleted ones that cannot be read", () => {
+  it("one a newer Check-ins kept stays through a delete and a restore", async () => {
+    const { ctx, store } = own(three()), newer = { on: Date.now(), update: { id: "n", parts: [["Done", "The long one"]] } };
+    store.set(GONE, [newer]);
+    await del({ id: "c" }, ctx);
+    expect(store.get(GONE)).toEqual([expect.objectContaining({ update: expect.objectContaining({ id: "c" }) }), newer]);
+    await restore({ id: "c" }, ctx);
+    expect(store.get(GONE)).toEqual([newer]);
+  });
+  it("none of them is written over, and nothing is deleted then", async () => {
+    const { ctx, store } = own(three()), whole = { v: 2, gone: { c: { words: "The long one" } } };
+    store.set(GONE, whole);
+    await expect(del({ id: "c" }, ctx)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("could not be read. Nothing was changed") });
+    expect(store.get(GONE)).toEqual(whole);
+    expect(store.get(KEY)).toHaveLength(3);
+  });
+  it("a history that cannot be read is not written over by a post", async () => {
+    const { ctx, store } = own(), whole = { v: 2, days: {} };
+    store.set(KEY, whole);
+    await expect(post({ done: "More", health: "on_track" }, ctx)).rejects.toThrow("Nothing was changed");
+    expect(store.get(KEY)).toEqual(whole);
+  });
+});
+
+it("sign-offs that cannot be read are said to be so, never shown as an empty list to write over", () => {
+  expect(readSigns(null)).toBeNull();
+  expect(readSigns([{ id: "a", title: "Copy checked", reviewedAt: null }])).toHaveLength(1);
+  for (const odd of [{ v: 2 }, "[{", [{ id: "a", lines: [] }], [null]]) expect(() => readSigns(odd)).toThrow("could not be read. Nothing was changed");
 });

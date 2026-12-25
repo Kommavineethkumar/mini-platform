@@ -8,7 +8,7 @@ import { articleKey, readKey, type SharedArticle, toShare } from "../src/core/te
 import type { SavedPage } from "../src/core/types";
 import { forgetWhole } from "../src/ui/whole";
 import { createTeam } from "./teamRoom";
-import { all, button, calls, host, key, must, press, root, row, settle, start, stop } from "./ui.setup";
+import { all, button, calls, host, key, must, press, root, row, settle, start, stop, type } from "./ui.setup";
 
 const team = createTeam();
 let shown: ({ key: string; title: string } | null)[], did: unknown[][], open: ((key: string) => void) | undefined, heard: ((i: SharedInfo) => void) | undefined, talks: number;
@@ -29,7 +29,7 @@ async function begin(o: { scope?: CollabScope | null; width?: number; params?: u
       const call = f.mini.call;
       Object.assign(f.mini, {
         collab: team.collab, context: { workspace: "acc/ws" },
-        shared: { info: () => QUIET, onInfo: (cb: (i: SharedInfo) => void) => { heard = cb; cb(QUIET); return () => { heard = undefined; }; }, discuss: () => { talks += 1; }, show: (i: (typeof shown)[number]) => { shown.push(i); }, did: (...a: unknown[]) => { did.push(a); }, onOpen: (cb: (key: string) => void) => { open = cb; return () => { open = undefined; }; } },
+        shared: { info: () => QUIET, onInfo: (cb: (i: SharedInfo) => void) => { heard = cb; cb(QUIET); return () => { heard = undefined; }; }, discuss: () => { talks += 1; }, show: (i: (typeof shown)[number]) => { shown.push(i); }, did: (...a: unknown[]) => { did.push(a); }, gone: (key: string) => { did.push(["gone", key]); }, onOpen: (cb: (key: string) => void) => { open = cb; return () => { open = undefined; }; } },
         // As the real worker does: a saved copy's id is made from its address.
         call: async (action: string, input: { url?: string }) => {
           const out = await call(action, input) as { page: SavedPage };
@@ -97,6 +97,14 @@ it("leaves a teammate's share, and what a teammate changed since, as they are", 
   await act(async () => { team.drop("reading", articleKey(page.id)); put(page); });
   await undo();
   expect(team.all("reading").map((e) => e.value.why)).toEqual(["Hers"]);
+});
+
+it("says without a connection that what the person shares goes out later, not that the team has it", async () => {
+  await begin();
+  await act(async () => { team.setStatus("offline"); });
+  await press(row("post:tidepoolnotes:limpet")); await press("More for this article"); await press(must(item("Share with Flat 4…"))); await press(inDialog("Share"));
+  expect(document.body.textContent).toContain("Flat 4 gets it once you are back online.");
+  expect(document.body.textContent).not.toContain("Shared with Flat 4.");
 });
 
 it("lists what the team shares, not read first, and opens one without keeping it", async () => {
@@ -167,7 +175,7 @@ it("opens the post itself when the person follows its site, and the arrows go th
 });
 
 it("lets the sharer take one off with Undo, and nobody else but who runs the place", async () => {
-  put(RIVER); put(by("https://a.example/mine", "Mine", "", { id: "me1", name: "Ben" }));
+  const own = by("https://a.example/mine", "Mine", "", { id: "me1", name: "Ben" }); put(RIVER); put(own);
   await begin();
   await toList();
   await press("More for How rivers move");
@@ -177,8 +185,10 @@ it("lets the sharer take one off with Undo, and nobody else but who runs the pla
   await press("More for Mine");
   await press(must(item("Take off the list")));
   expect(text(".marks .row-title")).toEqual(["How rivers move"]);
-  expect(did).toEqual([["took an article off", { key: "reading", title: "Reading list" }]]);
+  // What the team keeps lets go of its name, and has it again with Undo.
+  expect(did.splice(0)).toEqual([["gone", articleKey(own.id)]]);
   await undo();
+  expect(did).toEqual([["put an article back", { key: articleKey(own.id), title: "Mine" }]]);
   expect(text(".marks .row-title").sort()).toEqual(["How rivers move", "Mine"]);
 });
 
@@ -189,6 +199,15 @@ it("opens what a teammate's link names, with the keyboard in the article, and sa
   expect([document.querySelector(".pane h1")?.textContent, document.activeElement?.tagName]).toEqual(["How rivers move", "H1"]);
   await act(async () => { open?.("a:pgone"); }); await settle(5);
   expect(document.body.textContent).toContain("This article is not on the list any more.");
+});
+
+it("a teammate's link takes nothing half written away", async () => {
+  put(RIVER);
+  await begin({ width: 1000 });
+  await press("Add"); await type("Address", "sea.example");
+  await act(async () => { open?.(articleKey(RIVER.id)); }); await settle(5);
+  expect(document.body.textContent).toContain("Finish or close what is open in Articles first.");
+  expect([document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value, document.querySelector(".pane h1")]).toEqual(["sea.example", null]);
 });
 
 it("a person who may only look reads and copies, and changes nothing", async () => {

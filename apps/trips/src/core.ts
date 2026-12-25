@@ -6,6 +6,7 @@
 //
 // A trip a team shares is kept in the same two values, as a copy of what the team's room holds (team.ts), with `team` on its head. The
 // person's own packing list, what was taken out, and a code marked `mine` stay between them and this computer.
+import { mineKey } from "@mini/sdk/linked";
 import { addDays, agoText, aheadText, daysBetween, isDay, isTime, rangeText } from "./days";
 
 export const TRIPS_MAX = 300;
@@ -77,7 +78,11 @@ export interface Todo { id: string; text: string; /** Do it by this day. */ day?
 export interface PackItem { id: string; name: string; group: string; amount: number; packed: boolean }
 export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; dates: DateIdea[]; todo: Todo[];
   /** After an edit, which fields of each thing it changed: only those go back. Without it, a thing goes back whole. */
-  changed?: Record<string, string[]> }
+  changed?: Record<string, string[]>;
+  /** It was taken back: under the same key it now holds what the take-back replaced. */
+  undone?: true;
+  /** What the take-back brought back and was not there before it: making the change again takes these out. */
+  gone?: string[] }
 export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; dates: DateIdea[]; todo: Todo[]; removed: Removed[] }
 
 /** A sentence for the person; the worker's errors are all of these. */
@@ -164,7 +169,7 @@ const readTodo = (v: unknown): Todo[] => each(v, (o, id) => {
 export function readContents(v: unknown): Contents {
   const o = isObj(v) ? v : {};
   const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((r) =>
-    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing), bring: readBring(r.bring), dates: readDates(r.dates), todo: readTodo(r.todo), ...(isObj(r.changed) ? { changed: Object.fromEntries(Object.entries(r.changed).flatMap(([id, f]) => (Array.isArray(f) ? [[id, f.filter((k): k is string => typeof k === "string")]] : []))) } : {}) }] : []));
+    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing), bring: readBring(r.bring), dates: readDates(r.dates), todo: readTodo(r.todo), ...(isObj(r.changed) ? { changed: Object.fromEntries(Object.entries(r.changed).flatMap(([id, f]) => (Array.isArray(f) ? [[id, f.filter((k): k is string => typeof k === "string")]] : []))) } : {}), ...(r.undone === true ? { undone: true as const } : {}), ...(Array.isArray(r.gone) ? { gone: r.gone.filter((x): x is string => typeof x === "string") } : {}) }] : []));
   return { v: 1, plan: readItems(o.plan), bookings: readBookings(o.bookings), packing: readPacking(o.packing), bring: readBring(o.bring), dates: readDates(o.dates), todo: readTodo(o.todo), removed };
 }
 export const emptyContents = (): Contents => ({ v: 1, plan: [], bookings: [], packing: [], bring: [], dates: [], todo: [], removed: [] });
@@ -411,6 +416,16 @@ export function putBack(c: Contents, key: string): Contents {
   const off = <T extends { id: string }>(all: T[], other: readonly { id: string }[]) => all.filter((a) => !other.some((o) => o.id === a.id));
   return full({ v: 1, plan: join(c.plan, r.plan), bookings: join(c.bookings, r.bookings), packing: join(off(c.packing, r.bring), r.packing), bring: join(off(c.bring, r.packing), r.bring), dates: join(c.dates, r.dates), todo: join(c.todo, r.todo), removed: c.removed.filter((x) => x !== r) });
 }
+/** Takes a change back, or with `again` makes one again that was taken back. What this replaces is kept under the same key, so it can go either way. */
+export function turnBack(c: Contents, key: string, again: boolean, today: string): Contents {
+  const r = c.removed.find((x) => x.key === key);
+  if (!r || !!r.undone !== again) throw problem(again ? "That change can no longer be made again." : "It can no longer be brought back.", "not_found");
+  const out = new Set(r.gone), ids = LISTS.flatMap((l) => r[l].map((x) => x.id)), here = new Set(LISTS.flatMap((l) => c[l].map((x) => x.id)));
+  const [now] = setAside(c, [...ids, ...out], key, today).removed, next = putBack(c, key), gone = ids.filter((id) => !here.has(id));
+  const left = <T extends { id: string }>(all: T[]) => all.filter((x) => !out.has(x.id));
+  const turned: Removed = { ...(now as Removed), ...(again ? {} : { undone: true }), ...(gone.length ? { gone } : {}) };
+  return noteChanged({ v: 1, plan: left(next.plan), bookings: left(next.bookings), packing: left(next.packing), bring: left(next.bring), dates: left(next.dates), todo: left(next.todo), removed: [turned, ...next.removed] }, key);
+}
 /** The same contents, or a sentence when there is more than a trip holds. */
 export function full(c: Contents): Contents {
   if (c.plan.length > PLAN_MAX) throw problem(`A plan holds at most ${PLAN_MAX} items. Delete some first.`, "conflict");
@@ -499,6 +514,9 @@ export function rowOf(t: Trip, today: string): TripRow {
   if (today > t.to) return { ...dated, status: "past", when: `Ended ${agoText(t.to, today)}` };
   return { ...dated, status: "now", when: days === 1 ? "Today" : `Day ${daysBetween(t.from, today) + 1} of ${days}` };
 }
+
+/** What a trip is called in a link (`mini.shared`, `trips.linked.items.v1`). The person's own keeps one key, whether they share it or not; one that a teammate shares has the key that everyone has for it. */
+export const linkKey = (r: Pick<TripRow, "id" | "shared">): string => (r.shared && !r.shared.mine ? r.id : mineKey(r.id));
 
 const ORDER: Record<Status, number> = { now: 0, ahead: 1, open: 2, past: 3 };
 /** The one that is on, then the next ones by date, then those without dates, then past ones, the latest first. Trips the person is

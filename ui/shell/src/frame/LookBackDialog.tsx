@@ -150,7 +150,7 @@ function Start({ scope, busy, act, show, error, box, shut, words, place, all }: 
           <div role="status" class="look-there">{there && <p class="look-line">{there.look.by === scope.self?.id ? "You" : there.look.byName || "A teammate"} already started a look back on this. <Button size="sm" kind="ghost" onClick={() => show(into(there, scope))}>Open it</Button></p>}</div>
         </div>
         <Select label="Closes" value={closes} disabled={busy} onChange={setCloses} options={[...times.map((c) => ({ value: c.id, label: c.label })), { value: "", label: "When I close it" }]} />
-        <p class="look-line">Everyone in {place} sees who wrote what.</p>
+        <p class="look-line" data-tells>Everyone in {place} sees who wrote what.</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>

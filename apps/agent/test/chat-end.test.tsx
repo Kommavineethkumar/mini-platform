@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useStickToBottom } from "../src/ui/Chat";
+import { WENT_THERE } from "../src/ui/chatPlace";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -64,7 +65,20 @@ describe("a chat's end", () => {
 
   it("lets go of a person who went up, also while an answer is written", () => {
     const { node, size, told } = open();
-    size(1100); node.scrollTop = 400; told(); frame(); size(1300); frame();
+    size(1100); node.dispatchEvent(new Event("wheel", { bubbles: true })); node.scrollTop = 400; told(); frame(); size(1300); frame();
     expect(node.scrollTop).toBe(400);
+  });
+
+  it("stays when nothing told that it was shorter, but not twice in a row, and not when it was taken to a spot", () => {
+    const { node, size, told } = open();
+    // A card went and the answer came in one go: the browser went up to where the end had been.
+    node.scrollTop = 420; size(1200); told(); frame();
+    expect(node.scrollTop).toBe(800);
+    // Someone who scrolls with no key, wheel or press of theirs being told, as a screen reader does, gets their way the second time.
+    node.scrollTop = 500; size(1250); told(); frame();
+    expect(node.scrollTop).toBe(500);
+    node.scrollTop = 850; told();
+    node.scrollTop = 300; size(1300); node.dispatchEvent(new CustomEvent("scroll", { detail: WENT_THERE })); frame();
+    expect(node.scrollTop).toBe(300);
   });
 });

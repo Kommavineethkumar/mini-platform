@@ -78,6 +78,19 @@ describe("dishes", () => {
     expect(await names()).toEqual(["Dal"]);
     expect((await run("cookbook.dish.update.v1", { id, name: "Dal" })).undo).toBeUndefined();
   });
+  it("makes changes again that were undone, the first one first", async () => {
+    const all = () => JSON.stringify([...["shelf", "basics", "plan:2026-12"].map((k) => host.kv.get(k)), Object.values((host.kv.get("shopping") as { lines?: object } | undefined)?.lines ?? {})]);
+    const made = await run("cookbook.dish.add.v1", { name: "Dal", ingredients: ["1 cup dal"] }), stands = [all()], undos: Undo[] = [];
+    const keep = (r: { undo?: Undo | null }) => { if (r.undo) undos.unshift(r.undo); stands.push(all()); };
+    keep(await run("cookbook.week.plan.v1", { dish: made.dish.id, date: TODAY }));
+    keep(await run("cookbook.shopping.add.v1", { text: "milk" }));
+    keep(await run("cookbook.dish.delete.v1", { id: made.dish.id }));
+    const turn = async (u: Undo) => (await host.run(worker, u.action, u.input) as { undo: Undo }).undo, again: Undo[] = [];
+    for (const [i, u] of undos.entries()) { again.unshift(await turn(u)); expect(all()).toBe(stands[stands.length - 2 - i]); }
+    for (const [i, u] of again.entries()) { await turn(u); expect(all()).toBe(stands[i + 1]); }
+    for (const u of undos) await turn(u);
+    expect(all()).toBe(stands[0]);
+  });
   it("deletes and brings back, and the day it was planned for keeps its name meanwhile", async () => {
     const id = await add("Dal", ["1 cup dal"]);
     await plan(id);

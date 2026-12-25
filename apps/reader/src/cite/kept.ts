@@ -3,6 +3,7 @@
 // renamed takes the person's own along (home/useHome.ts says when), and its old path leads to the new one, so a note that names
 // the old one still gets them. One action reads this, for Notes acting for the person and nobody else (worker.ts). Pure but for
 // the storage passed in.
+import { UNREAD } from "../stored";
 import { parseCiteDetails, type CiteDetails } from "@mini/sdk/cite";
 import type { PlacesKv } from "../place";
 
@@ -39,7 +40,10 @@ type Kv = PlacesKv & { delete?(key: string, expectedWorkspace?: string): Promise
 export async function updateCite(kv: Kv, workspace: string, path: string, change: (k: KeptCite) => KeptCite): Promise<KeptCite> {
   const key = citeKeyOf(workspace, path);
   for (let attempt = 0; attempt < 5; attempt++) {
-    const raw = await kv.get(key, workspace), was = readCite(raw), next = change(was);
+    const raw = await kv.get(key, workspace);
+    // The person may have typed them: details that could not be read are not written over.
+    if (raw !== undefined && raw !== null && (raw as { v?: unknown }).v !== 1) throw new Error(UNREAD);
+    const was = readCite(raw), next = change(was);
     if (JSON.stringify(next) === JSON.stringify(was)) return was;
     const swapped = kv.compareExchange ? await kv.compareExchange(key, raw ?? undefined, { v: 1, ...next }, workspace) : undefined;
     if (swapped === true) return next;

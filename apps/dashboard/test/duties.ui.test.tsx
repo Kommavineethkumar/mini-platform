@@ -219,6 +219,15 @@ it("other days end the turns handed over, and the sheet says so first; a removed
   expect(lines()).toEqual(["Support: Sam, for Ben, until Monday, then Cleo"]);
 });
 
+it("offline: Undo brings a removed one back, though its removal has not been sent", async () => {
+  put("c", "Support", ["ben", "cleo"]);
+  await mount();
+  await now(() => { room.status = "offline"; room.say("status"); });
+  await press("More for Support"); await item("Remove for everyone");
+  await press("Undo");
+  expect(room.get(dutyId("c"))?.value).toMatchObject({ title: "Support" });
+});
+
 it("who is away: one quiet line, and by the duty when the name can only be theirs", async () => {
   answers["schedule.events.list.v1"] = { events: [], away: [{ person: "Ben", from: "2026-01-13", to: "2026-01-18", cover: "Sam" }, { person: "Rico", from: "2026-01-14", to: "2026-01-14" }] };
   put("c", "Support", ["ben", "cleo", "me"]);

@@ -296,8 +296,8 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     const was = room?.list().find((x) => x.key === s.key), title = was ? shareTitle(was, 80) : room?.runbooks().find((b) => b.key === s.key)?.title;
     const back = await room?.stop(s.key);
     if (!back || !title) return back;
-    // The team's What changed list still holds this person's line with the command in it: a line for the same thing takes its place.
-    did("stopped sharing it", { key: s.key, title: "Something from Terminal" });
+    // The team's What changed list, the shelf and the discussion let go of the command too.
+    sharedApi()?.gone?.(s.key);
     return async () => { await back(); did("shared it again", { key: s.key, title }); };
   }, event && s.key === book?.key ? "Stopped sharing. The event is still on your Schedule" : "Stopped sharing");
   /** One that is open closes at the press: it is gone from the room before the answer comes. */

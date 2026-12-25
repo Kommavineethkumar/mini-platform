@@ -110,7 +110,7 @@ describe("applyPlan", () => {
 
   it("keeps the person's publisher, but never Mini's", () => {
     expect(applyPlan(planFromPrompt(PROMPT), { publisherId: "globex", publisherName: "Globex" })).toMatchObject({ publisherId: "globex", id: "com.globex.releasechecklisttracker" });
-    expect(applyPlan(planFromPrompt(PROMPT), { publisherId: "dev.mini", publisherName: "Mini" })).toMatchObject({ publisherId: "acme", publisherName: "Acme" });
+    expect(applyPlan(planFromPrompt(PROMPT), { publisherId: "dev.mini", publisherName: "Mini" })).toMatchObject({ publisherId: "acme", publisherName: "Made in Builder" });
   });
 
   it("a tailored draft survives storage, and Reset file goes back to the tailored file", () => {

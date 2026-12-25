@@ -4,6 +4,7 @@
 // board's room and never sent to the portal. So is a person's own note, which their team never had (findWork.ts). Pure: what is read, how it is kept, and the words; usePrivateWork.ts keeps it.
 import { parseKeptOpen } from "@mini/sdk/kept";
 import { sha256Hex } from "@mini/sdk/sha256";
+import { cannotRead } from "./boardParts";
 import { bare } from "./core";
 import type { Ctx } from "./core";
 import { FULL_TASK, TASK_ID, WORK_APPS, WORK_PER_TASK, isTitle, only, openAt, openWork, readBack, rec, siteOf, workKey } from "./linkedWork";
@@ -161,11 +162,15 @@ export async function changePrivate(store: KvStore, key: string, edit: (links: r
   for (let attempt = 0; attempt < 6; attempt++) {
     const raw = await store.get(key), was = readPrivate(raw), next = edit(was);
     if (next === was) return was;
+    const o = rec(raw);
+    if (raw !== undefined && raw !== null && (o?.v !== 1 || !Array.isArray(o.links))) throw cannotRead("The links only you see");
+    // One that could not be read stays with the rest.
+    const all = { v: 1, links: [...kept(next).links, ...(Array.isArray(o?.links) ? o.links : []).filter((v: unknown) => v !== null && !readOne(v))] };
     if (store.compareExchange) {
-      try { if (await store.compareExchange(key, raw ?? undefined, kept(next))) return next; continue; }
+      try { if (await store.compareExchange(key, raw ?? undefined, all)) return next; continue; }
       catch (e) { if ((e as { code?: unknown })?.code !== "unsupported") throw e; }
     }
-    await store.set(key, kept(next));
+    await store.set(key, all);
     return next;
   }
   throw new Error("These links kept changing in another window. Try again.");

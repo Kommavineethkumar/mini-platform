@@ -6,6 +6,7 @@ import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { DryGhost, type DryMark } from "./BarDryRun";
 import { filterCounts, matchesFilter, matchesTitle, QUEUE_FILTERS, type QueueFilter, timeAgo } from "./agentQueueFilters";
 import { isTyping } from "./backlogFind";
+import { focusSoon } from "./focusSoon";
 import { useRowStops } from "./rowStops";
 import { useShownRow } from "./showRow";
 import "./BacklogFind.css";
@@ -42,20 +43,26 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
     if (!await act("task.queue", {title,instructions})) return;
     setTitle(""); setInstructions(""); titleBox.current?.focus();
   }
-  const setStatus = (task: Row, status: "completed" | "cancelled" | "inbox", note: string) => void act("task.update", {id:task.id, status}, `${note} “${String(task.title)}”`);
+  /** The button goes with what it did, and with a filter on the whole row: the keyboard goes on to the row that took its place. */
+  const goOn = (at: number) => focusSoon(() => { const rows = list.current?.querySelectorAll<HTMLElement>("article:not([inert])") ?? []; return (rows[Math.min(at, rows.length - 1)] ?? list.current)?.querySelector<HTMLElement>("button, input"); });
+  const setStatus = async (task: Row, status: "completed" | "cancelled" | "inbox", note: string) => {
+    const at = shown.indexOf(task);
+    if (await act("task.update", {id:task.id, status}, `${note} “${String(task.title)}”`)) goOn(at);
+  };
   /** Whether the Agent has it already: then the next step is saying it is done, not handing it over again. */
   const handed = (task: Row) => task.status === "running" || task.status === "needs_input";
   const taskItems = (task: Row): MoreItem[] => over(task)
-    ? [{label:"Put back in the queue", onSelect:() => setStatus(task, "inbox", "Reopened")}]
+    ? [{label:"Put back in the queue", onSelect:() => void setStatus(task, "inbox", "Reopened")}]
     : [
-      handed(task) ? {label:"Hand to Agent again", onSelect:() => void handoff(task)} : {label:"Mark complete", onSelect:() => setStatus(task, "completed", "Completed")},
-      {label:"Cancel task", danger:true, onSelect:() => setStatus(task, "cancelled", "Cancelled")},
+      handed(task) ? {label:"Hand to Agent again", onSelect:() => void handoff(task)} : {label:"Mark complete", onSelect:() => void setStatus(task, "completed", "Completed")},
+      {label:"Cancel task", danger:true, onSelect:() => void setStatus(task, "cancelled", "Cancelled")},
     ];
   async function handoff(task: Row) {
     try {
       const result = await mini.intents.send({intent:"ask.agent", data:{prompt:`${String(task.title)}\n\n${String(task.instructions ?? "")}`}});
       if (!result.ok) throw new Error(result.status === "error" ? result.error?.message ?? "Agent handoff failed" : "Agent handoff cancelled");
-      await act("task.update", {id:task.id, status:"running"});
+      const at = shown.indexOf(task);
+      if (await act("task.update", {id:task.id, status:"running"})) goOn(at);
     } catch (error) { onError(explain(error)); }
   }
   return <section ref={list}><h2>Agent queue</h2><form class="top-form" onSubmit={e => {e.preventDefault(); void queue();}}>
@@ -69,7 +76,7 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
     {tasks.length === 0 && !dryMark?.ghost && <Empty icon="agent" title={<>No tasks yet.{" "}</>} sub="Write one down here, then press Hand to Agent when you want the Agent to start on it." />}
     {tasks.length > 0 && shown.length === 0 && <p class="quiet aq-empty">{searching ? "No task title matches your search." : emptyWords}{" "}<button type="button" class="aq-all" onClick={() => { setFilter("all"); setQuery(""); search.current?.focus(); }}>Show all</button></p>}
     {dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{shown.map(task => <article key={task.id} data-row={String(task.id)} data-flip-key={String(task.id)} class={`cap-row${dryMark?.id === task.id ? " dry-mark" : ""}`}><div class="row-main"><strong>{String(task.title)}</strong><p>{TASK_WORDS[String(task.status)] ?? String(task.status)}{task.statusMessage ? ` · ${String(task.statusMessage)}` : ""}{timeAgo(task.updatedAt ?? task.createdAt) && <span class="aq-age" title={`Last changed ${new Date(String(task.updatedAt ?? task.createdAt)).toLocaleString()}`}>{` · ${timeAgo(task.updatedAt ?? task.createdAt)}`}</span>}</p></div><div class="row-acts">{over(task) ? null : handed(task)
-      ? <button type="button" aria-label={`Mark complete: ${String(task.title)}`} onClick={() => setStatus(task, "completed", "Completed")}>Mark complete</button>
+      ? <button type="button" aria-label={`Mark complete: ${String(task.title)}`} onClick={() => void setStatus(task, "completed", "Completed")}>Mark complete</button>
       : <button type="button" aria-label={`Hand to Agent: ${String(task.title)}`} onClick={() => void handoff(task)}>Hand to Agent</button>}{" "}
       <MoreMenu label={`More for ${String(task.title)}`} items={taskItems(task)}/></div></article>)}
   </section>;

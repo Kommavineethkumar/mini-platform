@@ -1,7 +1,7 @@
 // The person's own Schedule, when that app is here and on. Everything works without it: what needs it is simply not shown.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { eventsFor, follow, putOn, standing, takeOff, type Invoke } from "./alongside";
+import { eventsFor, follow, onSchedule, putOn, standing, takeOff, type Invoke } from "./alongside";
 import type { TripRow } from "./core";
 import type { Actions } from "./worker";
 import { localDay } from "./days";
@@ -13,10 +13,13 @@ const ADD = "schedule.event.create.v1";
 export const useSchedule = (): boolean => useHere(APP) === true;
 
 export interface Planned { title: string; date: string; time: string; minutes: number }
-/** Adds an Only me event. Schedule does it out of sight; a refusal is thrown in its own words. */
-export async function addToSchedule(event: Planned): Promise<void> {
-  const r = await mini.call<{ created?: boolean; message?: string } | null>(ADD, event);
+/** The way to an event there, for the notice that says it was put there. Nothing when Schedule did not say which it is. */
+export const seeOnSchedule = (eventId: string | undefined, day: string): { label: string; run: () => void } | undefined => (eventId ? { label: "Show", run: () => { mini.ui.openView({ app: APP, view: "main", params: { eventId, day } }); } } : undefined);
+/** Adds an Only me event and answers with its id. Schedule does it out of sight; a refusal is thrown in its own words. */
+export async function addToSchedule(event: Planned): Promise<string | undefined> {
+  const r = await mini.call<{ created?: boolean; id?: string; message?: string } | null>(ADD, event);
   if (r?.created !== true) throw new Error(r?.message || "Schedule did not add it. Try again.");
+  return r.id;
 }
 
 const call: Invoke = (action, input) => mini.call(action, input);
@@ -40,9 +43,11 @@ export async function andFollow(change: () => Promise<Changed>, input: Actions["
   } finally { if (!--changing) for (const look of looks) look(); }
 }
 
+/** What a press did, and where its first day stands now. */
+export interface Pressed { text: string; see?: ReturnType<typeof seeOnSchedule> }
 /** The trip's days on the person's Schedule, as its menu offers them: `label` is what a press does now, and nothing without Schedule, or
  *  dates. It is read again each time, so days that were moved or deleted there are never shown as they were. */
-export function useOnSchedule(trip: TripRow, today: string): { label: string | undefined; press: () => Promise<string | undefined>; look: () => void; /** What stands there has other days, or another name, than the trip. */ behind: boolean } {
+export function useOnSchedule(trip: TripRow, today: string): { label: string | undefined; press: () => Promise<Pressed | undefined>; look: () => void; /** What stands there has other days, or another name, than the trip. */ behind: boolean } {
   const here = useSchedule(), { id, name, from, to } = trip, [at, setAt] = useState<Awaited<ReturnType<typeof standing>>>(), turn = useRef(0);
   const look = useCallback(() => {
     const mine = ++turn.current;
@@ -51,11 +56,12 @@ export function useOnSchedule(trip: TripRow, today: string): { label: string | u
     void standing(call, { id, name, ...(from && to ? { from, to } : {}) }, today).then((now) => { if (mine === turn.current) setAt(now); });
   }, [here, id, name, from, to, today]);
   useEffect(() => { look(); looks.add(look); const off = mini.on("visibility", (visible) => { if (visible) look(); }); return () => { turn.current++; looks.delete(look); off(); }; }, [look]);
-  const press = async (): Promise<string | undefined> => {
+  const press = async (): Promise<Pressed | undefined> => {
     try {
-      if (at === "same") { if (!(await takeOff(call, id)).off) throw new Error("Its days could not be taken off your Schedule. Try again."); return "Taken off your Schedule"; }
+      if (at === "same") { if (!(await takeOff(call, id)).off) throw new Error("Its days could not be taken off your Schedule. Try again."); return { text: "Taken off your Schedule" }; }
       if (!await putOn(call, { id, name, ...(from && to ? { from, to } : {}) }, today)) throw new Error("Schedule did not take it. Try again.");
-      return at === "other" ? "Updated on your Schedule" : "On your Schedule";
+      const [first] = (await onSchedule(call, id)) ?? [];
+      return { text: at === "other" ? "Updated on your Schedule" : "On your Schedule", see: seeOnSchedule(first?.id, first?.date ?? "") };
     } finally { look(); }
   };
   return { label: at && LABELS[at], press, look, behind: at === "other" };

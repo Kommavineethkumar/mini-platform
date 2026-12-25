@@ -29,6 +29,17 @@ describe("file notes", () => {
     expect(note.indexOf("put back")).toBeLessThan(note.indexOf("written again as you left them: f0.ts"));
   });
 
+  it("says nothing of files that were put back and written again before the agent heard of it", () => {
+    const c = conv();
+    noteFileChange(c, "back", ["src/a.ts"]);
+    noteFileChange(c, "back", ["src/b.ts", "src/c.ts"]);
+    noteFileChange(c, "again", ["src/c.ts", "src/b.ts"]);
+    expect(takeFileNotes(c)).toMatch(/src\/a\.ts\. Read/);
+    noteFileChange(c, "back", ["src/a.ts"]);
+    noteFileChange(c, "again", ["src/a.ts"]);
+    expect(c.fileNotes).toBeUndefined();
+  });
+
   it("goes to the model ahead of the next message, once", async () => {
     const p = new FakePlatform({ script: [[text("ok"), done("end_turn")], [text("ok"), done("end_turn")], [text("ok"), done("end_turn")]] });
     const first = await runTurn(p, { text: "one", options: opts() });

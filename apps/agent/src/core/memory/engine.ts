@@ -137,6 +137,10 @@ export class MemoryEngine {
   private chain: Promise<unknown> = Promise.resolve();
   /** The notes a shard held when it was read, so a write can tell that one has left it (see `scrub`). */
   private held = new WeakMap<Shard, ReadonlySet<string>>();
+  /** Shards whose stored notes could not be read: shown as empty, never written over. */
+  private unread = new WeakSet<Shard>();
+  /** Notes of a shard that could not be read one by one: written back with it as they were. */
+  private odd = new WeakMap<Shard, unknown[]>();
   private migration: Promise<void> | undefined;
 
   private tz: number;
@@ -194,14 +198,16 @@ export class MemoryEngine {
       raw = await store.get(locKey(l));
     } catch (e) {
       if (strict) throw e;
-      // person-wide storage that the host refuses behaves like an empty store
+      // person-wide storage that the host refuses reads like an empty store
+      this.unread.add(empty);
       return empty;
     }
     if (!raw || typeof raw !== "object") {
       if (raw === undefined || raw === null) this.held.set(empty, new Set());
+      else this.unread.add(empty);
       return empty;
     }
-    const s = raw as Partial<Shard>;
+    const s = raw as Partial<Omit<Shard, "v">> & { v?: unknown };
     const items = Array.isArray(s.items) ? s.items.filter((i): i is MemoryItem => !!i && typeof i.id === "string" && typeof i.text === "string") : [];
     const shard: Shard = {
       v: 2, items, log: Array.isArray(s.log) ? s.log : [], sweptAt: s.sweptAt, declined: Array.isArray(s.declined) ? s.declined : [],
@@ -211,6 +217,9 @@ export class MemoryEngine {
       ...(s.page && typeof s.page === "object" && typeof s.page.text === "string" ? { page: s.page } : {}),
     };
     this.held.set(shard, new Set(items.map((i) => i.id)));
+    if ((s.items !== undefined && !Array.isArray(s.items)) || (typeof s.v === "number" && s.v > 2)) this.unread.add(shard);
+    const odd = Array.isArray(s.items) ? (s.items as unknown[]).filter((i) => i && !items.includes(i as MemoryItem)) : [];
+    if (odd.length) this.odd.set(shard, odd);
     return shard;
   }
 
@@ -219,12 +228,14 @@ export class MemoryEngine {
     const { hist, ...flags } = o;
     const store = this.storeOf(l);
     if (!store) throw new MemoryError("Person-wide memory is not available here.", "unavailable");
+    if (this.unread.has(shard)) throw new MemoryError("What Mini remembers here could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring it back.", "unavailable");
     shard.log = shard.log.slice(-MAX_LOG);
     // A page goes with the first change to a note behind it, so storage never keeps a summary of something forgotten.
     if (shard.page && !pageValid(shard.page, shard.items)) delete shard.page;
-    const size = JSON.stringify(shard).length;
+    const odd = this.odd.get(shard), stored = odd ? { ...shard, items: [...shard.items, ...odd] } : shard;
+    const size = JSON.stringify(stored).length;
     if (size > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
-    await store.set(locKey(l), shard, l.scope === "person" ? flags : undefined);
+    await store.set(locKey(l), stored, l.scope === "person" ? flags : undefined);
     if (l.scope === "project" && l.id) await this.indexProject(l.id);
     await this.scrub(l, shard, flags, hist);
   }
@@ -416,6 +427,8 @@ export class MemoryEngine {
       if (hasMd || hasTasks) {
         const now = this.now();
         const shard = await this.load({ scope: "workspace" });
+        // The older memory stays where it is until it can be added to what is here.
+        if (this.unread.has(shard)) return;
         const have = new Set(shard.items.map((i) => normalize(i.text)));
         const added: MemoryItem[] = [];
         if (hasMd) {
@@ -1472,6 +1485,8 @@ export class MemoryEngine {
       if ((scope === "project" && !ctx.project) || (scope === "chat" && !ctx.chatId)) return 0;
       const shard = await this.load(loc);
       const before = shard.items.length;
+      // The person asked for all of it to go, so what cannot be read goes too.
+      if (!o.type) { this.unread.delete(shard); this.odd.delete(shard); }
       shard.items = o.type ? shard.items.filter((i) => i.type !== o.type) : [];
       shard.log = shard.log.filter((e) => shard.items.some((i) => i.id === e.itemId));
       await this.store(loc, shard, { aboutMe: true });

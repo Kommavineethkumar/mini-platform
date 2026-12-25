@@ -131,11 +131,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("the Portal says whose a recipe is, keep
   const [raw, forLee] = await Promise.all([minis[1], minis[2]].map((m) => (m as Mini).collab.room<unknown>(TEAM_ROOM, { scope: "team" })));
   ends.push(() => raw?.close(), () => forLee?.close());
 
-  // The same recipe id twice, and one that Kim puts under Sam's name.
+  // The same recipe id twice. The Portal takes none from Kim under Sam's name.
   await s.share(recipe(), { defaults: false });
   await k.share(recipe({ title: "Kim’s digest" }), { defaults: true });
-  await raw?.update(`recipe~other~${sam.id}`, { v: 1, kind: "recipe", by: "Sam", file: JSON.parse(makeRecipeFile(recipe({ title: "Not Sam’s" }), { defaults: true }).text) });
-  await until("Lee to have both", () => l.list().length === 2 && forLee?.entries().length === 3);
+  await expect(raw?.update(`recipe~other~${sam.id}`, { v: 1, kind: "recipe", by: "Sam", file: JSON.parse(makeRecipeFile(recipe({ title: "Not Sam’s" }), { defaults: true }).text) })).rejects.toThrow("not_yours");
+  await until("Lee to have both", () => l.list().length === 2 && forLee?.entries().length === 2);
   expect(l.list().map((x) => [x.key, x.by, x.mine]).sort()).toEqual([[teamKey("digest", sam.id), "Sam", false], [teamKey("digest", kim.id), "Kim", false]].sort());
   expect(s.list().find((x) => x.mine)?.opened.recipe.title).toBe("Friday digest");
 

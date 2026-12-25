@@ -136,6 +136,13 @@ function build(kind: Kind, f: Fields): string {
   }
 }
 
+/** What the view was opened with to make a code of: some text, or a link or text that another app sent. */
+export function givenText(params: unknown): string {
+  const p = params as { text?: unknown; intent?: unknown; data?: { url?: unknown; text?: unknown } | null } | null | undefined;
+  const t = p?.intent === "share.url" ? p.data?.url : p?.intent === "share.text" ? p.data?.text : p?.text;
+  return typeof t === "string" ? t.trim() : "";
+}
+
 /** Whether the fields still have nothing in them, so nothing is wrong yet either. */
 export const isBlank = (kind: Kind, f: Fields): boolean => USED[kind].every((k) => !f[k]?.trim());
 

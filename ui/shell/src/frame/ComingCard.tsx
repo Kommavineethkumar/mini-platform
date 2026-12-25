@@ -7,16 +7,17 @@ import { invitedNames } from "../state/coming";
 import { coming, inviteCame, lookComing, notComingNow, openComing } from "../state/comingStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { placeName } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./nextThing.css";
 import "./coming.css";
 
 /** `quiet`: addresses are held back, because Mini is locked or the person is presenting. */
 export function ComingCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = coming.value;
+  useHomeTaps(place, inviteCame);
   useEffect(() => { void lookComing(); }, [place, online]);
-  useEffect(() => { eventTaps.add(inviteCame); return () => { eventTaps.delete(inviteCame); }; }, []);
   if (!it || quiet) return null;
   return (
     <section class="next-thing coming" aria-labelledby="coming-title" aria-describedby="coming-because">

@@ -112,7 +112,7 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
 
   return (
     <>
-      <div class="qo-scrim" onClick={dismiss} />
+      <div class="qo-scrim" aria-hidden="true" onClick={dismiss} />
       <div ref={root} class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
         <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="File name, or name:12 for line 12" value={q} onPaste={paste} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => { composing.current = false; changeQuery(e.currentTarget.value); }} onInput={(e) => changeQuery(e.currentTarget.value)} /></div>
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "quick-open" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}

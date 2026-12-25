@@ -44,6 +44,9 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
   for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
     const interrupted = c.lastStatus === "interrupted" && !going;
+    // The chat's kept status says how its run began and ended; that it waits for the person, the run itself says.
+    const own = c.lastRunId ? runs?.[c.lastRunId] : undefined;
+    const waits = c.lastStatus === "waiting" || (going && own?.conversationId === c.id && own.status === "waiting");
     // A run that failed while nobody looked says so until its chat is opened; the dot alone read as an answer to come back to.
     const failed = c.lastStatus === "error" && !going && !!c.unread && c.id !== openId;
     const original = c.forkOf?.conversationId;
@@ -53,7 +56,7 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       title: c.title || "New chat",
       ...(c.bot && c.botHealth?.circuitOpen ? { subtitle: botStateLine({ why: "circuit" }) } : {}),
       lastActiveAt: c.updatedAt,
-      state: { active: c.id === openId, agent: going, unread: interrupted || c.lastStatus === "waiting" || (!!c.unread && c.id !== openId) },
+      state: { active: c.id === openId, agent: going, unread: interrupted || waits || (!!c.unread && c.id !== openId) },
       actions: [
         ...(c.pinned ? placeActions(place(c), more(c)) : [{ id: "pin", label: "Pin to top" }]),
         { id: "archive", label: "Archive" },
@@ -68,12 +71,12 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       out.push({
         id: `run:${c.lastRunId}`,
         kind: "run",
-        title: interrupted ? "Interrupted" : failed ? "Didn't finish" : c.lastStatus === "waiting" ? "Needs your approval" : liveTitle,
+        title: interrupted ? "Interrupted" : failed ? "Didn't finish" : waits ? "Needs your approval" : liveTitle,
         // A flat list (Tabs, sorted by recency or weight) does not nest the row under its chat: name the chat it belongs to.
         subtitle: c.title || "New chat",
         parentId: c.id,
         lastActiveAt: c.updatedAt,
-        state: { agent: going, loading: going && c.lastStatus !== "waiting" && !paused, ...(interrupted || failed ? { unread: true } : {}) },
+        state: { agent: going, loading: going && !waits && !paused, ...(interrupted || failed ? { unread: true } : {}) },
         actions: interrupted ? [{ id: "resume", label: "Resume" }, { id: "discard", label: "Discard", destructive: true }] : failed ? [] : [{ id: "stop", label: "Stop run", destructive: true }],
       });
     }

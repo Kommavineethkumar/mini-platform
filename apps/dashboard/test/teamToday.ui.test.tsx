@@ -127,6 +127,15 @@ it("the menu takes the line away too, and the keyboard goes to the box", async (
   expect(document.activeElement).toBe(box());
 });
 
+it("offline, taking the line away is said to wait", async () => {
+  room.put("me", line("Release notes", "Asha"));
+  await mount();
+  await act(async () => { room.status = "offline"; room.say("status"); }); await settle();
+  await press("More for Team today");
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === "Remove my line")?.click(); }); await settle();
+  expect(store?.announce.value).toBe("Your line is removed. It is sent when Mini is back online.");
+});
+
 it("others' lines arrive while a line is being written, and the box keeps its words and focus", async () => {
   await mount();
   await type("Half a thou");

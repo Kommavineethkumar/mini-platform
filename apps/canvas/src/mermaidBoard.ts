@@ -42,6 +42,9 @@ export function costWords(cost: Cost): string {
   return parts.length === 3 ? `${parts[0]}, ${parts[1]} and ${parts[2]}` : parts.join(" and ");
 }
 
+/** "1 line was not read": said over the list of what the parser left out. */
+export const unreadWords = (n: number): string => (n === 1 ? "1 line was not read" : `${n} lines were not read`);
+
 /** The ops that put a read diagram on the board, or why not. */
 export function placeMermaid(read: Extract<MermaidRead, { ok: true }>, target: BoardTarget): PlaceResult {
   return read.kind === "flowchart" ? graphToBoard(read.graph, target) : treeToBoard(read.tree, target);

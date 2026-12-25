@@ -121,7 +121,8 @@ export function useFlags(needs: FlagNeeds): Flags {
         out.forEach((said, i) => { const c = changes[i]; if (said !== "done" || !c) return; if (c.next) next.set(c.path, c.next); else next.delete(c.path); });
         return { ...k, marks: next };
       });
-      if (out.includes("failed")) mini.ui.toastError(out.includes("done") ? "Files could not save some of the marks. Try those again." : "Files could not save the mark. Try again.");
+      if (out.includes("unread")) mini.ui.toastError("There is a mark here already that Files cannot read. It was left as it is. An update of Mini, or a backup, may bring it back.");
+      else if (out.includes("failed")) mini.ui.toastError(out.includes("done") ? "Files could not save some of the marks. Try those again." : "Files could not save the mark. Try again.");
       else if (out.includes("changed")) { mini.ui.toast(out.includes("done") ? "Some marks had changed meanwhile and were left as they are." : "That mark had changed meanwhile, so it was left as it is."); void read(); }
     }
     return out;

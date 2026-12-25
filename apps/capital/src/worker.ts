@@ -39,8 +39,15 @@ async function kv<T>(ctx: WorkerCtx, op: "get" | "set" | "delete", args: Input, 
   }
 }
 async function get(ctx: WorkerCtx, c: Collection, id: string, workspace?: unknown): Promise<Row | null> {
-  const result = await kv<{value?: Row}>(ctx, "get", {key: key(c, id)}, workspace);
-  return result?.value ?? null;
+  const row = (await kv<{value?: unknown}>(ctx, "get", {key: key(c, id)}, workspace))?.value ?? null;
+  // Never written over, and never taken for one that is not there: what could not be read is left as it is.
+  if (row !== null && !isRow(row)) throw Object.assign(new Error("That record could not be read. Nothing was changed, and what was kept is still there. An update of Capital, or a backup, may bring it back."), { code: "conflict" });
+  return row;
+}
+/** What has this place, for an import: a record that cannot be read has it too, so nothing is put over it. */
+async function inPlace(ctx: WorkerCtx, c: Collection, id: string, workspace?: unknown): Promise<Row | null> {
+  const row = (await kv<{value?: unknown}>(ctx, "get", {key: key(c, id)}, workspace))?.value ?? null;
+  return row === null || isRow(row) ? row : { id };
 }
 async function set(ctx: WorkerCtx, c: Collection, row: Row, workspace?: unknown) {
   await kv(ctx, "set", {key: key(c, row.id), value: row}, workspace);
@@ -69,7 +76,7 @@ async function all(ctx: WorkerCtx, c: Collection): Promise<Row[]> {
     }
     return present(found.values());
   }
-  return present(await Promise.all(rest.map(k => get(ctx, c, k.slice(prefix.length)))));
+  return present(await Promise.all(rest.map(async k => (await kv<{ value?: unknown }>(ctx, "get", { key: k }))?.value)));
 }
 /** Storage as the import of a backup uses it (backupImport.ts), held to the workspace it was started in. */
 function backupStore(c: WorkerCtx, workspace: unknown): Store {
@@ -77,11 +84,12 @@ function backupStore(c: WorkerCtx, workspace: unknown): Store {
     read: async k => (await kv<{ value?: unknown }>(c, "get", { key: k }, workspace))?.value ?? undefined,
     write: async (k, value) => { await kv(c, "set", { key: k, value }, workspace); },
     drop: async k => { await kv(c, "delete", { key: k }, workspace); },
-    row: (list, id) => get(c, list, id, workspace),
+    row: (list, id) => inPlace(c, list, id, workspace),
     keep: (list, row) => set(c, list, row, workspace),
     remove: async (list, id) => { await kv(c, "delete", { key: key(list, id) }, workspace); },
   };
 }
+const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v) && typeof (v as Row).id === "string";
 /**
  * An hour planned from a card (`once`). Its id is made of what was pressed, so two presses at the same moment write one record; and it
  * is there already when the same is planned within the hour, as a card drawn a minute later starts a minute later.
@@ -90,7 +98,8 @@ function plannedOnce(date: string, startTime: string, intention: string): { id: 
   const minute = (t: unknown) => { const [h, m] = String(t).split(":").map(Number); return (h ?? NaN) * 60 + (m ?? NaN); }, id = `once-${date}-${startTime.replace(":", "")}-${definitionDigest(intention)}`;
   return { id, same: (h) => h.id === id || (h.date === date && h.status === "planned" && h.intention === intention && Math.abs(minute(h.startTime) - minute(startTime)) < 60) };
 }
-const present = (rows: Iterable<Row | null | undefined>): Row[] => [...rows].filter((row): row is Row => row !== null && row !== undefined);
+/** One that cannot be read is left out, so it never hides the rest. */
+const present = (rows: Iterable<unknown>): Row[] => [...rows].filter(isRow);
 function newId(): string { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
 function now() { return new Date().toISOString(); }
 /** A new `updatedAt`, never the one it replaces, so a way back that names the record as a change left it is exact. */
@@ -258,7 +267,7 @@ export default defineWorker<Actions>({
   async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup);
     // The person's own import: it can be taken back. A call without it (an agent, a recipe) works as it always has.
     if (i.batch !== undefined) return addPart(backupStore(c, i.expectedWorkspace), backup, { batch: required(i, "batch").slice(0, 100), name: typeof i.name === "string" ? i.name : "", now: Date.now(), workspace: i.expectedWorkspace });
-    const {hours: _hours, backlog: _backlog, tasks: _tasks, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = {hours:0, backlog:0, tasks:0}; const skipped = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await get(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } else { skipped[collection]++; } } return {imported, skipped}; },
+    const {hours: _hours, backlog: _backlog, tasks: _tasks, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = {hours:0, backlog:0, tasks:0}; const skipped = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await inPlace(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } else { skipped[collection]++; } } return {imported, skipped}; },
   async "capital.backup.last.v1"(i,c) { guard(i,c); return { last: await lastImport(backupStore(c, i.expectedWorkspace)) }; },
   async "capital.backup.undo.v1"(i,c) { guard(i,c); return undoImport(backupStore(c, i.expectedWorkspace), required(i, "id")); },
   async "capital.promote.teamboard.v1"(i,c) {
