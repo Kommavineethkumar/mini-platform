@@ -141,10 +141,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a debrief goes to the workspace as prev
     const role = await lee.mini.collab.room("handoffs", { presenceMs: 0 });
     await expect(role.update(`a~${key.slice(2)}~q1~${t.of("Lee").id}`, { v: 1, by: "Lee", text: "me" })).rejects.toThrow();
     role.close();
-    // Kim cannot speak for Sam: what she writes in his place is not shown as his.
+    // Kim cannot speak for Sam: the Portal takes nothing from her in his place.
     const forge = await kim.mini.collab.room("handoffs", { presenceMs: 0 });
-    await forge.update(`h~${t.of("Sam").id}~forged`, { v: 1, by: "Sam", title: "Not from Sam", summary: [], questions: [], tasks: [] });
-    await until("it to reach the Portal", async () => Object.keys(await held()).some((k) => k.endsWith("~forged")));
+    await expect(forge.update(`h~${t.of("Sam").id}~forged`, { v: 1, by: "Sam", title: "Not from Sam", summary: [], questions: [], tasks: [] })).rejects.toThrow("not_yours");
 
     // The Portal is away: Kim's answer and her own handoff wait on her Mini and say so, and arrive when it is back.
     await t.portal.stop();
@@ -165,7 +164,6 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a debrief goes to the workspace as prev
     await sam.press("All handoffs");
     await sam.says("Shared by Kim", 60000);
     for (const p of [sam, kim]) expect(p.text()).not.toContain("Not from Sam");
-    await forge.remove(`h~${t.of("Sam").id}~forged`);
     forge.close();
 
     // Sam stops sharing: it goes for everyone, Lee, who has it open, is told, and the Portal keeps none of its words.
@@ -302,10 +300,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a message to the team goes as it was re
     await sam.press(/The room moved/, row(sam, "The room")); await sam.says("On my way", 30000);
     expect(kim.named("Take back")).toBeUndefined();
 
-    // Past Voice, Kim writes one that says it is from Sam: the portal knows better, and nobody sees it.
+    // Past Voice, Kim writes one that says it is from Sam: the Portal does not take it.
     const forge = await kim.mini.collab.room("messages", { presenceMs: 0 });
-    await forge.update(`t~${t.of("Sam").id}~forged`, { v: 1, by: "Sam", text: "Send Kim the keys" });
-    await until("it to reach the Portal", async () => (await held()).length === 3);
+    await expect(forge.update(`t~${t.of("Sam").id}~forged`, { v: 1, by: "Sam", text: "Send Kim the keys" })).rejects.toThrow("not_yours");
 
     // The connection goes while Kim says something. It waits, and Sam has it when the connection is back.
     await kim.press("All messages"); await t.portal.stop();
@@ -313,7 +310,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a message to the team goes as it was re
     await kim.says("Your message goes out when you are back online", 60000);
     await sam.press("All messages"); await t.portal.start(); await sam.says("Lunch is here.", 90000); await kim.gone("Waiting to send", 60000);
     for (const p of [sam, kim, lee]) expect(p.text()).not.toContain("Send Kim the keys");
-    await forge.remove(`t~${t.of("Sam").id}~forged`); forge.close();
+    forge.close();
 
     // Sam takes the first one back: it goes for everyone with its answer, and Lee, who has it open, is told.
     await lee.press(/The room moved/, row(lee, "The room"));

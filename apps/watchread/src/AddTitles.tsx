@@ -94,9 +94,9 @@ function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAdd
     label: many.length ? (fresh.length === 1 ? "Add 1 title" : `Add ${fresh.length} titles`) : "Add title", stuck: many.length ? !fresh.length : !!twin,
     type: (v: string) => { setText(v); setError(""); setEmpty(false); if (!v.trim()) { setChanged({}); setMissing(false); } }, change: (part: Partial<Draft>) => { setChanged((c) => ({ ...c, ...part })); setError(""); if (part.name) setMissing(false); },
     keys: (e: KeyboardEvent) => {
-      // Enter adds one title; between many it starts a new line, as in any text.
+      // Enter adds one title; between many it starts a new line, as in any text, and Ctrl or Cmd with it adds them all.
       if (!(e.target as HTMLElement).closest(".wr-box")) return enterSaves(() => void save())(e);
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.repeat || many.length) return;
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.repeat || (many.length && !e.ctrlKey && !e.metaKey)) return;
       e.preventDefault();
       void save();
     },

@@ -18,12 +18,12 @@ import { newFrom, readTo } from "../../core/team/since";
 import { calledIn, named } from "../../core/team/names";
 import { checkTip, NO_TIPS, type Tip, type Tips, TIPS_ROOM, tipsOf } from "../../core/team/tips";
 import { checkTop, type Top, TOP_ROOM, topOf } from "../../core/team/top";
-import { askedOf, chatOfWant, checkWant, matesIn, type Mate, overIn, type Want, wantId, WANTS_ROOM, wantsOf } from "../../core/team/wants";
+import { askedOf, chatOfWant, checkWant, type Mate, overIn, type Want, wantId, WANTS_ROOM, wantsOf } from "../../core/team/wants";
 import { checkWatch, WATCH_ROOM, watchersOf } from "../../core/team/watch";
 import type { Controller } from "../controller";
-import { membersOf, useNames } from "./names";
+import { matesFor, useNames } from "./names";
 import { opener, teamName, useRoom } from "./rooms";
-import { tellFollowers, tellLater, useClearTold } from "./told";
+import { tellFollowers, tellLater, tellPicked, useClearTold } from "./told";
 
 export type TeamState = "loading" | "failed" | "removed" | "offline" | "live";
 /** The person's own chat behind a share, compared with what they shared. */
@@ -87,6 +87,8 @@ export interface TeamHost {
   /** Who can be asked. */
   mates: () => Promise<readonly Mate[]>;
   askFor: (chat: SharedChat, text: string, to: Person) => Promise<void>;
+  /** Tell these people in their inbox that there is this chat. */
+  point: (chat: SharedChat, people: readonly Person[]) => Promise<void>;
   cant: (want: Want) => Promise<void>;
   unask: (want: Want) => Promise<void>;
   /** What teammates said about a chat's answers, while the page is open. */
@@ -252,13 +254,13 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   }, [watchRoom, device, watchReady]);
 
   // A mark stays until the chat is read or the visit ends, while the device already knows these were seen.
-  const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number>; /** The versions that were opened, which seeing the list is not. */ opened: Record<string, number> }>();
+  const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number>; /** The versions that were opened, which seeing the list is not. */ opened: Record<string, number>; /** When. */ at: Record<string, number> }>();
   useEffect(() => {
     if (!device || !showing) return;
     let current = true;
     Promise.all([device.read("seen"), device.read("read")]).then(([seen, read]) => {
       // A note from before versions were kept counts for what the person saw last.
-      if (current) setMarks({ of: scopeKey, seen, opened: Object.fromEntries(Object.entries(read).map(([id, to]) => [id, to.v ?? seen[id] ?? 0])) });
+      if (current) setMarks({ of: scopeKey, seen, opened: Object.fromEntries(Object.entries(read).map(([id, to]) => [id, to.v ?? seen[id] ?? 0])), at: Object.fromEntries(Object.entries(read).flatMap(([id, to]) => to.at ? [[id, to.at]] : [])) });
     }, () => {});
     return () => { current = false; };
   }, [device, showing]);
@@ -272,6 +274,9 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   // An update of a chat the person follows waits in their inbox until they open the chat. Having the list in sight is not enough.
   const mine = rows.filter((r) => watchers.get(r.id)?.some((w) => w.by.id === me?.id));
   useClearTold(c, scope, "follows", calledIn(watchLive.entries, me?.id, names), mine.filter((r) => (marks?.opened[r.id] ?? 0) < r.version).map((r) => r.id), watchReady && showing && marks?.of === scopeKey);
+
+  // Someone who was pointed to a chat has seen it once they opened it after that.
+  useClearTold(c, scope, "shown", calledIn(live.entries, me?.id, names), rows.filter((r) => r.by.id !== me?.id).map((r) => r.id), state === "live" && !readOnly && showing && marks?.of === scopeKey, marks?.at);
 
   // A teammate may have taken a line on in the moment an update without it went out. Its owner's next look at the copy lets go of that.
   const tidyOwn = useRef<(chat: SharedChat, stands: readonly StandItem[] | undefined) => Promise<void>>(async () => {});
@@ -305,9 +310,9 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     // Worked out once for each copy, so what is new stays marked for the visit.
     if (!signal.aborted && device && chat.by.id !== me?.id) await device.change("read", (to) => {
       if (!news.current.has(chat.copy)) news.current.set(chat.copy, newFrom(copy.turns, to[chat.id]));
-      to[chat.id] = readTo(copy.turns, chat.version);
+      to[chat.id] = readTo(copy.turns, chat.version, Date.now());
     }).catch(() => {});
-    if (!signal.aborted) setMarks((now) => now?.of === scopeKey && (now?.seen[chat.id] !== chat.version || now?.opened[chat.id] !== chat.version) ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version }, opened: { ...now?.opened, [chat.id]: chat.version } } : now);
+    if (!signal.aborted) setMarks((now) => now?.of === scopeKey ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version }, opened: { ...now?.opened, [chat.id]: chat.version }, at: { ...now?.at, [chat.id]: Date.now() } } : now);
     if (!signal.aborted && chat.by.id === me?.id) void tidyOwn.current(chat, copy.stands).catch(() => {});
     return copy;
   }, [peek, scopeKey, device, me?.id]);
@@ -362,11 +367,8 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     asked: asked.flatMap((w) => { const chat = rows.find((r) => r.id === chatOfWant(w.id)); return chat ? [{ chat, id: w.id, at: w.at }] : []; }),
     turnedDown: (chat) => downs.filter((id) => id === chat.id).length,
     wantsLive: wantsReady,
-    mates: async () => {
-      const people = me ? matesIn(await membersOf(mini, scope), me.id) : null;
-      if (!people) throw new ShareProblem(`Mini couldn't get the names of the people in ${teamName(scope)}. Try again.`);
-      return people;
-    },
+    mates: () => matesFor(mini, scope),
+    point: (chat, people) => tellPicked(c, scope, people, "shown", chat.id),
     askFor: async (chat, text, to) => {
       await askMate(desk(visit.current.signal), wantDesk(), chat.id, text, to);
       tellLater(c, scope, to, "asked", chat.id);
