@@ -198,11 +198,13 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
   current.current = here;
   const opening = () => (isReady.current ? Promise.resolve() : new Promise<void>((go, stop) => { waiting.current.push({ go, stop }); }));
   const write = (r: TalkRoom, ops: (TalkOp | LeftOp)[]): Promise<void> => (ops.length > 0 ? r.batch(ops) : Promise.resolve());
-  /** Back only into the room it was taken from, and never over what somebody wrote there since. */
+  /** Where somebody wrote first, theirs stays and the rest is written. */
+  const writeWhereFree = (r: TalkRoom, ops: (TalkOp | LeftOp)[]) => write(r, ops).catch((e) => { if (!(e instanceof CollabConflictError)) throw e; });
+  /** Back only into the room it was taken from, and never over what somebody wrote there since, also when that is still on its way here. */
   const putBack = (from: TalkRoom, was: { op: "set"; id: string; value: Kept }[]) => async () => {
     const back = current.current();
     if (back.mine !== from) throw new Error(CHANGED);
-    await write(back.mine, was.filter((o) => !back.mine.get(o.id)) as (TalkOp | LeftOp)[]);
+    await writeWhereFree(back.mine, was.filter((o) => !back.mine.get(o.id)).map((o) => ({ ...o, ifSeq: 0 })) as (TalkOp | LeftOp)[]);
   };
   const still = (r: TalkRoom, p: TalkPoint) => { const e = r.get(p.id); if (!e || e.by !== p.by) throw new Error(GONE); return e; };
   const placeOf = (m: Pick<Meeting, "event" | "start">): Place => {
@@ -254,23 +256,22 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
       const was = ops.map((o) => ({ op: "set" as const, id: o.id, value: at.mine.get(o.id)?.value as Kept }));
       await write(at.mine, ops);
       // Only its author's own word makes a point, so what the host took away the host cannot write again.
-      return p.by !== at.self.id ? null : async () => {
-        const back = current.current();
-        if (back.mine !== at.mine) throw new Error(CHANGED);
-        if (!back.mine.get(p.id)) await write(back.mine, was as (TalkOp | LeftOp)[]);
-      };
+      return p.by !== at.self.id ? null : async () => { if (!at.mine.get(p.id)) await putBack(at.mine, was)(); };
     },
     bring: async (m, from) => {
       const at = here(), place = placeOf(m), room = AGENDA_MAX - at.now.of(m.event, m.day).length;
       // Another window may have been first: what is ticked, gone or here already stays as it is.
       const left = from.points.filter((p) => at.now.all.some((q) => q.id === p.id && !q.done && q.home.event === p.home.event && q.home.day === p.home.day)).slice(0, Math.max(0, Math.min(room, BATCH_MAX)));
       const undo = left.map((p): TalkOp => { const id = placeId(p.id), was = at.mine.get(id)?.value as Place | undefined; return was ? { op: "set", id, value: was } : { op: "del", id }; });
-      await write(at.mine, left.map((p) => ({ op: "set" as const, id: placeId(p.id), value: place })));
-      return { count: left.length, undo: async () => {
+      const seen = (id: string) => { const e = at.mine.get(id); return e?.pending ? {} : { ifSeq: e?.seq ?? 0 }; };
+      // Somebody else can bring them at the same moment, here or to another meeting: then theirs stands, and an Undo leaves it.
+      await writeWhereFree(at.mine, left.map((p) => ({ op: "set" as const, id: placeId(p.id), value: place, ...seen(placeId(p.id)) })));
+      const isHere = (r: TalkRoom, id: string) => { const v = r.get(id)?.value as Place | undefined; return v?.event === place.event && v.start === place.start; };
+      return { count: left.filter((p) => isHere(at.mine, placeId(p.id))).length, undo: async () => {
         const back = current.current();
         if (back.mine !== at.mine) throw new Error(CHANGED);
         // One that somebody brought further since, or removed, is left.
-        await write(back.mine, undo.filter((o) => { const v = back.mine.get(o.id)?.value as Place | undefined; return v?.event === place.event && v.start === place.start; }));
+        await writeWhereFree(back.mine, undo.filter((o) => isHere(back.mine, o.id) && back.mine.get(o.id)?.by === at.self.id).map((o) => ({ ...o, ...seen(o.id) })));
       } };
     },
     left: (m) => left(m.event, m.day),
