@@ -9,6 +9,7 @@ import {
   actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, pinsOver, notHere, resolveTarget,
   summarize, togglePin as togglePinModel,
   type ActionLayout, type FocusPref, type FollowSource, type Pins, type RemoteSummary, type Target,
+  type FormValues,
 } from "../model";
 import { livePhones, phonesEnd } from "../phones";
 import { presenceCheck, type PresenceCheck } from "../presence";
@@ -97,6 +98,8 @@ export interface SheetRequest {
   preset?: Record<string, unknown>;
   confirm?: string | null;
   key: string;
+  /** What was typed when it did not run, to go on from, and what went wrong. */
+  again?: { values: FormValues; say: string };
   /** Called once the action ran and it went well, never while it waits for a yes. */
   onDone?: () => void;
 }
@@ -123,6 +126,8 @@ export interface RemoteCtl {
   notice: Notice | null;
   sheet: SheetRequest | null;
   setSheet(s: SheetRequest | null): void;
+  /** Shows the form of an action that did not run once more, unless another one is open by now. */
+  sheetAgain(s: SheetRequest): void;
   say(text: string, kind?: Notice["kind"]): void;
   /** Send a command; `key` drives the spinner / check on the control that sent it. */
   send(cmd: RemoteCommand, key?: string): Promise<RemoteCommandResult>;
@@ -179,6 +184,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const setSheet = useCallback((request: SheetRequest | null) => {
     setDraft(request ? { request, contextKey } : null);
   }, [contextKey]);
+  const sheetAgain = useCallback((request: SheetRequest) => { setDraft((open) => open ?? { request, contextKey }); }, [contextKey]);
 
   // In Mini the settings come from the shell; on a phone, from Remote's own entry in the snapshot.
   const settings = useMemo(() => readSettings(rawSettings ?? snapshot.apps.find((a) => a.id === REMOTE_APP_ID)?.settingsValues), [rawSettings, snapshot]);
@@ -353,7 +359,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
 
   return {
     via: source.via, source, snapshot, loaded, commandLifecycle, conn, connError, pairing, pref, target, pins, layout, settings, slot, visible, feedback, notice,
-    sheet, setSheet, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
+    sheet, setSheet, sheetAgain, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
     isPinned: (appId, actionId) => (pins[appId] ?? []).includes(actionId),
     patchSnapshot: (fn) => setSnapshot((s) => fn(s)),
     haptic,

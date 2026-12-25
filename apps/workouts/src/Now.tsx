@@ -1,15 +1,19 @@
 // The workout under way. Every change is saved at once, one after another, so a reload or a closed window loses nothing. When
-// another window changed it, this one takes over what is there.
-import { Button, Dialog, IconButton } from "@mini/kit";
+// another window changed it, this one takes over what is there. A save that fails for any other reason, such as a full disk,
+// says so until it goes through, and is made again: a set with its tick on is never one that is quietly gone.
+import { Button, Dialog, ErrorNote, IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { call, type CurrentOut, type Desk, lastMap } from "./api";
+import { call, type CurrentOut, type Desk, lastMap, messageOf } from "./api";
 import { dayInWords } from "./days";
 import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
-import { More, Top } from "./parts";
+import { LeaveDialog, More, Top } from "./parts";
 import { clock, counted } from "./sets";
 import { doneItems, type Last, titleOf, type UnderWay } from "./workout";
+
+/** How long until a save that failed is made again by itself. */
+const AGAIN_MS = 15_000;
 
 export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGone }: { desk: Desk; given: CurrentOut & { current: UnderWay }; /** `empty`: nothing was added to it, so it is not kept as a workout under way. */ onBack: (empty: boolean) => void; onFinish: () => Promise<void>; onDiscard: () => Promise<void>; onSettings: () => void; onGone: () => void }) {
   const [work, setWork] = useState(given.current), [begun, setBegun] = useState(0), [busy, setBusy] = useState(false);
@@ -17,11 +21,14 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
   /** The newest state, what of it is saved, and the save that is running. */
   const now = useRef(work), saved = useRef(work), running = useRef<Promise<boolean> | null>(null);
 
+  /** Why what is on the screen is not saved, as long as it is not. */
+  const [unsaved, setUnsaved] = useState(""), [leaving, setLeaving] = useState(false);
+
   useEffect(() => {
     setExercises((m) => new Map([...m, ...given.exercises.map((e) => [e.id, e] as const)]));
     setLast((m) => new Map([...m, ...lastMap(given.last)]));
     // Something newer came from another window, and nothing of this one is waiting.
-    if (given.current.rev > now.current.rev && !running.current) { now.current = saved.current = given.current; setWork(given.current); }
+    if (given.current.rev > now.current.rev && !running.current) { now.current = saved.current = given.current; setWork(given.current); setUnsaved(""); }
   }, [given]);
 
   async function save(): Promise<void> {
@@ -38,9 +45,20 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
   }
   /** Saves what is not saved yet. False when that did not work: the person was told. */
   function keep(): Promise<boolean> {
-    running.current ??= save().then(() => true, (e) => { desk.fail(e); saved.current = now.current; onGone(); return false; }).finally(() => { running.current = null; if (saved.current !== now.current) void keep(); });
+    running.current ??= save().then(() => { setUnsaved(""); return true; }, (e) => {
+      const { code } = e as { code?: string };
+      if (code === "not_found" || code === "conflict") { desk.fail(e); saved.current = now.current; setUnsaved(""); onGone(); }
+      else setUnsaved(messageOf(e));
+      return false;
+    }).then((ok) => { running.current = null; if (ok && saved.current !== now.current) void keep(); return ok; });
     return running.current;
   }
+  useEffect(() => {
+    if (!unsaved) return;
+    desk.typing(true);
+    const timer = setInterval(() => void keep(), AGAIN_MS);
+    return () => { clearInterval(timer); desk.typing(false); };
+  }, [unsaved]);
   const change = (to: (w: UnderWay) => UnderWay): void => { now.current = to(now.current); setWork(now.current); void keep(); };
 
   const know = async (e: Exercise): Promise<Last | undefined> => {
@@ -59,7 +77,10 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
     if (await keep()) await onFinish();
     setBusy(false);
   };
-  const leave = (): void => { if (isEmpty(now.current)) void keep().then((ok) => onBack(ok && isEmpty(now.current))); else onBack(false); };
+  const leave = (): void => {
+    if (unsaved) { void keep().then((ok) => { if (ok) onBack(isEmpty(now.current)); else setLeaving(true); }); return; }
+    if (isEmpty(now.current)) void keep().then((ok) => onBack(ok && isEmpty(now.current))); else onBack(false);
+  };
   const rest = desk.setup.restSeconds, title = titleOf(work.name, work.items.map((i) => exercises.get(i.ex)?.name ?? "").filter(Boolean)), any = doneItems(work.items, (ex) => exercises.get(ex)?.kind).items.length > 0;
 
   return (
@@ -71,10 +92,12 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
           { label: "Discard workout", icon: "trash", danger: true, onSelect: () => void keep().then((ok) => (ok ? onDiscard() : undefined)) },
         ]} />
       </Top>
+      {unsaved && <div class="unsaved"><ErrorNote error={`Not saved yet. ${unsaved}`} /><Button size="sm" onClick={() => void keep()}>Try again</Button></div>}
       <Editor desk={desk} items={work.items} exercises={exercises} last={last} onKnow={know}
         change={(to) => change((w) => ({ ...w, items: to(w.items) }))} about={work} onAbout={(to) => change((w) => ({ ...w, ...to }))}
         onSet={rest ? () => change((w) => ({ ...w, rest: { ends: Date.now() + rest * 1000, seconds: rest } })) : undefined} />
       {rest > 0 && work.rest && <Rest key={work.rest.ends} rest={work.rest} onMore={() => change((w) => (w.rest ? { ...w, rest: { ends: Math.max(w.rest.ends, Date.now()) + 30_000, seconds: w.rest.seconds + 30 } } : w))} onStop={() => change(({ rest: _over, ...w }) => w)} />}
+      {leaving && <LeaveDialog sub="Your last changes to this workout are not saved yet." onStay={() => setLeaving(false)} onLeave={() => onBack(false)} />}
       {begun > 0 && (
         <Dialog title={`${counted(begun, "set")} ${begun === 1 ? "is" : "are"} not complete`} sub={`Reps or a time ${begun === 1 ? "is" : "are"} missing, so ${begun === 1 ? "it is" : "they are"} left out if you finish now.`} width={380} onClose={() => setBegun(0)}
           footer={<><Button onClick={() => setBegun(0)}>Fill in</Button><Button kind="primary" onClick={() => void finish(true)}>Finish without</Button></>} />

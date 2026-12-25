@@ -19,6 +19,7 @@ import { ScopePicker } from "./ScopePicker";
 import { BotWelcome } from "./Thread";
 import { BotNameTaken, createBotFromDraft, errText } from "./actions";
 import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, takenHues, templateChoices, templateSeed, wantsDrawing } from "./draft";
+import { type AskFirst, useAskFirst } from "./useAskFirst";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./options";
 
 type Step = "start" | "identity" | "behaviour" | "first";
@@ -45,7 +46,7 @@ interface DraftNote { filled: string[]; left: string[]; kept: DraftField[]; valu
  * The form and its preview. `template` is where it starts, and a later change to it is the same as picking that template
  * in the form (what was typed stays); `onTemplate` hears which one the draft is on.
  */
-export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: { c: Controller; s: UiState; template?: string | undefined; onTemplate?: ((id: string) => void) | undefined; onCreated: (id: string) => void; onCancel: () => void }) {
+export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel, hold }: { /** Told whether something was written that would be lost. */ hold?: AskFirst["hold"]; c: Controller; s: UiState; template?: string | undefined; onTemplate?: ((id: string) => void) | undefined; onCreated: (id: string) => void; onCancel: () => void }) {
   // The hues the bots that exist wear: a new bot's face (its own, a template's, a shuffle) is kept apart from them.
   const hues = takenHues(s.convs.filter((x) => x.bot));
   const [d, setD] = useState<BotDraft>(() => (template ? pickTemplate(newDraft(newBotSeed(), hues), template, hues) : newDraft(newBotSeed(), hues)));
@@ -69,6 +70,8 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const [writing, setWriting] = useState(false);
   const [proposal, setProposal] = useState<string | undefined>();
   const call = useRef<AbortController | undefined>(undefined);
+  const begun = !!(d.edited.length || about.trim() || goal.trim() || picture);
+  useEffect(() => { hold?.(begun); return () => hold?.(false); }, [begun]);
   const latest = useRef(d);
   latest.current = d;
   const alive = useRef(true);
@@ -313,9 +316,10 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
 
 /** The create flow as a sheet over the chat. It closes once the bot exists, and its chat is the one left open. */
 export function BotCreateSheet({ c, s, template, onClose, onCreated }: { c: Controller; s: UiState; template?: string | undefined; onClose: () => void; onCreated?: () => void }) {
+  const ask = useAskFirst("What you wrote for this bot will be lost.");
   return (
-    <Sheet title="New bot" sub="Describe it, start from a template, or fill it in yourself. Only the name is needed." label="New bot" width={880} onClose={onClose} scrim>
-      <BotCreate c={c} s={s} template={template} onCreated={() => { onClose(); onCreated?.(); }} onCancel={onClose} />
-    </Sheet>
+    <><Sheet title="New bot" sub="Describe it, start from a template, or fill it in yourself. Only the name is needed." label="New bot" width={880} onClose={() => ask.leave(onClose)} scrim>
+      <BotCreate c={c} s={s} template={template} hold={ask.hold} onCreated={() => { onClose(); onCreated?.(); }} onCancel={onClose} />
+    </Sheet>{ask.question}</>
   );
 }

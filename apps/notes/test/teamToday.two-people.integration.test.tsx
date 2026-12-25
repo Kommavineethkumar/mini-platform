@@ -24,6 +24,8 @@ async function page(m: Mini) {
   const strip = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".day-strip button")].find((b) => b.textContent === name);
   return {
     way, box, strip, text: () => box()?.value, said: () => root.querySelector(".day-said")?.textContent ?? "",
+    /** The open note as it is drawn for reading: what someone who may only look is shown. */
+    drawn: () => root.querySelector(".editor .preview")?.textContent ?? "",
     asked: () => !!root.querySelector('[data-testid="conflict-banner"]'), rows: () => root.querySelectorAll(".item").length,
     async type(more: string) { const ta = await until("the note", box); ta.value += more; ta.dispatchEvent(new Event("input", { bubbles: true })); },
     leave() { render(null, root); root.remove(); },
@@ -63,7 +65,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("everyone who presses Today lands in one
 
     // The viewer comes last, after words were written.
     pv.way.click();
-    await until("the viewer to read it", () => pv.text() === text);
+    await until("the viewer to read it", () => ["Ben: copy is ready", "Asha: pictures are in"].every((line) => pv.drawn().includes(line)));
+    expect(pv.box()).toBeNull();
     expect(pv.strip("Write my line")).toBeUndefined();
 
     // Someone deletes it; the next press starts an empty one, for everyone.

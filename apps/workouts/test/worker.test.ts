@@ -68,6 +68,7 @@ describe("writing down", () => {
   it("refuses what it cannot keep, in a sentence", async () => {
     expect(await refusal("workouts.log.v1", {})).toBe("Give text like “ran 5 km in 28 min”, or exercises with their sets.");
     expect(await refusal("workouts.log.v1", { text: "leg day" })).toContain("Add how much");
+    expect(await refusal("workouts.log.v1", { text: "word ".repeat(200) })).toBe("That is too long for one workout. Write down up to 600 characters.");
     expect(await refusal("workouts.log.v1", { text: 5 })).toBe("text must be text.");
     expect(await refusal("workouts.log.v1", { text: "ran 5 km", date: "2026-12-24" })).toBe("That day is still to come. Only what was done is written down here.");
     expect(await refusal("workouts.log.v1", { text: "ran 5 km", date: "2026-02-30" })).toBe("date must be a real day written like 2026-12-03.");

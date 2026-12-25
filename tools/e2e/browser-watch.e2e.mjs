@@ -161,6 +161,7 @@ try {
   const openHistory = async (f, title) => {
     // On the row once the page has changed, else in its menu.
     const row = rows(f).filter({ hasText: title }), there = row.getByRole("button", { name: /^Changes over time/ });
+    await there.waitFor({ timeout: 2000 }).catch(() => undefined); // the list is read again when it is opened
     if (await there.count()) await there.click();
     else { await row.getByRole("button", { name: /^More for/ }).click(); await f.getByRole("menuitem", { name: "Changes over time" }).click(); }
     await history(f).locator(".wh-step").first().waitFor();

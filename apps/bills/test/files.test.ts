@@ -89,6 +89,11 @@ describe("lists from elsewhere", () => {
     expect((await look('Name, Price, Next payment\n"Rent", "1,200.00", 2027-01-05\n')).sample).toEqual([["Rent", "5 Jan", "every month", "$1,200"]]);
   });
 
+  it("says where a damaged file stops", async () => {
+    const p = await look('Name,Price\nRent,1200\n"Films,15\nMusic,10\n');
+    expect([p.adds, p.notes[0]]).toEqual([1, "The file could be read only up to row 3: a quotation mark there never closes, so nothing from that row on is here. Get the file again, or take that mark out, and choose it once more."]);
+    expect((await look("Name,Price\nRent,1200\n")).notes.join()).not.toContain("quotation");
+  });
   it("reads a tracker's export, says what does not come, and leaves rows out with a reason", async () => {
     // Shapes from memory of common trackers' exports, not of one named tool.
     const text = "Subscription,Price,Currency,Billing Cycle,Next Billing Date,Logo,Status\nCloud,$2.99,USD,Monthly,01/15/2027,x.png,Active\nPaper,\"$1,040.00\",USD,Yearly,03/02/2027,,Active\nOld,5,USD,Monthly,01/02/2027,,Cancelled\nTéléphone,20,EUR,Monthly,01/02/2027,,Active\nGift,20,USD,Once,01/02/2026,,Active\nFree,0,USD,Monthly,01/02/2027,,Active\n,3,USD,Monthly,01/02/2027,,Active\nOdd,3,USD,sometimes,01/02/2027,,Active\nBad,3,USD,Monthly,31/31/2027,,Active\nWords,lots,USD,Monthly,,,Active\n";

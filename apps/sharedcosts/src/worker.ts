@@ -9,7 +9,7 @@ import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type P
 import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { addDays, dayCount, dayInWords, dayOf, dayTitle, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
-import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
+import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, ownNameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { type Ahead, costDates, costsAhead } from "./forSchedule";
 import { plainMoney, readAmount, toDecimal } from "./money";
 import { mineIn, type MineOut, whyNot } from "./mine";
@@ -50,7 +50,7 @@ export type Actions = FileActions & {
   "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; spendFrom?: string; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
-  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string; /** From the undo of a removal: the id they had. */ again?: string }; output: GroupSaved };
+  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string; /** From the undo of a removal: the id they had. */ again?: string; /** Someone else who has the person's own name. */ other?: boolean }; output: GroupSaved };
   "sharedcosts.person.remove.v1": { input: { group: string; person: string }; output: GroupSaved };
   "sharedcosts.spending.state.v1": { input: InGroup; output: SpendingState };
   "sharedcosts.spending.set.v1": { input: { id: string; there?: boolean }; output: { id: string; message: string; undo?: Undo } };
@@ -372,9 +372,9 @@ export default defineWorker<Actions>({
   async "sharedcosts.group.add.v1"(input, ctx) {
     const name = groupName(input?.name);
     if (!Array.isArray(input.people)) throw refuse("people is a list of names, without your own.");
-    const people: Person[] = [{ id: "me", name: ME, me: true }];
+    const people: Person[] = [{ id: "me", name: ME, me: true }], mine = await myName(ctx);
     for (const given of input.people) {
-      const who = typeof given === "string" ? oneLine(given) : "", problem = nameProblem(who, people);
+      const who = typeof given === "string" ? oneLine(given) : "", problem = nameProblem(who, people) ?? ownNameProblem(who, mine);
       if (problem) throw refuse(problem);
       people.push({ id: `p_${random()}`, name: who });
     }
@@ -463,13 +463,13 @@ export default defineWorker<Actions>({
 
   async "sharedcosts.person.save.v1"(input, ctx) {
     const { id } = await whichGroup(ctx, input?.group ?? ""), fresh = `p_${random()}`;
-    const name = typeof input.name === "string" ? oneLine(input.name) : "";
+    const name = typeof input.name === "string" ? oneLine(input.name) : "", mine = input.person === undefined && !input.other && !input.again ? await myName(ctx) : null;
     return change(ctx, id, (d) => {
       const was = input.person === undefined ? undefined : person(d, input.person);
       if (was?.me && !d.group.team) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
       // Somebody who was removed comes back as the one they were, so what was done before that can be taken back too.
       const who = typeof input.again === "string" && /^p_[0-9a-f]{12}$/.test(input.again) && !d.group.people.some((p) => p.id === input.again) ? input.again : fresh;
-      const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team)));
+      const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team))) ?? (d.group.team ? null : ownNameProblem(name, mine));
       if (problem) throw refuse(problem, "conflict");
       if (!was && d.group.people.length >= PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`, "conflict");
       d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: who, name }] };

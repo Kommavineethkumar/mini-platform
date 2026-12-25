@@ -8,6 +8,12 @@ use serde_json::{json, Value};
 
 pub struct VaultCap;
 
+/// An item Mini made to sign in to its own workspace on this computer (`PERSONAL_EMAIL` in mini-host's portal.rs), or the token
+/// that keeps it signed in to a server. The same rule as `isMinis` in apps/vault/src/minis.ts.
+fn minis_own(kind: &str, username: Option<&str>) -> bool {
+    kind == "portal_token" || (kind == "login" && username == Some("owner@personal.mini"))
+}
+
 fn vault_item_id(args: &Value) -> MiniResult<String> {
     let field = if args.get("id").is_some() { "id" } else { "itemId" };
     Ok(arg_str(args, field)?.to_string())
@@ -52,13 +58,14 @@ impl Capability for VaultCap {
         Box::pin(async move {
             match call.op.as_str() {
                 // Whether the vault is locked and how many items it holds, and nothing about any item: no names,
-                // sites, kinds or ids (CHANGE_REQUESTS WG-VAULT1). A locked vault reads as zero items, as `list` does.
+                // sites, kinds or ids (CHANGE_REQUESTS WG-VAULT1). A locked vault reads as zero items, as `list` does. What
+                // Mini keeps there for itself is not counted: Vault shows it apart from the person's things.
                 "status" => {
                     let dir = call.env.profile_dir();
                     let (locked, count) = blocking(move || {
                         let vault = Vault::open(&dir)?;
                         let locked = vault.status().locked;
-                        Ok((locked, if locked { 0 } else { vault.list(None).len() }))
+                        Ok((locked, if locked { 0 } else { vault.list(None).iter().filter(|m| !minis_own(&m.kind, m.username.as_deref())).count() }))
                     })
                     .await?;
                     json(json!({ "locked": locked, "count": count }))
