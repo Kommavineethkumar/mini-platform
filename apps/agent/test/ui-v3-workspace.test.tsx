@@ -395,13 +395,17 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
           steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }, { path: "src/b.ts", action: "editor.write.v1", op: "skip", reason: "It was changed later." }] }
       : { restored: opts?.reviewed?.length ? 2 : 1, errors: [] }));
     await show(c);
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     await click(byLabel("Review what undoing would do: Before the edit", root));
     await settle();
+    tall.mockRestore();
     const panel = document.querySelector<HTMLElement>(".ag-rewind")!;
     expect(restore).toHaveBeenCalledTimes(1);
     expect(restore).toHaveBeenCalledWith("cp_1", { dryRun: true });
     const rows = [...byLabel("What undoing would do", panel)!.querySelectorAll("li")].map((li) => li.textContent);
     expect(rows).toEqual(["Goes backsrc/a.ts", "Stayssrc/b.tsIt was changed later."]);
+    // Longer than its box, the list takes the keyboard so that it can be scrolled.
+    expect(byLabel("What undoing would do", panel)!.tabIndex).toBe(0);
     expect(panel.querySelector(".ag-rewind-conflict")!.textContent).toContain("1 file was changed later and is left alone");
     await click(btn("Undo", panel));
     await settle();

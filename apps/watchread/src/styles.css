@@ -20,7 +20,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .wr-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .wr-filters > :has(> div > input) { flex: 1 1 110px; }
 .wr-filters > :has(> select) { flex: 1 1 96px; min-width: 0; }
-@media (min-width: 560px) { .watchread:not([data-beside]) .wr-filters > :has(> select) { flex: none; } .wr-filters select { max-width: 170px; } }
+@media (min-width: 560px) { .watchread:not([data-beside]) .wr-filters > :has(> select) { flex: none; } .watchread:not([data-beside]) .wr-filters select { max-width: 170px; } }
 .wr-filters > .mini-chips { flex-basis: 100%; }
 
 /* ---------------------------------------------------------------- the first title, on the empty page */

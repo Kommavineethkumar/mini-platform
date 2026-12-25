@@ -55,7 +55,7 @@ export function TeamGuide({ c, scope, kept, onKept, onClose }: { c: Controller; 
       <div class="tc-share">
         <TextArea label="Guidelines" rows={9} value={draft.text} disabled={busy} onInput={(words) => setDraft({ ...draft, text: words.slice(0, GUIDE_CHARS) })} placeholder={"Write dates as 24 December.\nKeep replies to customers under 100 words."} />
         {draft.text.length > GUIDE_CHARS - 300 && <p class="tc-note" role="status">{draft.text.length >= GUIDE_CHARS ? "That is all that fits." : `Room for ${GUIDE_CHARS - draft.text.length} more characters.`}</p>}
-        <p class="tc-says">Everyone in {team} can read these, and people who can edit here can change them. Nobody’s agent follows them until that person turns them on.</p>
+        <p class="tc-says" data-tells>Everyone in {team} can read these, and people who can edit here can change them. Nobody’s agent follows them until that person turns them on.</p>
         {moved ? <Banner tone="warn" role="alert" action={<Button size="sm" onClick={() => setDraft({ ...draft, from: now?.guide.text ?? "", over: now?.seq ?? 0 })}>Go on with mine</Button>}>
           {now ? `${now.guide.by.name} changed these while you were writing. Saving yours replaces what they wrote.` : "Someone removed these while you were writing. Saving yours shares them again."}
         </Banner> : null}

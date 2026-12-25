@@ -13,6 +13,7 @@ import type { WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { FEEDBACK_ROOM, tally, threads, type Note } from "./feedback";
 import { collabScopeKey, type CollabScope } from "@mini/types";
+import { isTeamWorkspace, type WorkspaceAt } from "@mini/types/workspace";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
 import { frameOf, frameTitle, layerName, layerRowName, layerWhere, pinTally, shapeName, } from "./review";
@@ -213,7 +214,7 @@ import { useCopies } from "./useCopies";
 import { openedWith } from "./layAsk";
 import { useLayOut } from "./useLayOut";
 import { asTyped, linesPasted, pasteOffer, splitNoteOps } from "./pasteLines";
-import { speakerNotesLab } from "./speakerNotes";
+import { hasNotes, speakerNotesLab } from "./speakerNotes";
 import { useSpeakerNotes } from "./useSpeakerNotes";
 import { useSaveToFiles } from "./useSaveToFiles";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
@@ -1983,7 +1984,7 @@ export function App() {
 
   // More boards (boards.ts, teamBoards.ts): the team's others and the person's own, beside the shared one, each a row in Mini's sidebar.
   const boards = useBoards({
-    room, roomRef, copyBoard, openBoard: setCopyBoard, team: teamBoards, shareOps: () => { const src = (dupDeps.current as DuplicateDeps).refusal() ? null : dupDeps.current?.source(); return src ? teamCopyOps(src.doc) : null; }, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
+    room, roomRef, copyBoard, openBoard: setCopyBoard, team: teamBoards, shareOps: () => { const src = (dupDeps.current as DuplicateDeps).refusal() ? null : dupDeps.current?.source(); return src ? teamCopyOps(src.doc) : null; }, notes: () => hasNotes(store.current.doc), openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, toastDone, explain,
     made: tellBoardMade, forget: async (board) => { await kvApi()?.delete(memoKey(board)); await kvApi()?.delete(broughtKey(board)); },
   });
@@ -2175,7 +2176,8 @@ export function App() {
   };
   linkOpen.current = (params) => { nav.openParams(params); const back = backArrived(params, trailRef.current); if (back) setBoardArrival(back); };
   retirePresentation.current = nav.retirePresentation;
-  useSharedBoard({ room, board: copyBoard === null ? roomBoard : copyBoard, title: boards.removed ? null : boards.title, team: () => { const c = collabApi(); return !!c && c.scope().kind !== "personal"; }, openShared: (board) => { if (copyBoard !== board) nav.openParams({ params: board ? { board } : {} }); }, toast: setToast });
+  useSharedBoard({ room, board: copyBoard === null ? roomBoard : copyBoard, title: boards.removed ? null : boards.title, team: () => { const c = collabApi(); return !!c && c.scope().kind !== "personal"; }, openShared: (board) => { if (copyBoard !== board) nav.openParams({ params: board ? { board } : {} }); }, toast: setToast,
+    home: !isTeamWorkspace(contextNow() as WorkspaceAt | null), openMine: (board, missing) => { if (board === null) nav.openParams({ params: {} }); else if (board !== copyBoard) boards.open(board, missing); } });
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
     // A kind this build does not know is not described to the Agent: there is nothing true to say about it but its box.

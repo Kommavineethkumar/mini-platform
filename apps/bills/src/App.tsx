@@ -7,7 +7,7 @@ import { mini } from "@mini/sdk";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
-import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures } from "@mini/kit";
+import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures, useKeepFocus } from "@mini/kit";
 import { useWide } from "@mini/kit/src/useWide";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
@@ -359,11 +359,15 @@ export function App() {
 
   const all = list?.bills ?? [], open = onTeam ? undefined : all.find((b) => b.id === openId), running = all.some((b) => b.group !== "over");
   // For "Linked items" alone: nobody else hears of the person's own bill.
-  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
+  const linkable = open ? { key: mineKey(open.id), title: open.name } : shownSub;
+  useEffect(() => { mini.shared?.linkable?.(linkable ?? null); }, [linkable?.key, linkable?.title]);
   const close = () => { const id = onTeam ? openSubKey : openId; if (onTeam) setSubOpen(null); else setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
   const openMore = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); };
   const add = () => setDialog({ kind: "add" });
+  // The line for the first bills is put away with its own button: the keyboard goes to the nearest thing left.
+  const whole = useRef<HTMLElement>(null);
+  useKeepFocus(whole);
   const main = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), beside = useRef<HTMLDivElement>(null);
   // The page opens after the whole list, so a bill opened with the keyboard takes it along; Escape brings it back.
   const aside = useRef<HTMLElement>(null), along = useRef(false);
@@ -383,7 +387,7 @@ export function App() {
 
   return (
     <AmountsProvider value={money}>
-    <main class="mini-root bills" data-beside={wide && shown ? "" : undefined} data-page-scroll>
+    <main ref={whole} class="mini-root bills" data-beside={wide && shown ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!list ? (error ? <EmptyPanel fill kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>)
         : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>

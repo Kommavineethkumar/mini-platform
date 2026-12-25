@@ -36,11 +36,11 @@ export function UpdateDialog({ title, file, team, action, says, note: start, dra
   const changes = useMemo(() => review?.now && changesOf(file, review.now, review.next), [review]);
   const none = changes !== undefined && "equal" in changes, ready = !!review && !none && online, left = NOTE_MAX - note.length;
   const send = () => { if (ready) onSend(review.next, cleanNote(note)); };
-  return <Dialog title={title} sub={file} tells="shelf-says" width={760} first=".shelf-note-field input" onClose={() => onClose(note)}
+  return <Dialog title={title} sub={file} width={760} first=".shelf-note-field input" onClose={() => onClose(note)}
     footer={<><Button onClick={() => onClose(note)}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={send}>{action}</Button></>}>
     <div class="shelf-share">
       <div class="shelf-note-field"><Field label="What changed (optional)" value={note} placeholder="New dates on page 2" onInput={(text) => setNote(text.slice(0, NOTE_MAX))} onEnter={send} hint={left <= 20 ? `${plural(left, "character")} left` : undefined} /></div>
-      <p id="shelf-says" class="shelf-says">Everyone who can open {team} will see the new version and what you write here. {says}</p>
+      <p class="shelf-says" data-tells>Everyone who can open {team} will see the new version and what you write here. {says}</p>
       {error ? <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setTurn((n) => n + 1)}>Try again</Button>}>{error}</Banner>
         : !review ? <div class="shelf-wait" role="status"><Spinner /><p>Comparing…</p></div>
           : review.now && changes ? <ChangesView file={file} before={review.now} after={review.next} changes={changes} />

@@ -92,7 +92,7 @@ export function ThemePackSetting() {
           <Setting key={p.id} flipKey={p.id} id={`theme-pack-own-${p.id}`} title={`${p.name} (yours)`} sub={`${contrastLine(p)}${p.id === chosen ? " · In use" : ""}`}
             control={
               <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-                {p.id !== chosen && <Button size="sm" onClick={() => { setErrors([]); switchPack(p.id); }}>Use</Button>}
+                {p.id !== chosen && <Button size="sm" label={`Use ${p.name}`} onClick={() => { setErrors([]); switchPack(p.id); }}>Use</Button>}
                 <Button size="sm" label={`Save ${p.name} as a file`} onClick={() => saveFile(`${p.id}.theme.json`, `${JSON.stringify(packFile(p), null, 2)}\n`)}>Save as a file</Button>
                 <Button size="sm" label={`Remove ${p.name}`} onClick={() => { setErrors([]); dropUserPack(p.id); }}>Remove</Button>
               </div>

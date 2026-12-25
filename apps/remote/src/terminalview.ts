@@ -35,7 +35,7 @@ async function failureOf(r: Response): Promise<TerminalError> {
   const message = typeof e.message === "string" ? e.message : `Request failed (${r.status})`;
   const code = typeof e.code === "string" ? e.code : "";
   const detail = isObj(e.detail) ? e.detail : {};
-  if (r.status === 401) return new TerminalError("unpaired", "This phone is no longer paired.", 401);
+  if (r.status === 401) return new TerminalError("unpaired", "This phone is no longer connected.", 401);
   if (r.status === 409 && detail.reason === "pending") return new TerminalError("pending", message, 409);
   if (r.status === 409) return new TerminalError("busy", message, 409);
   if (code === "request_expired" || r.status === 408) return new TerminalError("expired", message, r.status);
@@ -48,7 +48,7 @@ export function createTerminalLink(opts: { base: string; token: () => string | n
   const base = opts.base.replace(/\/+$/, "");
   const headers = (json: boolean): Record<string, string> => {
     const token = opts.token();
-    if (!token) throw new TerminalError("unpaired", "This phone is not paired yet.", 401);
+    if (!token) throw new TerminalError("unpaired", "This phone is not connected yet.", 401);
     return { Authorization: `Bearer ${token}`, ...(json ? { "Content-Type": "application/json", Accept: "application/json" } : { Accept: "text/event-stream" }) };
   };
   const post = async (path: string, body: unknown): Promise<unknown> => {
@@ -245,7 +245,7 @@ export function viewMessage(s: ViewState): string {
     case "waiting": return "Waiting for you to allow this on your computer.";
     case "denied": return "Your computer did not allow it.";
     case "expired": return "Your computer did not answer in time. Ask again.";
-    case "unpaired": return "This phone is no longer paired.";
+    case "unpaired": return "This phone is no longer connected.";
     case "error": return s.message;
     case "ended":
       return s.reason === "exited" ? (s.code === 0 || s.code == null ? "The shell ended." : `The shell ended (exit ${s.code}).`)

@@ -178,6 +178,9 @@ export function BoardDock(p: DockProps) {
     const measure = () => {
       const full = Math.min(PILL_MAX, Math.max(240, (stage.clientWidth || PILL_MAX + 24) - 24)), w = words.current?.offsetWidth ?? 0, h = words.current?.offsetHeight ?? 0, more = inner.current?.scrollHeight ?? 0;
       setSize((s) => (s.w === w && s.h === h && s.full === full && s.more === more ? s : { w, h, full, more }));
+      // Words longer than their box take a Tab stop, so that the arrow keys can scroll them.
+      const said = words.current;
+      if (said) for (const [name, value] of [["tabindex", "0"], ["role", "group"], ["aria-label", "What it said"]] as const) if (said.scrollHeight > said.clientHeight + 1) said.setAttribute(name, value); else said.removeAttribute(name);
     };
     measure();
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;

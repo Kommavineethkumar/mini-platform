@@ -1342,7 +1342,8 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
   });
   const q = s.failedSend;
   const composerText = () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value ?? "";
-  const quote = q && <blockquote class="br-quote">“{q.text}”{q.attachments?.length ? <span class="muted"> · {q.attachments.length} attachment{q.attachments.length === 1 ? "" : "s"}</span> : null}</blockquote>;
+  // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+  const quote = q && <blockquote class="br-quote" tabIndex={0} aria-label={`Your message to ${name}`}>“{q.text}”{q.attachments?.length ? <span class="muted"> · {q.attachments.length} attachment{q.attachments.length === 1 ? "" : "s"}</span> : null}</blockquote>;
   return (
     <section class="bot-recovery" aria-label={`${name} needs a check`}>
       {v.send && q?.admitted && (

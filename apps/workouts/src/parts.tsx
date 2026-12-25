@@ -1,5 +1,7 @@
 // Small parts the screens share.
 import { Button, Dialog, EmptyPanel, IconButton, type IconName, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { mineKey } from "@mini/sdk/linked";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
@@ -59,6 +61,11 @@ export function useEscape(leave: () => void): void {
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
+}
+
+/** Tells Mini which workout or plan is on screen, so that the person can link it to something in another app. */
+export function useLinkable(id: string | undefined, title: string | undefined): void {
+  useEffect(() => { mini.shared?.linkable?.(id && title ? { key: mineKey(id), title } : null); return () => mini.shared?.linkable?.(null); }, [id, title]);
 }
 
 /** Asked before a form with changes in it is left. */

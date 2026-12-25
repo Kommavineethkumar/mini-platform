@@ -3,10 +3,10 @@
 import { encodeMentions, noteLine, segments, NO_WORDS, type Names, type Person } from "@mini/sdk/conversations";
 import type { Address, ChatMessage, Message } from "@mini/types";
 import type { Decision } from "@mini/types/discussionIndex";
-import { withoutEnd } from "@mini/types/itemLink";
 import { answerIn, decidedLine, parseQuestion } from "./itemQuestionLogic";
 
 export { HANDOVER_SUBJECT, NO_WORDS, handoverBody, viaWords } from "@mini/sdk/conversations";
+export { linkParts } from "@mini/types/webLinkParts";
 
 /** The agent that wrote it for the person. One on its way out was typed here, so by nobody else. */
 const viaOf = (m: ChatMessage): string | undefined => ("via" in m ? m.via : undefined);
@@ -72,37 +72,6 @@ export function shownDecisions(decided: readonly Decision[], messages: readonly 
     if (now) shown.push({ d, ...now, ...(was ? { before: was.line } : {}) });
   }
   return { shown, look };
-}
-
-const SENTENCE = ".,;:!?";
-/** An address without what belongs to the sentence after it. A bracket that was opened before the address closes after it. */
-function trimmed(raw: string): string {
-  let url = withoutEnd(raw, SENTENCE), open = 0;
-  for (const c of url) open += c === "(" ? 1 : c === ")" ? -1 : 0;
-  // Counted once: with thousands of brackets, counting again for each would hold up everyone who reads the comment.
-  while (open < 0 && url.endsWith(")")) {
-    let end = url.length;
-    while (open < 0 && url.charAt(end - 1) === ")") { end--; open++; }
-    url = withoutEnd(url.slice(0, end), SENTENCE);
-  }
-  return url;
-}
-
-const LINK = /https?:\/\/[^\s<>"'`{}|\\^]+/gi;
-/** Text and the web addresses in it. Only http and https, and only what `URL` agrees is one. */
-export function linkParts(text: string): ({ text: string } | { url: string })[] {
-  const out: ({ text: string } | { url: string })[] = [];
-  let last = 0;
-  for (const m of text.matchAll(LINK)) {
-    const url = trimmed(m[0]);
-    const parsed = URL.canParse(url) ? new URL(url) : null;
-    if (!parsed?.hostname || parsed.username || parsed.password) continue;
-    if (m.index > last) out.push({ text: text.slice(last, m.index) });
-    out.push({ url });
-    last = m.index + url.length;
-  }
-  if (last < text.length) out.push({ text: text.slice(last) });
-  return out;
 }
 
 /** What is being written, with this person mentioned at its end; as it was when they are in it already. */

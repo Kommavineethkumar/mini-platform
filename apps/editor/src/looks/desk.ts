@@ -4,7 +4,7 @@ import { type CollabRoom, type CollabScope, type MiniCollab, mini } from "@mini/
 import { drawn, newId } from "../comments/model";
 import type { Named } from "../comments/mentions";
 import { mayHaveComments, pathKey } from "../comments/policy";
-import { didShared, nameShared } from "../sharedItem";
+import { didShared, goneShared, nameShared } from "../sharedItem";
 import * as m from "./model";
 
 export interface Snap {
@@ -265,7 +265,9 @@ export class Looks {
   /** Take all of it out, for everyone. */
   async remove(c: m.Change): Promise<Failed> {
     if (!c.mine) return null;
-    return this.send(async (room) => { await room.batch(room.entries().filter((e) => e.id.split(".")[1] === c.id).map((e) => ({ op: "del" as const, id: e.id }))); return undefined; });
+    const failed = await this.send(async (room) => { await room.batch(room.entries().filter((e) => e.id.split(".")[1] === c.id).map((e) => ({ op: "del" as const, id: e.id }))); return undefined; });
+    if (!failed) goneShared(m.linkKey(c.id));
+    return failed;
   }
 
   async sendAgain(): Promise<void> {

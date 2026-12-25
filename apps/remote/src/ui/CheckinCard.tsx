@@ -19,7 +19,7 @@ export interface CheckinCardProps {
 }
 
 /** It was paired with less than full access. */
-const MAY_NOT = "This phone may not do that. Pair it again with full access to check in from it.";
+const MAY_NOT = "This phone may not do that. Connect it again with full access to check in from it.";
 const LABEL: Words = { done: "Completed", next: "Up next", blockers: "Blockers" };
 
 /** What the person changed. The rest is the draft's. */

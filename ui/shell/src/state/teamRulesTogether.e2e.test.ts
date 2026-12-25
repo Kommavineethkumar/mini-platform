@@ -30,6 +30,8 @@ import { coreRoomPath, readCoreRoom } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts } from "./store";
 import { takeRules } from "./ruleElsewhere";
+import { handQuietly, newClientId } from "./itemThread";
+import { momentTaps } from "./sharedItems";
 import { readTask, resetRulesForTests, runRule, undoRun } from "./teamRulesRun";
 import { dropRule, keepRule, readRules } from "./teamRulesStore";
 
@@ -57,10 +59,21 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("in the same moment", () => {
   const seen = async (id: string) => ((await asha.call("GET", `/portal/${asha.account}/tasks/${id}`)) as { task: { assignee: string | null; column: string; labels: string[] } }).task;
   const ruleOn = async (when: When, ...does: Step[]): Promise<Rule> => { const { id } = await keepRule(scope, { when, does }, null), r = (await readRules(scope)).rules.find((x) => x.id === id); if (!r) throw new Error("no rule"); return r; };
   const rule = (...does: Step[]): Promise<Rule> => ruleOn({ on: "added" }, ...does);
-  const runs = async (r: Rule, id: string) => { const now = await readTask(ben.account, id); if (!now) throw new Error("no task"); return runRule(scope, r, `e2e ${id}`, { item: { app: "dev.mini.teamboard", key: id, title: now.title }, words: now.title, now }); };
+  const runs = async (r: Rule, id: string) => { const now = await readTask(ben.account, id); if (!now) throw new Error("no task"); return runRule(scope, r, `e2e ${id}`, { item: { app: "dev.mini.teamboard", key: id, title: now.title }, words: now.title, now }, true); };
   const did = async (id: string) => { const r = (await readRules(scope)).runs.find((x) => x.item.key === id); if (!r) throw new Error("nothing was done"); return r; };
   const to = (p: One) => ({ id: p.id, name: p.name });
 
+  it("what a rule hands over starts no rule about things that are handed over", async () => {
+    const heard: unknown[] = [], tap = (_: unknown, m: unknown) => { heard.push(m); };
+    momentTaps.add(tap);
+    try {
+      const plan = (key: string) => ({ scope, appId: "dev.mini.notes", key, title: "Offsite plan" });
+      expect(await handQuietly(plan("n-1"), to(cy), "A rule of the team did this.", newClientId(), "Team rule")).toMatchObject({ ok: true });
+      expect(heard).toEqual([]);
+      expect(await handQuietly(plan("n-2"), to(cy), "Please finish it", newClientId())).toMatchObject({ ok: true });
+      expect(heard).toEqual([{ m: "handed", to: to(cy) }]);
+    } finally { momentTaps.delete(tap); }
+  });
   it("two computers of one person that hear of the same task do it once", async () => {
     const r = await rule({ do: "task", title: "Check it", to: "none" }), id = await task(`Page ${++n}`);
     expect((await Promise.all([runs(r, id), runs(r, id), runs(r, id)])).filter(Boolean)).toHaveLength(1);

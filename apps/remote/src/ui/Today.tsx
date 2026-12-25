@@ -73,7 +73,7 @@ export function Today({ ctl, online, onNeeds }: { ctl: RemoteCtl; online: boolea
     void send({ today: 1, kind: to ? "tick" : "untick", id: x.id }).then((r) => {
       if (r.ok) return;
       drop([x.id]);
-      tell(r.error?.code === "forbidden" ? "This phone may only read. Pair it again with full access to tick things here." : (r.error?.message ?? "Your computer could not be reached."), "err");
+      tell(r.error?.code === "forbidden" ? "This phone may only read. Connect it again with full access to tick things here." : (r.error?.message ?? "Your computer could not be reached."), "err");
     });
   };
   const open = (id: string) => {

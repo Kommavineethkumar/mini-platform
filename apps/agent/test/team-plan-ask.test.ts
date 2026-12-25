@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASK_CHARS } from "../src/core/team/asks";
 import { askTitle } from "../src/ui/team/askDesk";
 import { planDecided, planMark, planQuestion, planStep } from "../src/core/team/planAsk";
+import { cutTo } from "../src/core/team/shared";
 import type { PlanArtifact } from "../src/core/types";
 
 const plan = (o: Partial<PlanArtifact> = {}): PlanArtifact => ({ id: "p1", title: "Tidy the notes", summary: "S", status: "draft", createdAt: 1, steps: [
@@ -23,6 +24,15 @@ describe("a plan as a question to the team", () => {
     expect(kept).toBeGreaterThan(5);
     expect(lots).toContain(`And ${60 - kept} more.`);
     expect(planQuestion(plan({ title: "t".repeat(900), steps: many(60).steps, risks: Array.from({ length: 30 }, () => "r".repeat(400)) })).length).toBeLessThanOrEqual(ASK_CHARS);
+  });
+  it("never cuts a character in half", () => {
+    const half = /[\ud800-\udbff](?![\udc00-\udfff])/;
+    for (let n = 0; n < 4; n++) {
+      const faces = "x".repeat(n) + "🙂".repeat(400);
+      expect(planQuestion(plan({ title: faces, steps: many(30, faces).steps, risks: [faces] }))).not.toMatch(half);
+      expect(cutTo(faces, 101)).not.toMatch(half);
+    }
+    expect(cutTo("🙂🙂", 4)).toBe("🙂🙂");
   });
   it("is another question once its words change, and not when a step gets on", () => {
     expect(planMark(plan({ status: "approved" }))).toBe(planMark(plan()));

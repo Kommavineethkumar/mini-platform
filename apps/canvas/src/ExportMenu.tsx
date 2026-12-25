@@ -15,6 +15,7 @@ import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
 import { slidesIn } from "./slides";
+import { notesOf } from "./speakerNotes";
 import { FRAME_LABEL } from "./textLayout";
 import { keepChoice, readChoice } from "./deviceChoices";
 import type { ThingsNow } from "./thingDraw";
@@ -136,7 +137,8 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
   const offerScopes = offer.selection || offer.frame;
   const working = busy && at && busy.id === at.id ? busy.what : null;
   // Frames are what slides are made of, so the row is there only when what is being exported holds one.
-  const slides = now && canExport ? slidesIn(now, buildTree(now), kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }).length : 0;
+  const deckIds = now && canExport ? slidesIn(now, buildTree(now), kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }) : [];
+  const slides = deckIds.length, notes = now !== null && deckIds.some((id) => notesOf(now, id).trim() !== "");
 
   // How large the picture will be, said before it is saved: worked out again only when the board or the choice changes.
   const pngWords = useMemo(() => {
@@ -270,7 +272,7 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     );
   };
   // Named by its format like the rows above; the count beside it stays short, because the menu's width cuts a longer one.
-  const deck = slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>;
+  const deck = slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}${notes ? ", notes" : ""}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>;
   const toNotes = onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>{WRITE_UP_LABEL}</MenuItem>;
   const words = <>
     {onSaveBoard && <MenuItem icon="download" disabled={!canExport || working !== null} onClick={saveBoard}>Save as a board file</MenuItem>}

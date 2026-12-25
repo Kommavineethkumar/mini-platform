@@ -46,9 +46,10 @@ export const forgetOthers = (accounts: readonly string[]): Promise<void> => {
   const stay = accounts.map((a) => `${ROOT}${enc(a)}/`);
   return clear((key) => !stay.some((p) => key.startsWith(p)));
 };
-async function clear(gone: (key: string) => boolean): Promise<void> {
+/** The keys under `prefix` for which `gone` holds. */
+export async function clear(gone: (key: string) => boolean, prefix = ROOT): Promise<void> {
   const workspace = space();
-  try { for (const key of await mini.kv.list(ROOT, workspace)) if (gone(key)) await put(key, undefined, workspace); } catch { /* the next start tries again */ }
+  try { for (const key of await mini.kv.list(prefix, workspace)) if (gone(key)) await put(key, undefined, workspace); } catch { /* the next start tries again */ }
 }
 
 /** Test hook: a new start of the app. */

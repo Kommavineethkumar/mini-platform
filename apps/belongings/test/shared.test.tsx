@@ -20,7 +20,7 @@ vi.mock("@mini/sdk", () => {
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     onActive: (fn: (active: boolean) => void) => { shell.front = fn; fn(true); return () => {}; }, get settings() { return shell.settings; }, notify: { toast: async (t: { text: string }) => { shell.toasts.push(t); } },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, gone: (key: string) => { shell.did.push(`gone: ${key}`); }, show: (s: unknown) => { shell.shown.push(s); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -99,7 +99,7 @@ describe("sharing a thing of one's own", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await press("Undo");
     expect(Object.keys(team.values())).toEqual([key]);
-    expect(shell.did).toEqual(["Projector: shared it", "Projector: stopped sharing it", "Projector: undid that"]);
+    expect(shell.did).toEqual(["Projector: shared it", `gone: ${key}`, "Projector: undid that"]);
   });
   it("has an Undo that leaves it as it is where somebody shared it again since", async () => {
     team.put("me", "i:1", { ...drill, owner: me });
@@ -528,6 +528,9 @@ describe("asking for it back", () => {
     await press("Studio"); await press("Drill"); await press("Ask for it back");
     await type("Back by", "2026-12-20"); await press("Ask for it back");
     expect(text()).toContain("Pick today or a later day.");
+    // The field says it too, until it is right.
+    const day = input("Back by"), said = document.getElementById(day.getAttribute("aria-describedby") ?? "");
+    expect([day.getAttribute("aria-invalid"), said?.textContent]).toEqual(["true", "Pick today or a later day."]);
     await type("Back by", "2026-12-29"); await press("Ask for it back");
     expect(team.values()["b:1"]).toEqual(recall({ by: "2026-12-29" }));
     expect(text()).toContain("You asked Asha to bring it back by 29 Dec.");
@@ -621,6 +624,7 @@ describe("regular care", () => {
     await press("Write down its regular care");
     await press("Save");
     expect(text()).toContain("Say what it needs");
+    expect([input("What it needs").getAttribute("aria-invalid"), input("Last done").getAttribute("aria-invalid")]).toEqual(["true", null]);
     await type("What it needs", "Clean the filter");
     await type("Last done", "2026-12-01");
     expect(text()).toContain("It comes up for you on 1 Mar.");
@@ -734,13 +738,14 @@ it("opens the thing a teammate sent, or says that it is gone", async () => {
 
 describe("linked to something in another app", () => {
   const addOwn = async (name: string) => (await host.run<{ thing: { id: string } }>(worker, "belongings.add.v1", { name })).thing.id;
-  it("opens the person's own thing from its link, and offers only that one for linking", async () => {
+  it("opens the person's own thing or the team's from its link, and offers the one on show for linking", async () => {
     team.put("u1", "i:1", drill);
     const id = await addOwn("Kettle");
     await mount();
     await does(() => shell.open?.("i:1"));
     expect(text()).toContain("Everyone in Studio sees this page.");
-    expect(shell.linkable.filter(Boolean)).toEqual([]);
+    expect(shell.linkable.at(-1)).toEqual({ key: "i:1", title: drill.name });
+    expect(shell.shown.at(-1)).toEqual({ key: "i:1", title: drill.name });
     await does(() => shell.open?.(`mine:${id}`));
     expect(text()).not.toContain("Everyone in Studio sees this page.");
     expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Kettle" });

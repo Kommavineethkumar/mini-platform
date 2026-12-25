@@ -1,6 +1,6 @@
 import { Chip, Icon } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AGENT_APP_ID, actionProvided, isObj } from "../model";
+import { AGENT_APP_ID, actionProvided, isObj, notHere } from "../model";
 import { PICTURE_KEEP } from "../photo";
 import { TERM_KEYS, keyInput, type TermKey } from "../termkeys";
 import { isLong } from "@mini/sdk/write-down";
@@ -8,6 +8,9 @@ import { keepsIn } from "../keep";
 import { KeepRow, KeepSaid, KeepSlot, useKeep } from "./KeepAs";
 import { PhotoButton, PhotoSaid, usePhotoSend } from "./SendPhoto";
 import type { RemoteCtl } from "./state";
+
+/** The action that hands words to the Agent. */
+const ASK = "agent.ask.v1";
 
 /** Whether a prompt sent from here makes the desktop show (and keep showing) its chat. A per-device convenience. */
 export const FOLLOW_PROMPTS_KEY = "mini.remote.followPrompts";
@@ -60,7 +63,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const keeper = useKeep(ctl);
   const [pasted, setPasted] = useState(false);
   const keeps = ctl.via !== "mini" && !terminal && keepsIn(ctl.snapshot).length > 0;
-  const asks = ctl.snapshot.apps.some((a) => a.actions?.some((x) => x.id === "agent.ask.v1"));
+  const asks = ctl.snapshot.apps.some((a) => a.actions?.some((x) => x.id === ASK));
   const blank = !text.trim();
   const box = useRef<HTMLTextAreaElement>(null);
   // The box is one line until there is more in it.
@@ -77,6 +80,8 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const hasChoice = sessions.length > 0 || (!!target && !chosen);
   const send = async () => {
     if (!text.trim() || busy) return;
+    // Nobody to ask: said once, under the box, with the words kept. Sent anyway, it would come back as three messages.
+    if (!terminal && !actionProvided(ctl.snapshot, ASK)) { setStatus(notHere(ASK, here)); return; }
     setBusy(true);
     setStatus(here ? "Sending…" : "Sending to your desktop…");
     if (!terminal && follow) {
@@ -86,7 +91,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     const result = await ctl.send(
       terminal
         ? { op: "invoke_action", action: "terminal.input.v1", input: { sessionId: chosen.id, data: text, appendNewline: true } }
-        : { op: "invoke_action", action: "agent.ask.v1", input: { prompt: text, ...(conversationId ? { conversationId } : {}) }, follow },
+        : { op: "invoke_action", action: ASK, input: { prompt: text, ...(conversationId ? { conversationId } : {}) }, follow },
       "remote-prompt",
     );
     setBusy(false);

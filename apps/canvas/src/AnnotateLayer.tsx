@@ -486,7 +486,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
             <span>The Agent on {shown.label}</span>
             <IconButton icon="x" label="Close the Agent's answers" onClick={() => setAnswerFor(null)} />
           </header>
-          <ol class="annot-answers" aria-label="Comments you sent about this shape">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          <ol class="annot-answers" aria-label="Comments you sent about this shape" tabIndex={0}>
             {answers.slice(0, 3).map((s) => {
               const mine = s.items.filter((i) => i.shape === answerFor);
               const others = s.items.length - mine.length;

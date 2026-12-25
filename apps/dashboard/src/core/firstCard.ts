@@ -45,13 +45,12 @@ export function nextGoal(all: readonly CardGoal[], started: readonly string[]): 
 export const cardGroups = (rest: readonly CardGoal[]) => goalGroups(rest, (g) => g.goal);
 
 /**
- * The views to open for a goal, in order: its own app, then the one that stands beside it. One that needs an app names itself
- * (`goal`), so the shell adds the app and opens it as first run does; a shell that does not know that shows the app in the Library.
+ * What to open for a goal: its app. One that needs an app, or has two side by side, names itself (`goal`), so the shell adds what is
+ * missing and opens them as first run does; a shell that does not know that shows the app in the Library.
  */
-export function goalOpens({ goal, gets }: CardGoal): OpenArgs[] {
-  if (gets) return [{ app: "core", view: "library", params: { tab: "apps", show: gets, goal: goal.id } }];
+export function goalOpens({ goal, gets }: CardGoal): OpenArgs {
   const [main, beside] = goal.open;
-  return beside ? [{ ...main }, { ...beside, slot: "pane", beside: true }] : [{ ...main }];
+  return gets || beside ? { app: "core", view: "library", params: { tab: "apps", show: gets ?? main.app, goal: goal.id } } : { ...main };
 }
 
 /** The person has got going: the goals fold away and the card is one line. */
