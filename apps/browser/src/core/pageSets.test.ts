@@ -39,6 +39,7 @@ describe("a set of pages opens at its time", () => {
     expect(wake(ready, PREP + 60_000)).toBe(ready);
     const s = wake(ready, NINE);
     expect(open(s)).toEqual(["mine", "a", "b"]);
+    expect(s.tabs.some((t) => t.backAt)).toBe(false); // the set is the news, not each of its pages
     expect(s.activeId).toBe("mine");
     expect(s.groups).toMatchObject([{ id: "g1", name: "Morning" }]);
     expect(set(s)).toMatchObject({ day: "2026-12-29", opened: { at: NINE, unread: 0 } });
