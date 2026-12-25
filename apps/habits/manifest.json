@@ -1007,6 +1007,31 @@
               "recent",
               "note"
             ]
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": ["habit"]

@@ -99,6 +99,14 @@ it("leaves a teammate's share, and what a teammate changed since, as they are", 
   expect(team.all("reading").map((e) => e.value.why)).toEqual(["Hers"]);
 });
 
+it("says without a connection that what the person shares goes out later, not that the team has it", async () => {
+  await begin();
+  await act(async () => { team.setStatus("offline"); });
+  await press(row("post:tidepoolnotes:limpet")); await press("More for this article"); await press(must(item("Share with Flat 4…"))); await press(inDialog("Share"));
+  expect(document.body.textContent).toContain("Flat 4 gets it once you are back online.");
+  expect(document.body.textContent).not.toContain("Shared with Flat 4.");
+});
+
 it("lists what the team shares, not read first, and opens one without keeping it", async () => {
   put(RIVER); put(SEA); team.put("reading", "me1", readKey(SEA.id, "me1"), { name: "Ben" }); team.put("reading", "asha", readKey(SEA.id, "cy"), { name: "Cy" });
   await begin();

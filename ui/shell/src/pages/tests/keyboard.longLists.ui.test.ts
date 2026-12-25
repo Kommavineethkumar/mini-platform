@@ -170,7 +170,8 @@ it("the commands under Shortcuts are one stop, and Record keeps the keyboard on 
 });
 
 it("a long list of reminders is one stop, and taking one off goes on to the next", async () => {
-  let list = Array.from({ length: 10 }, (_, i) => ({ id: `r${i}`, text: `Thing ${i}`, when: "Once", nextAt: Date.now() + (i + 1) * 3_600_000 * 24 }));
+  // Two days away and more: what comes before tomorrow morning can also be put off, at whatever hour this runs.
+  let list = Array.from({ length: 10 }, (_, i) => ({ id: `r${i}`, text: `Thing ${i}`, when: "Once", nextAt: Date.now() + (i + 2) * 3_600_000 * 24 }));
   vi.spyOn(api, "invoke").mockImplementation(async (r) => { if (r.action.includes(".remove.")) list = list.filter((x) => x.id !== (r.input as { id: string }).id); return { status: "ok", invocation: "i", output: { reminders: list } } as never; });
   apps.value = [{ id: "dev.mini.platform", enabled: true, manifest: { name: "Platform tools", views: [] } }] as never;
   act(() => render(h(RemindersPage, { navigate: () => {}, openApp: () => {}, toast: () => {} } as never), root)); await settle(); await settle();

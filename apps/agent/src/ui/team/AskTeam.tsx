@@ -8,7 +8,7 @@ import { numbersMasked } from "../../core/stain-number";
 import { type Ask, ASK_CHARS, type Reply, replyWords } from "../../core/team/asks";
 import type { Asked } from "../../core/team/device";
 import { shareWords } from "../../core/team/jobs";
-import { cleanText } from "../../core/team/shared";
+import { cleanText, cutTo } from "../../core/team/shared";
 import type { Controller } from "../controller";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import { useRoom } from "../motion";
@@ -67,7 +67,7 @@ export function AskTeam({ c, door, from, parts, left, asked, asking, plan, fresh
   </>;
 }
 
-const wordsOf = (part: AskPart) => cleanText(numbersMasked(part.prompt)).slice(0, ASK_CHARS);
+const wordsOf = (part: AskPart) => cutTo(cleanText(numbersMasked(part.prompt)), ASK_CHARS);
 
 function AskForm({ desk, team, parts, from, plan, onDone, onClose }: { desk: AskDesk; team: string; plan: boolean; parts: readonly AskPart[]; from: { chat: string; step: string }; onDone: (ask: Ask) => void; onClose: () => void }) {
   // The card may lose a part while the form is open; the form keeps what it was opened with.
@@ -93,7 +93,7 @@ function AskForm({ desk, team, parts, from, plan, onDone, onClose }: { desk: Ask
     footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !live || !text.trim()} onClick={() => void go()}>{busy ? "Asking…" : "Ask"}</Button></>}>
     <div class="tc-share">
       {all.length > 1 && <fieldset class="tc-options" disabled={busy}><legend>Which question</legend>{all.map((p) => <Radio key={p.id} name="ask-part" checked={p === part} label={numbersMasked(p.prompt)} onChange={() => { setPart(p); setText(wordsOf(p)); }} />)}</fieldset>}
-      <TextArea label="Question" rows={plan ? 9 : 4} value={text} disabled={busy} onInput={(v) => setText(v.slice(0, ASK_CHARS))} />
+      <TextArea label="Question" rows={plan ? 9 : 4} value={text} disabled={busy} onInput={(v) => setText(cutTo(v, ASK_CHARS))} />
       {choices.length > 0 && <div class="tc-offer"><p class="tc-says">They can pick from</p><ul>{choices.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
       <p class="tc-says">Everyone in {team} can read this and answer it, and nothing else from this chat goes with it. {plan ? "Only you can start the plan." : "Your agent gets no answer until you send one."}</p>
       {!live && !busy && <p class="tc-note" role="status">{desk.state === "loading" ? `Connecting to ${team}…` : "You are offline. You can ask when you are back online."}</p>}
