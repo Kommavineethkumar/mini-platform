@@ -76,7 +76,7 @@ describe("linking a bill to its note and its event", () => {
     const odd = { from: [BILLS, "mine:b2"], to: [NOTES, "mine:n1"] }, newer = { v: 2, links: [odd] };
     kv.set("linked-items", { v: 1, pairs: [odd] });
     await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
-    expect((kv.get("linked-items") as any).pairs).toEqual([expect.arrayContaining([BILLS, "mine:b1"]), odd]);
+    expect((kv.get("linked-items") as { pairs: unknown[] }).pairs).toEqual([expect.arrayContaining([BILLS, "mine:b1"]), odd]);
     kv.set("linked-items", newer);
     await expect(link({ item: RENT, to: [{ app: NOTES, id: "n1" }] })).rejects.toThrow("could not be read. Nothing was changed");
     expect(kv.get("linked-items")).toEqual(newer);
