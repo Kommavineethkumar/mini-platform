@@ -1098,8 +1098,7 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
-/* The four typefaces share the row, so the track has no empty end. */
-/* Four names side by side also at the largest text size: the last one was cut off. */
+/* The four typefaces share the row, so the track has no empty end; close enough that all four fit at the largest text size. */
 .bd-look > .mini-seg > button { flex: 1; padding-inline: var(--sp-1); }
 
 /* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
