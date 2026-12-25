@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole, CollabScope } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { openTeamRecords, type RecordRow, type RecordStore, type TeamRecords } from "../src/teamRecords";
+import { pageStore, type PageStore } from "../src/teamRecordsPage";
 import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 const KEY = "k3y9";
@@ -692,6 +693,30 @@ describe("working together", () => {
     await tick(900);
     expect(o.room("t-deals")?.entries.b.value).toEqual({ name: "Written offline" });
     expect(again.state().offline).toBe(false);
+  });
+
+  it("words written offline that do not hold go back to the person, with why", async () => {
+    for (const [code, why] of [["conflict", /changed this first/], ["forbidden", /look at these records but not change them/]] as const) {
+      const { o, sam, kim, kimP } = await both();
+      await sam.store("deals").set("a", { name: "Acme", note: "" });
+      await settle();
+      const lost = vi.fn(), own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost } as PageStore;
+      const page = pageStore(own, kim, ["deals"]);
+      page.watch(() => {});
+      await page.load("deals");
+      o.state.up = false;
+      page.put("deals", { id: "a", name: "Acme", note: "A long note from the train", createdAt: 1, updatedAt: 1 });
+      await settle();
+      expect(lost).not.toHaveBeenCalled();
+      const theirs = o.room("t-deals")?.set("a", { name: "Acme", note: "Sam was first" });
+      o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code, current: theirs } : null);
+      o.state.up = true;
+      kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
+      await tick(900);
+      expect(lost.mock.calls).toEqual([["deals", expect.objectContaining({ id: "a", note: "A long note from the train" }), expect.stringMatching(why)]]);
+      expect(await page.load("deals")).toMatchObject([{ id: "a", note: "Sam was first" }]);
+      if (code === "forbidden") expect(kim.state().notice).not.toMatch(/changed this first/);
+    }
   });
 
   it("someone removed from the workspace loses the shared records, and keeps their own", async () => {

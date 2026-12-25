@@ -77,7 +77,7 @@ describe("on the Dashboard", () => {
   it("shows four goals, the rest behind More, and opens the app ready to work", async () => {
     const { openView, m } = await mount();
     expect(card()?.textContent).toContain("What do you want to do?");
-    expect(goals()).toEqual(["write", "week", "project", "read"]);
+    expect(goals()).toEqual(["write", "week", "ask", "project"]);
     await press(button("More to do"));
     expect(goals().length).toBe(START_GOALS.length);
     expect([...root.querySelectorAll(".fc h3")].map((x) => x.textContent)).toEqual(["At work", "At home"]);
@@ -171,6 +171,12 @@ describe("the Ask box on a new Mini", () => {
     render(null, root);
     await mount({ model: true, activity: [agentDid] });
     expect(chips()?.[0]).toBe("What needs my attention today?");
+  });
+  it("answers what it can do with the Agent's own list, with no question asked", async () => {
+    const { openView, m } = await mount({ model: false });
+    await press([...root.querySelectorAll("button")].find((b) => b.textContent === "What can you do for me?"));
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "main", params: { ideas: true } });
+    expect(m.get(SETUP_PROGRESS_KEY)).toBeUndefined();
   });
   it("says the question waits in the Agent when there is no model, and does not count it as asked", async () => {
     const { m } = await mount({ model: false });
