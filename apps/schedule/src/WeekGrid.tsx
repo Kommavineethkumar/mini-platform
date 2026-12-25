@@ -625,7 +625,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
       {other && plan && plan.own.length > 0 && (
         <p class="clock-shift">Clocks change this week. On {listWords(plan.own.map((o) => dayName(o.day)))}, the times in {other.name} are written in the day itself.</p>
       )}
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, and with nothing in it no key could reach the hours out of sight */}
+      {/* It scrolls: with nothing in it to stop at, no key could reach the hours out of sight. */}
       <div class="grid-scroll" ref={scroller} {...(cells.length ? {} : { tabIndex: 0, role: "group", "aria-label": "Hours, nothing planned" })}>
         <div class="grid-body" style={{ height: px(DAY_MINUTES) }}>
           <div class="gutter" aria-hidden="true">
