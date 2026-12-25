@@ -80,11 +80,22 @@ export function VisualStudio({
         b.id === selected ? { ...b, ...patch } : b,
       ),
     });
-  const add = (kind: (typeof BLOCKS)[number]) => {
+  /** Adds a block at the end, or at `to`: what stands there moves down. */
+  const add = (kind: (typeof BLOCKS)[number], to = visual.blocks.length) => {
     const next = block(kind);
-    change({ blocks: [...visual.blocks, next] });
+    change({ blocks: [...visual.blocks.slice(0, to), next, ...visual.blocks.slice(to)] });
     select(next.id);
-    setSaid(`${kind} added, ${visual.blocks.length + 1} of ${visual.blocks.length + 1}`);
+    setSaid(`${kind} added, ${to + 1} of ${visual.blocks.length + 1}`);
+  };
+  /** What is let go on the block at `to` takes its place: a block of the page moves there, a new one is added there. */
+  const dropOn = (e: DragEvent, to: number) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const id = drag.current, kind = e.dataTransfer?.getData("text/mini-block");
+    const found = BLOCKS.find((b) => b === kind);
+    drag.current = null;
+    if (id) move(id, to);
+    else if (found) add(found, to);
   };
   // Moving a block takes it out of the page and puts it back, and the keyboard is lost on the way: it goes back to where it was.
   // A removed block hands it to the block that took its place.
@@ -287,11 +298,7 @@ export function VisualStudio({
                   aria-pressed={selected === b.id}
                   onDragStart={(e) => hold(e, b.id)}
                   onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (drag.current) move(drag.current, i);
-                    drag.current = null;
-                  }}
+                  onDrop={(e) => dropOn(e, i)}
                   onClick={() => select(b.id)}
                 >
                   {i + 1}. {b.kind}{b.text.trim() && b.text.trim() !== b.kind ? ` · ${b.text.slice(0, 24)}` : ""}
@@ -470,12 +477,7 @@ export function VisualStudio({
                     draggable={!pan}
                     onDragStart={(e) => hold(e, b.id)}
                     onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.stopPropagation();
-                      e.preventDefault();
-                      if (drag.current) move(drag.current, i);
-                      drag.current = null;
-                    }}
+                    onDrop={(e) => dropOn(e, i)}
                     onClick={() => select(b.id)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") select(b.id);
