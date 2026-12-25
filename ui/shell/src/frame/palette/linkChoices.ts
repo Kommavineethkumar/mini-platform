@@ -36,13 +36,30 @@ export interface LinkAsk {
   job: "snooze" | "watch" | "get" | null;
   /** What was typed after it: a time, what to look for, or what is wanted from the page. */
   rest: string;
+  /** The link stood among other words, such as a message pasted from a chat: its rows say the address, as the person may not have read it. */
+  amongWords?: true;
 }
-/** A link alone, or a job and a link. Null for everything else: a sentence that holds a link is not about the link. */
+/** The one web address among other words, without the bracket or the full stop that follows it. Null for none, and for several: which one is meant is not guessed. */
+function linkAmong(typed: string): string | null {
+  if (!/\s/.test(typed.trim())) return null;
+  const found = new Set<string>();
+  for (const m of typed.matchAll(/(?:^|[\s(<["“'‘:])(https?:\/\/[^\s<>"“”]+)/gi)) {
+    let t = m[1] ?? "";
+    // A bracket closes the words around it, unless it was opened in the address ("/wiki/Mini_(car)").
+    for (let was = ""; was !== t; ) { was = t; t = t.replace(/[.,;:!?…'’*_\]}]+$/, ""); if (t.endsWith(")") && t.split("(").length < t.split(")").length) t = t.slice(0, -1); }
+    const url = selectionUrl(t);
+    if (url) found.add(url);
+  }
+  return found.size === 1 ? [...found][0] ?? null : null;
+}
+/** A link alone, a job and a link, or the one link among other words. */
 export function readLink(typed: string): LinkAsk | null {
   const alone = selectionUrl(typed);
   if (alone) return { url: alone, job: null, rest: "" };
   const m = /^\s*(snooze|watch|get)\s+(\S+)(?:\s+(\S[\s\S]*?))?\s*$/i.exec(typed), url = m ? selectionUrl(m[2] ?? "") : null;
-  return url && m ? { url, job: (m[1] ?? "").toLowerCase() as "snooze" | "watch" | "get", rest: m[3] ?? "" } : null;
+  if (url && m) return { url, job: (m[1] ?? "").toLowerCase() as "snooze" | "watch" | "get", rest: m[3] ?? "" };
+  const among = linkAmong(typed);
+  return among ? { url: among, job: null, rest: "", amongWords: true } : null;
 }
 
 /**
@@ -207,7 +224,8 @@ export function linkRows(ask: LinkAsk, actions: readonly ActionInfo[], now: numb
   const snooze = snoozeRows(ask.url, actions, now), watch = watchRows(ask.url, actions), want = wantRows(ask.url, actions);
   if (!ask.job) {
     const used = (it: PaletteItem) => usage?.get(`action:${(it.data as { action?: ActionInfo }).action?.id}`) ?? 0;
-    return [open, ...[...watch, ...snooze.slice(0, 1), ...want].sort((a, b) => used(b) - used(a)).slice(0, 1)];
+    const next = [...watch, ...snooze.slice(0, 1), ...want].sort((a, b) => used(b) - used(a)).slice(0, 1);
+    return [open, ...(ask.amongWords ? next.map((r) => ({ ...r, sub: shortAddress(ask.url) })) : next)];
   }
   const id = { watch: WATCH_LINK, snooze: SNOOZE_LINK, get: GET_LINK }[ask.job], there = actions.some((a) => a.id === id), action = actionFor(id, ask.url, actions);
   if (!action) {

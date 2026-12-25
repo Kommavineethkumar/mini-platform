@@ -56,7 +56,6 @@ import { signedAsk, startSigned } from "../signedWatch";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, backByThisView, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
-import { noteReturned } from "../startUpdates";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -901,7 +900,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       await refreshTabs();
       // However many come back together (a computer that was asleep, a Monday morning), it is one notice.
       const now = Date.now(), back = await wakeSnoozed(now), mine = backByThisView(back, now);
-      noteReturned(back); // the new tab page names them until they are looked at
       if (mine.length) mini.ui.toast(backWords(mine.map(titleOf)));
       saySetsReady(takeOpenedSets());
       loadAhead(back);

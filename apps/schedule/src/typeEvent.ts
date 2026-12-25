@@ -95,6 +95,12 @@ const MEALS: [RegExp, number][] = [[/\bbreakfast\b/i, 8 * 60], [/\bbrunch\b/i, 1
 const EVENING_MEAL = /(?<!\b(?:book|order|plan|cancel|about)\s+(?:the\s+|a\s+)?)\b(?:dinner|supper)\b(?!\s+(?:prep|shopping|order|menu|plan|booking|reservation))/i;
 const MORNING_MEAL = /\bbreakfast\b/i;
 
+/**
+ * What follows an hour in "tonight 9 movie", and not a number of things: "tonight 9 guests", "tonight 5 course dinner" and
+ * "tonight 7 little kids" name no time.
+ */
+const AFTER_HOUR = /^\s*,?\s+(?!(?:people|persons?|pax|course|new|more|or|and|to|of|x|kms?|k|kg|miles?|pages?|years?|days?|weeks?|nights?|hours?|hrs?|h|min(?:ute)?s?)\b)(?!\p{L}*[^s\P{L}]s\b)\p{L}+(?!\p{L}|\s+\p{L}*[^s\P{L}]s\b)/iu;
+
 const HOURS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const HOUR_WORD = HOURS.join("|");
 const hourOf = (word: string): number => HOURS.indexOf(word.toLowerCase()) + 1 || Number(word);
@@ -493,7 +499,9 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
       const [dayBefore, word, sign] = g, c = clockOf(g.slice(3, 8));
       // Beside a day "12.30" is a time, and so is a bare hour that ends the line: "Coffee Mon 10".
       const after = text.slice(m.index + m[0].length), beside = g[4] === "." ? !!dayBefore || new RegExp(`^\\s*${DAY}`).test(after) : !!dayBefore && new RegExp(`^[\\s,.${CUT}]*$`).test(after);
-      if (!c || !(c.sure || sign || beside || word?.toLowerCase() === "at")) return null;
+      // "Tonight 9 movie" and "Friday night 8 dinner": an hour of that evening, with what it is after it.
+      const ofEvening = !!dayBefore && (part === "evening" || part === "night") && !!c && !g[4] && c.hour >= 5 && c.hour < 12 && AFTER_HOUR.test(after);
+      if (!c || !(c.sure || sign || beside || ofEvening || word?.toLowerCase() === "at")) return null;
       start = readings(part ? c : atMeal(c, text), part)[0] ?? null;
       return dayBefore ? DAY : CUT;
     });

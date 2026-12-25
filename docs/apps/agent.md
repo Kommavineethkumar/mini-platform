@@ -195,7 +195,7 @@ A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigge
 
 ## Your rules
 
-More, then Your rules (or ⌘K), is where a person tells the agent what to keep to everywhere: "Never book before 10", "Ask me before you delete anything", "Never email Sam". It holds in every app, chat, helper, bot and scheduled job, in every workspace.
+More, then Your rules (or ⌘K), is where a person tells the agent what to keep to everywhere: "Never book before 10", "Ask me before you delete anything", "Never email Sam". It holds in every app, chat, helper, bot and scheduled job, in every workspace. A rule about whom the agent writes to covers calendar invites too, because an event mails its guests.
 
 - **Writing one.** Type it in plain words. Before it is saved, the sheet says what Mini will do ("Mini stops the agent from booking anything that starts before 10 AM"), or that it can't check this one and nothing stops a step. It reads English and the nine other languages Voice listens in: German, Spanish, French, Italian, Portuguese, Hindi, Tamil, Japanese and Chinese. In any other it says that it can't read the language. **Set what Mini checks** sets the parts by hand, which also works for a rule it could not read. A message in a chat that sounds like a rule for good offers **Keep as a rule for every chat**, and so does a note typed in Memory.
 - **What Mini holds by itself.** A time, a day, a person, an app, a website or an amount. The step is stopped, or Mini asks first, whatever the chat's mode is. When the step does not say its time or its person in a way Mini can read, it asks.
