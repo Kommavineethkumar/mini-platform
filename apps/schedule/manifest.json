@@ -1500,21 +1500,6 @@
             "type": "number",
             "description": "How many were taken off"
           },
-          "undo": {
-            "type": "object",
-            "description": "How to take the whole plan back.",
-            "properties": {
-              "action": {
-                "type": "string"
-              },
-              "input": {
-                "type": "object"
-              },
-              "title": {
-                "type": "string"
-              }
-            }
-          },
           "reminders": {
             "type": "string",
             "description": "off when no card will appear before a block starts"
