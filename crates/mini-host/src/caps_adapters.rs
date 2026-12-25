@@ -1,11 +1,11 @@
 //! Adapters from the host's JSON-shaped seams to `mini_caps` (feature `caps`, on by default).
 
 use crate::backends::{PtyApi, PtyAttachment, PtyAttachmentFrom, PtyFlow, PtyInput, PtyResume, VaultApi};
-use mini_caps::vault::{NewVaultItem, Vault, VaultItemPatch};
+use mini_caps::vault::{self, NewVaultItem, Vault, VaultItemPatch};
 use mini_contract::{MiniError, MiniResult};
 use serde_json::Value;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 fn bad_item(e: serde_json::Error) -> MiniError {
     MiniError::invalid(format!("Vault item is not valid: {e}"))
@@ -15,100 +15,99 @@ fn to_json<T: serde::Serialize>(v: &T) -> MiniResult<Value> {
     serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))
 }
 
-pub struct CapsVault(Vault);
+pub struct CapsVault {
+    profile: PathBuf,
+    vault: OnceLock<Vault>,
+}
+
+impl CapsVault {
+    /// The vault, or why it cannot be opened. It is tried again on every use, so a file that is put back works at once.
+    fn open(&self) -> MiniResult<&Vault> {
+        if let Some(v) = self.vault.get() {
+            return Ok(v);
+        }
+        let v = Vault::open(&self.profile).map_err(closed)?;
+        Ok(self.vault.get_or_init(|| v))
+    }
+}
+
+/// A vault that is there and cannot be opened, or is gone. Every use says so. Taking it for "no vault" would leave the
+/// passwords out of each backup without a word, until no backup has them.
+fn closed(e: MiniError) -> MiniError {
+    let message = match vault::reason(&e) {
+        Some(vault::MISSING) => "The file with your saved passwords and keys is missing. Settings › Privacy and security › Vault says what you can do.".into(),
+        _ => format!("Mini could not open your saved passwords and keys: {}. The file is as it was, in the folder vault of Mini's own folder.", e.message),
+    };
+    MiniError { message, ..e }
+}
 
 impl VaultApi for CapsVault {
     fn status(&self) -> MiniResult<Value> {
-        let mut v = to_json(&self.0.status())?;
+        let vault = match self.open() {
+            Ok(v) => v,
+            Err(e) => return Ok(serde_json::json!({ "available": false, "problem": e.message, "reason": vault::reason(&e) })),
+        };
+        let mut v = to_json(&vault.status())?;
         v["available"] = Value::Bool(true);
-        v["hasPassphrase"] = Value::Bool(self.0.has_passphrase());
+        v["hasPassphrase"] = Value::Bool(vault.has_passphrase());
         Ok(v)
     }
     fn unlock(&self, passphrase: Option<&str>) -> MiniResult<Value> {
-        self.0.unlock(passphrase)?;
+        self.open()?.unlock(passphrase)?;
         self.status()
     }
     fn lock(&self) -> MiniResult<()> {
-        self.0.lock();
+        self.open()?.lock();
         Ok(())
     }
     fn list(&self, filter: Option<&str>) -> MiniResult<Vec<Value>> {
-        self.0.list(filter).iter().map(to_json).collect()
+        self.open()?.list(filter).iter().map(to_json).collect()
     }
     fn create(&self, item: Value) -> MiniResult<Value> {
         let item: NewVaultItem = serde_json::from_value(item).map_err(bad_item)?;
+        let vault = self.open()?;
         // A fresh passphrase-less vault is created on first use.
-        let st = self.0.status();
+        let st = vault.status();
         if !st.initialized {
-            self.0.unlock(None)?;
+            vault.unlock(None)?;
         }
-        to_json(&self.0.create(item)?)
+        to_json(&vault.create(item)?)
     }
     fn update(&self, id: &str, patch: Value) -> MiniResult<Value> {
         let patch: VaultItemPatch = serde_json::from_value(patch).map_err(bad_item)?;
-        to_json(&self.0.update(id, patch)?)
+        to_json(&self.open()?.update(id, patch)?)
     }
     fn delete(&self, id: &str) -> MiniResult<()> {
-        self.0.delete(id)
+        self.open()?.delete(id)
     }
     fn reveal(&self, id: &str) -> MiniResult<Value> {
-        to_json(&self.0.reveal(id)?)
+        to_json(&self.open()?.reveal(id)?)
     }
     fn secret(&self, id: &str, field: &str) -> MiniResult<String> {
-        self.0.secret(id, field)
+        self.open()?.secret(id, field)
     }
     fn export_all(&self) -> MiniResult<Vec<Value>> {
-        self.0.export_all()?.iter().map(to_json).collect()
+        self.open()?.export_all()?.iter().map(to_json).collect()
     }
     fn import_items(&self, items: Vec<Value>, write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
+        // A backup is what brings a missing vault back. It is only taken as the vault once its items are in.
+        let vault = match self.open() {
+            Err(e) if vault::reason(&e) == Some(vault::MISSING) => Vault::open_empty(&self.profile)?,
+            other => other?.clone(),
+        };
         // An item that cannot be read is left out, like one that cannot be added.
-        self.0.import_items(items.into_iter().filter_map(|i| serde_json::from_value(i).ok()).collect(), write)
+        let added = vault.import_items(items.into_iter().filter_map(|i| serde_json::from_value(i).ok()).collect(), write)?;
+        if vault.status().initialized {
+            self.vault.get_or_init(|| vault);
+        }
+        Ok(added)
     }
-}
-
-/// A vault file that is there and cannot be opened. Every use says so. Taking it for "no vault" would leave the passwords
-/// out of each backup without a word, until no backup has them.
-struct ClosedVault(MiniError);
-
-impl ClosedVault {
-    fn no<T>(&self) -> MiniResult<T> {
-        Err(self.0.clone())
-    }
-}
-
-impl VaultApi for ClosedVault {
-    fn status(&self) -> MiniResult<Value> {
-        Ok(serde_json::json!({ "available": false, "problem": self.0.message }))
-    }
-    fn unlock(&self, _: Option<&str>) -> MiniResult<Value> {
-        self.no()
-    }
-    fn lock(&self) -> MiniResult<()> {
-        self.no()
-    }
-    fn list(&self, _: Option<&str>) -> MiniResult<Vec<Value>> {
-        self.no()
-    }
-    fn create(&self, _: Value) -> MiniResult<Value> {
-        self.no()
-    }
-    fn update(&self, _: &str, _: Value) -> MiniResult<Value> {
-        self.no()
-    }
-    fn delete(&self, _: &str) -> MiniResult<()> {
-        self.no()
-    }
-    fn reveal(&self, _: &str) -> MiniResult<Value> {
-        self.no()
-    }
-    fn secret(&self, _: &str, _: &str) -> MiniResult<String> {
-        self.no()
-    }
-    fn export_all(&self) -> MiniResult<Vec<Value>> {
-        self.no()
-    }
-    fn import_items(&self, _: Vec<Value>, _: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
-        self.no()
+    fn start_empty(&self) -> MiniResult<Value> {
+        if self.vault.get().is_none() {
+            let vault = Vault::start_empty(&self.profile).map_err(closed)?;
+            self.vault.get_or_init(|| vault);
+        }
+        self.status()
     }
 }
 
@@ -131,16 +130,11 @@ pub fn finish_restore(store: &mini_store::Store, profile_dir: &Path) {
 }
 
 pub fn open_vault(profile_dir: &Path) -> Option<Arc<dyn VaultApi>> {
-    match Vault::open(profile_dir) {
-        Ok(v) => Some(Arc::new(CapsVault(v))),
-        Err(e) => {
-            tracing::warn!(error = %e.message, "vault unavailable");
-            Some(Arc::new(ClosedVault(MiniError::internal(format!(
-                "Mini could not open your saved passwords and keys: {}. The file is as it was, in the folder vault of Mini's own folder.",
-                e.message
-            )))))
-        }
+    let vault = CapsVault { profile: profile_dir.to_path_buf(), vault: OnceLock::new() };
+    if let Err(e) = vault.open() {
+        tracing::warn!(error = %e.message, "vault unavailable");
     }
+    Some(Arc::new(vault))
 }
 
 pub struct CapsPty;
@@ -211,3 +205,7 @@ pub fn pty() -> Arc<dyn PtyApi> {
 pub fn default_capabilities() -> Vec<Arc<dyn mini_contract::Capability>> {
     mini_caps::default_capabilities()
 }
+
+#[cfg(test)]
+#[path = "caps_adapters/vault_tests.rs"]
+mod vault_tests;

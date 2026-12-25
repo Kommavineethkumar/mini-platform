@@ -271,6 +271,13 @@ it("a row has the menu it has in the sidebar", () => {
   expect(document.body.textContent).toContain("Pin note");
 });
 
+it("Shift+F10 on a row opens that menu too", () => {
+  sb.entries.value = [{ ...note, actions: [{ id: "pin", label: "Pin note" }] }];
+  show();
+  act(() => { rows("recent")[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })); });
+  expect(document.body.textContent).toContain("Pin note");
+});
+
 it("the arrow keys move between the question and what is under it", () => {
   sb.entries.value = [note];
   show();

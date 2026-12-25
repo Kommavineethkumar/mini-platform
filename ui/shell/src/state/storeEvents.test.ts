@@ -239,6 +239,14 @@ describe("host events in the shell store", () => {
     wentOff.value = []; s.toasts.value = [];
   });
 
+  it("a notice an app gives of its own accord waits like a reminder; one with an Undo, or one that answers a press, does not", async () => {
+    const s = await import("./store");
+    s.toasts.value = [];
+    s.handleEvent(ev("toast", { appId: "dev.mini.bills", text: "1 bill is due today", action: "Open", view: { appId: "dev.mini.bills", viewId: "main" }, deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Tidied up", action: "Undo", undo: { action: "t.undo.v1" }, deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Saved" }));
+    expect(s.toasts.peek().map((t) => [t.icon, t.ttl])).toEqual([["bell", 60_000], [undefined, 7000], [undefined, 4500]]);
+  });
   it("a toast with tone error is drawn with the failure icon, and one without is not", async () => {
     const s = await import("./store");
     s.toasts.value = [];

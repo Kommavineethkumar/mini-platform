@@ -177,9 +177,11 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
     {loose.length > 0 && <div ref={ways} class="tidy-way"><Segmented kind="choice" label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>}
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}
+    {/* Another way to group drew other folders, or none, and nothing said so. */}
+    <span class="sr-only" role="status">{!entries ? "" : groups.length ? `${plural(groups.length, "folder")}. ${say}` : alone ? "This folder stays as it is" : loose.length && !settled ? NO_GROUPS[way][0] : ""}</span>
     {!entries && !failed && <p class="tidy-wait" role="status"><Spinner /> Reading {here}…</p>}
     {entries && <>
-      {groups.length > 0 && <p class="tidy-say" role="status">{say}</p>}
+      {groups.length > 0 && <p class="tidy-say">{say}</p>}
       {alone ? <EmptyPanel size="compact" icon="folder" title="This folder stays as it is" body={alone} />
         : !loose.length ? <EmptyPanel size="compact" icon="folder" title={bare ? "This folder is empty" : "No loose files here"} body={bare ? "There is nothing to tidy." : "Everything here stays where it is."} />
         : !groups.length && <EmptyPanel size="compact" icon="folder" title={settled ? "These files are in the right folder" : NO_GROUPS[way][0]} body={settled ? OTHER_WAY[way] : NO_GROUPS[way][1]} />}

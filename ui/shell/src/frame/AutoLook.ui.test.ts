@@ -84,6 +84,7 @@ describe("the Look panel's Auto section", () => {
     const form = q<HTMLFormElement>("form.al-edit");
     act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(q('[role="alert"]').textContent).toBe("Give a smallest or a largest width.");
+    expect(q("#qs-auto-e0-min").getAttribute("aria-describedby")).toBe(q('[role="alert"]').id);
     input(q<HTMLInputElement>("#qs-auto-e0-min"), "1800");
     act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(autoPref.value.rules[0]).toEqual({ id: "night", when: { kind: "width", min: 1800 }, look: { theme: "dark" } });

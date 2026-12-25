@@ -88,4 +88,20 @@ describe("a dialog that is told what its form holds", () => {
       shut.mockClear();
     }
   });
+
+  it("tells the shell while something typed is not saved, so that quitting asks first, and when that is over", () => {
+    const said: unknown[] = [];
+    vi.stubGlobal("parent", { postMessage: (m: { type: string; on?: boolean }) => { if (m.type === "unsaved") said.push(m.on); } });
+    open();
+    expect(said).toEqual([]);
+    type("Wash");
+    type("Washing machine");
+    expect(said).toEqual([true]);
+    pressEscape();
+    press("Discard");
+    type("");
+    expect(said).toEqual([true, false]);
+    press("Cancel");
+    expect(said).toEqual([true, false]);
+  });
 });

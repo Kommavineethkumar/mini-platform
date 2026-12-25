@@ -24,13 +24,13 @@ export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamC
     const text = rows.length ? summaryText(rows, today) : team && teamHas(team, today) ? "None of the team's chores wait for you." : "No chores yet. Open Chores to add the first one.";
     return { kind: "empty", title: "Chores", empty: { text, icon: rows.length || team && teamHas(team, today) ? "check" : "list" }, glance };
   }
-  // A card draws how many rows there are, large, with `subtitle` after it: "3" and "due or soon".
+  // `value` counts them all, large, with `subtitle` after it: "13" and "due or soon".
   const subtitle = due === all ? "due" : due ? "due or soon" : "due soon";
   // Both days are written out: a press after midnight, or a second one, does what the row says.
   const dayOn = (r: ChoreRow) => addDays(r.due && r.due > today ? r.due : today, 1);
   const room = WIDGET_ROWS - waits.length, more = all - waits.length - Math.min(room, now.length);
   return {
-    kind: "list", title: "Chores", subtitle, glance,
+    kind: "list", title: "Chores", value: all, subtitle, glance,
     items: [...waits, ...now.slice(0, room).map((r) => ({
       id: r.id, title: r.name, subtitle: lateOr(r.when), icon: r.status === "due" ? "bell" : "clock",
       open: { app: APP, view: "main", params: { chore: r.id } },
@@ -42,7 +42,7 @@ export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamC
         { id: "chores.putoff.v1", label: "Put off a week", hint: weekdayDate(putOffTo(r, "week", today)), icon: "clock", input: { id: r.id, to: putOffTo(r, "week", today) }, done: "Put off a week" },
       ],
     }))],
-    ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
+    ...(more > 0 ? { footer: { text: "All chores", open: { app: APP, view: "main" } } } : {}),
   };
 }
 

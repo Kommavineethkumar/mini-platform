@@ -24,9 +24,31 @@ export function Vault(props: PageProps) {
       <SectionHead title="Vault" sub="Logins, keys and notes. Mini fills them in; the agent never sees them." />
       {status.error && !st ? <ErrorState error={status.error} cause={status.cause} onRetry={status.reload} title="Mini cannot reach the vault" safe="Nothing in the vault was changed." />
         : !st ? <Loading rows={3} />
+        : st.problem ? <Closed problem={st.problem} reason={st.reason} navigate={props.navigate} onRetry={() => void status.reload()} />
         : !st.initialized || st.locked ? <Unlock initialized={st.initialized} onDone={() => { void status.reload(); }} />
         : <Items {...props} count={st.itemCount} onChanged={() => void status.reload()} />}
     </>
+  );
+}
+
+/** The vault's file is gone, damaged or not for this Mini. Nothing is saved in a new one until the person says so. */
+function Closed({ problem, reason, navigate, onRetry }: { problem: string; reason?: "vault_missing" | "vault_damaged" | null; navigate: PageProps["navigate"]; onRetry: () => void }) {
+  const act = useAction();
+  const startEmpty = async () => { if (await act.run(() => api.vaultStartEmpty()) !== undefined) onRetry(); };
+  const missing = reason === "vault_missing";
+  const empty = (kind?: "primary") => <Button kind={kind} onClick={() => void startEmpty()} disabled={act.busy}>Start with an empty vault</Button>;
+  return (
+    <SettingGroup id="vault-items">
+      <Empty level={2} icon="warn"
+        title={missing ? "Your saved passwords are missing" : reason ? "Your saved passwords cannot be read" : "Mini cannot open your vault"}
+        sub={missing ? "The file that holds your passwords, keys and notes is gone from this computer. A backup can bring them back."
+          : reason ? "The file that holds your passwords, keys and notes is damaged. Start with an empty vault, then bring them back from a backup. Mini keeps the damaged file."
+          : problem}
+        action={missing ? <div class="vault-ways"><Button kind="primary" onClick={() => navigate("settings", { section: "privacy", row: "backup-restore" })}>Restore from a backup</Button>{empty()}</div>
+          : reason ? empty("primary")
+          : <Button kind="primary" onClick={onRetry}>Try again</Button>} />
+      <ErrorNote error={act.error} />
+    </SettingGroup>
   );
 }
 

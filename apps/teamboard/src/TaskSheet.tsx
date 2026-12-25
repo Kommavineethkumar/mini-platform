@@ -22,6 +22,7 @@ import { ReadyNote } from "./ReadyNote";
 import { ApprovalWait } from "./Remind";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
+import { ClashNote, clashOf, type Clash } from "./ClashNote";
 import { ReviewCoverage } from "./ReviewCoverage";
 import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
@@ -358,6 +359,9 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
   const recipesHere = useRecipesHere();
   const makeApp = useMakeApp(); // Labs
   const [sheetMenu, setSheetMenu] = useState<{ x: number; y: number } | null>(null);
+  /** What a teammate changed first, when a save was refused for it; and what the board has now for each part this person chose to save theirs over. */
+  const [clash, setClash] = useState<Clash | null>(null);
+  const seen = useRef<Partial<Task>>({});
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
   const [comments, setComments] = useState<Comment[] | null>(null);
@@ -524,8 +528,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
     const notes = change.notes === undefined ? baseTask.notes : notesBase;
     const due = change.due === undefined ? baseTask.due : dueBase || null;
     const column = change.column === undefined ? baseTask.column : columnBase;
-    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due && column === baseTask.column
-      ? baseTask : { ...baseTask, title, notes, due, column };
+    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due && column === baseTask.column && !Object.keys(seen.current).length
+      ? baseTask : { ...baseTask, title, notes, due, column, ...seen.current };
   };
   const draftDecision = { labels: parseLabels(labels), notes };
   const decision = isDecision(draftDecision);
@@ -579,7 +583,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
       return;
     }
     savingTask.current = true;
-    setSaving(true); setError(null); setHeld(null);
+    setSaving(true); setError(null); setHeld(null); setClash(null);
     const currentSave = () => {
       const now = mini.context;
       return sheet.open && now?.account === account && now?.org === org && now?.workspace === workspace && now?.project === project;
@@ -619,12 +623,37 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
     } catch (e) {
       if (!currentSave()) return;
       // a blocked task leaving the first column: ask before starting it anyway (refused when the override itself was turned down)
-      const gate = blockedGate(e);
-      if (gate) { setHeld(gate.blockers); setForceRefused(force); } else setError(explain(e));
+      const gate = blockedGate(e), first = personal ? null : clashOf(e);
+      if (gate) { setHeld(gate.blockers); setForceRefused(force); } else if (first) setClash(first); else setError(explain(e));
       setSaving(false);
     } finally { savingTask.current = false; }
   };
 
+  /** The task's words as they are saved now. The other edits of the sheet stay, to be saved next. */
+  const takeWords = (saved: Task) => {
+    base.current = { ...base.current, title: saved.title, notes: saved.notes };
+    titleReview.current.value = saved.title; setTitle(saved.title);
+    notesReview.current = saved.notes; setNotes(saved.notes);
+    setReviewDraft(undefined); setClash(null);
+    mini.ui.toast("The title and notes are settled. Your other changes are still to save.");
+  };
+  const moreThanWords = Object.keys(patch).some((k) => k !== "title" && k !== "notes");
+  const saveOver = () => {
+    if (!clash) return;
+    seen.current = { ...seen.current, [clash.field]: clash.theirs, ...(clash.field === "assignee" ? { assigneeLabel: task.assignee ? null : task.assigneeLabel ?? null } : {}) };
+    void save();
+  };
+  /** Takes what the teammate chose for one part. Anything else edited here stays. */
+  const takeTheirs = (() => {
+    const v = clash?.theirs ?? null, text = typeof v === "string" ? v : "";
+    const put = clash?.field === "due" ? () => { dueReview.current = text; setDue(text); }
+      : clash?.field === "column" && text ? () => { columnReview.current = text; setColumn(text); }
+      : clash?.field === "milestoneId" ? () => { base.current = { ...base.current, milestoneId: text || null }; setMilestoneId(text); }
+      : clash?.field === "assignee" && (v === null || text.startsWith("user:")) ? () => { base.current = { ...base.current, assignee: v as Task["assignee"], assigneeLabel: null }; setAssignee(text); }
+      : null;
+    // The board has it too, so the sheet does not go back to what was there before.
+    return put && clash ? () => { put(); setClash(null); onSaved({ ...task, [clash.field]: v }); } : undefined;
+  })();
   const personal = !!data.board.personal;
   const gate = agentGate(task, personal);
   const decide = async (step: "request" | "approve") => {
@@ -1280,6 +1309,9 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
             : <WorkDecisionsPanel task={task} api={api} tasks={data.tasks} canEdit={canEdit} offline={!!talk?.offline} />)}
 
           <ErrorNote error={error} />
+          {clash && canEdit && dirty && <ClashNote clash={clash} edited={Object.keys(patch.fields ?? {})} agent={task.assignee ? undefined : task.assigneeLabel ?? undefined} data={data} milestones={milestones} defs={defs} busy={saving || !!reviewDraft || !!discard}
+            onCompare={api.readTaskReview && !unfinishedTaskText ? () => { if (sheet.open && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); } : undefined}
+            onMine={saveOver} onTheirs={takeTheirs} />}
 
           {/* biome-ignore lint/a11y/useSemanticElements: a few quiet lines, not a set of fields. */}
           <div class="about" role="group" aria-label="About this task">{ABOUT.map((id) => <Fragment key={id}>{about[id]}</Fragment>)}</div>
@@ -1304,7 +1336,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}<ViaPill via={c.via} /><span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
                   <div class="cm-body"><CommentText text={c.body} people={data.people} /></div>
-                  {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji) || !!talk?.offline} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} aria-label={`Reply to ${c.from && c.fromName ? c.fromName : c.author.name}`} onClick={() => { chooseReply(c.id); document.getElementById(COMMENT_BOX)?.focus(); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji) || !!talk?.offline} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </li>
             </Fragment>))}</ul>)}
@@ -1337,8 +1369,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
         onClose={() => setShowProposals(false)} onApplied={(saved) => { setShowProposals(false); onSaved(saved); onClose(); }} />}
       {reviewDraft && canEdit && <ReviewedTaskEdits key={task.id} api={api} base={patchBase(reviewDraft)} draft={reviewDraft}
         onClose={() => setReviewDraft(undefined)}
-        onFinishWithoutEdits={() => { setReviewDraft(undefined); retire(); }}
-        onSaved={(saved) => { setReviewDraft(undefined); onSaved(saved); onClose(); }} />}
+        onFinishWithoutEdits={(latest) => { if (moreThanWords) { onSaved(latest); takeWords(latest); return; } setReviewDraft(undefined); retire(); }}
+        onSaved={(saved) => { onSaved(saved); if (moreThanWords) { takeWords(saved); return; } setReviewDraft(undefined); onClose(); }} />}
       {hand.dialog}
       {held && (
         <BlockedMoveDialog title={task.title} columnName={data.board.columns.find((c) => c.id === column)?.name ?? column} blockers={held} holder={holderSays(data, meId)}

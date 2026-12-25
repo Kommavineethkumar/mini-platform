@@ -11,6 +11,7 @@ import { Meanwhile, boardTakesTasks, followTeamWatch, meanwhileWords, removeTeam
 import type { FirstLook } from "../teamWatchLook";
 import { ASK_MAX, type ProblemCode } from "../watch/core/types";
 import { OfferNotes } from "./TeamPageDialog";
+import { PageAddress } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamWatchDialog() {
@@ -76,7 +77,7 @@ function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
         {(note || error) && <div ref={told}>{note ? <p class="tl-has" role="alert">{note}</p> : <ErrorNote error={error} />}</div>}
         <div>
           <Field label="Name" value={title} onInput={setTitle} onEnter={save} disabled={busy} placeholder={teamPageName({ title: "", url: offer.url })} />
-          <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
+          <PageAddress url={offer.url} />
         </div>
         <OfferNotes offer={offer} />
         {!row && <div role="status" class="tp-small tw-seen">

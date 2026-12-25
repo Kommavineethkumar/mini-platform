@@ -271,3 +271,13 @@ it("works beside every Labs option, the filters and Copy, and closes its room on
   await reset();
   expect(mine.closed).toBe(1);
 });
+
+it("says that a reply went, as the keyboard stays in the box", async () => {
+  await mount(App);
+  await click("Reply to Asha");
+  const said = root.querySelector('.talk-thread .sr-only[role="status"]');
+  expect(said?.textContent).toBe("");
+  await write("I can ask Dana");
+  await press("Enter", { ctrlKey: true });
+  expect(said?.textContent).toBe("Reply sent");
+});

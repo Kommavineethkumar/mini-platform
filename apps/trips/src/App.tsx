@@ -8,7 +8,7 @@ import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { mineId } from "@mini/sdk/linked";
 import { asksFirstStep, askTheAgent, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
 import { PAGE_INTENT } from "./fromPage";
 import { PageBooking, type Keep } from "./PageBooking";
@@ -156,8 +156,13 @@ export function App() {
   useKeepFocus(column);
   useScreenSettles(column, screen);
   useEffect(() => { if (place) quiet.current = false; }, [place?.trip]);
-  // Each page and each tab starts at its top.
-  useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);
+  // Each page and each tab starts at its top. The list is found again where it was left, with its past trips open if they were.
+  const down = useRef(0), [past, setPast] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    if (!page.current) return;
+    page.current.scrollTop = screen === "trips" ? down.current : 0;
+    if (screen === "trips") down.current = 0;
+  }, [screen, tab]);
   // Back in the list, the keyboard is on the trip that was open.
   useEffect(() => {
     if (place) { came.current = place.trip; return; }
@@ -202,7 +207,7 @@ export function App() {
     desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
   }
   if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onAsk={() => void askTheAgent((ask) => mini.intents.send(ask), "set-up-trip", fail)} onMore={(e) => setMenu(under(e, MENU))} /></>;
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} past={past} onPast={setPast} onOpen={(id, tab) => { down.current = page.current?.scrollTop ?? 0; open(id, tab); }} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onAsk={() => void askTheAgent((ask) => mini.intents.send(ask), "set-up-trip", fail)} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
       <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>

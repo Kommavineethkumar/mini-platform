@@ -10,6 +10,7 @@ import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, fromRefused, isPers
 import { DAY_SAVE_ACTION, runSave } from "./daySave";
 import { FREE_ACTION, RESTORE_ACTION, runFree, runRestore } from "./freeForApp";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
+import { remindNote } from "./typeEvent";
 import { POINT_ADD, POINT_UNDO, runAddPoint, runTakePoint } from "./sharePoint";
 import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
@@ -64,7 +65,7 @@ mini.handle(RESTORE_ACTION, (input: unknown, ctx) => runRestore(input, ctx.actor
 const say: Say = (text, undo) => mini.ui.toast(text, undo ? UNDO : undefined);
 mini.handle(TYPE_ACTION, (input: unknown, ctx) => {
   const line = (input as { line?: unknown } | null)?.line;
-  return addTyped(new TypedLine(typeof line === "string" ? line : "", localeWeekStart()), (e) => addedWords(e, Date.now(), localeHour12()), say)
+  return addTyped(new TypedLine(typeof line === "string" ? line : "", localeWeekStart()), (e) => `${addedWords(e, Date.now(), localeHour12())} ${typeof line === "string" ? remindNote(line) : ""}`.trim(), say)
     .then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made, true) : made));
 });
 mini.on("command", (cmd: { name: string; args?: unknown }) => {

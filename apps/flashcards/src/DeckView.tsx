@@ -1,4 +1,4 @@
-import { Button, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, SearchField, ListRow, Skeleton, useAutoChunk, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
 import { askAgent, AskAgent, updatePrompt } from "./AskAgent";
@@ -190,7 +190,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           <AskedLine asked={asked} me={ways?.me ?? ""} all={cards.length} only={only === "asked"} onOnly={(on) => setPart(on ? "asked" : null)} />
           <div class="list-head" ref={search}>
             <h2><Counted text={query.trim() ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : counted(cards.length, "card")} /></h2>
-            {cards.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search this deck" placeholder="Search this deck" value={query} onInput={setQuery} />}
+            {cards.length >= SEARCH_FROM && <SearchField label="Search this deck" value={query} onInput={setQuery} />}
           </div>
           {/* Nothing found is said by the panel below. */}
           <p class="sr-only" role="status">{query.trim() && found.length ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : saved}</p>

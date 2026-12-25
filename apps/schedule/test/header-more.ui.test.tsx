@@ -28,6 +28,7 @@ vi.mock("@mini/sdk", async (load) => ({
     get visible() { return true; },
     onActive: (fn: (active: boolean) => void) => { fn(true); return () => {}; },
     get settings() { return mock.settings; },
+    updateSettings: async (patch: Record<string, unknown>) => { mock.settings = { ...mock.settings, ...patch }; return mock.settings; },
     on: () => () => {},
     collab: { room: mock.room, onScope: () => () => {} },
     ui: { setTitle: () => {}, openView: vi.fn() },
@@ -99,14 +100,29 @@ const start = async () => {
   await vi.waitFor(() => expect(button("Week")).toBeTruthy());
 };
 
-it("keeps only calendar files and the way to the Agent in More when no other app is installed in a personal workspace", async () => {
+it("keeps only the reminder, calendar files and the way to the Agent in More when no other app is installed in a personal workspace", async () => {
   mock.kind = "personal";
   await start();
   await act(async () => {});
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Paste a plan…", "Ask the Agent to plan my day"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Remind me 5 minutes before", "Import a calendar file", "Paste a plan…", "Ask the Agent to plan my day"]);
   expect(root.querySelector(".more-dot")).toBeNull();
   expect(root.querySelector(".show-row")).toBeNull();
+});
+
+it("turns reminders before events on from More, and off again", async () => {
+  mock.kind = "personal";
+  await start();
+  const row = () => need(menuRow("Remind me 5 minutes before"), "Remind me");
+  await openMore();
+  expect(row().getAttribute("aria-current")).toBeNull();
+  await act(async () => row().click());
+  expect(mock.settings).toEqual({ meetingReminders: true });
+  await vi.waitFor(() => expect(mock.call).toHaveBeenCalledWith("schedule.reminder.sync.v1", {}));
+  await openMore();
+  expect(row().getAttribute("aria-current")).toBe("true");
+  await act(async () => row().click());
+  expect(mock.settings).toEqual({ meetingReminders: false });
 });
 
 it("lists the installed apps' sources in More, remembers a change, and returns focus to More", async () => {
@@ -259,16 +275,15 @@ it("folds the rows about your own time under one name once the menu is long", as
   mock.org = "org_fixture";
   mock.kind = "project";
   mock.shared = [{ id: "e1", value: ev({}), seq: 1 }];
-  mock.settings = { labsShareFree: true };
   await start();
   await openMore();
   // Short enough: every row in one list.
   expect(menuRow("Your time")).toBeUndefined();
-  expect(menuRow("Copy my free times")).toBeTruthy();
+  expect(menuRow("Share when I’m busy")).toBeTruthy();
   await act(() => render(null, root));
 
   mock.installed = [{ id: "dev.mini.teamboard" }, { id: "dev.mini.focus" }];
-  mock.settings = { ...mock.settings, labsWorkHours: true, labsAppDates: true, labsRepeatWeek: true, labsWeekWent: true, labsCatchUp: true, labsNextSteps: true, labsFitTasks: true, labsRestOfDay: true, labsMeetingTalk: true };
+  mock.settings = { labsShareFree: true, labsWorkHours: true, labsAppDates: true, labsRepeatWeek: true, labsWeekWent: true, labsCatchUp: true, labsNextSteps: true, labsFitTasks: true, labsRestOfDay: true, labsMeetingTalk: true };
   await start();
   await openMore();
   const group = need(menuRow("Your time"), "Your time");

@@ -1,6 +1,7 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import { allFields, findByName, fromStore, MAX, newCountdown, problem, rowOf, rowsOf, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
 import { dateText, localDay } from "./days";
 import { findScreen, nextWidget } from "./glances";
@@ -15,7 +16,7 @@ interface Which { id?: string; name?: string }
 export type Actions = {
   "countdowns.list.v1": { input: Record<string, never>; output: { today: string; countdowns: Row[] } };
   "countdowns.add.v1": { input: Fields & { text?: string }; output: Added };
-  "countdowns.update.v1": { input: Fields & { id: string }; output: Changed };
+  "countdowns.update.v1": { input: Fields & { id: string; expected?: Record<string, unknown> }; output: Changed };
   "countdowns.delete.v1": { input: Which; output: { deleted: { id: string; name: string }; undo: Undo } };
   "countdowns.restore.v1": { input: Which; output: Changed };
   "countdowns.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
@@ -61,11 +62,15 @@ export default defineWorker<Actions>({
     return { countdown: rowOf(c, now), undo: remove(c) };
   },
   async "countdowns.update.v1"(input, ctx) {
-    const { id, ...fields } = input ?? {};
+    const { id, expected, ...fields } = input ?? {};
     if (!id) throw problem("Say which countdown to change, by its id.");
-    const was = await one(ctx, { id }), given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)), c = withFields(was, given);
+    const was = await one(ctx, { id }), given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    if (!isStill(expected, allFields(was))) throw problem(`“${was.name}” was changed again since, so it was left as it is.`, "conflict");
+    const c = withFields(was, given), now = allFields(c), before = allFields(was);
+    // Only what this changed goes back, so that what is changed later stays.
+    const only = (f: typeof now) => Object.fromEntries(Object.entries(f).filter(([k]) => now[k as keyof Fields] !== before[k as keyof Fields]));
     await put(ctx, c);
-    return { countdown: rowOf(c, Date.now()), undo: { action: "countdowns.update.v1", input: { id, ...allFields(was) }, title: `Change “${was.name}” back` } };
+    return { countdown: rowOf(c, Date.now()), undo: { action: "countdowns.update.v1", input: { id, ...only(before), expected: only(now) }, title: `Change “${was.name}” back` } };
   },
   async "countdowns.delete.v1"(input, ctx) {
     const c = await one(ctx, input), today = localDay(Date.now()), old = (await readGone(ctx)).filter((d) => tooOld(d.day, today));

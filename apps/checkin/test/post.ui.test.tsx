@@ -79,6 +79,18 @@ it("adds a milestone with Enter", async () => {
   expect((state.store.get(key(LOCAL, "milestones")) as { title: string }[]).map(m => m.title)).toEqual(["Spring release"]);
 });
 
+it("says how many check-ins a search finds, in a line that was there before", async () => {
+  saveLocal(["One", "Two", "Three", "Four"].map((text, n) => post(`p${n}`, 1000 - n, text)));
+  await mount(App);
+  const lines = [...root.querySelectorAll('[role="status"]')], search = field("Search check-ins");
+  await fill(search, "two");
+  expect(lines.map(l => l.textContent)).toContain("1 check-in found");
+  await fill(search, "nowhere");
+  expect(lines.map(l => l.textContent)).toContain("No check-ins match");
+  await fill(search, "");
+  expect(lines.some(l => /found|match/.test(l.textContent ?? ""))).toBe(false);
+});
+
 it("clears the search with Escape or its button, and stays in the search box", async () => {
   saveLocal(["One", "Two", "Three", "Four"].map((text, n) => post(`p${n}`, 1000 - n, text)));
   await mount(App);

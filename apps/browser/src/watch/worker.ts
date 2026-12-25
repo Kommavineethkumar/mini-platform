@@ -30,9 +30,7 @@ import { settlePosts } from "./posts/step";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
 import { changeWatches, get, mendTimes, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
-import { updateOfNews } from "../core/pageUpdates";
-import { updatesWidget } from "../widgets";
-import { readUpdates, readUpdatesAndWatching, setSeen, silentUntil, tellBack, tellPerson, UPDATES_ACTION } from "./updates";
+import { readUpdates, setSeen, silentUntil, tellBack, tellPerson, UPDATES_ACTION } from "./updates";
 import { publishUpdates } from "./updatesSidebar";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
@@ -755,12 +753,6 @@ export const watchActions = {
   async "browser.watch.updates.v1"(_input: unknown, ctx: Ctx) {
     const who = ownerOf(ctx);
     return { updates: (await readUpdates(ctx)).filter((u) => who.kind !== "app" || u.appId === who.appId) };
-  },
-
-  /** The same as the "Page updates" widget. Page words: the manifest has it `reads: "sealed"`, so an agent or another app is asked about first. */
-  async "browser.widget.updates.v1"(_input: unknown, ctx: Ctx) {
-    const { updates, watching } = await readUpdatesAndWatching(ctx);
-    return updatesWidget(updates.map(updateOfNews), watching);
   },
 
   /** The person looked at these pages' news, or at all of it. `seen: false` puts it back. Looked at in one place is looked at everywhere. */

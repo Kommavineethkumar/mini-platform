@@ -533,6 +533,17 @@ describe("the panel's transcript, drawn", () => {
     expect(stream).not.toHaveBeenCalled();
   });
 
+  it("the button for earlier turns goes with the last of them, and the keyboard goes on to the first it brought", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ items: Array.from({ length: 15 }, (_, i) => user(`m${i}`, `Question ${i}`)) }), []);
+    await show(c);
+    const more = must(all<HTMLButtonElement>(".pn-earlier button").find((b) => b.textContent?.startsWith("Show earlier turns")), "earlier turns");
+    more.focus(); await click(more);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(more.isConnected).toBe(false);
+    expect(document.activeElement).toBe(all(".pn-past-row")[0]);
+  });
+
   it("earlier turns fold to one line each and open to their reply; the latest is whole", async () => {
     const { c } = await setup();
     const items = [user("m1", "First question", Date.now() - 3 * 3600_000), runItem("i1", "r1"), user("m2", "Second question", Date.now() - 600_000), runItem("i2", "r2"), user("m3", "Third question", Date.now()), runItem("i3", "r3")];
