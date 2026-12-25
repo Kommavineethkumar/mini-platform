@@ -155,6 +155,15 @@ try {
     assert.equal(shop.asked.length, seen); assert.equal(said.length, heard);
     assert.ok(shop.asked.slice(at).every((a) => a.method === "GET"));
   });
+  await step("with its tab closed the row says that nobody checks it, and opens it again", async () => {
+    const row = frame.getByRole("region", { name: "With your sign-in" }), side = page.getByRole("button", { name: /^Close (tab )?.?Your order/ }).first();
+    await page.getByText("Your order", { exact: true }).first().hover(); await side.click({ timeout: 5000 });
+    await until("the row says so", async () => /Not being checked: its tab is closed/.test(await row.textContent()), 8000);
+    await shot("5-closed");
+    await row.getByRole("button", { name: "Open page: Your order" }).click();
+    await until("it is open again", async () => (await page.getByRole("button", { name: /^Address|Search or type an address/ }).first().textContent()).includes(NAME), 8000);
+    await page.keyboard.press("Control+t").catch(() => {}); await go("mini://watched");
+  });
   await step("stopping it takes the yes back", async () => {
     await frame.getByRole("button", { name: /^More for Your order/ }).click(); await frame.getByRole("menuitem", { name: /^Stop watching/ }).click();
     await until("the row is gone", async () => (await frame.getByRole("region", { name: "With your sign-in" }).count()) === 0);

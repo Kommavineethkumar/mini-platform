@@ -1,7 +1,7 @@
-# From a folder of files to a note
+# From a folder of files to a note and a table
 
-A person says "go through my Bills folder and sum up who wants how much by when". The agent reads the documents and writes a note, and
-every fact leads back to its file.
+A person says "go through my Bills folder and sum up who wants how much by when". The agent reads the documents and writes a note,
+or makes a table when they ask for one, and every fact leads back to its file.
 
 ## Who does what
 
@@ -9,13 +9,18 @@ every fact leads back to its file.
 | --- | --- | --- |
 | Read | `files.folder.read.v1`: the words of every PDF, Word, PowerPoint and text file in a folder | `apps/files/src/readfolder/` |
 | Note | `notes.create.v1` and `notes.append.v1`, as before | Notes |
+| Table | `tables.make.v1`: one new CSV file with all its rows | `apps/tables/src/makeTable.ts` |
 | How to put them together | A short text the agent gets with the tool that reads a folder, never before | `folderGuide` in `apps/agent/src/core/prompt.ts` |
 
 Files reads with the same code the Agent uses for attached files (`ui/filetext`). That needs a window, so Files' view answers, hidden
 when none is open.
 
-**Tables are named, not read or written.** What is in a CSV or Excel file is told only by Tables, and only when the person asks it, so a folder
-reading leaves them out, whatever the file is called. An agent that writes a table waits for the person's word (both in `apps/tables/README.md`).
+**A table is always a new one** (the person's words, 25 December 2026: "Yes, new tables only"). A taken name gets a number, and nothing changes, adds to
+or removes a table that is there. So a table is made once, when everything is read, with up to 1,000 rows. Each row names its file in the last
+column, File, and a row that names a file that is not there, or has too few or too many cells, is refused with nothing written.
+
+**Tables in the folder are named, not read.** What is in a CSV or Excel file is told only by Tables, and only when the person asks it
+(`apps/tables/README.md`), so a folder reading leaves them out, whatever the file is called.
 
 ## Long folders
 
@@ -38,7 +43,7 @@ keep for themselves, such as `node_modules`, are left out without a word; files 
 * **In the note** a line under the fact, `> — Source: march.pdf · Bills/march.pdf, page 2 · via Files` ([sources.md](sources.md)). A PDF opens in
   the Reader at the page, any other file in Files.
 * **In the chat** the files that were read stand under Sources, and a table named in an answer opens in Tables, on the person's press.
-* **In a table made with Files' "Make a table from these files" (Labs)** the line at the foot has "Open march.pdf" for the row the person is on:
+* **In a table** the agent made, or one from Files' "Make a table from these files" (Labs), the line at the foot has "Open march.pdf" for the row the person is on:
   Tables reads the column called File (`apps/tables/src/sourceFile.ts`).
 
 ## What it does not do

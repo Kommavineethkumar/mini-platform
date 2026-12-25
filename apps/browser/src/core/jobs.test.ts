@@ -37,6 +37,19 @@ describe("the pages under an answer", () => {
   it("goes along when the answer is copied", () => {
     expect(answerText({ answer: "9 to 5.", pages: [{ url: "https://clinic.example/", title: "Clinic" }] })).toBe("9 to 5.\n\nClinic: https://clinic.example/");
   });
+  it("for one page says when the page said so, and nothing where that is not known", () => {
+    const url = "https://baths.example/prices", said = { says: "found" as const, by: "mini" as const, parts: [{ text: "£8.50", line: "Day pass £8.50" }] };
+    const at = new Date(2026, 11, 25, 9, 5).getTime(), row = { answer: "£8.50", pages: [{ url, title: "Baths" }], on: { url, title: "Baths" }, said };
+    const when = new Date(at).toLocaleString([], { dateStyle: "long", timeStyle: "short" });
+    expect(when).toContain("2026");
+    expect(answerText({ ...row, readAt: at })).toBe(`£8.50\n\nBaths: ${url}\nRead ${when}`);
+    // A look that failed later is not when the page said it.
+    const [kept] = readJobs([{ ...row, id: "p", ask: "price", state: "done", startedAt: at, readAt: at, endedAt: at + 86_400_000, problem: "The site did not answer." }]) ?? [];
+    expect(kept && answerText(kept)).toContain(`Read ${when}`);
+    // Rows from before the time was kept.
+    expect(answerText({ ...row, endedAt: at })).toContain(`Read ${when}`);
+    expect(answerText({ ...row, endedAt: at, problem: "The site did not answer." })).not.toContain("Read ");
+  });
 });
 
 describe("the list of jobs", () => {

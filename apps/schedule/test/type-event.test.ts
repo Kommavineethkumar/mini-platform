@@ -281,6 +281,27 @@ describe("what someone new types", () => {
     expect(typedDraft(newDraft(LATE), t).date).toBe(date);
   });
   it("skips a month that has no such day", () => expect(form("pay rent on the 31st", new Date(2027, 1, 3, 9).getTime())).toBe("pay rent | 2027-03-31 09:00-10:00"));
+  it("puts dinner in the evening and breakfast in the morning, unless the line says otherwise", () => {
+    const at = (line: string) => { const t = read(line, LATE); return [t.title, t.start, t.length]; };
+    expect(at("dinner at 7:30 with the Lees")).toEqual(["dinner with the Lees", 1170, null]);
+    expect(at("supper friday 8:15")).toEqual(["supper", 1215, null]);
+    expect(at("dinner sat 7-9")).toEqual(["dinner", 1140, 120]);
+    expect(at("breakfast tomorrow at 6")).toEqual(["breakfast", 360, null]);
+    expect(at("dinner at 07:30")[1]).toBe(450);
+    expect(at("dinner at 11am")[1]).toBe(660);
+    expect(at("dinner sunday 12:30")[1]).toBe(750);
+    expect(at("book dinner at 9")).toEqual(["book dinner", 540, null]);
+    expect(at("dinner prep at 10")[1]).toBe(600);
+    expect(at("breakfast and dinner at 8")[1]).toBe(480);
+  });
+
+  it("ends a repeat with a month", () => {
+    expect(read("football every tue 6pm until the end of march", LATE)).toMatchObject({ title: "football", until: "2027-03-31", start: 1080 });
+    expect(read("football every tue 6pm till end of feb", LATE)).toMatchObject({ title: "football", until: "2027-02-28" });
+    expect(read("standup daily 9am until the end of the month", LATE)).toMatchObject({ title: "standup", until: "2026-12-31" });
+    expect(read("football every tue 6pm until end of june 2028", LATE)).toMatchObject({ until: "2028-06-30" });
+  });
+
   it("ends a repeat on a day of the month", () => expect(read("gym every monday until the 20th 7am", LATE)).toMatchObject({ title: "gym", until: "2027-01-20", start: 420 }));
   it.each(["Move to the 3rd floor", "Chapter on the 3rd draft", "Due on the 40th", "Off from the 3rd to the 5th"])("“%s” names no day", (line) => {
     expect(read(line, LATE)).toMatchObject({ title: line, day: null });
