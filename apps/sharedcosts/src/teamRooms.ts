@@ -47,6 +47,8 @@ export interface TeamDeps {
   tell: (text: string) => void;
   /** The person changed a shared group, and the team has it: `words` go on from their name (did.ts). */
   did: (id: string, words: string) => void;
+  /** The team no longer shares a group. */
+  gone?: (id: string) => void;
 }
 
 const nameOf = (s: CollabScope): string => (s.kind === "project" ? `the project ${s.label.project ?? ""}`.trim() : s.label.workspace);
@@ -504,6 +506,7 @@ export class TeamGroups {
       // Gone from the list here means that it is on its way out, even when the answer did not come.
       try { await this.sendAll(list, [{ op: "del", id }]); } catch (e) { if (list.get(id)) { await put(whole); throw e; } }
       this.copies.delete(id);
+      this.deps.gone?.(id);
       // What a teammate wrote in the last moment comes along.
       const late = fromRoom(id, r.entries(), whole.group.team ?? this.meta({ id: "", name: "" }));
       if (late && !same(late.entries, whole.entries)) await put(toOwn(late));

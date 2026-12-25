@@ -557,6 +557,6 @@ const shortAddress = (s: string) => s.replace(/^\s*https?:\/\/(?:www\.)?(?=[^\s/
 export function stepTitle(a: { title?: string; id: string } | undefined, actionId: string, input: unknown): string {
   const base = a?.title || actionId;
   const i = input as Record<string, unknown> | undefined;
-  const hint = i && typeof i === "object" ? (i.url ?? i.title ?? i.path ?? i.query ?? i.q ?? i.name ?? i.command) : undefined;
+  const hint = i && typeof i === "object" ? (i.url ?? i.title ?? i.path ?? i.query ?? i.q ?? i.name ?? i.command ?? i.what) : undefined;
   return typeof hint === "string" && hint.trim() ? `${base} · ${oneLine(shortAddress(hint), 60)}` : base;
 }

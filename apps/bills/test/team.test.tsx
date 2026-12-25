@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", () => {
     get settings() { return shell.settings; }, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, gone: (key: string) => { shell.did.push(`gone: ${key}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -111,7 +111,7 @@ describe("putting one on the team's list", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await press("Undo");
     expect(Object.keys(values())).toEqual([key]);
-    expect(shell.did).toEqual(["Figma: shared it", "Figma: took it off the list", "Figma: undid that"]);
+    expect(shell.did).toEqual(["Figma: shared it", `gone: ${key}`, "Figma: undid that"]);
   });
 });
 
@@ -618,6 +618,14 @@ describe("asking everyone whether they use it", () => {
     await does(() => undo?.click());
     expect(values()["q:1"]).toMatchObject({ by: me });
   });
+  it("has an Undo that leaves the question a teammate asked since", async () => {
+    team.put("me", "s:1", hosting);
+    await mount(); await press("Studio"); await press("Keep or cancel Hosting"); await press("Ask everyone if they use it"); await press("Stop asking");
+    await does(() => { team.put("u1", "q:1", { kind: "question", by: asha, on: "2026-12-24" }); });
+    await does(() => buttons().find((b) => nameOf(b) === "Undo" && plain(b.closest("[role=status],[role=alert],li,.mini-toast")?.textContent).includes("No longer asked"))?.click());
+    expect(values()["q:1"]).toMatchObject({ by: asha });
+    expect(text()).toContain("Someone changed this first.");
+  });
   it("stands on top for who is asked, and goes back to its place with the answer", async () => {
     team.put("u1", "s:2", mail); team.put("u1", "q:2", { kind: "question", by: asha, on: "2026-12-24" });
     await mount();
@@ -642,6 +650,22 @@ describe("asking everyone whether they use it", () => {
 describe("finding somebody else to look after one", () => {
   const undoOf = (words: string) => buttons().find((b) => nameOf(b) === "Undo" && plain(b.closest("[role=status],[role=alert],li,.mini-toast")?.textContent).includes(words));
   const domain = { ...hosting, name: "Domain", start: "2027-08-01" }, offer = { kind: "offer", ...asha, on: "2026-12-24", of: "u1" };
+  it("has an Undo that leaves alone what a teammate asked for since", async () => {
+    team.put("me", "s:1", hosting);
+    await mount(); await press("Studio"); await press("Keep or cancel Hosting"); await press("More for Hosting"); await press("Find someone to look after it");
+    // Asha took it on, and is looking for somebody herself by now.
+    await does(() => { team.put("u1", "s:1", { ...hosting, owner: asha }); team.put("u1", "o:1", offer); });
+    await does(() => undoOf("someone")?.click());
+    expect(values()["o:1"]).toEqual(offer);
+  });
+  it("comes back with Undo only where nobody has put it on the list again", async () => {
+    team.put("me", "s:1", hosting);
+    await mount(); await press("Studio"); await press("Keep or cancel Hosting"); await press("More for Hosting"); await press("Take it off Studio's list");
+    const newer = { ...hosting, amount: 2100000, owner: asha };
+    await does(() => { team.put("u1", "s:1", newer); }); await press("Undo");
+    expect(values()["s:1"]).toEqual(newer);
+    expect(text()).toContain("Someone changed this first.");
+  });
   it("asks for one at once, says so on its page, and can be taken back", async () => {
     team.put("me", "s:1", hosting);
     await mount();

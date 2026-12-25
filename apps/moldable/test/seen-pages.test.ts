@@ -224,6 +224,15 @@ describe("what stays on the device", () => {
 });
 
 describe("what the team is told of", () => {
+  it("lets go of a page's name when who shared it takes it away, and not when a teammate does", async () => {
+    const gone = vi.fn(), sam = await open("Sam", { gone }), kim = await open("Kim", { gone });
+    const own = await sam.share({ title: "Plan", snippets: [newSnippet("text", "one")] }), other = await sam.share({ title: "Notes", snippets: [newSnippet("text", "two")] });
+    await wait();
+    await sam.removePage(own);
+    expect(gone.mock.calls).toEqual([[own]]);
+    await kim.removePage(other);
+    expect(gone).toHaveBeenCalledTimes(1);
+  });
   it("is a finished edit, in counts and never in words", async () => {
     const did = vi.fn(), sam = await open("Sam", { did });
     const id = await sam.share({ title: "Plan", snippets: [newSnippet("text", "one"), newSnippet("text", "two")] });

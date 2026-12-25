@@ -51,6 +51,15 @@ describe("runTurn", () => {
     if (scenario !== "unchanged") expect(p.requests[9].tail ?? "").not.toContain(warning);
   });
 
+  it("stops a model that goes on asking for the same tools", async () => {
+    const actions = Array.from({ length: 90 }, (_, i) => action(`app${i}.thing.do.v1`));
+    const p = new FakePlatform({ actions, script: Array.from({ length: 30 }, (_, i) => [tool(`same-${i}`, "find_tools", { query: "a tool that is not there" }), done("tool_use")]) });
+    const r = await runTurn(p, { text: "Do it", options: opts({ maxSteps: 60 }) });
+    expect(JSON.stringify(p.requests[1]?.messages)).not.toContain('"isError":true');
+    expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
+    expect(p.requests.length).toBeLessThan(10);
+  });
+
   it("answers with text only", async () => {
     const p = new FakePlatform({ script: [[text("Hello"), text(" there."), done("end_turn", 12, 3)]] });
     const r = await runTurn(p, { text: "Say hi", options: opts() });

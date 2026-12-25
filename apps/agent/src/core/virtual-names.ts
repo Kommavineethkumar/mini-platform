@@ -41,6 +41,8 @@ export const BOT_SEEN = "bot_seen";
 export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN]);
 /** The loop's own tools that only read: they may run in a parallel wave with other reads. */
 export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET, PROJECTS_LOOK, TEAM_CHATS, SEARCH_APPS]);
+/** The loop's own tools that only look or load: the same call with the same answer is no progress, however often it comes. */
+export const LOOKS_AGAIN: ReadonlySet<string> = new Set([...READ_ONLY_VIRTUAL, FIND_TOOLS, ACTIVATE_TOOLS]);
 /** Run health: the agent tells the person what got in its way (core/run-health-reports.ts). Never a tracked tool id. */
 export const REPORT_ISSUE = "report_issue";
 /**
