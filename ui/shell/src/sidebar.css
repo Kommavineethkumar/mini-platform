@@ -116,6 +116,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .search-pill { min-height: max(36px, var(--row, 28px)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); background: transparent; border: 0; box-shadow: none; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill2); }
 .search-pill .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label2); font-size: var(--fs-body); font-weight: var(--fw-regular); }
+/* The shortcut shows under the pointer; until then it leaves its room to the words, which larger text needs. */
+.search-pill { position: relative; }
+:root[data-pointer="fine"] .search-pill:not(:hover, :focus-within) .kbd { position: absolute; inset-inline-end: var(--sp-2); }
 .search-pill .kbd { font-size: var(--fs-meta); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: var(--r-xs); padding: 0 var(--sp-1); line-height: calc(16px * var(--text-scale, 1)); }
 
 /* favourites (Arc): pinned entries, then apps */
