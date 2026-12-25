@@ -1,5 +1,7 @@
 // Writing a thing down, and changing it. A name is enough; the rest waits under "More details", open when some of it is filled in.
 import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Select, TextArea, useKeepFocus } from "@mini/kit";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
 import { currencyOf } from "@mini/types/currencies";
@@ -64,6 +66,12 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [reading, setReading] = useState(false);
   const [more, setMore] = useState(!!row || (!!start && !start.brief));
+  const kept = useKeptForm(mini, row ? `edit:${row.id}` : "add", text.name.trim(), { ...text, price, returns, warranty, photos: pictures.length }, ({ price, returns, warranty, photos, ...text }) => {
+    setText(text); setPrice(price); setReturns(returns); setWarranty(warranty); setLost(photos > 0);
+    if (Object.entries(text).some(([k, v]) => v && k !== "name" && k !== "place") || price || photos || returns.kind !== "none" || warranty.kind !== "none") setMore(true);
+  }, row ? {} : { name: "", place: "", bought: "", warranty: untilOf() });
+  /** Photos were chosen the last time: only their number was kept. */
+  const [lost, setLost] = useState(false);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -120,6 +128,7 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
     <Dialog title={row ? "Edit thing" : "Add thing"} width={460} onClose={leave}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={enter}>{row ? "Save changes" : "Add thing"}</BusyButton></>}>
       <form ref={form} class="bl-form" onSubmit={(e) => { e.preventDefault(); enter(); }} onKeyDown={enterSaves(enter)}>
+        <TypedBack kept={kept} also={lost && !pictures.length ? "Add the photos again." : undefined} />
         <Field label="What is it" value={text.name} onInput={(v) => { set("name")(v); if (wrong?.at === "name") setWrong(null); }} error={wrong?.at === "name" ? wrong.message : undefined} placeholder="Washing machine" onEnter={enter} autoFocus />
         <div class="bl-field">
           <Field label="Where it is kept" value={text.place} onInput={set("place")} placeholder="Kitchen" onEnter={enter} />

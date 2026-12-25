@@ -82,23 +82,68 @@ export function selectWholeWords(stage: HTMLElement | null): void {
   if (back) selection.setBaseAndExtent(...end, ...start); else selection.setBaseAndExtent(...start, ...end);
 }
 
-/** Selects a paragraph of the reading view for a person without a mouse: the one after the selection, else the first that starts in
- *  sight. From there Shift and the arrows take more or less. False when there is none. */
+/** The text of `el` that says something, in order. */
+function textsOf(el: Element): Text[] {
+  const walk = el.ownerDocument.createTreeWalker(el, 4), out: Text[] = [];
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) if (t.nodeValue?.trim()) out.push(t as Text);
+  return out;
+}
+
+/** The paragraphs of a drawn page, from where its lines stand: another begins after a gap, at another size of type, or in another column. */
+function drawnParagraphs(layer: Element): Text[][] {
+  const out: Text[][] = [];
+  let line: DOMRect | null = null;
+  for (const t of textsOf(layer)) {
+    const box = t.parentElement?.getBoundingClientRect();
+    if (!box) continue;
+    const size: number = Math.max(box.height, line?.height ?? 0), near: boolean = !!line && box.top - line.bottom < size * 0.6 && box.bottom > line.top;
+    const beside: boolean = near && !!line && Math.abs(box.top - line.top) < size / 2;
+    const under: boolean = near && !!line && box.left < line.right && box.right > line.left && Math.abs(box.height - line.height) < size / 4;
+    if (beside || under) out[out.length - 1]?.push(t); else out.push([t]);
+    // The pieces of one line stand beside each other: together they are the line that the next one is held against.
+    line = beside && line ? new DOMRect(Math.min(line.left, box.left), line.top, Math.max(line.right, box.right) - Math.min(line.left, box.left), line.height) : box;
+  }
+  return out;
+}
+
+/** Selects a paragraph for a person without a mouse: the one after the selection, else the first that starts in sight. From there
+ *  Shift and the arrows take more or less. False when there is none. `top` is how much of the stage the bar lies over. */
 export function selectParagraph(stage: HTMLElement | null, top = 0): boolean {
   const selection = stage?.ownerDocument.getSelection();
   if (!stage || !selection) return false;
-  const blocks = [...stage.querySelectorAll<HTMLElement>("[data-block-id]")].filter((b) => b.textContent?.trim());
-  const from = selection.rangeCount && !selection.isCollapsed && stage.contains(selection.focusNode) ? selection.getRangeAt(0).endContainer : null;
-  const edge = stage.getBoundingClientRect().top + top;
-  const at = from ? blocks.findIndex((b) => b.contains(from)) + 1 : blocks.findIndex((b) => b.getBoundingClientRect().top >= edge);
-  const block = blocks[at];
-  if (!block) return false;
-  // From the first letter to the last, so that Shift and an arrow go on from there and not from the block around them.
-  const texts = stage.ownerDocument.createTreeWalker(block, 4);
-  let first: Node | null = null, last: Node | null = null;
-  for (let t = texts.nextNode(); t; t = texts.nextNode()) { first ??= t; last = t; }
+  const all = [...[...stage.querySelectorAll("[data-block-id]")].map(textsOf), ...[...stage.querySelectorAll(".page .textLayer")].flatMap(drawnParagraphs)].filter((p) => p.length);
+  const from = selection.rangeCount && !selection.isCollapsed && stage.contains(selection.focusNode) ? selection.getRangeAt(0).cloneRange() : null;
+  from?.collapse(false);
+  const pane = stage.getBoundingClientRect(), edge = pane.top + top;
+  const topOf = (t: Text | undefined) => t?.parentElement?.getBoundingClientRect().top ?? 0;
+  const next = all.find(([first]) => first && (from ? from.comparePoint(first, 0) >= 0 : topOf(first) >= edge));
+  const first = next?.[0], last = next?.[next.length - 1];
   if (!first || !last) return false;
-  selection.setBaseAndExtent(first, 0, last, last.nodeValue?.length ?? 0);
-  block.scrollIntoView({ block: "nearest" });
+  selection.setBaseAndExtent(first, 0, last, last.data.length);
+  // Never `scrollIntoView`: it also scrolls the document itself (see `scrollWithin`).
+  const above = topOf(first) - edge, below = (last.parentElement?.getBoundingClientRect().bottom ?? 0) - pane.bottom;
+  if (above < 0) stage.scrollTop += above; else if (below > 0) stage.scrollTop += Math.min(below + 16, above);
+  return true;
+}
+
+/** Shift and the up or down arrow on a drawn page: its lines are laid out one by one, so the browser finds no line above or below.
+ *  The selection ends at the end of the next line, or of the one before. False where the browser does it, as in the reading view. */
+export function extendLine(stage: HTMLElement | null, down: boolean): boolean {
+  const selection = stage?.ownerDocument.getSelection(), at = selection?.focusNode, anchor = selection?.anchorNode;
+  if (!stage || !selection || !anchor || !at || !elementOf(at)?.closest(".textLayer")) return false;
+  const lines: { top: number; bottom: number; last: Text }[] = [];
+  let here = -1;
+  for (const t of [...stage.querySelectorAll(".page .textLayer")].flatMap(textsOf)) {
+    const box = t.parentElement?.getBoundingClientRect(), line = lines[lines.length - 1];
+    if (!box) continue;
+    if (line && box.top < line.bottom && box.bottom > line.top && Math.abs(box.top - line.top) < box.height / 2) line.last = t;
+    else lines.push({ top: box.top, bottom: box.bottom, last: t });
+    if (t === at || at.contains(t) || at.compareDocumentPosition(t) & 2) here = lines.length - 1;
+  }
+  const to = lines[here + (down ? 1 : -1)];
+  if (!to) return true;
+  selection.setBaseAndExtent(anchor, selection.anchorOffset, to.last, to.last.data.length);
+  const pane = stage.getBoundingClientRect();
+  if (to.bottom > pane.bottom) stage.scrollTop += to.bottom - pane.bottom + 16; else if (to.top < pane.top) stage.scrollTop += to.top - pane.top - 16;
   return true;
 }

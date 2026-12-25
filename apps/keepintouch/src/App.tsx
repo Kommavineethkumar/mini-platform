@@ -6,6 +6,7 @@ import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import { useBesidePlace } from "@mini/kit/src/besidePlace";
+import { LeftForm } from "@mini/kit/src/keptForm";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -264,6 +265,8 @@ export function App() {
       {!home ? (error ? <div class="kt-main"><EmptyPanel fill kind="error" level={2} title="Your people could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /></div> : <div class="kt-main" aria-hidden="true"><Skeleton height={28} width="55%" /><Skeleton height={30} />{[0, 1, 2, 3].map((n) => <Skeleton key={n} height={44} />)}</div>)
         : <div ref={first} class="kt-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
+          <LeftForm key={mini.context?.workspace} host={mini} what="someone" busy={!!dialog} nameOf={(id) => people.find((p) => p.id === id)?.name}
+            onGoOn={(id) => { const row = people.find((p) => p.id === id); if (row) edit(row); else setDialog({ kind: "add" }); }} />
           {people.length === 0 ? (
             <EmptyPanel fill level={2} icon="users" title="Who do you want to keep in touch with?" body="Type their names, and you see whose turn it is. It stays on this device, and nothing is sent to anyone.">
               <div class="kt-first"><FirstPeople today={today} onAdd={(all) => addAll(all, () => {})} onForm={() => setDialog({ kind: "add" })} onImport={() => setDialog({ kind: "import" })} />

@@ -51,6 +51,38 @@ it("offers notes for what is on now, after Join, says what comes along, and open
   expect(standup()?.querySelector(".card-said")).toBeNull();
 });
 
+it("opens the notes the team has begun together, and not a page of one's own beside them", async () => {
+  lab.actions = [...lab.actions, { id: "notes.meeting.team.v1" }];
+  const own = lab.call.getMockImplementation();
+  lab.call.mockImplementation(async (action, input) => (action === "notes.meeting.team.v1" ? { team: true, noteId: "n_all" } : own?.(action, input)));
+  await start();
+  const standup = () => cards().find((c) => c.textContent?.includes("Standup"));
+  expect(words(standup())).toEqual(["I’ll be late", "Join", "Open shared notes"]);
+  expect(standup()?.querySelector(".card-said")).toBeNull();
+  await press("Open shared notes, Standup");
+  expect(lab.openView.mock.calls.map(([o]) => (o as { params: { teamMeeting: unknown } }).params.teamMeeting)).toEqual([expect.objectContaining({ title: "Standup", workspace: "team:first" })]);
+  expect(asked("notes.meeting.start.v1")).toEqual([]);
+});
+
+it("opens them as soon as a teammate has begun them, before Notes here has heard", async () => {
+  lab.actions = [...lab.actions, { id: "notes.meeting.team.v1" }];
+  const own = lab.call.getMockImplementation();
+  lab.call.mockImplementation(async (action, input) => (action === "notes.meeting.team.v1" ? { team: true } : own?.(action, input)));
+  await start();
+  const standup = () => cards().find((c) => c.textContent?.includes("Standup"));
+  expect(words(standup())).toContain("Take notes");
+  await act(async () => { lab.talk.write([{ op: "set", id: "sn~w@2024-02-07", value: { name: "Asha", at: Date.now() } }], asha.id); });
+  expect(words(standup())).toEqual(["I’ll be late", "Join", "Open shared notes"]);
+});
+
+it("keeps Take notes while nobody has begun shared ones", async () => {
+  lab.actions = [...lab.actions, { id: "notes.meeting.team.v1" }];
+  const own = lab.call.getMockImplementation();
+  lab.call.mockImplementation(async (action, input) => (action === "notes.meeting.team.v1" ? { team: true } : own?.(action, input)));
+  await start();
+  expect(words(cards().find((c) => c.textContent?.includes("Standup")))).toEqual(["I’ll be late", "Join", "Take notes"]);
+});
+
 it("shows only Join without Notes, and says so in the card when Notes refuses", async () => {
   made = async () => { throw new Error("busy"); };
   await start();

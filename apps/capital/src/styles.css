@@ -87,7 +87,7 @@ button:where(:not(.ib, .mi)) {
   background: var(--fill2);
   box-shadow: var(--c-btn-sh, var(--cap-edge));
   border-radius: var(--c-btn-r, var(--r-sm));
-  padding: 7px var(--sp-3);
+  padding: max(var(--sp-05), calc((var(--hit) - var(--lh) * 1em) / 2)) var(--sp-3); /* as tall as the kit's button */
   color: var(--ink);
   cursor: pointer;
   white-space: nowrap;
@@ -183,6 +183,7 @@ section > button + button, section > button + label { margin-left: 0; }
 /* Planning an hour is one line where there is room: the words take what is left beside the time and the button. */
 .plan-form { display: flex; flex-wrap: wrap; }
 .plan-form > :first-child { flex: 1 1 220px; min-width: 0; } /* style-ok: the least that shows a short plan whole */
+.plan-form > button { min-height: max(var(--field-h), calc(var(--lh) * 1em + 6px)); } /* style-ok: as tall as the boxes beside it (.inp) */
 .plan-form > :nth-child(2) { flex: 0 1 150px; } /* style-ok: a time and its picker */
 /* What is wrong with a box stands under it without pushing that box out of the row: the form makes the room below instead. */
 form .hint[role="alert"] { position: relative; top: var(--sp-1); height: 0; margin-top: 0; white-space: nowrap; }
