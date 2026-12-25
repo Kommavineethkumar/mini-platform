@@ -261,6 +261,15 @@ describe("plain words", () => {
     expect(text(".tb-note")).toContain("Cost is not added up");
   });
 
+  it("says that a line of totals is counted as well, by its own word, and only where it is", async () => {
+    host.put("sums.csv", ["Item,Category,Cost", "pear,Food,10", "train,Travel,30", "soup,Food,6", "bus,Travel,2", "Total,,48", ""].join("\n"));
+    await open("sums.csv");
+    await ask("total cost");
+    expect([figure(), root.textContent?.includes("The last row is a total, and it is counted here as well.")]).toEqual(["96", true]);
+    await ask("total cost where category is food");
+    expect([figure(), root.textContent?.includes("The last row is a total")]).toEqual(["16", false]);
+  });
+
   it("does not ask the model when the person switched that off", async () => {
     host.model = async () => reply; host.settings = { askModel: false };
     await open();
