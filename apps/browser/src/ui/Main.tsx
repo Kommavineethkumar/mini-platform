@@ -2273,7 +2273,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
 
       <SnoozeAsk onError={(e) => setNote((e as Error).message)} />
       {menu?.kind === "more" && (
-        <Popup label="More" x={menu.x} y={menu.y} width={272} onClose={() => setMenu(null)}>
+        <Popup label="More" x={menu.x} y={menu.y} width={284} onClose={() => setMenu(null)}>
           <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { setMenu(null); openBlank(false); }}>New tab</MenuItem>
           <MenuItem icon="eyeoff" shortcut={formatShortcut("Mod+Shift+N")} onClick={() => { setMenu(null); runCommand("browser.newPrivateTab"); }}>New private tab</MenuItem>
           <MenuSep />
