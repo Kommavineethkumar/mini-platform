@@ -3,16 +3,17 @@
 // since is left as it is, and said. Loaded with the dialog or the first rule that may run.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
-import { RULES_MAX, RUNS_MAX, cleanRule, offFor, offId, ruleId, ruleValue, rulesOf, runsOf, sameId, type Rule, type RuleWords, type Run } from "@mini/types/teamRules";
+import { RULES_MAX, RUNS_MAX, cleanRule, firstFrom, offFor, offId, ruleId, ruleValue, rulesOf, runsOf, sameId, type Rule, type RuleWords, type Run } from "@mini/types/teamRules";
 import { api } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
-import { appsOf, milestonesOf, placeOf, type Place } from "./ruleDraft";
+import { appsOf, milestonesOf, placeOf, todayKey, type Place } from "./ruleDraft";
 import { eventIn } from "./itemDiscussions";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
 import { apps, toast } from "./store";
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 export const rulesSession = `rules-${randomWord(12)}`;
 
 // Its answer has the columns and people beside its tasks: asked with a filter, it brings only a few of those.
@@ -52,18 +53,18 @@ export const freeId = (entries: readonly CoreEntry[], r: RuleWords): string => {
 export async function keepRule(scope: CollabScope, words: RuleWords, was: Rule | null): Promise<Kept> {
   const clean = cleanRule(words);
   if (!clean) throw new NotKept("Say what starts the rule and what it does.");
-  if (was) return write(scope, was.id, { op: "set", id: ruleId(was.id), value: ruleValue({ ...clean, on: was.on, by: was.by, pos: was.pos }), ifSeq: was.seq }, was.value);
+  if (was) return write(scope, was.id, { op: "set", id: ruleId(was.id), value: ruleValue({ ...clean, on: was.on, by: was.by, pos: was.pos }, todayKey()), ifSeq: was.seq }, was.value);
   try {
     // Teammates may have added some since this was opened.
     const entries = (await readCoreRoom(scope, "rules"))?.entries ?? [], rules = rulesOf(entries);
     if (rules.some((r) => sameRule(r, clean))) throw new NotKept(HAVE);
     if (rules.length >= RULES_MAX) throw new NotKept(`${RULES_MAX} rules are the most in one place. Take one out first.`);
     const id = freeId(entries, clean), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
-    return await write(scope, id, { op: "set", id: ruleId(id), value: ruleValue({ ...clean, on: true, by, pos: Math.max(0, ...rules.map((r) => r.pos)) + 1 }), ifSeq: 0 }, null, HAVE);
+    return await write(scope, id, { op: "set", id: ruleId(id), value: ruleValue({ ...clean, on: true, by, pos: Math.max(0, ...rules.map((r) => r.pos)) + 1 }, todayKey()), ifSeq: 0 }, null, HAVE);
   } catch (e) { throw whyNotKept(e, scope); }
 }
 /** Switch a rule on or off for everybody. What it says stays as it was kept, a part this Mini does not know too. */
-export const turnRule = (scope: CollabScope, r: Rule, on: boolean): Promise<Kept> => write(scope, r.id, { op: "set", id: ruleId(r.id), value: { ...(r.value as object), on }, ifSeq: r.seq }, r.value);
+export const turnRule = (scope: CollabScope, r: Rule, on: boolean): Promise<Kept> => write(scope, r.id, { op: "set", id: ruleId(r.id), value: { ...(r.value as object), on, ...(on ? firstFrom(r.when, todayKey()) : {}) }, ifSeq: r.seq }, r.value);
 export const dropRule = (scope: CollabScope, r: Rule): Promise<Kept> => write(scope, r.id, { op: "del", id: ruleId(r.id), ifSeq: r.seq }, r.value);
 /** Put a rule back as it was, unless somebody has changed it since. */
 export async function undoRule(scope: CollabScope, kept: Kept): Promise<void> {
@@ -104,5 +105,5 @@ export function rulesIn(scope: CollabScope): Promise<CoreEntry[]> {
 export function forgetRules(key?: string): void { if (key) known.delete(key); else known.clear(); }
 /** Somebody changed the rules of a place, or may have. */
 export function rulesChanged(ev: MiniEvent): void {
-  for (const [key, k] of known) if (ev.type === "events.lagged" || (ev.type === "portal.resync" ? !ev.account || ev.account === k.scope.account : eventIn(ev, k.scope))) known.delete(key);
+  for (const [key, k] of known) if (ev.type === "events.lagged" || (ev.type === "portal.resync" ? !ev.account || ev.account === k.scope.account : isObj(ev.target) && ev.target.id === "core/rules" && eventIn(ev, k.scope))) known.delete(key);
 }

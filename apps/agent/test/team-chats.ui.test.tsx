@@ -43,7 +43,7 @@ const until = async (what: () => unknown) => { await vi.waitFor(async () => { aw
 function stub(who: Person) {
   const { kv } = who, asked = new Set<(key: string) => void>(), heard = new Set<(i: unknown) => void>();
   const shared = {
-    show: vi.fn(), discuss: vi.fn(), handOver: vi.fn(),
+    show: vi.fn(), discuss: vi.fn(), handOver: vi.fn(), gone: vi.fn(),
     onOpen: (cb: (key: string) => void) => { asked.add(cb); return () => { asked.delete(cb); }; },
     onInfo: (cb: (i: unknown) => void) => { heard.add(cb); cb({ available: true, comments: 2, unread: 0, resolved: false }); return () => { heard.delete(cb); }; },
   };
@@ -182,6 +182,19 @@ describe("sharing one answer", () => {
     await until(() => !dialog());
     expect(list()).toMatchObject([{ turns: 2, by: { id: "usr_amy" } }]);
     expect((await amy.c.store.getConversation("c1"))?.items).toHaveLength(4);
+  });
+
+  it("is named after what goes, not after a first message that stays", async () => {
+    const name = () => [...(dialog()?.querySelectorAll<HTMLInputElement>("input:not([type=checkbox])") ?? [])][0]?.value;
+    const items = [said("u1", "Plan my mother's care"), answered("i1", "r1"), said("u2", "Which day is free for lunch?"), answered("i2", "r2")];
+    await agent(team.person("usr_amy", "Amy"), chatOf(items, { title: "Plan my mother's care" }), RUNS);
+    await menuShare(-1);
+    await until(() => ticks().length === 2);
+    expect(name()).toBe("Which day is free for lunch?");
+    await press("Share answer", dialog());
+    await until(() => !dialog());
+    expect(list()).toMatchObject([{ title: "Which day is free for lunch?", turns: 2 }]);
+    expect(team.everything()).not.toContain("mother");
   });
 
   it("folds the checklist away as well, and says so", async () => {
@@ -1743,9 +1756,11 @@ describe("asking the team what the agent asked", () => {
     await press("Open in Shared chats", card());
     await until(() => pane()?.textContent?.includes("Your question"));
     expect(pane()?.textContent).toContain("No one has answered yet.");
+    const id = asks()[0]?.id;
     await press("Remove…", pane());
     await press("Remove", dialog());
     await until(() => pane()?.textContent?.includes("This question is no longer there"));
+    expect(amy.shared.gone.mock.calls).toEqual([[id]]);
     expect(asks()).toEqual([]);
     expect(amy.toast).toHaveBeenCalledWith("Removed the question");
   });
