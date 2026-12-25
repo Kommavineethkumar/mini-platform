@@ -93,3 +93,44 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one kicks off a project with a time tha
     expect((await readKick(scope)).kick).toBeNull();
   } finally { await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("two who look after it at once: the one who was first stays, words and all, and nothing of the other's is left", async () => {
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, { name: "Ben", role: "admin" }], apps: [SCHEDULE], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    let scope = null as never as NonNullable<typeof activeTeamScope.value>;
+    const be = async (p: typeof asha) => {
+      as.call = p.call as Call; localStorage.clear(); resetKickForTests(); connection.value = "online"; toasts.value = [];
+      apps.value = [{ id: SCHEDULE, enabled: true, scope: { kind: "local" }, manifest: { id: SCHEDULE, name: "Schedule", views: [{ id: "main", title: "Schedule", slots: ["pane"] }] } }] as never;
+      contexts.value = (await p.call("GET", "/contexts")) as ContextsTree;
+      if (!activeTeamScope.value) throw new Error("no team");
+      scope = activeTeamScope.value;
+      return scope;
+    };
+    await be(asha);
+    const id = scope.projectId?.split("/").at(-1), portal = (p: typeof asha, method: string, path: string, body?: unknown) => p.call(method, `/portal/${p.account}/${path}`, body);
+    const says = async () => { const { project: p } = (await portal(asha, "GET", `projects/${id}`)) as { project: { description: string; targetDate: string | null } }; return [p.description, p.targetDate]; };
+    const meeting = (who: typeof asha) => ({ title: `${who.name}'s meeting`, kind: "meeting", start: Date.now() + 86_400_000, end: Date.now() + 86_400_000 + HALF, host: { id: who.id, name: who.name }, attendees: [] });
+    const meetings = async () => (await readTeamRoom(scope, SCHEDULE, "schedule")).map((e) => (e.value as { title: string }).title);
+
+    // Both have looked, and both press. Asha's whole kick-off lands after Ben has checked and right before his first write.
+    const hers = await readKick(scope), herScope = scope;
+    await be(ben);
+    const his = await readKick(scope);
+    let first = true;
+    as.call = async (method, path, body) => {
+      if (method === "PATCH" && first) { first = false; as.call = asha.call as Call; await kickOff(herScope, hers, { aim: "Asha's words", due: "2099-02-01" }, meeting(asha)); as.call = ben.call as Call; }
+      return ben.call(method, path, body);
+    };
+    await expect(kickOff(scope, his, { aim: "Ben's words", due: null }, meeting(ben))).rejects.toThrow("A teammate kicked it off a moment ago");
+    expect(first).toBe(false);
+    expect([await says(), await meetings()]).toEqual([["Asha's words", "2099-02-01"], ["Asha's meeting"]]);
+
+    // Ben looks again, and Asha says it once more with the same words and a new meeting: it does not go under in his.
+    await be(ben); const again = await readKick(scope);
+    await be(asha); await kickOff(scope, await readKick(scope), { aim: "Asha's words", due: "2099-02-01" }, null);
+    await be(ben);
+    await expect(kickOff(scope, again, { aim: "Asha's words", due: "2099-02-01" }, meeting(ben))).rejects.toThrow("A teammate kicked it off a moment ago");
+    expect([(await readKick(scope)).kick?.by.id, await meetings()]).toEqual([asha.id, ["Asha's meeting"]]);
+  } finally { await t.end(); }
+}, 120_000);

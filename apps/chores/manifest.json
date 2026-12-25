@@ -2634,7 +2634,7 @@
     {
       "id": "chores.linked.items.v1",
       "title": "Name chores for a link",
-      "description": "For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. Never a shared chore of the team. Only Mini's own linking asks this. To find out more, use chores.last.v1.",
+      "description": "For links between items of different apps: what the chores with these keys are called, or which chores a few words find: the person's own, and the ones the team in front shares. Only Mini's own linking asks this. To find out more, use chores.last.v1, or chores.team.v1 for the team's.",
       "input": {
         "type": "object",
         "properties": {

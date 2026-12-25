@@ -37,6 +37,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("a page two people watch, inside t
     process.env.ALL_PROXY = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
     process.env.NO_PROXY = "127.0.0.1,localhost";
     t = await team({ people: ["Asha", "Ben"], apps: [APP, BOARD] });
+    // In quiet hours the worker waits: this test must pass at night too.
+    for (const p of ["Asha", "Ben"]) await t.of(p).call("PUT", `/apps/${APP}/settings`, { updatesQuiet: false });
   }, 180_000);
   afterAll(async () => {
     await t?.end();
