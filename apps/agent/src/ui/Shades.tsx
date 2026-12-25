@@ -39,6 +39,10 @@ export const AFTERWORD_MS = 6000;
 /** `quiet`: Porthole is on and its card says what the run is doing, so the plain working line is left to it; a request
  *  waiting for you and what came of it still dock here. */
 export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; quiet?: boolean }) {
+  return <NowStripVisit key={s.conv?.id ?? ""} c={c} s={s} quiet={quiet} />;
+}
+
+function NowStripVisit({ c, s, quiet }: { c: Controller; s: UiState; quiet: boolean }) {
   const runId = s.session.running ? s.session.runId : undefined;
   const run = runId ? s.runs[runId] : undefined;
   const line = nowLine(run);
@@ -56,7 +60,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   // What came of a request or question the line showed: read from its step once it no longer waits, and said for a
   // moment (before the working line: it is the newer news).
   const shown = useRef<{ runId: string; stepId: string; ask: boolean } | undefined>(undefined);
-  const [after, setAfter] = useState<string | undefined>(undefined);
+  const [after, setAfter] = useState<{ runId: string; text: string } | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const waiting = line && (line.kind === "request" || line.kind === "ask") ? line : undefined;
@@ -70,11 +74,17 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
       setAfter(undefined);
       return;
     }
+    if (runId && prev?.runId !== runId) {
+      shown.current = undefined;
+      clearTimeout(timer.current);
+      setAfter(undefined);
+      return;
+    }
     if (!prev) return;
     shown.current = undefined;
     const said = afterword(stepById(s.runs[prev.runId], prev.stepId), prev.ask);
     if (!said) return;
-    setAfter(said);
+    setAfter({ runId: prev.runId, text: said });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setAfter(undefined), AFTERWORD_MS);
   }, [waitingId, runId]);
@@ -96,11 +106,12 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
     const step = stepById(run, line.stepId);
     return <AskLine key={JSON.stringify([run?.id, line.stepId, step?.request])} c={c} line={line} step={step} now={now} />;
   }
-  if (after) {
+  const caption = after && (!runId || after.runId === runId) ? after.text : undefined;
+  if (caption) {
     return (
       <div class="ag-shade-now done" role="status">
-        <Icon name={after.startsWith("Denied") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={13} color="var(--muted)" />
-        <span class="ag-shade-t" title={after}>{after}</span>
+        <Icon name={caption.startsWith("Denied") || caption.startsWith("Not answered") || caption.startsWith("Skipped") ? "x" : "check"} size={13} color="var(--muted)" />
+        <span class="ag-shade-t" title={caption}>{caption}</span>
       </div>
     );
   }

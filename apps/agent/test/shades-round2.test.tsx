@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FanoutChild, Run, Step } from "../src/core/types";
 import { Composer } from "../src/ui/parts";
-import { AFTERWORD_MS } from "../src/ui/Shades";
+import { AFTERWORD_MS, NowStrip } from "../src/ui/Shades";
 import { allowedCount, crewLine, endLine, latestRunId } from "../src/ui/shadesModel";
 
 const step = (o: Partial<Step> & { id: string }): Step => ({ kind: "tool", title: "Working", status: "ok", startedAt: 1_000, ...o } as Step);
@@ -167,5 +167,36 @@ describe("Shades round two in the composer", () => {
     expect(buttons.map((b) => b.textContent)).toEqual(["main", "dev", "More"]);
     await act(async () => { (buttons[1] as HTMLButtonElement).click(); });
     expect(parent.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "question.answer", requestId: "rq", decision: "answer", choiceId: "dev", mini: 1 }), "*");
+  });
+});
+
+describe("Shades passive afterword ownership", () => {
+  const waiting = step({ id: "q", status: "waiting", title: "Old fictional step", request: "rq" });
+  const approved = run([{ ...waiting, status: "ok" }]);
+  const old = run([waiting], { status: "waiting" });
+  const current = run([step({ id: "z", status: "running", title: "New fictional step" })], { id: "r2" });
+  const paint = async (c: unknown, s: unknown) => {
+    await act(async () => { render(<NowStrip c={c as never} s={s as never} />, root); });
+  };
+  it("retires an already shown afterword when the chat or running turn changes", async () => {
+    const { c, state } = setup({ labsShades: true });
+    await paint(c, state(running(old)));
+    await paint(c, state(running(approved)));
+    expect(root.textContent).toContain("Allowed: Old fictional step");
+    await paint(c, state(running(current)));
+    expect(root.textContent).toContain("New fictional step");
+    expect(root.textContent).not.toContain("Old fictional step");
+    await paint(c, state(running(old)));
+    await paint(c, state(running(approved)));
+    expect(root.textContent).toContain("Allowed: Old fictional step");
+    await paint(c, state({ conv: { id: "b", items: [] }, runs: { r1: approved } }));
+    expect(root.textContent).not.toContain("Old fictional step");
+  });
+  it("does not manufacture an afterword from the waiting chat just left", async () => {
+    const { c, state } = setup({ labsShades: true });
+    await paint(c, state(running(old)));
+    expect(root.textContent).toContain("Allow old fictional step?");
+    await paint(c, state({ conv: { id: "b", items: [] }, runs: { r1: approved } }));
+    expect(root.textContent).not.toContain("Old fictional step");
   });
 });
