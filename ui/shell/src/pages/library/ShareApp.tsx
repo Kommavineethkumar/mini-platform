@@ -196,6 +196,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
             <Radio name="sha-what" checked={records} onChange={() => setRecords(true)} label="The app and its records"
               sub={`Next, the app asks which records to share. Everyone in ${place.workspaceName} who has the app then sees and changes the same ones${some || place.kind === "project" ? ", not only the people you chose" : ""}.`} />
           </> : <p class="sha-line">The app only. This does not share your records, and everyone starts with their own.{pkg.records && !own ? " To share records too, add the app to your Mini first." : ""}</p>}
+          <p class="sha-line muted">Words and examples written into the app itself go along, so look it over first.</p>
         </div>
         {!alone && <p class="sha-line muted">An admin of {place.workspaceName} says yes before anyone gets it.</p>}
       </>}

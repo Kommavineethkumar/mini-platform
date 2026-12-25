@@ -2,7 +2,7 @@
 // named, what stays when only a part is asked for, what the answer gives away, and the way back. Plain functions with a fake room.
 import { CollabConflictError } from "@mini/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Before, type BeforeStore, type ChangeRoom, addedWayBack, bindChanger, changeAsked, putBackAsked, readBefore, removeAsked, runChange, runRemove } from "../src/askedChange";
+import { type Before, type BeforeStore, type ChangeRoom, addedWayBack, bindChanger, changeAsked, planWayBack, putBackAsked, readBefore, removeAsked, runChange, runRemove } from "../src/askedChange";
 import { UNDO_ACTION, bindUndoer, createAsked, eventFromAsk, fromRefused, runUndo } from "../src/askedEvent";
 import type { Person, ScheduleEvent } from "../src/model";
 import type { Origin } from "../src/origin";
@@ -98,7 +98,7 @@ describe("changing one", () => {
     expect(r.value("goa")).toEqual({ ...had, from: { ...trip, back: { view: "main", params: { trip: "t2" } } } });
     expect(await changeAsked({ id: "goa", from }, asks, r, s, NOW)).toMatchObject({ changed: false, message: "It is like that already." });
     for (const bad of ["t2", { ...from, params: {} }, { ...from, app: "no app!" }]) expect(await changeAsked({ id: "goa", from: bad }, asks, r, s, NOW)).toMatchObject({ changed: false, message: expect.stringContaining("which app") });
-    expect(await putBackAsked(undo?.input, TRIPS, r, s)).toEqual({ removed: true });
+    expect(await putBackAsked(undo?.input, TRIPS, r, s)).toMatchObject({ removed: true });
     expect(r.value("goa")).toEqual(had);
   });
   it("tells an assistant that may not read the event none of its words", async () => {
@@ -121,12 +121,12 @@ describe("the way back", () => {
     const r = room({ goa, dentist }), s = store();
     const { undo } = await change(r, { id: "dentist", date: "2024-02-08", notes: "", title: "x" }, person, s);
     expect(undo).toMatchObject({ action: UNDO_ACTION, input: { id: "dentist", version: 3 } });
-    expect(await putBackAsked(undo?.input, null, r, s)).toEqual({ removed: true });
+    expect(await putBackAsked(undo?.input, null, r, s)).toMatchObject({ removed: true });
     expect(r.value("dentist")).toEqual(dentist);
     expect(await putBackAsked(undo?.input, null, r, s)).toBeNull();
     const gone = await removeAsked({ id: "goa" }, null, r, s);
     expect(r.value("goa")).toBeUndefined();
-    expect(await putBackAsked(gone.undo?.input, null, r, s)).toEqual({ removed: true });
+    expect(await putBackAsked(gone.undo?.input, null, r, s)).toMatchObject({ removed: true });
     expect(r.value("goa")).toEqual(goa);
   });
   it("leaves an event that changed since, and is not another app's to use", async () => {
@@ -143,14 +143,15 @@ describe("the way back", () => {
     undos.push((await removeAsked({ id: "goa" }, null, r, s)).undo);
     const [moved, named, gone] = undos.map((u) => u?.input), put = (input: unknown) => putBackAsked(input, null, r, s);
     expect(await put(named)).toMatchObject({ removed: false });
-    expect(await put(gone)).toEqual({ removed: true });
+    expect(await put(gone)).toMatchObject({ removed: true });
     expect(await put(gone)).toBeNull();
     expect(r.value("goa")).toMatchObject({ title: "Goa with Sam", start: at(19) });
     expect(await put(moved)).toMatchObject({ removed: false });
-    expect(await put(named)).toEqual({ removed: true });
-    expect(await put(moved)).toEqual({ removed: true });
+    expect(await put(named)).toMatchObject({ removed: true });
+    expect(await put(moved)).toMatchObject({ removed: true });
     expect(r.value("goa")).toEqual(goa);
-    expect(s.all).toEqual([]);
+    expect(await put(moved)).toBeNull();
+    expect(s.all).toHaveLength(3);
   });
   it("a change made in between keeps the ones before it from being put back", async () => {
     const r = room({ goa }), s = store(), first = await change(r, { id: "goa", date: "2024-02-19" }, person, s), second = await change(r, { id: "goa", title: "Goa with Sam" }, person, s);
@@ -195,20 +196,20 @@ describe("taking back what an assistant added", () => {
     const r = room({}), s = store(), made = await add(r, s);
     expect(made).toMatchObject({ created: true, undo: { action: "schedule.event.undo.v1", input: { id: "new1" }, title: "Take it off your schedule" } });
     expect(await putBackAsked({ ...made.undo!.input, id: "e1" }, null, r, s)).toBeNull();
-    expect(await putBackAsked(made.undo!.input, null, r, s)).toEqual({ removed: true });
+    expect(await putBackAsked(made.undo!.input, null, r, s)).toMatchObject({ removed: true });
     expect(r.value("new1")).toBeUndefined();
     expect(await putBackAsked(made.undo!.input, null, r, s)).toBeNull();
   });
   it("takes it off for the person's Undo in a chat, which the Agent's app asks for, and for no other app", async () => {
     const r = room({}), s = store(), made = await add(r, s);
     expect(await putBackAsked(made.undo!.input, "dev.mini.notes", r, s)).toBeNull();
-    expect(await putBackAsked(made.undo!.input, "dev.mini.agent", r, s)).toEqual({ removed: true });
+    expect(await putBackAsked(made.undo!.input, "dev.mini.agent", r, s)).toMatchObject({ removed: true });
     expect(r.value("new1")).toBeUndefined();
   });
   it("takes it off after a change to it was taken back", async () => {
     const r = room({}), s = store(), made = await add(r, s), moved = await change(r, { id: "new1", date: "2024-02-13" }, person, s);
-    expect(await putBackAsked(moved.undo?.input, null, r, s)).toEqual({ removed: true });
-    expect(await putBackAsked(made.undo!.input, null, r, s)).toEqual({ removed: true });
+    expect(await putBackAsked(moved.undo?.input, null, r, s)).toMatchObject({ removed: true });
+    expect(await putBackAsked(made.undo!.input, null, r, s)).toMatchObject({ removed: true });
     expect(r.entries()).toEqual([]);
   });
   it("leaves it once the person has changed it", async () => {
@@ -222,4 +223,45 @@ describe("taking back what an assistant added", () => {
     await add(r, s);
     expect(await add(r, s)).not.toHaveProperty("undo");
   });
+});
+
+describe("several changes to one event", () => {
+  const undone = async (r: ChangeRoom, s: BeforeStore, u: { input: unknown } | undefined) => { const out = await putBackAsked(u?.input, null, r, s); expect(out).toMatchObject({ removed: true }); return out?.undo; };
+  it("go back newest first, and are made again the other way", async () => {
+    const r = room({ dentist }), s = store(), stands = [r.value("dentist")], undos: ({ input: unknown } | undefined)[] = [];
+    for (const ask of [{ date: "2024-02-08" }, { time: "17:00", notes: "" }]) { undos.unshift((await change(r, { id: "dentist", ...ask }, person, s)).undo); stands.push(r.value("dentist")); }
+    undos.unshift((await removeAsked({ id: "dentist" }, null, r, s)).undo); stands.push(undefined);
+    const again: typeof undos = [];
+    for (const [i, u] of undos.entries()) { again.unshift(await undone(r, s, u)); expect(r.value("dentist")).toEqual(stands[2 - i]); }
+    for (const [i, u] of again.entries()) { await undone(r, s, u); expect(r.value("dentist")).toEqual(stands[i + 1]); }
+    // The first ways back still hold after that.
+    for (const u of undos) await undone(r, s, u);
+    expect(r.value("dentist")).toEqual(dentist);
+  });
+  it("are left alone once the person changed it", async () => {
+    const r = room({ dentist }), s = store(), first = await change(r, { id: "dentist", date: "2024-02-08" }, person, s), second = await change(r, { id: "dentist", time: "17:00" }, person, s);
+    expect(await putBackAsked(first.undo?.input, null, r, s)).toMatchObject({ removed: false });
+    const again = await undone(r, s, second.undo);
+    await r.update("dentist", { ...dentist, title: "Mine" });
+    expect(await putBackAsked(again?.input, null, r, s)).toMatchObject({ removed: false });
+    expect(await putBackAsked(first.undo?.input, null, r, s)).toMatchObject({ removed: false });
+    expect(r.value("dentist")?.title).toBe("Mine");
+  });
+});
+
+it("takes a day plan back as one, but for a block that was moved since", async () => {
+  const r = room({ moved: { ...dentist, title: "Slides" }, off: { ...dentist, title: "Call" } }), s = store();
+  const before = { moved: r.value("moved") as ScheduleEvent, off: r.value("off") as ScheduleEvent }, after = { ...before.moved, start: at(6, 17), end: at(6, 18) };
+  const report = await r.update("new", { ...dentist, title: "Report" }), slides = await r.update("moved", after);
+  await r.remove("off");
+  const { undo } = await planWayBack([
+    { id: "new", before: null, after: report.value, ifSeq: 0, seq: report.seq }, { id: "moved", before: before.moved, after, ifSeq: 1, seq: slides.seq }, { id: "off", before: before.off, after: null, ifSeq: 2, seq: 0 },
+  ], s);
+  const back = await putBackAsked(undo?.input, null, r, s);
+  expect([back?.removed, back?.message, r.value("new"), r.value("moved"), r.value("off")]).toEqual([true, undefined, undefined, before.moved, before.off]);
+  expect(await putBackAsked(back?.undo?.input, null, r, s)).toMatchObject({ removed: true });
+  expect([r.value("new")?.title, r.value("moved"), r.value("off")]).toEqual(["Report", after, undefined]);
+  await r.update("moved", { ...after, start: at(6, 19), end: at(6, 20) });
+  expect(await putBackAsked(undo?.input, null, r, s)).toMatchObject({ removed: true, leftCount: 1, text: "1 block was changed since, so it was left as it is. The rest is as it was before the plan." });
+  expect([r.value("new"), r.value("moved")?.start, r.value("off")]).toEqual([undefined, at(6, 19), before.off]);
 });
