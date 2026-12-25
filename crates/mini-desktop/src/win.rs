@@ -138,7 +138,11 @@ pub fn require_webview2() -> anyhow::Result<()> {
             tracing::debug!(version = %v, "WebView2 runtime found");
             Ok(())
         }
-        Err(_) => Err(crate::start_message::NeedsWebView2.into()),
+        Err(_) => anyhow::bail!(
+            "Mini needs the Microsoft Edge WebView2 Runtime, which is not installed on this PC. \
+             Install it from https://developer.microsoft.com/microsoft-edge/webview2/ (the Evergreen Runtime) and start Mini again. \
+             Or run `mini serve` and open the address it prints in a browser."
+        ),
     }
 }
 
