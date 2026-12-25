@@ -48,7 +48,7 @@ describe("the page the person is at", () => {
     expect(nearPage(cards, { x: 100, y: -60, zoom: 1 }, stage)).toMatchObject({ id: "a:1", whole: false });
   });
   it("is all in view after a step in, whatever the shape of the window, and its neighbours are after a step out", () => {
-    for (const s of [stage, { w: 1600, h: 500 }, { w: 520, h: 1100 }]) expect(wholly(onScreen(rect(300, 900), viewAt(rect(300, 900), 1280, s)), s)).toBe(true);
+    for (const s of [stage, { w: 1600, h: 500 }, { w: 520, h: 1100 }, { w: 1024, h: 669 }]) for (const at of [rect(300, 900), rect(4080, 5996), rect(-1360.3, 77.7)]) expect(wholly(onScreen(at, viewAt(at, 1280, s)), s)).toBe(true);
     const far = viewOut(rect(0, 0), stage), next = onScreen(rect(680, 0), far);
     expect(next.x + next.w).toBeLessThan(stage.w);
   });
