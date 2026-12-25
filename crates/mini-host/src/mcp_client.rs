@@ -1599,7 +1599,7 @@ impl McpHub {
     }
 
     fn sign_in_error(name: &str) -> MiniError {
-        MiniError::new(ErrorCode::Conflict, format!("Sign in to {name} first, in Settings › Tools for the agent.")).with_detail(json!({ "reason": "needs_sign_in", "server": name }))
+        MiniError::new(ErrorCode::Conflict, format!("Sign in to {name} first, in Settings › Agent › Tools for the agent.")).with_detail(json!({ "reason": "needs_sign_in", "server": name }))
     }
 
     /// Whether the server does nothing for Mini until the person signs in to it.
@@ -2351,7 +2351,7 @@ impl McpHub {
             }
             if answered_status(e, 403) && said.error.as_deref() == Some("insufficient_scope") && self.sign_ins.has(state, &cfg.name, url) {
                 self.sign_ins.wants_more(state, &cfg.name, url, &said);
-                return Err(MiniError::new(ErrorCode::Conflict, format!("{} needs more access for this than it was given. The person can give it in Settings › Tools for the agent.", cfg.name)).with_detail(json!({ "reason": "needs_access", "server": cfg.name })));
+                return Err(MiniError::new(ErrorCode::Conflict, format!("{} needs more access for this than it was given. The person can give it in Settings › Agent › Tools for the agent.", cfg.name)).with_detail(json!({ "reason": "needs_access", "server": cfg.name })));
             }
         }
         match r {
