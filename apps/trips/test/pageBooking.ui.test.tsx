@@ -102,6 +102,7 @@ describe("one booking", () => {
     expect(text()).toContain("Added to Tuscany: Flight AI 121");
     expect(await bookings(id)).toMatchObject([{ title: OUT.title, from: "2027-05-14", fromTime: "22:40", to: "2027-05-15", toTime: "04:15", code: "HX7K2P" }]);
     expect(web.sets).toBe(0);
+    expect(text()).toContain("From air.example.com");
     expect(shell.openView).toHaveBeenLastCalledWith({ view: "main", slot: "pane", params: { trip: id, tab: "bookings" } });
     await press("Undo");
     expect(await bookings(id)).toEqual([]);

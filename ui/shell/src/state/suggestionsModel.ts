@@ -333,7 +333,7 @@ export function relevanceCandidates(apps: Iterable<AppInfo>, data: ReadonlyMap<s
 
 /** What an app's own `mini.widgets.suggest({widget, reason, until, level})` becomes. The widget must be one of the app's. */
 export function appCandidate(app: AppInfo | undefined, msg: { widget: string; reason: string; until?: number; level?: string }): Candidate | null {
-  if (!app || !app.enabled) return null;
+  if (!app?.enabled) return null;
   if (msg.level !== undefined && msg.level !== "glance") return null; // suggestions are shown at glance level: nothing else is accepted
   if (!app.widgets.some((w) => w.id === msg.widget)) return null;
   return { id: `app:${key(app.id, msg.widget)}`, source: "app", kind: "add", app: app.id, widget: msg.widget, reason: msg.reason, until: msg.until };

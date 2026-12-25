@@ -6,9 +6,12 @@ import type { Paragraph } from "@mini/deck";
 
 const wordsOf = (p: Paragraph): string => p.runs.map((r) => r.text).join("");
 
-function Words({ of }: { of: Paragraph["runs"] }) {
+/** Marks the team's own words in a run of plain text (useTeamWords). */
+export type Mark = (text: string) => ComponentChildren;
+
+function Words({ of, mark }: { of: Paragraph["runs"]; mark?: Mark }) {
   return <>{of.map((r, i) => {
-    let out: ComponentChildren = r.text;
+    let out: ComponentChildren = mark && !r.mono && !r.href ? mark(r.text) : r.text;
     if (r.mono) out = <code>{out}</code>;
     if (r.italic) out = <em>{out}</em>;
     if (r.bold) out = <strong>{out}</strong>;
@@ -17,32 +20,32 @@ function Words({ of }: { of: Paragraph["runs"] }) {
 }
 
 /** A list, with its deeper lists inside the item they belong to. */
-function List({ items }: { items: Paragraph[] }) {
+function List({ items, mark }: { items: Paragraph[]; mark?: Mark }) {
   const top = Math.min(...items.map((p) => p.level ?? 0)), groups: { p: Paragraph; under: Paragraph[] }[] = [];
   for (const p of items) {
     const last = groups[groups.length - 1];
     if (last && (p.level ?? 0) > top) last.under.push(p); else groups.push({ p, under: [] });
   }
-  const rows = groups.map((g, i) => <li key={i} value={typeof g.p.bullet === "number" ? g.p.bullet : undefined}><Words of={g.p.runs} />{g.under.length > 0 && <Paragraphs of={g.under} />}</li>);
+  const rows = groups.map((g, i) => <li key={i} value={typeof g.p.bullet === "number" ? g.p.bullet : undefined}><Words of={g.p.runs} mark={mark} />{g.under.length > 0 && <Paragraphs of={g.under} mark={mark} />}</li>);
   return typeof groups[0]?.p.bullet === "number" ? <ol>{rows}</ol> : <ul>{rows}</ul>;
 }
 
 /** Neighbouring list items (dots and numbers apart) and quoted lines are drawn together. */
-function Paragraphs({ of }: { of: Paragraph[] }) {
+function Paragraphs({ of, mark }: { of: Paragraph[]; mark?: Mark }) {
   const out: ComponentChildren[] = [];
   const sort = (p: Paragraph) => (p.quote ? "quote" : p.bullet ? "list" : "");
   for (let i = 0; i < of.length;) {
     const at = i, first = of[i++] as Paragraph, kind = sort(first), together = [first];
     for (let next = of[i]; kind && next && sort(next) === kind && (kind === "quote" || (next.level ?? 0) > (first.level ?? 0) || typeof next.bullet === typeof first.bullet); next = of[i]) { together.push(next); i++; }
-    out.push(kind === "list" ? <List key={at} items={together} />
-      : kind === "quote" ? <blockquote key={at}>{together.map((p, n) => <p key={n}><Words of={p.runs} /></p>)}</blockquote>
-      : <p key={at}><Words of={first.runs} /></p>);
+    out.push(kind === "list" ? <List key={at} items={together} mark={mark} />
+      : kind === "quote" ? <blockquote key={at}>{together.map((p, n) => <p key={n}><Words of={p.runs} mark={mark} /></p>)}</blockquote>
+      : <p key={at}><Words of={first.runs} mark={mark} /></p>);
   }
   return <>{out}</>;
 }
 
 /** `title` is already at the top of the sheet, so a page that opens with the same words does not say them twice. */
-export function PageText({ text, title }: { text: string; title: string }) {
+export function PageText({ text, title, mark }: { text: string; title: string; mark?: Mark }) {
   const blocks = markdownBlocks(text, { page: true }), first = blocks[0], named = title.trim();
   if (first?.kind === "heading" && first.text.trim() === named) blocks.shift();
   else if (first?.kind === "text" && first.paragraphs[0] && !first.paragraphs[0].bullet) {
@@ -61,7 +64,7 @@ export function PageText({ text, title }: { text: string; title: string }) {
         <thead><tr>{b.head.map((c, n) => <th key={n} scope="col" style={{ textAlign: b.align?.[n] ?? "left" }}>{c}</th>)}</tr></thead>
         <tbody>{b.rows.map((r, n) => <tr key={n}>{r.map((c, k) => <td key={k} style={{ textAlign: b.align?.[k] ?? "left" }}>{c}</td>)}</tr>)}</tbody>
       </table></div>;
-      case "text": return b.quiet ? <pre key={i} class="mono portal-pre" tabIndex={0} aria-label="Code">{b.paragraphs.map(wordsOf).join("\n")}</pre> : <Paragraphs key={i} of={b.paragraphs} />;
+      case "text": return b.quiet ? <pre key={i} class="mono portal-pre" tabIndex={0} aria-label="Code">{b.paragraphs.map(wordsOf).join("\n")}</pre> : <Paragraphs key={i} of={b.paragraphs} mark={mark} />;
       default: return null;
     }
   })}</div>;

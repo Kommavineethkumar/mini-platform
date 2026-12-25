@@ -614,7 +614,7 @@ export function planSavedRecipe(id: string, input: RecipeInput): RecipePlan | nu
 export async function launchRecipe(id: string, input: RecipeInput, confirm: (plan: RecipePlan) => Promise<boolean>): Promise<RecipeLaunch> {
   const s = savedLayouts.value.find((x) => x.id === id);
   const missing: RecipePlan = { recipeId: id, workspace: "", layout: emptyLayout(), apps: [], skipped: [], url: null, command: null, problems: [] };
-  if (!s || s.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
+  if (s?.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
   const plan = planRecipe(s, input, env());
   if (plan.problems.length) { toast(plan.problems[0], { icon: "warn" }); return { ok: false, plan }; }
   if (!(await confirm(plan))) return { ok: false, plan };

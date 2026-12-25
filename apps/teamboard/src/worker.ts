@@ -35,6 +35,7 @@ import { changePrivate, privateKey, readPrivate } from "./privateWork";
 import type { LauncherAnswer, WidgetChoice } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
+import { readKept } from "./boardParts";
 import { PERSONAL_ME, drivePersonalWork, isUntouchedStarter, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, savedBoard } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
@@ -256,8 +257,10 @@ async function boardOf(ctx: WorkerCtx, api: BoardApi, project: unknown, query: P
 async function readOnly(ctx: WorkerCtx, project: unknown): Promise<BoardApi | null> {
   if (!isPersonal(ctx) || project !== undefined) return needIn(ctx, project);
   const store = workerStore(ctx);
-  if (!(await store.get(personalKey(ctx.context.workspace)))) return null;
   const refuse = async () => { throw new Error("Your board can't be read right now. Open Board, then try again."); };
+  const { raw, state } = await readKept(store, personalKey(ctx.context.workspace));
+  if (!raw) return null;
+  if (!state) return refuse();
   return personalApi({ get: store.get, set: refuse }, ctx.context as Ctx);
 }
 
