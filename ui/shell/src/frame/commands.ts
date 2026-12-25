@@ -111,7 +111,7 @@ import { canGlide, glideCommand } from "./glideCommands";
 import { pauseStopwatch, startStopwatch, stopStopwatch, stopwatch } from "../state/stopwatch";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, firstWeekPaletteCommands, runFirstWeekCommand } from "./firstWeekCommands";
-import { GOAL_PREFIX, runGoalCommand } from "./goalCommands";
+import { GOAL_PREFIX, openIdeas, runGoalCommand } from "./goalCommands";
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
 import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./deskTabCommands";
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
@@ -309,6 +309,7 @@ export const COMMANDS: Record<string, () => void> = {
   // Pane arrangement (frame/paneCommands.ts): restore the default, undo, and moves that need no drag.
   "layout.restoreDefault": restoreDefaultCommand,
   "home.show": () => { if (!goHome()) return; announce("Home. Your apps stay open."); focusHome(); },
+  "agent.ideas": () => { openIdeas(); },
   "layout.undo": undoLayoutCommand,
   "layout.restorePair": restorePairCommand,
   "glide.open": glideCommand,
@@ -464,6 +465,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "eye", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "home.show", title: "Home", sub: "The page with what needs you, where you left off and your apps. Everything open stays open", keywords: ["home page", "dashboard", "go to", "start", "start page", "today", "overview", "new"], icon: "sun", available: () => !isRuntimeWindow && layout.value.items.some((i) => i.slot !== "sidebar-panel") },
+  { name: "agent.ideas", title: "What the Agent can do", sub: "Things worth asking, and what each one gets you", keywords: ["agent", "ideas", "help", "examples", "suggestions", "ask", "what can you do", "how", "ai", "assistant"], icon: "agent", available: () => !isRuntimeWindow && agentApp.value?.id === MINI.agent },
   { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },
   { name: "stopwatch.start", title: "Start a stopwatch", sub: "Counts up in the top bar, with laps", keywords: ["stopwatch", "stop watch", "count up", "chronometer", "lap", "time", "timer", "how long"], icon: "clock", available: () => !stopwatch.value },
   { name: "stopwatch.start", title: "Resume the stopwatch", sub: "It goes on from where it paused", keywords: ["stopwatch", "stop watch", "continue", "lap", "time"], icon: "clock", available: () => stopwatch.value?.from === null },

@@ -3346,7 +3346,7 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
 async function documentHost(ctx: WorkerCtx): Promise<DocumentHost> {
   const platform = createWorkerPlatform(ctx), kv = platform.store;
   return {
-    store: kv, actor: ctx.actor as DocumentHost["actor"], now: Date.now(), tz: await personOffsetMinutes(kv),
+    store: kv, actor: ctx.actor as DocumentHost["actor"], ...(ctx.context ? { where: ctx.context } : {}), now: Date.now(), tz: await personOffsetMinutes(kv),
     ...(ctx.task ? { task: ctx.task } : {}),
     actions: () => platform.listTools(),
     invoke: (action, input) => ctx.invoke(action, input),

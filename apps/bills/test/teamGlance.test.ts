@@ -84,3 +84,30 @@ it("say what a teammate asks me in the widget and to an agent, until I answer", 
   expect((await miro()).summary).not.toContain("asked whether");
   expect(JSON.stringify(await run("bills.widget.upcoming.v1"))).not.toContain("Do you use Miro?");
 });
+
+const linked = async (input: object, caller: object = HERE, actor: object = { kind: "app", appId: "dev.mini.platform" }) => {
+  const out = await run<{ items: { key: string }[] }>("bills.linked.items.v1", { ...caller, actor }, input);
+  expect(misfit(out, (manifest.actions.find((a) => a.id === "bills.linked.items.v1")?.output ?? {}) as Schema)).toBeNull();
+  return out.items;
+};
+it("can be linked to items of other apps by the key a teammate's link has, beside my own, and never with an amount", async () => {
+  const { bill } = await run<{ bill: { id: string } }>("bills.add.v1", HERE, { name: "Figma", amount: 99, howOften: "1 year", next: "2026-12-28" });
+  sub(bill.id, { start: "2025-12-30" }); kept("s:w", { kind: "wish", name: "Miro", amount: 1000, currency: "EUR", every: 1, unit: "month", by: asha, on: "2026-12-22" });
+  const mine = { key: `mine:${bill.id}`, title: "Figma", kind: "Bill", detail: "Next payment in 4 days, 28 Dec" }, theirs = { key: `s:${bill.id}`, title: "Figma", kind: "Subscription", detail: "Shared in Studio" };
+  expect(await linked({ keys: [mine.key, theirs.key] })).toEqual([mine, theirs]);
+  expect(await linked({ query: "figma" }, HERE, { kind: "agent" })).toEqual([mine, { ...theirs, key: "s:1" }, theirs]);
+  expect(await linked({ keys: ["s:w", "s:gone", "mine:1", "mine:s:1", "u:1~u2"] })).toEqual([{ key: "s:w", title: "Miro", kind: "Subscription", detail: "Asked for in Studio" }]);
+  // Also by the id alone.
+  expect(await linked({ keys: ["1"] })).toEqual([{ ...theirs, key: "s:1" }]);
+  await expect(linked({ query: "figma" }, HERE, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" });
+});
+it("are named for a link only where they are shared, and no more once I am off the team or was not there for long", async () => {
+  const { bill } = await run<{ bill: { id: string } }>("bills.add.v1", HERE, { name: "Rent", amount: 99, howOften: "1 month", next: "2026-12-28" }), own = `mine:${bill.id}`;
+  const keys = async (caller?: object) => (await linked({ keys: [own, "s:1"] }, caller)).map((i) => i.key);
+  expect(await keys()).toEqual([own, "s:1"]);
+  for (const at of [HOME, { context: { ...HERE.context, workspace: "ws2" } }, { context: { ...HERE.context, project: "p1" } }]) expect(await keys(at)).not.toContain("s:1");
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-11-20", in: "Studio" });
+  expect(await keys()).toEqual([own]);
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/access-removed`, true);
+  expect(await keys()).toEqual([own]); expect(await linked({ query: "figma" })).toEqual([]);
+});

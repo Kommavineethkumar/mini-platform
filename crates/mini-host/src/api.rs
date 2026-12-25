@@ -132,6 +132,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
         .route("/mcp/servers/{name}/tools", post(mcp_tools))
+        .route("/mcp/servers/{name}/sign-in", post(mcp_sign_in))
+        .route("/mcp/servers/{name}/sign-in/{id}", get(mcp_sign_in_step).post(mcp_sign_in_return).delete(mcp_sign_in_cancel))
+        .route("/mcp/servers/{name}/sign-out", post(mcp_sign_out))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
         .route("/mcp/servers/{name}/enable", post(mcp_enable))
         .route("/mcp/servers/{name}/disable", post(mcp_disable))
@@ -2033,6 +2036,33 @@ async fn mcp_tools(State(s): State<S>, c: Caller, Path(name): Path<String>, Json
         (Some(tool), Some(on)) => ok(s.mcp.set_tool(&s, &name, tool, on)?),
         _ => Err(err(ErrorCode::InvalidInput, "Say which tool and whether it is on, or what is agreed to.")),
     }
+}
+
+/// Signing in to a server on its own web page, and out again. Only from Mini's own window: the person gives the access.
+async fn mcp_sign_in(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_in(&s, &name, &b).await?)
+}
+
+async fn mcp_sign_in_step(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_ins.step(&name, &id)?)
+}
+
+async fn mcp_sign_in_return(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_ins.returned(&s, &name, &id, b["address"].as_str().unwrap_or_default()).await?)
+}
+
+async fn mcp_sign_in_cancel(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    s.mcp.sign_ins.cancel(&name, &id)?;
+    ok(json!({ "cancelled": true }))
+}
+
+async fn mcp_sign_out(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_out(&s, &name).await?)
 }
 
 async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {

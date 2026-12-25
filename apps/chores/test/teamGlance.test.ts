@@ -130,6 +130,32 @@ it("leave out what a teammate is on already, and say who", async () => {
   expect((await screen())[0]?.items[0]).toMatchObject({ title: "Water the plants", subtitle: "Due 2 days ago · Asha is on it", icon: "users" });
   expect(await ask()).toMatchObject({ chores: expect.arrayContaining([expect.objectContaining({ name: "Water the plants", turn: "You", onItNow: "Asha" })]) });
 });
+
+const linked = async (input: object, caller: object = HERE, actor: object = { kind: "app", appId: "dev.mini.platform" }) => {
+  const out = await run<{ items: { key: string }[] }>("chores.linked.items.v1", { ...caller, actor }, input);
+  expect(misfit(out, (manifest.actions.find((a) => a.id === "chores.linked.items.v1")?.output ?? {}) as Schema)).toBeNull();
+  return out.items;
+};
+it("can be linked to items of other apps by the key a teammate's link has, beside my own", async () => {
+  const { chore: lawn } = await run<{ chore: { id: string } }>("chores.add.v1", HERE, { name: "Water the lawn", rhythm: "1 month", lastDone: "today" });
+  const mine = { key: `mine:${lawn.id}`, title: "Water the lawn", kind: "Chore", detail: "Due 24 Jan" }, theirs = { key: "plants", title: "Water the plants", kind: "Chore", detail: "Shared in Studio" };
+  expect(await linked({ keys: ["plants", mine.key, "oldone", "mine:plants", lawn.id, "c:plants"] })).toEqual([mine, theirs]);
+  expect(await linked({ query: "water" }, HERE, { kind: "agent" })).toEqual([mine, theirs]);
+  await expect(linked({ query: "water" }, HERE, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" });
+});
+it("are named for a link only where they are shared, and no more once I am off the team or was not there for long", async () => {
+  const { chore: lawn } = await run<{ chore: { id: string } }>("chores.add.v1", HERE, { name: "Water the lawn", rhythm: "1 month" }), own = `mine:${lawn.id}`;
+  // One of my own that became the shared "bins".
+  kv.set("moved:mybins", "bins");
+  const keys = async (caller?: object) => (await linked({ keys: [own, "plants", "mine:mybins"] }, caller)).map((i) => i.key);
+  expect(await keys()).toEqual([own, "plants", "mine:mybins"]);
+  expect((await linked({ query: "bins" })).map((i) => i.key)).toEqual(["bins"]);
+  for (const at of [HOME, { context: { ...HERE.context, workspace: "ws2" } }, { context: { ...HERE.context, project: "p1" } }]) expect((await keys(at)).filter((k) => k !== own)).toEqual([]);
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-11-20", in: "Studio" });
+  expect(await keys()).toEqual([own]);
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/access-removed`, true);
+  expect(await keys()).toEqual([own]); expect((await linked({ query: "water" })).map((i) => i.key)).toEqual([own]);
+});
 it("does not say there are no chores where the team has some that wait for somebody else", async () => {
   kv.set(`me:${SCOPE}`, { v: 1, id: "u9", on: "2026-12-20", in: "Studio" });
   expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "None of the team's chores wait for you." }, glance: { text: "Nothing due" } });

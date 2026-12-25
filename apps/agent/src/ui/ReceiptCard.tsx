@@ -4,6 +4,7 @@
 import { BusyButton, Button, Checkbox, DateField, Field, Icon, LinkButton, Select } from "@mini/kit";
 import { localDay } from "@mini/sdk/days";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { mineKey } from "@mini/sdk/linked";
 import { RECEIPT_APPS, type FieldValue, type ReceiptApp, type ReceiptReview, type ReceiptRow, type SavedEntry } from "../core/receipt";
 import { rowProblems } from "../core/receipt-save";
 import { openView, useCtl } from "./common";
@@ -71,6 +72,12 @@ function Input({ def, review, row, value, note, problem, set }: { def: FieldDef;
   }
   const own = { label: def.kind === "money" && code ? `${def.label} (${code})` : def.label, value, onInput: set, ...(problem ? { error: problem } : {}), ...(hint ? { hint } : {}) };
   return def.kind === "day" ? <DateField {...own} /> : <Field {...own} />;
+}
+
+/** The one thing that was saved in the app, or the app when there are several. */
+function openSaved(c: Controller, app: ReceiptApp, saved: readonly SavedEntry[]): void {
+  const mine = saved.filter((s) => s.app === app), id = mine.length === 1 ? mine[0]?.id : undefined;
+  if (!id || !c.mini.shared?.openItem({ app: RECEIPT_APPS[app].app, key: mineKey(id) })) openView(c, { app: RECEIPT_APPS[app].app, view: "main" });
 }
 
 function Row({ row, review, draft, on, saved, why, busy, tried, setDraft, setOn }: { row: ReceiptRow; review: ReceiptReview; draft: Draft; on: boolean; saved?: SavedEntry; why?: string; busy: boolean; tried: boolean; setDraft: (d: Draft) => void; setOn: (v: boolean) => void }) {
@@ -168,7 +175,7 @@ export function ReceiptCard({ review, c }: { review: ReceiptReview; c: Controlle
         <div class="ask-acts">
           {left.length > 0 && (picked.length > 0 || !saved.length) && <BusyButton size="sm" kind="primary" busy={busy === "save"} disabled={!picked.length || !!busy} onClick={() => save(elsewhere !== undefined)}>{picked.length ? `Save ${entriesWord(picked.length)}` : "Save"}</BusyButton>}
           {saved.length > 0 && <Button size="sm" kind="ghost" icon="undo" disabled={!!busy} onClick={undo}>Undo</Button>}
-          {apps.map((a) => <Button key={a} size="sm" kind="ghost" onClick={() => openView(c, { app: RECEIPT_APPS[a].app, view: "main" })}>{`Open ${RECEIPT_APPS[a].name}`}</Button>)}
+          {apps.map((a) => <Button key={a} size="sm" kind="ghost" onClick={() => openSaved(c, a, saved)}>{`Open ${RECEIPT_APPS[a].name}`}</Button>)}
         </div>
         <div class="sr-only" role="status" aria-live="polite">{said}</div>
       </div>

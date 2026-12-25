@@ -5,14 +5,15 @@ import { useEffect } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { teamPlace } from "../state/homeTeamStore";
 import { lookForOffer, openStarters, placeName, settle, starterOffer, startedElsewhere } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./nextThing.css";
 
 export function StarterCard() {
   const place = teamPlace(), online = connection.value === "online", scope = starterOffer.value;
+  useHomeTaps(place, startedElsewhere);
   useEffect(() => { void lookForOffer(); }, [place, online]);
-  useEffect(() => { eventTaps.add(startedElsewhere); return () => { eventTaps.delete(startedElsewhere); }; }, []);
   if (!scope) return null;
   return (
     <section class="next-thing starter-offer" aria-labelledby="starter-title" aria-describedby="starter-because">
