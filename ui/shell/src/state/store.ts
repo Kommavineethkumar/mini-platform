@@ -2655,7 +2655,9 @@ export async function init() {
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");
-    if (!isRuntimeWindow) {
+    // Apps left side by side come back as they were: a start page would take the place of one of them. One the organisation set still opens.
+    const split = columns(layout.peek()).length > 1 && layout.peek().mode > 1 && readSetting<boolean>(settings, "general.startPageLocked", false) !== true;
+    if (!isRuntimeWindow && !split) {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });
