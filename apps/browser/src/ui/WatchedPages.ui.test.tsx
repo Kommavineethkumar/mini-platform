@@ -253,6 +253,10 @@ describe("a page that can’t be checked", () => {
 
 describe("a watched part that is gone from its page", () => {
   const rate = (inner: string) => pageHtml(`<h2>Exchange rate</h2><div>${inner}</div>`, "Rates");
+  const gone = async () => {
+    host.now.state.site = { body: rate("<p>We no longer show rates here, and never will again.</p>") };
+    await loadWatched(); for (const _ of [1, 2]) await host.now.mini.call("browser.watch.check.v1", { id: watched.value[0]?.id ?? "" });
+  };
   const menuRows = () => [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent);
   const whole = async () => { await press("More for Rates"); await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Watch the whole page")?.click(); }); await settle(20); };
   beforeEach(async () => {
@@ -267,8 +271,7 @@ describe("a watched part that is gone from its page", () => {
     expect(menuRows()).toContain("Pause"); expect(menuRows()).not.toContain("Watch the whole page");
   });
   it("watches the whole page instead in one press, and Undo goes back to the part", async () => {
-    host.now.state.site = { body: rate("<p>We no longer show rates here, and never will again.</p>") };
-    await host.now.mini.call("browser.watch.check.v1", { id: watched.value[0]?.id ?? "" });
+    await gone();
     await show(); expect(watched.value[0]?.problem?.code).toBe("part_gone");
     await whole();
     expect(watched.value[0]?.part).toBeUndefined(); expect(watched.value[0]?.problem).toBeUndefined();
@@ -278,8 +281,7 @@ describe("a watched part that is gone from its page", () => {
     expect(watched.value[0]?.part?.name).toBe("One dollar"); expect(toasts.at(-1)?.text).toBe("Watching only “One dollar” again.");
   });
   it("stays as it is when that could not be saved, and says so", async () => {
-    host.now.state.site = { body: rate("<p>We no longer show rates here, and never will again.</p>") };
-    await host.now.mini.call("browser.watch.check.v1", { id: watched.value[0]?.id ?? "" });
+    await gone();
     await show(); host.now.state.fail.add("browser.watch.edit.v1"); await whole();
     expect(watched.value[0]?.part?.name).toBe("One dollar"); expect(host.now.errors).toEqual(["Couldn’t change that. Try again."]);
   });

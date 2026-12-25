@@ -83,11 +83,11 @@ try {
     return { x: box.x + b.x + b.width / 2, y: box.y + b.y + b.height / 2 };
   };
   const press = async (pick, o = {}) => { const p = await at(pick); await page.mouse.move(p.x, p.y); await page.waitForTimeout(150); await page.mouse.click(p.x, p.y, o); await page.waitForTimeout(700); };
-  const more = async (name) => {
+  const more = async (name, group = "More for this page") => {
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
     const item = page.getByRole("menuitem", { name });
     if (!(await item.count())) { await page.getByRole("menuitem", { name: "More…", exact: true }).click(); await page.waitForTimeout(400); }
-    if (!(await item.count())) { await page.getByRole("menuitem", { name: "More for this page" }).click(); await page.waitForTimeout(300); }
+    if (!(await item.count())) { await page.getByRole("menuitem", { name: group }).click(); await page.waitForTimeout(300); }
     await item.first().click({ timeout: 5000 });
   };
   const step = async (name, fn) => { let ok = false; await check(name, async () => { try { await fn(); ok = true; } catch (e) { await shot("failed-here"); throw e; } }); if (!ok) throw new Error("the parts after it were not run"); };
@@ -149,15 +149,17 @@ try {
     assert.equal((await watches()).length, before);
   });
   await step("a part that is gone can give way to the whole page, from its row in Watched pages, with Undo", async () => {
-    const [w] = await watches(); site.noOrders = true;
-    assert.equal((await look(w.id)).problem, "part_gone");
-    await more("Watched pages");
-    const row = frame.getByRole("button", { name: /^More for / }).first(), one = async () => (await watches())[0];
+    const [had] = await watches(); await act("browser.watch.remove.v1", { id: had.id });
+    const w = (await act("browser.watch.create.v1", { url, part: had.part, title: "Harbour Exchange" })).output.watch; site.noOrders = true;
+    // The row says so, and offers it, once two checks agree.
+    for (const _ of [1, 2]) assert.equal((await look(w.id)).problem, "part_gone");
+    await more("Watched pages", "Your lists");
+    const row = frame.getByRole("button", { name: "More for Harbour Exchange" }).first(), one = async () => (await watches())[0];
     await row.waitFor(); await row.click(); await shot("07-part-gone");
     await frame.getByRole("menuitem", { name: "Watch the whole page" }).click();
     await until("the whole page is watched", async () => !(await one()).part);
     await shot("08-whole-page");
-    await page.getByRole("button", { name: "Undo" }).or(frame.getByRole("button", { name: "Undo" })).last().click();
+    await page.getByRole("button", { name: "Undo" }).last().click();
     await until("the part is back", async () => !!(await one()).part);
     site.noOrders = false; await go();
   });
