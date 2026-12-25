@@ -1,5 +1,5 @@
 // One workout that is done: what was in it, and correcting it.
-import { BusyButton, Button, ListRow, Skeleton, Waiting } from "@mini/kit";
+import { BusyButton, Button, ListRow, Skeleton, useUnsaved, Waiting } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { WorkoutOut } from "./answers";
 import { call, type Desk, isGone, lastMap, messageOf } from "./api";
@@ -56,6 +56,7 @@ export function EditWorkout({ desk, workout: w, onSaved, onBack }: { desk: Desk;
   const open = doneItems(form.items, (ex) => exercises.get(ex)?.kind), changed = form !== first;
   const leave = (): void => { if (changed) setLeaving(true); else onBack(); };
   useEscape(leave);
+  useUnsaved(changed);
   useLinkable(w.id, w.title);
   useEffect(() => { desk.typing(changed); return () => desk.typing(false); }, [changed]);
 

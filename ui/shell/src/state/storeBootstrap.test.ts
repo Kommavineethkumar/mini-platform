@@ -286,6 +286,28 @@ describe("the start page", () => {
     expect(notifyView).toHaveBeenCalledWith(browser?.id, "browser.newTab");
   });
 
+  it("leaves apps that were side by side as they were", async () => {
+    const layout = { mode: "2", panes: [{ id: "v_a", appId: "dev.mini.notes", viewId: "main", slot: "pane" }, { id: "v_b", appId: "dev.mini.browser", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null };
+    const apps = [appEntry("dev.mini.notes"), appEntry("dev.mini.browser"), appEntry("dev.mini.dashboard")];
+    const settings = { ...BOOTSTRAP.settings, "general.startPage": "app:dev.mini.dashboard" };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout, apps, settings };
+    expect(loaded(await boot()).panes).toEqual(["dev.mini.notes/main", "dev.mini.browser/main"]);
+  });
+
+  it("opens in place of the one app that was open", async () => {
+    const settings = { ...BOOTSTRAP.settings, "general.startPage": "app:dev.mini.dashboard" };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, apps: [appEntry("dev.mini.notes"), appEntry("dev.mini.dashboard")], settings };
+    expect(loaded(await boot()).panes).toEqual(["dev.mini.dashboard/main"]);
+  });
+
+  it("set by the organisation opens all the same", async () => {
+    const layout = { mode: "2", panes: [{ id: "v_a", appId: "dev.mini.notes", viewId: "main", slot: "pane" }, { id: "v_b", appId: "dev.mini.browser", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null };
+    const apps = [appEntry("dev.mini.notes"), appEntry("dev.mini.browser"), appEntry("dev.mini.dashboard")];
+    const settings = { ...BOOTSTRAP.settings, "general.startPage": "app:dev.mini.dashboard", "general.startPageLocked": true };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout, apps, settings };
+    expect(loaded(await boot()).panes).toContain("dev.mini.dashboard/main");
+  });
+
   it("New tab with no Browser opens nothing extra", async () => {
     notifyView.mockClear();
     responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, settings: { ...BOOTSTRAP.settings, "general.startPage": "newtab" } };
