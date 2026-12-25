@@ -74,7 +74,6 @@ const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, r
 const idle = async (c: Controller) => { await act(async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 5)); await c.session.idle(); } }); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const menuItems = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"] .l')].map((x) => x.textContent?.trim());
-const menuRow = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent?.trim() === name);
 
 const user = (id: string, text: string, attachments?: Extract<ConvItem, { kind: "user" }>["attachments"]): ConvItem => ({ kind: "user", id, text, at: 1, ...(attachments ? { attachments } : {}) });
 const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
@@ -255,8 +254,10 @@ describe("Regenerate on the last answer", () => {
 
 // ------------------------------------------------------------------------------------------------------------------ the UI
 
-describe("Regenerate in the answer's ⋯ menu", () => {
-  it("is offered on the last answer only, asks again, and the message then steps between the two answers", async () => {
+const AGAIN = '[aria-label="Ask again for a new answer. This one is kept"]';
+
+describe("Asking again under an answer", () => {
+  it("is one button on the last answer only, asks again, and the message then steps between the two answers", async () => {
     const { c } = await setup();
     await seed(c, chat());
     await show(c);
@@ -265,9 +266,11 @@ describe("Regenerate in the answer's ⋯ menu", () => {
     expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Fork from here"]);
     await click(menus()[0]);
     await click(menus()[1]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Regenerate", "Fork from here"]);
-    expect(menuRow("Regenerate")?.querySelector(".s")?.textContent).toBe("Ask again for a new answer. This one is kept.");
-    await click(menuRow("Regenerate"));
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Fork from here"]);
+    await click(menus()[1]);
+    expect(root.querySelectorAll(AGAIN)).toHaveLength(1);
+    expect([...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Retry"))).toEqual([]);
+    await click(root.querySelector(AGAIN));
     await idle(c);
     expect(document.querySelector('[role="menu"]')).toBeNull();
     // What the chat shows: the line a screen reader was told last ("The agent answered: Second try.") stays in its hidden region.
@@ -287,8 +290,7 @@ describe("Regenerate in the answer's ⋯ menu", () => {
     const bot = await setup();
     await seed(bot.c, chat({ bot: true }));
     await show(bot.c);
-    await click([...root.querySelectorAll('[aria-label="More actions for this answer"]')].at(-1));
-    expect(menuItems()).not.toContain("Regenerate");
+    expect(root.querySelector(AGAIN)).toBeNull();
     expect(paletteCommands(bot.c, bot.c.state).some((x) => x.id === "chat.regenerate")).toBe(false);
 
     const { c, calls } = await setup();

@@ -25,7 +25,7 @@ function KeptRow({ item, source, lockRow, onOpen }: { item: KeptItem; source: Ke
     <button type="button" class="item kept-item" onClick={() => onOpen(item)}>
       <div class="top">
         {icon && <span class="kind" role="img" aria-label={source?.label} title={source?.label}><Icon name={icon} size={11} /></span>}
-        <span class="title">{item.title}</span>
+        <span class="title" dir="auto" title={item.title}>{item.title}</span>
         {lockRow && <span class="lock" role="img" aria-label={PRIVATE_WORDS} title={PRIVATE_WORDS}><Icon name="lock" size={11} /></span>}
         {item.pinned && <span class="pin" role="img" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
         {item.updatedAt !== undefined && <span class="when">{ago(item.updatedAt)}</span>}

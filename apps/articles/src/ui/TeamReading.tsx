@@ -16,13 +16,13 @@ const quote = (why: string) => <p class="team-why" dir="auto">{`“${why}”`}</
 export const teamRow = (id: string): string => `shared:${id}`;
 
 export async function sayRead(store: Store, team: TeamReading, a: TeamArticle, read: boolean): Promise<void> {
-  try { await team.markRead(a, read); store.say(read ? `${team.place} sees that you read it` : `Not marked as read for ${team.place} any more`); }
+  try { await team.markRead(a, read); store.say(team.offline ? `${team.place} sees that once you are back online` : read ? `${team.place} sees that you read it` : `Not marked as read for ${team.place} any more`); }
   catch (e) { store.failed(read ? "Could not mark it as read." : "Could not take your mark back.", e); }
 }
 export async function takeOff(store: Store, team: TeamReading, a: TeamArticle): Promise<void> {
   try {
     const undo = await team.takeOff(a);
-    store.toast({ text: `Taken off ${team.place}'s list.`, sub: a.title, duration: 8000, actions: [{ label: "Undo", run: async () => { try { await undo(); } catch (e) { store.failed("Could not put it back.", e); } } }] });
+    store.toast({ text: team.offline ? `It leaves ${team.place}'s list once you are back online.` : `Taken off ${team.place}'s list.`, sub: a.title, duration: 8000, actions: [{ label: "Undo", run: async () => { try { await undo(); } catch (e) { store.failed("Could not put it back.", e); } } }] });
   } catch (e) { store.failed("Could not take it off.", e); }
 }
 
@@ -89,7 +89,7 @@ export function ShareDialog({ store, team, article, onClose, onList }: { store: 
     setBusy(true); setError(null);
     try {
       const undo = await team.share({ ...article, why });
-      store.toast({ text: `Shared with ${team.place}.`, sub: article.title, duration: 8000, actions: [
+      store.toast({ text: team.offline ? `${team.place} gets it once you are back online.` : `Shared with ${team.place}.`, sub: article.title, duration: 8000, actions: [
         { label: "See the list", run: onList },
         { label: "Undo", run: async () => { try { await undo(); } catch (e) { store.failed("Could not take it back.", e); } } },
       ] });

@@ -335,7 +335,7 @@ pub fn describe(info: &ActionInfo) -> String {
         ),
         SideEffect::Destructive => (
             "deletes, overwrites, spends or pushes",
-            "Asks the person in Mini before it runs (an organization may route it to an admin).",
+            "Asks the person in Mini before it runs (an organisation may route it to an admin).",
         ),
     };
     format!(
@@ -391,7 +391,7 @@ fn code_str(c: ErrorCode) -> String {
 fn tool_error(e: &MiniError) -> Value {
     let text = match e.code {
         ErrorCode::Unauthenticated => format!(
-            "Mini did not accept this agent's token ({}). The person may have revoked it in Settings › Connected agents; reconnect to ask again.",
+            "Mini did not accept this agent's token ({}). The person may have revoked it in Settings › Agent › Connected agents; reconnect to ask again.",
             e.message
         ),
         _ => format!("{} ({})", e.message, code_str(e.code)),

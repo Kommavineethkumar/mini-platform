@@ -54,7 +54,7 @@
   }
 
   // ---------------------------------------------------------------- small helpers
-  function h(tag, attrs) {
+  function h(tag, attrs, ...children) {
     var el = document.createElement(tag);
     if (attrs) Object.keys(attrs).forEach(function (k) {
       var v = attrs[k];
@@ -68,7 +68,7 @@
       if (Array.isArray(c)) { c.forEach(add); return; }
       el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
     };
-    for (var i = 2; i < arguments.length; i++) add(arguments[i]);
+    children.forEach(function (c) { add(c); });
     return el;
   }
   function bare(id) { id = String(id || ""); var i = id.lastIndexOf("/"); return i >= 0 ? id.slice(i + 1) : id; }

@@ -3167,7 +3167,7 @@ async function clearsWindowButtons(page, width) {
           && cs.boxShadow === 'none' && parseFloat(cs.borderTopWidth) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth) + parseFloat(cs.borderBottomWidth) === 0
           && cs.backdropFilter === 'none' && getComputedStyle(el, '::before').content === 'none' && getComputedStyle(el, '::after').content === 'none';
         if (paintsNothing) continue;
-        if (b.left < tw - 0.5 && b.top < th - 0.5 && b.right > 0.5 && b.bottom > 0.5) hits.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''} at ${Math.round(b.left)},${Math.round(b.top)}`);
+        if (b.left < tw - 0.5 && b.top < th - 0.5 && b.right > 0.5 && b.bottom > 0.5) hits.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? `.${el.className.split(' ')[0]}` : ''} at ${Math.round(b.left)},${Math.round(b.top)}`);
       }
       return { tw, th, hits: hits.slice(0, 4) };
     });
@@ -3646,7 +3646,7 @@ async function layoutReading(page) {
     const parts = {};
     const walk = (el, path, depth) => {
       [...el.children].forEach((c, i) => {
-        const key = `${path}>${c.tagName.toLowerCase()}${typeof c.className === 'string' && c.className ? '.' + c.className.trim().split(/\s+/)[0] : ''}[${i}]`;
+        const key = `${path}>${c.tagName.toLowerCase()}${typeof c.className === 'string' && c.className ? `.${c.className.trim().split(/\s+/)[0]}` : ''}[${i}]`;
         parts[key] = box(c);
         if (depth < 2) walk(c, key, depth + 1);
       });

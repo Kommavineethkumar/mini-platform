@@ -193,7 +193,7 @@ it("switched off mid-use everything is back and the choice is kept for next time
   expect(drawn()).toEqual(["b", "c", "n"]);
 });
 
-it("not on a dashboard the organization fixed, and its layout forgets nothing", async () => {
+it("not on a dashboard the organisation fixed, and its layout forgets nothing", async () => {
   const m = await mount({ parts: { a: "evening" } });
   await act(async () => { m.store.fixed.value = true; });
   await settle();

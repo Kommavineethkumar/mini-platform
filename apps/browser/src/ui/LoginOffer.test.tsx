@@ -126,7 +126,7 @@ describe("saved-login offer (BRW-31)", () => {
     list.mockRejectedValueOnce(Object.assign(new Error("no"), { code: "capability_not_granted" }));
     await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: vi.fn() }), root); });
     await settle();
-    expect(document.body.querySelector("[role=alert]")?.textContent).toContain("Allow it in Settings");
+    expect(document.body.querySelector("[role=alert]")?.textContent).toContain("Allow it in Library › Installed");
     expect(button("Retry saved logins")).toBeUndefined();
   });
 

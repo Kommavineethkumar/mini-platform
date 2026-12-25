@@ -47,7 +47,7 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   const list = orderMilestones(milestones);
   return (
     <>{marker}<Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
-      footer={<><span class="grow" />{canWrite && <Button icon="plus" onClick={() => go("new")}>New milestone</Button>}<Button onClick={onClose}>Close</Button></>}>
+      footer={<>{canWrite && <Button icon="plus" onClick={() => go("new")}>New milestone</Button>}<span class="grow" /><Button onClick={onClose}>Close</Button></>}>
       <div class="sheet-body">
         {readError && <div>
           <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${readError}`} />

@@ -79,7 +79,7 @@ describe("an answer, used elsewhere", () => {
 
 describe("when no answer comes", () => {
   it("repeats a rule's refusal and does not offer to try again", () => {
-    expect(problemOf(new HostError(403, { code: "denied_by_rule", message: "Your organization doesn't allow openai models here." } as never))).toEqual({ says: "Your organization doesn't allow openai models here.", ways: [] });
+    expect(problemOf(new HostError(403, { code: "denied_by_rule", message: "Your organisation doesn't allow openai models here." } as never))).toEqual({ says: "Your organisation doesn't allow openai models here.", ways: [] });
   });
   it("offers a way on for the rest", () => {
     expect(problemOf(new HostError(404, { code: "not_found", message: "no model provider" } as never))).toBe(NO_MODEL);

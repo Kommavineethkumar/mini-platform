@@ -99,7 +99,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   if (after) {
     return (
       <div class="ag-shade-now done" role="status">
-        <Icon name={after.startsWith("Denied") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
+        <Icon name={after.startsWith("Not allowed") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
         <span class="ag-shade-t" title={after}>{after}</span>
       </div>
     );

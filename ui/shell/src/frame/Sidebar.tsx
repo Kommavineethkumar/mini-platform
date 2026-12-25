@@ -185,11 +185,11 @@ function SidePanel() {
     return canDrop ? <div class={`zone zone-side${dropHoverSignal.value === "side" ? " hot" : ""}`} data-drop="side" style={{ position: "relative" }} aria-hidden="true">Sidebar panel</div> : null;
   }
   return (
-    <div class="sb-panel" data-pane={it.id} role="region" aria-label="Sidebar panel">
+    <section class="sb-panel" data-pane={it.id} aria-label="Sidebar panel">
       <PaneHeader item={it} compact />
       <div class="pbody"><ViewBody item={it} /></div>
       {canDrop && <div class={`zone${dropHoverSignal.value === "side" ? " hot" : ""}`} data-drop="side" style={{ position: "absolute", inset: 0 }} aria-hidden="true">Sidebar panel</div>}
-    </div>
+    </section>
   );
 }
 
@@ -470,8 +470,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header" data-rest-scope>
         {!rail && (
           <>
-            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={12} color="var(--sb-label3)" />
+            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={label.project ? `Project: ${label.project} in ${workspaceName}. Switch workspace` : `Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
+              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{label.project ?? workspaceName}</span>{label.project && <span class="ctx-in">{workspaceName}</span>}<Icon name="down" size={12} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
@@ -494,7 +494,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <PinnedLayouts rail />
           <ProjectsRail />
           <IconButton icon="sidebar" label="Show sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} expanded={!!sidebarSheet.value} onClick={() => { sidebarSheet.value = true; }} />
-          <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
+          <IconButton icon="layers" label={label.project ? `Project: ${label.project} in ${label.workspace}. Switch workspace` : `Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
         </div>
       ) : (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">

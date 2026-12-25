@@ -1305,6 +1305,8 @@ export interface KvStore {
   get<T = unknown>(key: string): Promise<T | undefined>;
   /** Several keys in one round trip, in `keys`' order (missing keys are `undefined`). Optional: callers fall back to `get`. */
   getMany?(keys: readonly string[]): Promise<unknown[]>;
+  /** The keys that begin with `prefix`. Optional: only finding the chats again needs it (`AgentStore.chatList`). */
+  list?(prefix: string): Promise<string[]>;
   /** `aboutMe` only matters for the person-wide store: the host refuses writes from an organisation's context without it (D19). */
   set(key: string, value: unknown, o?: { aboutMe?: boolean }): Promise<void>;
   delete?(key: string): Promise<void>;

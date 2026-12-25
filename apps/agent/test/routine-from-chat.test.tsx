@@ -37,7 +37,7 @@ describe("the row", () => {
   const row = () => rows().find((b) => b.querySelector(".l")?.textContent === MAKE_ROUTINE_LABEL);
   const show = async (actions: string[]) => {
     const c = controller(actions);
-    await act(() => render(<MessageMenu c={c} itemId="i1" text={"# One\n\na\n\n## Two\n\nb"} what="answer" notes={{ id: chat.id, title: chat.title }} onRegenerate={() => {}} onRoutine={makeRoutine(c, chat, run)} />, root));
+    await act(() => render(<MessageMenu c={c} itemId="i1" text={"# One\n\na\n\n## Two\n\nb"} what="answer" notes={{ id: chat.id, title: chat.title }} onRoutine={makeRoutine(c, chat, run)} />, root));
     await act(async () => { root.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.click(); });
   };
   it("opens the sheet and closes the menu, making nothing by itself, and the menu stays within ten rows", async () => {
