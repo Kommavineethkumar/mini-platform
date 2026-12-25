@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Moving a block in the visual studio by dragging it: on the page, and in the list of layers.
+// Dragging in the visual studio: a block to another place, on the page and in the list of layers, and a new block in from its list.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -31,4 +31,28 @@ it.each([".canvas-block", ".layer-tree button"])("moves a block dragged in %s, a
   expect([...held.types]).toEqual(["text/mini-block-id"]);
   await send(at(places, 1), "Drop", held);
   expect(kinds()).toEqual(["Hero", "Button", "Card"]);
+});
+
+it.each([".canvas-block", ".layer-tree button"])("adds a new block where it is let go on a block in %s", async (places) => {
+  const held = new DataTransfer(), tile = [...root.querySelectorAll(".block-grid button")].find((b) => b.textContent === "Chart");
+  if (!tile) throw new Error("no Chart");
+  await send(tile, "DragStart", held);
+  await send(at(places, 1), "Drop", held);
+  expect(kinds()).toEqual(["Hero", "Chart", "Card", "Button"]);
+  expect(at(".canvas-block", 1).classList.contains("selected")).toBe(true);
+  expect(root.textContent).toContain("Chart added, 2 of 4");
+});
+
+it("adds a new block at the end when it is let go beside the blocks", async () => {
+  const held = new DataTransfer();
+  held.setData("text/mini-block", "Chart");
+  await send(at(".canvas-viewport", 0), "Drop", held);
+  expect(kinds()).toEqual(["Hero", "Card", "Button", "Chart"]);
+});
+
+it("leaves the page alone when something else is let go on a block", async () => {
+  const held = new DataTransfer();
+  held.setData("text/plain", "Chart");
+  await send(at(".canvas-block", 1), "Drop", held);
+  expect(kinds()).toEqual(["Hero", "Card", "Button"]);
 });
