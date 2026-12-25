@@ -150,8 +150,9 @@ export const lab = {
 };
 
 const seen = new Set<(v: boolean) => void>();
-export const sdkMock = (real: object) => (Conflict = (real as typeof import("@mini/sdk")).CollabConflictError, {
-  ...real,
+const withConflict = (real: object): object => { Conflict = (real as typeof import("@mini/sdk")).CollabConflictError; return real; };
+export const sdkMock = (real: object) => ({
+  ...withConflict(real),
   mini: {
     get context() { return { account: "fixture", workspace: "team:first", project: undefined }; },
     get visible() { return true; },
