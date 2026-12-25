@@ -161,7 +161,7 @@ export function FirstTitle({ onImport, ...props }: AddProps & { onImport: () => 
     <form class="wr-first" onSubmit={(e) => { e.preventDefault(); a.save(); }} onKeyDown={a.keys}>
       <AddBox a={a} usual={props.usual} />
       {!a.text && <ChipGroup label="Try one of these" class="wr-starters">{STARTERS.map((s) => <Chip key={s} onClick={() => { a.type(s); document.querySelector<HTMLElement>(".wr-box textarea")?.focus(); }}>{s}</Chip>)}</ChipGroup>}
-      <div class="wr-do"><BusyButton kind="primary" busy={a.busy} busyLabel="Adding…" disabled={a.stuck} onClick={a.save}>{a.label}</BusyButton><Button haspopup="dialog" onClick={onImport}>Bring in a list</Button></div>
+      <div class="wr-do"><BusyButton kind="primary" busy={a.busy} busyLabel="Adding…" disabled={a.stuck} onClick={a.save}>{a.label}</BusyButton><Button haspopup="dialog" onClick={onImport}>Import a list</Button></div>
     </form>
   );
 }

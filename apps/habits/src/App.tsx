@@ -221,7 +221,7 @@ export function App() {
       await load();
       toast(`${h.name} is tracked again.`, undefined, elsewhere ? { label: "Show it", run: () => { go({ at: "today" }); if (!out.habit.today.due) setRestOpen(true); focus.current = { id: h.id, on: ".habit-open" }; } } : undefined);
     },
-    delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`${h.name} deleted.`, () => run("habits.restore.v1", { id: h.id })); } },
+    delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`Deleted: ${h.name}`, () => run("habits.restore.v1", { id: h.id })); } },
     // One that others keep here by the same name is joined, not shared a second time.
     keep: (h) => setKeeping({ habit: h, group: toJoin(h.name) }),
     away: () => setLeaving(true),
