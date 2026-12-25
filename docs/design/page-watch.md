@@ -182,7 +182,8 @@ calls: the person, the Browser and other apps get the watcher's own answers, an 
 | Nothing from a private tab | The Agent sends its own tab along, so a page it opened in an Incognito tab is refused like one of the person's |
 | It says what it cannot do | A page that turns out to need a sign-in, or is not there, leaves no watch behind; the answer has the reason in a sentence |
 
-For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. A watch for one moment
+For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. One that cannot be checked
+now has the reason (`problem`), `since` and what the person can do about it (`fix`), in the same words as the list. A watch for one moment
 (tickets, a price, stock) tells right away unless the person says otherwise; one for any change waits for the summary.
 
 What is left to the model: to ask which page when several fit, what would count when the words could mean two things, and which watch
