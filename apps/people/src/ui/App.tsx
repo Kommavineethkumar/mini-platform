@@ -9,7 +9,7 @@ import { startWithOf } from "@mini/sdk/startWith";
 import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, openedFrom, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { call, explain } from "../client";
 import { anyoneThere, readEveryone } from "../keepintouch-client";
-import { coming } from "../core/days";
+import { coming, passed } from "../core/days";
 import { readContactsFile } from "../core/file";
 import { readWorkbook } from "@mini/bring/sheet";
 import { findPeople } from "../core/find";
@@ -22,8 +22,9 @@ import type { Change, Contact, Draft, Filled, FileRead, ImportPlan, Link, Mine }
 import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
 import { CardCode } from "./CardCode";
 import { useAgentRow } from "./AgentRow";
-import { ComingUp, COMING_DAYS, SoonSaid } from "./ComingUp";
+import { ComingUp, COMING_DAYS, PASSED_DAYS, SoonSaid } from "./ComingUp";
 import { copyText } from "@mini/kit/src/copyText";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { saveFile } from "./device";
 import { saysPicture } from "./drawPhoto";
 import { isoDay } from "./days";
@@ -89,6 +90,8 @@ export function App() {
   const [adding, setAdding] = useState<Adding>(NOTHING_TYPED);
   const [ready, setReady] = useState(false);
   const [forms, setForms] = useState<Readonly<Record<string, Form>>>({});
+  /** The card being added, and the cards being edited: back after Mini closed on them. */
+  const kept = useKeptForm(mini, "people", "", { adding, forms }, (v) => { setAdding(v.adding); setForms(v.forms); });
   const [toasts, setToasts] = useState<(StackToast & { change?: string })[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number; order?: true } | null>(null);
   const [changesOpen, setChangesOpen] = useState(false);
@@ -196,8 +199,11 @@ export function App() {
   const groups = useMemo(() => (wanted ? (found.length ? [{ key: "found", label: "", people: found }] : []) : grouped(found)), [found, wanted, sorting, today]);
   const pairs = useMemo(() => samePairs(all, apart), [people, apart]);
   const mine = me ? all.find((c) => c.id === me.id) : undefined;
+  // Mini closed while someone was being added: the page is there again. What People was opened for goes first.
+  useEffect(() => { if (kept.back && ready && hasTyped(adding) && !Object.keys(params.current ?? {}).length) setPlace({ at: "add" }); }, [kept.back, ready]);
   const soon = useMemo(() => coming(all, today, COMING_DAYS), [people, today]);
   const near = useMemo(() => soon.filter((c) => c.inDays <= SOON), [soon]);
+  const past = useMemo(() => passed(all, today, PASSED_DAYS), [people, today]);
   const openId = place.at === "person" ? place.id : null;
   const contact = openId ? all.find((c) => c.id === openId) : undefined;
   const order = useMemo(() => groups.flatMap((g) => g.people.map((c) => c.id)), [groups]);
@@ -547,7 +553,7 @@ export function App() {
   const hiddenBy = [wanted && "your search", tagNow && "the tag you chose", onlyNow && "what you chose to see"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
 
   let page: ComponentChildren = null;
-  if (place.at === "add" || first) page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
+  if (place.at === "add" || first) page = <AddSomeone key={sent.box} note={sent.note ?? (hasTyped(adding) && <TypedBack kept={{ ...kept, startOver: () => setAdding(NOTHING_TYPED) }} />)} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
     onList={(list) => lookOver(list, () => setAdding(({ photo }) => ({ ...NOTHING_TYPED, ...(photo ? { photo } : {}) })))}
     picture={{ over: dropping === "picture", busy: drawing > 0, onFiles: (files) => void addPhoto(files), onRemove: () => setAdding(({ photo: _gone, ...was }) => was) }}
     first={first ? { ways: <><Button kind="ghost" onClick={choose}>Import a contacts file</Button>{inTouch && <Button kind="ghost" onClick={() => void bringIn()}>Import from Keep in touch</Button>}</> } : undefined} />;
@@ -571,7 +577,7 @@ export function App() {
     onSaveFile={() => saveOne(contact)} onSay={say} company={atCompany > 1 ? { count: atCompany, onShow: () => showCompany(contact) } : undefined} mine={contact.id === mine?.id} onShowCode={() => setShowing(contact.id)}
     onMine={() => void (contact.id === mine?.id ? markMe(null, "No longer marked as you") : markMe({ id: contact.id }, "Marked as you. “Show my card” is under More, above the list"))}
     onYes={asking && !mine ? () => void markMe({ id: contact.id }, "Marked as you").then((ok) => { if (ok) setShowing(contact.id); }) : undefined} />;
-  else page = <ComingUp list={soon} photoOf={(id) => all.find((c) => c.id === id)?.photo} onOpen={openPerson} back={back} />;
+  else page = <ComingUp list={soon} past={past} photoOf={(id) => all.find((c) => c.id === id)?.photo} onOpen={openPerson} back={back} />;
 
   const several = picks.on && <SeveralPeople picks={picks} shown={order.length} hiddenBy={hiddenBy} tags={tags.map((t) => t.tag)} bar={narrow}
     onTag={tagSeveral} onCopy={copySeveral} onRemove={removeSeveral} onClose={() => stopPicking()} onSaveFile={() => { const [one] = picks.picked; if (one) saveAs(picks.picked, picks.picked.length === 1 ? fileOf(one) : `${peopleSaid(picks.picked.length)}.vcf`); }} />;
@@ -608,9 +614,9 @@ export function App() {
               {tags.length > inSight && <Chip size="sm" expanded={allTags} onClick={() => setAllTags(!allTags)}>{allTags ? "Fewer" : "More"}</Chip>}
             </ChipGroup></div>
           )}
-          {!wanted && !tagNow && !onlyNow && (near.length > 0 || pairs.length > 0) && (
+          {!wanted && !tagNow && !onlyNow && (near.length + past.length > 0 || pairs.length > 0) && (
             <div class="pp-lines">
-              {near.length > 0 && <button type="button" class="pp-line" aria-current={!picks.on && (place.at === "coming" || (place.at === "none" && !narrow)) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>Coming up</b><span class="pp-row-under"><SoonSaid list={near} /></span></span></button>}
+              {near.length + past.length > 0 && <button type="button" class="pp-line" aria-current={!picks.on && (place.at === "coming" || (place.at === "none" && !narrow)) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>{near.length ? "Coming up" : "Just passed"}</b><span class="pp-row-under"><SoonSaid list={near.length ? near : past} /></span></span></button>}
               {pairs.length > 0 && place.at !== "same" && <div class="pp-line pp-line-same"><Icon name="usercopy" size={14} /><span class="pp-line-text">{sameSaid(pairs)}</span><Button size="sm" label={`Look: ${sameSaid(pairs)}`} onClick={() => open({ at: "same" })}>Look</Button></div>}
             </div>
           )}
