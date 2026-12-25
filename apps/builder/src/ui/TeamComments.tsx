@@ -47,12 +47,13 @@ export function threads(comments: readonly TeamComment[]): Thread[] {
 }
 
 export function TeamComments({ comments, number, version, onPart, spots = [], lit, onChange, onDone, onUnsay, onReply, onDo, onLeave, onSee, seeable, seeing, onWords, worded }: TeamCommentsProps) {
-  const [replying, setReplying] = useState<string | null>(null);
+  const [replying, setReplying] = useState<string | null>(null), [posted, setPosted] = useState("");
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => { if (lit) list.current?.querySelector("[data-lit]")?.scrollIntoView?.({ block: "nearest" }); }, [lit?.key]);
   // Closed by its own button or by sending: the keyboard goes back to the button that opened it.
   const close = (id: string) => { setReplying(null); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(id)}"] button`)?.focus()); };
-  return (
+  return (<>
+    <span class="sr-only" role="status">{posted}</span>
     <ul class="bd-says" aria-label="Comments" ref={list}>
       {threads(comments).map(({ c, replies }) => {
         const spot = spots.find((s) => s.ids.includes(c.id)), mark = spot && <b class="num">{spot.n}</b>;
@@ -89,13 +90,13 @@ export function TeamComments({ comments, number, version, onPart, spots = [], li
                 ))}
               </ul>
             )}
-            {onReply && replying === c.id && <ReplyBox to={c.mine ? "your comment" : c.by} onSend={(text) => onReply(c, text)} onClose={() => close(c.id)} />}
+            {onReply && replying === c.id && <ReplyBox to={c.mine ? "your comment" : c.by} onSend={async (text) => { setPosted(""); const went = await onReply(c, text); if (went) setPosted("Reply posted"); return went; }} onClose={() => close(c.id)} />}
           </div>
         </li>
         );
       })}
     </ul>
-  );
+  </>);
 }
 
 /** Undo gives a number out again: a comment on the version that had it before says so. */

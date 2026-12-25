@@ -273,5 +273,6 @@ describe("More menu", () => {
     expect(last?.open).toBe(false);
     expect(last?.querySelector("summary")?.textContent).toBe("Last reply");
     expect(last?.querySelector("pre")?.textContent).toBe("@@SAY second reply");
+    expect(last?.querySelector("pre")?.tabIndex).toBe(0); // it scrolls, so it takes the keyboard
   });
 });

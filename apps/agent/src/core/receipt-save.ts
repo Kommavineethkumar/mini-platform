@@ -38,6 +38,8 @@ async function call(p: UndoPlatform, action: string, input: unknown): Promise<un
   throw new Error(res.status === "denied" ? res.error?.message ?? "Your rules do not allow it." : "It waits for your answer in Requests.");
 }
 
+/** `{ entry }`, `{ thing }` or `{ bill }`, by the id the app gave it. */
+const idOf = (v: unknown): string | undefined => { const made = isObj(v) ? [v.entry, v.thing, v.bill].find(isObj) : undefined; return typeof made?.id === "string" ? made.id : undefined; };
 const undoOf = (v: unknown): SavedEntry["undo"] => (isObj(v) && isObj(v.undo) && typeof v.undo.action === "string" ? { action: v.undo.action, input: v.undo.input } : undefined);
 const titleOf = (row: Pick<ReceiptRow, "fields">): string => String(row.fields.what ?? row.fields.name ?? "").trim();
 const message = (e: unknown): string => (e instanceof Error && e.message ? e.message : "It could not be saved. Try again.");
@@ -67,7 +69,8 @@ export async function saveReceipt(p: UndoPlatform, r: ReceiptReview, rows: reado
     try {
       const { action, input } = rowCall(r, row, before.elsewhere !== undefined || !!o.again);
       const out = await call(p, action, input);
-      const made: SavedEntry = { row: row.id, app: row.app, title: titleOf(row), ...(undoOf(out) ? { undo: undoOf(out)! } : {}) };
+      const id = idOf(out), undo = undoOf(out);
+      const made: SavedEntry = { row: row.id, app: row.app, title: titleOf(row), ...(id ? { id } : {}), ...(undo ? { undo } : {}) };
       saved.push(made);
       await keep(p, r, o.now(), (e) => [...e.filter((x) => x.row !== row.id), made]);
       // An entry another app writes gets the category the person usually gives such words. Here they saw one and kept it.

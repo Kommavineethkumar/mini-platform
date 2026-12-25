@@ -22,6 +22,7 @@ import { CatchUp } from "./CatchUp";
 import { AnswerActs, type Checking, WrongDialog } from "./Checks";
 import type { Door, DoorState } from "./door";
 import { useInside } from "./inside";
+import { askIs, chatIs, emptyOnly, type Only, OnlyChips } from "./Only";
 import { PartLine } from "./Parts";
 import { endDay, ShareChat } from "./ShareChat";
 import { TellDialog } from "./Tell";
@@ -85,14 +86,16 @@ function Page({ c, host, door, pick, again, onPick, onOpenChat, onUpdate, onTold
   const now = Date.now();
   const { rows, state } = host;
   const desk: AskDesk = useTeamAsks(c, door.scope), { asks } = desk;
-  const shown = useMemo(() => filterChats(rows, query), [rows, query]);
+  const [only, setOnly] = useState<Only>();
+  const kept = only ? rows.filter((r) => chatIs(only, host, r)) : rows, keptAsks = only ? asks.filter((a) => askIs(only, desk, a)) : asks;
+  const shown = filterChats(kept, query);
   // What only the messages hold comes under the names, so a name that fits never moves while they are read.
   const inside = useInside(host, query);
-  const within = useMemo(() => rows.filter((r) => inside.hits.has(r.id) && !shown.includes(r)), [rows, inside.hits, shown]);
+  const within = kept.filter((r) => inside.hits.has(r.id) && !shown.includes(r));
   const q = query.trim().toLowerCase();
   // A search goes by what fits, so nothing stands above it then.
   const above = q ? [] : [...host.top.keys()].flatMap((id) => shown.filter((r) => r.id === id)), below = above.length ? shown.filter((r) => !host.top.has(r.id)) : shown;
-  const questions = q ? asks.filter((a) => `${a.text}\n${a.by.name}`.toLowerCase().includes(q)) : asks;
+  const questions = q ? keptAsks.filter((a) => `${a.text}\n${a.by.name}`.toLowerCase().includes(q)) : keptAsks;
   const ask = asks.find((a) => a.id === pick), asked = pick !== undefined && isAskKey(pick);
   const chat = rows.find((r) => r.id === pick);
   // What was picked, kept so its going away can be said instead of the pane just emptying.
@@ -156,7 +159,7 @@ function Page({ c, host, door, pick, again, onPick, onOpenChat, onUpdate, onTold
     </button></li>;
   };
   const nothing = !shown.length && !within.length && !questions.length;
-  const looked = !q ? "" : inside.reading ? "Looking through messages…" : [
+  const looked = !q ? only && nothing ? emptyOnly(only) : "" : inside.reading ? "Looking through messages…" : [
     nothing ? `${asks.length ? "Nothing here" : "No shared chat"} matches “${query.trim()}”.` : "",
     state === "offline" ? "You are offline, so messages weren't searched." : "",
     inside.missed ? `The messages of ${inside.missed === 1 ? "1 chat" : `${inside.missed} chats`} couldn't be searched.` : "",
@@ -181,6 +184,7 @@ function Page({ c, host, door, pick, again, onPick, onOpenChat, onUpdate, onTold
                     else if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); }
                   }}><Field ariaLabel={asks.length ? "Search questions and shared chats" : "Search shared chats"} icon="search" value={query} onInput={setQuery} onEnter={() => first()?.click()} placeholder="Search names, people and messages"
                     trailing={query ? <>{inside.reading && <Spinner size={12} />}<IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /></> : undefined} /></search>}
+                  <OnlyChips host={host} desk={desk} only={only} onOnly={(next, stays) => { setOnly(next); if (!stays) list.current?.focus({ preventScroll: true }); }} />
                   <p class={inside.reading ? "visually-hidden" : "tc-quiet tc-looked"} role="status">{looked}</p>
                   {!q && <CatchUp c={c} host={host} onOpenChat={onOpenChat} />}
                   <ul ref={list} tabIndex={-1} class="tc-rows" aria-label="Shared chats" onKeyDown={step}>
