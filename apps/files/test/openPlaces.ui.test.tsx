@@ -18,6 +18,7 @@ vi.mock("../src/api", () => {
       list: (path = "", includeHidden = false) => worker["files.list.v1"]({ path, includeHidden }, ctx()),
       read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
       write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
+      create: (path: string, content: string) => worker["files.create.v1"]({ path, content }, ctx()),
       rename: (path: string, name: string) => worker["files.rename.v1"]({ path, name }, ctx()),
       trashItem: (path: string) => worker["files.trash.v1"]({ path }, ctx()),
       checkpoints: async () => ({ checkpoints: [] }),
@@ -221,6 +222,38 @@ it("keeps unsaved edits when Mini lets the view go, and forgets them once saved"
   await said();
   expect(disk.fake.files.get("docs/a.md")?.content).toBe("not saved yet");
   expect(drafts()).toEqual([]);
+});
+
+it("brings back edits to a file that is gone, and keeps them in a copy that opens in its place", async () => {
+  await mount({ path: "docs/a.md" }, DISK);
+  await type("typed for an hour");
+  await tell("lifecycle", { state: "discarding" });
+  await act(() => render(null, root));
+  disk.fake.files.delete("docs/a.md");
+  await mount({ path: "docs/a.md" });
+  expect(editor()?.value).toBe("typed for an hour");
+  expect(root.textContent).toContain("a.md was moved, renamed or removed");
+  await press(button("Save a copy"));
+  const name = root.ownerDocument.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+  await act(() => { name.value = "a again.md"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press(button("Create copy"));
+  await said();
+  expect(disk.fake.files.get("docs/a again.md")?.content).toBe("typed for an hour");
+  expect(editor()).toBeNull();
+  expect(root.textContent).toContain("a again.md");
+  expect(drafts()).toEqual([]);
+});
+
+it("offers a copy, not a comparison, when the file went away while it was edited", async () => {
+  await mount({ path: "docs/a.md" }, DISK);
+  await type("mine");
+  disk.fake.files.delete("docs/a.md");
+  await press(button("Save file"));
+  await said();
+  expect(editor()?.value).toBe("mine");
+  expect(root.textContent).toContain("a.md was moved, renamed or removed");
+  expect(button("Save a copy")).toBeTruthy();
+  expect(root.textContent).not.toContain("Compare with disk");
 });
 
 it("does not let a returned edit overwrite a file that changed meanwhile", async () => {

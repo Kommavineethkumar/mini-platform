@@ -28,7 +28,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { dryRowMark } from "./barPreview";
 import { useBarFill } from "./barFill";
 import { premendedOn, usePremended } from "./premended";
-import { filesSaveFailureCard, UNVERIFIED_SAVE, type FilesSaveFailureCard } from "./saveFailure";
+import { filesSaveFailureCard, filesSaveFailureKind, UNVERIFIED_SAVE, type FilesSaveFailureCard } from "./saveFailure";
 import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
 import { FOLDER_CAP, folderCameBack, folderTakenView, libraryTarget, nextTaken, storageTakenLine, type AccessWord } from "./accessTaken";
 import { tellMoved } from "./kinMoved";
@@ -99,6 +99,12 @@ import { useEditFade } from "./motion";
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
+
+/** The file is not there any more. A worker's own code does not reach the view, so its words count too (worker.ts, files.read.v1). */
+const isGone = (e: unknown) => (e as { code?: unknown } | null)?.code === "not_found" || /(no longer exists|is not an accessible folder)\.$/.test(String((e as { message?: unknown } | null)?.message ?? ""));
+/** Whether a file is still in its folder, and whether that folder is there: a copy can only go where the folder still is. */
+const whereGone = (file: string): Promise<"there" | "gone" | "noFolder"> => api.list(parent(file), true, true)
+  .then((all) => (all.entries.some((entry) => entry.path === file) ? "there" as const : "gone" as const), (e) => (isGone(e) ? "noFolder" as const : "there" as const));
 
 function readableBookmarks(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(path => typeof path === "string");
@@ -551,6 +557,33 @@ export function App() {
     setDraft(kept.text);
     mini.ui.toast("Your unsaved edits are back.");
   };
+  /** The open edits are all there is of the file: it is gone (sayGone). */
+  const editsLeft = edit && saveFail?.card.kind === "gone" && saveFail.path === selection && saveFail.text === saveError;
+  const sayGone = (file: string, error: unknown, disk: "gone" | "noFolder") => {
+    const card = filesSaveFailureCard({ name: basename(file), error, checkpoint: false, disk }), text = `${card.happened} ${card.todo}`;
+    setSaveFail({ path: file, text, card });
+    setSaveError(text);
+  };
+  /** The file is not there any more, but edits to it are: they open again, with the way to keep them in a new file. */
+  const bringBackLost = async (file: string, workspace: string | undefined, reason: unknown, current: () => boolean) => {
+    const kept = await drafts.find(file);
+    if (!kept || !current()) return false;
+    const disk = await whereGone(file);
+    if (disk === "there" || !current()) return false;
+    drafts.hold(kept);
+    openedWorkspace.current = workspace;
+    setPreview(previewOf(file, kept.base ?? "")); setOpenedRevision(kept.revision);
+    sayGone(file, reason, disk);
+    setAutoFile(null);
+    setEdit(true);
+    draftRevision.current++;
+    dirtyRef.current = true;
+    setDraft(kept.text);
+    mini.ui.toast("Your unsaved edits are back.");
+    return true;
+  };
+  const bringLost = useRef(bringBackLost);
+  bringLost.current = bringBackLost;
   const bringBack = useRef(bringBackDraft);
   bringBack.current = bringBackDraft;
   const openFile = useCallback(async (file: string, force = false, focus?: "retry" | "preview") => {
@@ -578,6 +611,8 @@ export function App() {
     } catch (e) {
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       setPreview(null);
+      if (isGone(e) && await bringLost.current(file, workspace, e, () => mounted.current && request === previewRequest.current && workspace === mini.context?.workspace)) { unconfirmedPreview.current = undefined; return; }
+      if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       const reason = noFolderReason(e);
       if (reason) { setSelection(null); void showNoFolder(reason); }
       else setPreviewError({ file, workspace, request, message: explain(e) });
@@ -1617,6 +1652,8 @@ export function App() {
         setNameDialog(null);
         if (!mounted.current || workspace !== mini.context?.workspace) return;
         mini.ui.toast(`Saved a copy as ${name}`);
+        // With the file itself gone the edits live in the copy now, so the copy opens in its place. Newer typing stays where it is.
+        if (editsLeft && originalView === previewRequest.current && editOpening.current === opening && currentDraft.current === text) { void loadFolder(folder, true); void openFile(destination, true); return; }
         if (path === folder && originalView === previewRequest.current) void loadFolder(folder, true);
       } else {
         const workspace = nameDialog.workspace;
@@ -1766,6 +1803,10 @@ export function App() {
       if (editOpening.current !== submittedOpening || !canReport()) return;
       const text = explain(e);
       setSaveError(text);
+      // The same refusal is given for a file that changed and for one that is not there: only the first can be compared.
+      if (filesSaveFailureKind(e) === "changed") void whereGone(selection).then((disk) => {
+        if (disk !== "there" && sameView() && workspace === mini.context?.workspace && editOpening.current === submittedOpening) sayGone(selection, e, disk);
+      });
       if (premendedOn()) {
         const details = { name: basename(selection), error: e };
         const found: { checkpoint: boolean; disk?: "same" | "unsure" } = { checkpoint: false };
@@ -2495,7 +2536,7 @@ export function App() {
               } }
               : undefined} />
         </div>
-          : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
+          : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}{!editsLeft && <Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>}{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
         {preview?.size !== undefined && !rich && !changed.pane && !["pdf", "binary", "oversize"].includes(preview.kind) && <div class="preview-meta">{previewFacts(preview)}</div>}
         {make.line}
         {changed.pane}
@@ -2531,7 +2572,7 @@ export function App() {
       </>}
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
-    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : nameDialog.mode === "folder" ? "New folder" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" || nameDialog.mode === "folder" ? nameDialog.target ? `In ${nameDialog.target}.` : "In your workspace folder." : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : nameDialog.mode === "folder" ? "Create folder" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" placeholder={nameDialog.mode === "create" ? "Name, like list.txt" : nameDialog.mode === "folder" ? "Folder name" : undefined} value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} /><div role="status">{endingLost && !namePending && <p class="name-ending">Without “{endingLost}”, Mini may not know how to open it.<Button size="sm" onClick={() => { setNameValue(withEnding(nameValue, endingLost)); nameRef.current?.focus(); }}>Keep {endingLost}</Button></p>}</div>{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
+    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : nameDialog.mode === "folder" ? "New folder" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? editsLeft ? "Your edits go into a new file in the same folder." : "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" || nameDialog.mode === "folder" ? nameDialog.target ? `In ${nameDialog.target}.` : "In your workspace folder." : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : nameDialog.mode === "folder" ? "Create folder" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" placeholder={nameDialog.mode === "create" ? "Name, like list.txt" : nameDialog.mode === "folder" ? "Folder name" : undefined} value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} /><div role="status">{endingLost && !namePending && <p class="name-ending">Without “{endingLost}”, Mini may not know how to open it.<Button size="sm" onClick={() => { setNameValue(withEnding(nameValue, endingLost)); nameRef.current?.focus(); }}>Keep {endingLost}</Button></p>}</div>{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints" sub={selection ? basename(selection) : "All files"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => {
       if (reviewedCheckpointList === checkpointListRequest.current) void createCheckpoint();
     }}>Create checkpoint</Button> : undefined}>
