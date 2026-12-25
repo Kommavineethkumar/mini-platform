@@ -58,7 +58,7 @@ export function App() {
     };
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: back }] } : {}) }]);
   }
-  async function done(text: string, undo: Undo) { setOpen(null); await reload(); say(text, undo); }
+  async function done(text: string, undo: Undo | null) { setOpen(null); await reload(); say(text, undo ?? undefined); }
   async function save(f: Fields, row?: Row) {
     const r = row ? await counts.call("countdowns.update.v1", { id: row.id, ...f }) : await counts.call("countdowns.add.v1", f);
     await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.undo);
