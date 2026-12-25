@@ -244,13 +244,14 @@ describe("while the shared list is in front", () => {
 describe("linked to something in another app", () => {
   const openKey = async (key: string) => { await act(async () => { shell.open?.(key); }); await settle(); };
   const sheet = () => document.querySelector('[role="dialog"]')?.getAttribute("aria-label");
-  it("opens my own chore from its link, and tells Mini that it can be linked, never a shared one", async () => {
+  it("opens my own chore from its link, and tells Mini which one can be linked, a shared one by its own key", async () => {
     const { chore } = await host.run<{ chore: { id: string } }>(worker, "chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });
     await put("asha", factsId("bins1"), bins());
     await mount();
     await press("Take out the bins");
     expect(sheet()).toBe("Take out the bins");
-    expect(shell.linkable.mock.calls.every(([item]) => item === null)).toBe(true);
+    expect(shell.linkable).toHaveBeenLastCalledWith({ key: "bins1", title: "Take out the bins" });
+    expect(shell.show).toHaveBeenLastCalledWith({ key: "bins1", title: "Take out the bins" });
     await openKey(`mine:${chore.id}`);
     expect(sheet()).toBe("Descale the kettle");
     expect(shell.linkable).toHaveBeenLastCalledWith({ key: `mine:${chore.id}`, title: "Descale the kettle" });
@@ -260,7 +261,30 @@ describe("linked to something in another app", () => {
     await openKey(`mine:${chore.id}`);
     await openKey("bins1");
     expect(sheet()).toBe("Take out the bins");
+    expect(shell.linkable).toHaveBeenLastCalledWith({ key: "bins1", title: "Take out the bins" });
+    await press("Close");
+    // The whole list has a discussion, and is no item to link.
+    expect(shell.show).toHaveBeenLastCalledWith({ key: "chores", title: "Shared chores" });
     expect(shell.linkable).toHaveBeenLastCalledWith(null);
+  });
+  it("still opens my own from a link made before it went to the team, and mine again once it is brought back", async () => {
+    const { chore } = await host.run<{ chore: { id: string } }>(worker, "chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });
+    await mount();
+    await press("Share some of yours"); await tick("Descale the kettle"); await press("Share 1 chore");
+    const shared = ids().find((id) => id.startsWith("c:"))?.slice(2);
+    expect(shared).not.toBe(chore.id);
+    await press("Yours");
+    await openKey(`mine:${chore.id}`);
+    expect(sheet()).toBe("Descale the kettle");
+    expect(shell.linkable).toHaveBeenLastCalledWith({ key: shared, title: "Descale the kettle" });
+    await press("Close");
+    await put("asha", factsId(shared ?? ""), bins({ name: "Descale the kettle", gone: "2026-12-24" }));
+    await openKey(`mine:${chore.id}`);
+    expect(sheet()).toBeUndefined(); expect(text()).toContain("That chore is not on the shared list any more.");
+    await run("chores.restore.v1", { id: chore.id });
+    await act(async () => { shell.listeners.get("visibility")?.forEach((fn) => { fn(true); }); }); await settle(200);
+    await openKey(`mine:${chore.id}`);
+    expect(shell.linkable).toHaveBeenLastCalledWith({ key: `mine:${chore.id}`, title: "Descale the kettle" });
   });
   it("says so when it is gone, and never looks for one kind of key among the other", async () => {
     const { chore } = await host.run<{ chore: { id: string } }>(worker, "chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });

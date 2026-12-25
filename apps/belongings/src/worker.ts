@@ -16,7 +16,7 @@ import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, ty
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
 import { keepMorning, morningOf, readReminded, reminder } from "./reminder";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
-import { type SharedList, sharedList, type TeamCopy } from "./teamGlance";
+import { type SharedList, sharedList, type TeamCopy, teamLinks } from "./teamGlance";
 import {
   compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
@@ -391,7 +391,9 @@ export default defineWorker<Actions>({
   // By name and place, never a price or a serial number: the list it is shown in may be on a shared screen.
   async "belongings.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
-    return linkedItems(input, (await readAll(ctx)).sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}) })));
+    const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    const own = all.sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}) }));
+    return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
   },
 
   async "belongings.remind.v1"(_input, ctx) {

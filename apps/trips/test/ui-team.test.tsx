@@ -745,15 +745,85 @@ describe("linked to something in another app", () => {
     await says("That trip is not shared with you here, or not any more.");
     expect(text()).not.toContain("Tram 28");
   });
-  it("leaves out a trip that the team shares", async () => {
-    await ashaShares();
-    const ask = (key: string) => asha.host.run(worker, "trips.linked.items.v1", { keys: [key] });
-    for (const key of [lisbon, `mine:${lisbon}`]) expect(await ask(key)).toEqual({ items: [] });
+  it("keeps what was begun when a link is pressed", async () => {
     await open(team.person("u1", "Asha"), asha.host);
     await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Tram 28");
+    await press("Packing");
+    await press("More");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => /^Edit/.test(b.textContent ?? ""))?.click(); });
+    await until("a window", () => !!document.querySelector('[role="dialog"]'));
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Finish or close what is open in Trips first.");
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+  const named = async (host: TestHost, input: object, at: object = team.context) => { team.keep(host.kv, "trips"); return ((await host.run(worker, "trips.linked.items.v1", input, { context: at as never })) as { items: { key: string; title: string; detail?: string }[] }).items; };
+  it("keeps the one key of the person's own trip while it is shared, and after, and answers to the team's key only while it is", async () => {
+    const mine = `mine:${lisbon}`, row = { key: mine, title: "Lisbon", kind: "Trip", detail: "12 to 15 September 2030" }, host = asha.host, both = { keys: [lisbon, mine] };
+    expect(await named(host, both)).toEqual([row]);
+    await ashaShares();
+    // "Copy link" gives the team's key, so a link to it can be made with that one too.
+    expect(await named(host, both)).toEqual([row, { ...row, key: lisbon }]);
+    expect(await named(host, { keys: [lisbon] })).toEqual([{ ...row, key: lisbon }]);
+    expect(await named(host, { query: "lisbon" })).toEqual([row]);
+    // The list of what is shared stays out of sight in a personal Mini, and so does its name.
+    for (const at of [{ workspace: "local:ws_1" }, { ...team.context, project: "p2" }]) expect(await named(host, both, at)).toEqual([]);
+    await open(team.person("u1", "Asha"), host);
+    await act(async () => { shell.opener?.(mine); });
+    await says("Tram 28");
+    await says("Shared with Mini HQ by you");
+    expect(shell.linkable.at(-1)).toEqual({ key: mine, title: "Lisbon" });
+    // To the team it goes by the key that everyone has for it.
+    expect(shell.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+    await asha.trips.run((ctx) => (worker["trips.update.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ trip: lisbon, name: "Lisbon and Porto", to: "2030-09-16" }, ctx));
+    expect(await named(host, { keys: [mine] })).toEqual([{ ...row, title: "Lisbon and Porto", detail: "12 to 16 September 2030" }]);
+    await asha.trips.stop(lisbon);
+    expect(await named(host, both)).toEqual([{ ...row, title: "Lisbon and Porto", detail: "12 to 16 September 2030" }]);
+    await until("no team in it", () => !text().includes("Shared with Mini HQ"));
+    expect(new Set(shell.linkable.slice(1).map((l) => (l as { key: string }).key))).toEqual(new Set([mine]));
+  });
+  it.each(["member", "viewer"])("names a teammate's trip by the key that everyone has for it, to a %s too, until it is not shared any more", async (role) => {
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben", role)), both = { keys: [lisbon, `mine:${lisbon}`] }, row = { key: lisbon, title: "Lisbon", kind: "Trip", detail: "12 to 15 September 2030" };
+    await says("Also in Mini HQ");
+    expect(await named(host, both)).toEqual([row]);
+    expect(await named(host, { query: "lisbon" })).toEqual([row]);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
     await says(GONE);
+    expect(text()).not.toContain("Tram 28");
     await act(async () => { shell.opener?.(lisbon); });
     await says("Tram 28");
+    expect(shell.linkable.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+    expect(shell.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+    // Not in another workspace, project or account, nor in their personal Mini.
+    for (const at of [{ workspace: "local:ws_1" }, { ...team.context, workspace: "local:ws_2" }, { ...team.context, project: "p2" }, { ...team.context, account: "other" }]) expect(await named(host, both, at)).toEqual([]);
+    await asha.trips.stop(lisbon);
+    await until("it to go", () => !text().includes("Tram 28"));
+    expect(await named(host, both)).toEqual([]);
+    expect(shell.linkable.at(-1)).toBeNull();
+  });
+  it("names nothing of a team that the person was taken off, or that took the trip out, before Trips is opened again", async () => {
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben")), of = `collab/v1/t/${team.key}/trips/`, own = (await run(host, "add", { name: "Grandma" })).trip.id;
+    await says("Also in Mini HQ");
+    const ask = async () => ((await host.run(worker, "trips.linked.items.v1", { keys: [lisbon, `mine:${lisbon}`, `mine:${own}`] }, { context: team.context as never })) as { items: { title: string }[] }).items.map((i) => i.title);
+    await act(async () => { render(null, root); });
+    team.keep(host.kv, "trips");
+    expect((await ask()).sort()).toEqual(["Grandma", "Lisbon"]);
+    host.kv.set(`${of}access-removed`, true);
+    expect(await ask()).toEqual(["Grandma"]);
+    host.kv.delete(`${of}access-removed`);
+    host.kv.set(`${of}e/${lisbon}`, { tomb: true, seq: 99, by: "u1", at: 1 });
+    expect(await ask()).toEqual(["Grandma"]);
+  });
+  it("a bare key opens nothing of the person's own, also when somebody in the team shares a trip with the same id", async () => {
+    await ashaShares();
+    const host = createTestHost({ manifest }), head = { v: 1, id: lisbon, name: "Surprise for Asha" };
+    host.kv.set(`trip:${lisbon}`, head);
+    await open(team.person("u2", "Ben"), host);
+    expect(await named(host, { keys: [lisbon, `mine:${lisbon}`] })).toEqual([{ key: `mine:${lisbon}`, title: "Surprise for Asha", kind: "Trip", detail: "Dates open" }]);
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("That trip is not shared with you here, or not any more.");
     expect(shell.linkable.filter(Boolean)).toEqual([]);
   });
 });

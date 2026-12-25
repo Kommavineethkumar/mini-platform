@@ -12,12 +12,13 @@ import { passagesForNotes, type PassagesInput, type PdfPassages } from "./findal
 import type { LauncherAnswer } from "@mini/types";
 import { dateItems, datesKey, DONE_ACTION, isDateId, keepsDates, patched, readDates, todayDay, writeDatesOver } from "./dates/model";
 import { detailsAt } from "./cite/kept";
-import { EMPTY_LIST, keptAbout, keptItem, keptList, listsLibrary, readsLibrary } from "./kept";
+import { EMPTY_LIST, keptAbout, keptItem, keptList, listsLibrary, readsLibrary, recordRow } from "./kept";
 import { EXCERPT_SOURCE, excerptsOn } from "./keptExcerpts";
 import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/library";
 import { studyKey } from "./study/model";
 import { parseKeptItemInput, parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptDetail, type KeptItemInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 import type { CiteDetails } from "@mini/sdk/cite";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { homeKey } from "./home/home";
 import { pdfPageLinks } from "./pageLinks";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
@@ -37,6 +38,7 @@ export type ReaderActions = {
   "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
   "reader.cite.details.v1": { input: { paths: string[] }; output: { documents: { path: string; details: CiteDetails }[] } };
   "reader.passages.find.v1": { input: PassagesInput; output: PdfPassages };
+  "reader.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "reader.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "reader.dates.list.v1": { input: DatesInput; output: DatesList };
   "reader.dates.done.v1": { input: { id: string; done?: boolean }; output: { done: boolean; undo: { action: string; input: { id: string; done: boolean } } } };
@@ -143,6 +145,14 @@ async function library(ctx: WorkerCtx, max?: number): Promise<DocRecord[]> {
   if (!paths.length) return [];
   const records = await kv.getMany<DocRecord>(ctx, paths.map(docKey));
   return records.filter((r): r is DocRecord => !!r && typeof r.path === "string");
+}
+
+/** Every PDF with a record: the recent ones, then those of the person's projects (shelf/keep.ts). */
+async function remembered(ctx: WorkerCtx): Promise<DocRecord[]> {
+  const [recent, kept] = await kv.getMany<unknown>(ctx, [RECENT_KEY, KEPT_KEY]), keys = [...new Set([...pathsOf(recent), ...pathsOf(kept)])].map(docKey), out: DocRecord[] = [];
+  // The host takes 500 keys at a time.
+  for (let i = 0; i < keys.length; i += 500) for (const r of await kv.getMany<DocRecord>(ctx, keys.slice(i, i + 500))) if (r && typeof r.path === "string") out.push(r);
+  return out;
 }
 
 /** The Reader's storage as study/library.ts reads it, from the worker. */
@@ -271,6 +281,18 @@ export default defineWorker<ReaderActions>({
   /** Passages that share words with a sentence of a note (findall/forNotes.ts), for the Notes app acting for the person and nobody else. */
   async "reader.passages.find.v1"(input, ctx) {
     return passagesForNotes(input, keptText(ctx, readsLibrary(ctx.actor as never, ctx.task)));
+  },
+
+  /**
+   * `linked.items` v1 (developer/linked-items.md): the PDFs with a kept page, by the key of their record. The title and the length, never
+   * the folder. What somebody reads is told to them alone: an assistant hears of none, as in the library.
+   */
+  async "reader.linked.items.v1"(input, ctx) {
+    const docs = whoAsksLinked(ctx.actor, ctx.task) === "person" ? await remembered(ctx) : [];
+    return linkedItems(input, docs.flatMap((r) => {
+      const row = recordRow(r, docKey);
+      return row ? [{ key: mineKey(row.id), title: row.title, kind: "PDF", detail: r.pages === 1 ? "1 page" : `${r.pages} pages` }] : [];
+    }));
   },
 
   /** `page.links` v1 (pageLinks.ts): the PDFs that came from a web page, for the Browser acting for the person and nobody else. */

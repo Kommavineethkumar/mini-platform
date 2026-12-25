@@ -17,6 +17,7 @@
     {"id": "notify", "reason": "Show the evening reminder"},
     {"id": "actions.invoke", "reason": "See how much you reviewed in Flashcards and which blocks you finished in Focus, for a habit you let tick itself. Add a time to do a habit together to your Schedule when you ask for it", "actions": ["flashcards.answered.v1", "focus.digest.list.v1", "schedule.event.create.v1"]}
   ],
+  "provides": [{"id": "linked.items", "version": "1.0.0"}],
   "actions": [
     {
       "id": "habits.today.v1",
@@ -1313,6 +1314,33 @@
             "required": ["id", "name", "what", "at"]
           }
         }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.linked.items.v1",
+      "title": "Name habits for a link",
+      "description": "For links between items of different apps: what the habits with these keys are called and how often they are, or which habits a few words find. Those that people keep together in a team workspace or project are named to the person alone. Never how it goes, or who keeps one. Only Mini's own linking asks this. To find out more, use habits.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 120}, "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."},
+          "query": {"type": "string", "maxLength": 200, "description": "In place of keys: words of the item's name."},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "With query: the most to answer. 8 when left out."},
+          "unattended": {"type": "boolean", "description": "Filled in by the Agent for a run that nobody is in. Leave it out."}
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {"type": "object", "properties": {"key": {"type": "string"}, "title": {"type": "string"}, "kind": {"type": "string"}, "detail": {"type": "string"}}, "required": ["key", "title", "kind"]}
+          }
+        },
+        "required": ["items"]
       },
       "sideEffect": "none",
       "handler": "worker"

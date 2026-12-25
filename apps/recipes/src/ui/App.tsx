@@ -28,7 +28,8 @@ import { NoMatch } from "./NoMatch";
 import { RunsToTell } from "./Runners";
 import { useReady } from "./Ready";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
-import { useSharedItem, useSharedOpen } from "./sharedItem";
+import { mineKey } from "@mini/sdk/linked";
+import { useLinkable, useSharedItem, useSharedOpen } from "./sharedItem";
 import { isAskKey } from "../teamAsks";
 import { isResultKey } from "../teamResults";
 import { useTeam } from "./useTeam";
@@ -167,8 +168,18 @@ export function App() {
   const result = panel.kind === "result" ? team?.results.find((r) => r.key === panel.key) : undefined;
   const question = panel.kind === "ask" ? team?.asks.find((a) => a.key === panel.key) : undefined;
   const discuss = useSharedItem(result ?? (question && { key: question.key, title: question.text, waiting: question.waiting }) ?? (onShow && { key: onShow.key, title: onShow.opened.recipe.title, waiting: onShow.waiting }));
+  /** One of the person's own that a link from another app names, once the lists are read again: it can be newer than what is here. */
+  const [linked, setLinked] = useState<string | null>(null);
   const openShared = (key: string) => setPanel({ kind: isResultKey(key) ? "result" : isAskKey(key) ? "ask" : "shared", key });
-  useSharedOpen({ team, ready: d.recipes !== null, held: () => held.current(), onWait: () => { setPanel({ kind: "none" }); setTab("shared"); }, onOpen: openShared });
+  useSharedOpen({ team, ready: d.recipes !== null, held: () => held.current(), onWait: () => { setPanel({ kind: "none" }); setTab("shared"); }, onOpen: openShared, onMine: (id) => { void refresh.current().then(() => setLinked(id)); } });
+  useEffect(() => {
+    if (!linked || !d.recipes || !d.routines) return;
+    setLinked(null);
+    if (held.current()) return; // something was started meanwhile
+    if (d.recipes.some((r) => r.id === linked)) { setTab("recipes"); setPanel({ kind: "detail", id: linked }); }
+    else if (d.routines.some((r) => r.id === linked)) { setPanel({ kind: "none" }); setTab("routines"); setOpen(linked); }
+    else if (!d.error && !d.routineError) mini.ui.toastError("That recipe or routine is not there any more.");
+  }, [linked, d.recipes, d.routines]);
   const newRecipe = () => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey() }); };
   const drafts = useDrafts({
     held: () => held.current(),
@@ -200,6 +211,10 @@ export function App() {
   const [shownRun, setShownRun] = useState<string | null>(params.runId ?? null);
   const historyVersion = useRef(0);
   const setOpen = (id: string | null) => { historyVersion.current++; paintOpen(id); };
+  const ownRecipe = panel.kind === "detail" ? d.recipes?.find((r) => r.id === panel.id) : undefined;
+  const ownRoutine = d.routines?.find((r) => r.id === (panel.kind === "routine" || panel.kind === "heartbeat" ? panel.routineId : panel.kind === "none" && tab === "routines" ? open : undefined));
+  useLinkable(result ?? (panel.kind === "shared" && onShow ? { key: onShow.key, title: onShow.opened.recipe.title, waiting: onShow.waiting }
+    : ownRecipe ? { key: mineKey(ownRecipe.id), title: ownRecipe.title } : ownRoutine && { key: mineKey(ownRoutine.id), title: ownRoutine.label }));
   // Labs, "Your week of routines": the Routines tab as a list or as a week.
   const week = useRoutineWeek(open, setOpen, tabPanel);
   const runDetail = useLab("labsRunDetail");

@@ -4,14 +4,17 @@ A person can link an item of one app to items of others: a bill to its note and 
 from one to the other, and an assistant can follow it too. Your app keeps **owning and storing** its items. Mini keeps only which two belong
 together, by your app's id and the item's key, and asks your app what the item is called each time.
 
-Apps that take part today: Belongings, Bills, Chores, Cookbook, Notes, Schedule and Trips. The shapes and helpers are in `@mini/sdk/linked`.
+The apps that take part today, and what each gives, are in `docs/design/item-links.md`. The shapes and helpers are in `@mini/sdk/linked`.
 
 ## 1. Give each item a key
 
 - Something only this person has: `mineKey(id)`, which is `mine:` and your own id, the one your actions give.
 - Something the team shares: the key you give to `mini.shared.show`.
 
-At most 120 characters, and the same for as long as the item lives.
+At most 120 characters, and the same for as long as the item lives, also while the person shares it with the team. An app that moves the item
+to the team and gives it a new id keeps the old one with it, as Chores does (`moved:`), so that an earlier link still opens.
+
+When one place holds two kinds of things, put a word in front: `s:9`, `task:9`. The plain id your actions give still finds it.
 
 ## 2. Say what a key is called
 
@@ -57,7 +60,8 @@ mini.shared.onOpen((key) => {
 ```
 
 `linkable` offers "Linked items" to this person and tells nobody else. `onOpen` is the one you may have already for a teammate's link. When
-the item is not there, say so in one line. Never open a team's item for a `mine:` key, or the person's own for a bare one: a link can come
+the item is not there, say so in one line. When the person has typed something that is not saved, keep it: open the item after they are done,
+or ask first. Never open a team's item for a `mine:` key, or the person's own for a bare one: a link can come
 from a stranger.
 
 ## To link items from your own code

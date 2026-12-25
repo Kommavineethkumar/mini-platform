@@ -4,6 +4,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, EmptyPanel, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -98,7 +99,15 @@ export function App() {
   // A widget, the launcher or a link asks for one habit.
   useEffect(() => mini.on("params", (params) => { if (typeof params.habit === "string") setPage({ at: "habit", id: params.habit, back: "today" }); }), []);
   // A teammate's link to a habit kept together: the person's own page of it, or its line in the list when they do not keep it.
-  useEffect(() => mini.shared?.onOpen((key) => setAsked(key)), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else setAsked(key); }), []);
+  /** One of the person's own, from what it is linked to in another app. */
+  const [linked, setLinked] = useState("");
+  useEffect(() => {
+    if (!linked || !lists) return;
+    setLinked("");
+    if (all.some((h) => h.id === linked)) setPage({ at: "habit", id: linked, back: "today" }); else toast("That habit is not there any more.");
+  }, [linked, lists]);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
   useEffect(() => {
     if (!asked || !lists || !together?.ready) return;
     setAsked("");

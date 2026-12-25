@@ -1,13 +1,15 @@
 import { type BroughtFile, useBrought } from "@mini/bring";
+import { windowOpen } from "@mini/bring/brought";
 import { Button, Dialog, ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { startWithOf } from "@mini/sdk/startWith";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
 import { call, takeBack, words } from "./api";
 import { counted } from "./days";
-import { type DeckRow, perDay } from "./decks";
+import { DECK_GONE, type DeckRow, perDay } from "./decks";
 import { DecksView } from "./DecksView";
 import { DeckView } from "./DeckView";
 import { NewPerDay } from "./dialogs";
@@ -161,14 +163,26 @@ export function App() {
   const team = useTeamDecks(library?.decks, page.at === "deck" ? page.id : page.at === "review" ? page.deck : undefined, useCallback((deck: DeckRow) => {
     call("flashcards.team.unlink.v1", { deck: deck.id }).then(() => tell(`${deck.name} is no longer shared with ${deck.team?.where}. The cards you have stay yours.`), () => {}).then(refresh);
   }, [tell, refresh]));
+  /** Cards that are being checked have ticks or words that are kept nowhere yet. */
+  const checking = useRef(false);
+  /** A link does not take away what is half done: it says so, and everything stays. */
+  const inTheWay = () => { const on = windowOpen() || checking.current; if (on) tell("Finish or close what is open in Flashcards first."); return on; };
   /** A shared deck that a teammate's link asks for, and then the row of the list to go to. */
   const [wanted, setWanted] = useState(""), [toRow, setToRow] = useState("");
-  useEffect(() => mini.shared?.onOpen((key) => setWanted(key)), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else setWanted(key); }), []);
+  /** One of the person's own, from what it is linked to in another app. */
+  const [linked, setLinked] = useState("");
+  useEffect(() => {
+    if (!linked || !library) return;
+    setLinked("");
+    if (!library.decks.some((d) => d.id === linked)) tell(DECK_GONE); else if (!inTheWay()) go({ at: "deck", id: linked });
+  }, [linked, library]);
   useEffect(() => {
     if (!wanted || !team) return;
     const inRound = deckOfRound(wanted), inOwn = deckOfOwn(wanted), key = inRound ?? inOwn ?? wanted, own = team.deckOf(key);
     if ((!own || inRound || inOwn) && !team.ready) return;
     setWanted("");
+    if (inTheWay()) return;
     // Asked into a round: straight to it. One that is over by now leads to its deck.
     const round = inRound && team.rounds.find((r) => r.id === inRound);
     if (round) { toRound(round.id, round.name); return; }
@@ -186,6 +200,7 @@ export function App() {
   // Only a shared deck and a round of it are others' to hear of, by the name they already see. Never what a person reviews.
   const item = seen && open ? { key: seen, title: open.name } : team && page.at === "round" ? { key: roundKey(page.id), title: `Live round of ${page.name}` } : team && page.at === "own" ? { key: ownKey(page.id), title: `Round of ${page.name}` } : null;
   useEffect(() => { mini.shared?.show(item); }, [item?.key, item?.title]);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
   const toRound = (id: string, name: string, from?: string) => go({ at: "round", id, name, from });
   const toOwn = (id: string, name: string, from?: string) => go({ at: "own", id, name, from });
   /** A round takes its cards from the person's own copy, which is the workspace's while they are there. */
@@ -263,7 +278,7 @@ export function App() {
           waiting={waiting.filter((w) => w.deck === open?.name)} onCheck={(id) => go({ at: "check", id, from: page.id })} justKept={page.kept} />
       )}
       {page.at === "check" && (
-        <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />
+        <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onTouched={(on) => { checking.current = on; }} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />
       )}
       {page.at === "round" && team && (
         <RoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} again={((d) => (d && team.mayWrite ? () => startRound(d) : undefined))(team.deckOf(page.id))}

@@ -31,7 +31,7 @@ const HEADS = { new: "New cards", change: "Cards that change", gone: "" } as con
 const fits = (r: SuggestRow) => r.kind !== "gone" && !r.odd?.length && !r.was?.yours;
 const NEW_NAME = "";
 
-export function SuggestView({ id, decks, tell, refresh, onLeave, onKept, onAgain }: { id: string; decks: readonly DeckRow[]; tell: Tell; refresh: () => Promise<void>; onLeave: () => void; onKept: (deck: string) => void; /** They wait again: Undo was pressed. */ onAgain: () => void }) {
+export function SuggestView({ id, decks, tell, refresh, onTouched, onLeave, onKept, onAgain }: { id: string; decks: readonly DeckRow[]; tell: Tell; refresh: () => Promise<void>; /** Whether something here was changed and is not kept yet. */ onTouched: (on: boolean) => void; onLeave: () => void; onKept: (deck: string) => void; /** They wait again: Undo was pressed. */ onAgain: () => void }) {
   const [data, setData] = useState<Look | null>(null), [error, setError] = useState("");
   const [off, setOff] = useState<ReadonlyMap<number, boolean>>(new Map()), [edits, setEdits] = useState<ReadonlyMap<number, Pair>>(new Map());
   const [to, setTo] = useState<string | null>(null), [editing, setEditing] = useState<SuggestRow | null>(null);
@@ -44,6 +44,8 @@ export function SuggestView({ id, decks, tell, refresh, onLeave, onKept, onAgain
   }, [id]);
   const rows = data?.rows ?? [], ticked = (r: SuggestRow) => off.get(r.n) ?? fits(r);
   const chosen = useMemo(() => rows.filter(ticked), [rows, off]);
+  const touched = to !== null || edits.size > 0 || rows.some((r) => ticked(r) !== fits(r));
+  useEffect(() => { onTouched(touched); return () => onTouched(false); }, [touched]);
   const top = <Top title="Check these cards" back={{ label: "All decks", go: onLeave }} />;
   if (!data) return <div class="column">{top}{error ? <><ErrorNote error={error} /><div><Button onClick={onLeave}>Go to your decks</Button></div></> : slow && <><Skeleton height={72} radius={8} /><Skeleton height={72} radius={8} /></>}</div>;
   if (!rows.length) return <div class="column">{top}<EmptyPanel title="Nothing is left to check" body="The cards these were about are no longer there." action={{ label: "Go to your decks", onClick: onLeave }} /></div>;
