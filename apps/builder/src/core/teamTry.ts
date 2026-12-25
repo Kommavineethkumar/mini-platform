@@ -139,7 +139,7 @@ export async function openTeamTry(collab: Collab, key: string, wait: (room: Room
       return { table, id, record: e ? record(e, id) : null };
     },
     async put(table, { id, updatedAt: _at, mine, ...rest }, ownMine, from) {
-      const at = `try~${table}~${id}`, old = room.get(at)?.value, { id: _id, updatedAt: _was, mine: wasMine, ...before } = from ?? {};
+      const at = `try~${table}~${id}`, old = room.get(at)?.value, { id: _id, updatedAt: _was, mine: wasMine, ...before }: Partial<TryRecord> = from ?? {};
       /** Theirs since then stays beside it: only what was changed here counts. */
       const base = from ? { ...before, ...(ownMine && wasMine !== undefined ? { mine: wasMine } : {}) } : old;
       // As in the finished app: who added a record goes with it, and `mine` is worked out by each page, unless the app has a field of that name.
