@@ -4,6 +4,7 @@
 .voice .debrief .deb-said { padding: 0 var(--sp-05); font-size: var(--fs-sm); }
 .voice .debrief .deb-hint { margin-top: calc(-1 * var(--sp-1)); }
 .voice .debrief .rec-time { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.voice .deb-step { scroll-margin-top: var(--sp-35); }
 .voice .deb-draft { gap: var(--sp-4); }
 .voice .deb-group { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 /* The fold's own padding hangs outside the column, so its arrow lines up with the headings around it. */
