@@ -277,6 +277,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           <section class="bs-sec">
             <div class="bs-title"><h3 class="bs-h">Shown on cards</h3></div>
+            {/* biome-ignore lint/a11y/useSemanticElements: the title above already names it on the page */}
             <div class="bs-card-pick" role="group" aria-label="Shown on cards">
               {[0, 1].map((slot) => (
                 <Select<string> key={slot} label={slot === 0 ? "First" : "Second"} value={cardFields[slot] ?? ""} width={200}

@@ -143,8 +143,9 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
           </Fragment>
         );
       }
+      // biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields
       // biome-ignore lint/a11y/noNoninteractiveTabindex: long lines scroll here, and must be reachable to scroll from the keyboard.
-      case "code": return <pre key={i} data-b={i} tabIndex={0} aria-label="Code">{text(b, marks, i, links)}</pre>;
+      case "code": return <pre key={i} data-b={i} role="group" tabIndex={0} aria-label="Code">{text(b, marks, i, links)}</pre>;
       case "li": {
         const previous = all[i - 1];
         if (!b.listStart && previous?.t === "li" && previous.ordered === b.ordered) return null;
