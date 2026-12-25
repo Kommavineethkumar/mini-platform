@@ -28,7 +28,7 @@ export interface Undoable<R extends UndoRoom = UndoRoom> {
   /** A move or a resize: steps that follow each other closely are one change to take back. */
   step?: boolean;
   /** What the message calls it: a "block" of time, unless it was added as an event. */
-  noun?: "event";
+  noun?: "event" | "weekday";
   /** Other events the same press changed: they are taken back with it. */
   also?: Undoable<R>[];
 }
@@ -121,10 +121,15 @@ export const blocksBackSaid = (n: number, noun = "block"): string => (n === 1 ? 
 export const leftSaid = (n: number, of: number, noun = "block"): string =>
   of === 1 ? "That event has changed since, so it was left as it is." : `${n} of ${of} ${noun}s changed since, so ${n === 1 ? "it was left as it is" : "they were left as they are"}.`;
 
-/** The message after a drag or its keys: where the event is now. A series says that every time of it changed. No title: it is on screen. */
-export function movedSaid(from: Span, to: Span, series: boolean, now: number, hour12: boolean): string {
+/** The message after a drag or its keys: where the event is now. A series says that every time of it changed, and with `oneDay` that
+ *  only this one of its weekdays did. No title: it is on screen. */
+export function movedSaid(from: Span, to: Span, series: boolean, now: number, hour12: boolean, oneDay = false): string {
   if (isWholeDays(to) && !series) return daysOf(to) === 1 ? `Moved to ${dayWords(to.start, now)}, all day` : `Moved to ${dayWords(to.start, now)} to ${dayWords(lastDayOf(to), now)}`;
   const times = isWholeDays(to) ? "all day" : rangeLabel(to.start, to.end, hour12);
+  if (series && oneDay) {
+    const day = (at: number) => new Date(at).toLocaleDateString(undefined, { weekday: "long" });
+    return `Changed every ${day(from.start)}${day(from.start) === day(to.start) ? "" : ` to ${day(to.start)}`}: ${times}`;
+  }
   if (series) return `Changed every time it repeats: ${times}`;
   if (from.start === to.start) return `Now ends at ${clock(to.end, hour12)}`;
   return dayKey(from.start) === dayKey(to.start) ? `Moved to ${times}` : `Moved to ${dayWords(to.start, now)}, ${times}`;
