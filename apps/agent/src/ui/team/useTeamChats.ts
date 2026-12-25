@@ -13,17 +13,18 @@ import { checksNow, rowsNow } from "../../core/team/look";
 import { checkNext, NEXT_ROOM, startedFrom, trailOf } from "../../core/team/next";
 import { checkDoing, type DoingState, doingOf, NOW_ROOM } from "../../core/team/now";
 import { checkPart, type Part, partId, PARTS_ROOM, partsIn, partsOf } from "../../core/team/parts";
-import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, mayStop, parseCopy, type Person, type SharedChat, type SharedCopy } from "../../core/team/shared";
+import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, mayStop, parseCopy, type Person, type Row, type SharedChat, type SharedCopy, type StandItem } from "../../core/team/shared";
 import { newFrom, readTo } from "../../core/team/since";
+import { calledIn, named } from "../../core/team/names";
 import { checkTip, NO_TIPS, type Tip, type Tips, TIPS_ROOM, tipsOf } from "../../core/team/tips";
 import { checkTop, type Top, TOP_ROOM, topOf } from "../../core/team/top";
-import { askedOf, chatOfWant, checkWant, matesIn, type Mate, type Want, wantId, WANTS_ROOM, wantsOf } from "../../core/team/wants";
+import { askedOf, chatOfWant, checkWant, matesIn, type Mate, overIn, type Want, wantId, WANTS_ROOM, wantsOf } from "../../core/team/wants";
 import { checkWatch, WATCH_ROOM, watchersOf } from "../../core/team/watch";
 import type { Controller } from "../controller";
+import { membersOf, useNames } from "./names";
 import { opener, teamName, useRoom } from "./rooms";
 import { tellFollowers, tellLater, useClearTold } from "./told";
 
-const bareId = (id: string) => id.slice(id.lastIndexOf("/") + 1);
 export type TeamState = "loading" | "failed" | "removed" | "offline" | "live";
 /** The person's own chat behind a share, compared with what they shared. */
 export type OwnState = { kind: "here"; chat: string; /** Messages that came after, and were neither shared nor left out. */ fresh: number; /** Teammates may see when its agent is working. */ tells: boolean } | { kind: "gone" };
@@ -75,6 +76,8 @@ export interface TeamHost {
   finish: (part: Part, text: string, note: string) => Promise<void>;
   /** Whom a chat's owner asked for a line, or who said they can't, by the line's words. */
   want: (chat: SharedChat, text: string) => Want | undefined;
+  /** Lines of a chat this person is on. */
+  onMe: (chat: SharedChat) => number;
   /** What this person is asked to do, the oldest first. */
   asked: readonly { chat: SharedChat; id: string; at: number }[];
   /** Lines of a chat that someone who was asked can't do. */
@@ -115,12 +118,12 @@ const BROKEN = "This copy can't be read by this version of Mini. Update Mini, th
 export function useTeamChats(c: Controller, scope: CollabScope | undefined, showing: boolean, tipping = showing, following = showing, parting = showing, wanting = tipping || parting): TeamHost | undefined {
   const mini = c.mini, workspace = mini.context?.workspace, scopeKey = scope?.key;
   const { room, failed, retry } = useRoom(mini, scope ? CHATS_ROOM : null, scopeKey, checkChat);
-  const live = useCollabRoom(room);
+  const live = useCollabRoom(room), names = useNames(mini, scope, live.entries);
   const tipRoom = useRoom(mini, scope && tipping ? TIPS_ROOM : null, scopeKey, checkTip).room;
   const tipLive = useCollabRoom(tipRoom);
   // Counts the chats whose time came to an end while this is open.
   const [ends, setEnds] = useState(0);
-  const rows = useMemo(() => chatRows(live.entries), [live.entries, ends]);
+  const rows = useMemo(() => chatRows(named(live.entries, names)), [live.entries, names, ends]);
   const nextEnd = Math.min(...rows.map((r) => r.until ?? Infinity));
   useEffect(() => {
     if (nextEnd === Infinity) return;
@@ -128,7 +131,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     const timer = setTimeout(() => setEnds((n) => n + 1), Math.min(Math.max(nextEnd - Date.now(), 0) + 50, 2_000_000_000));
     return () => clearTimeout(timer);
   }, [nextEnd, ends]);
-  const tips = useMemo(() => tipsOf(tipLive.entries, rows), [tipLive.entries, rows]);
+  const tips = useMemo(() => tipsOf(named(tipLive.entries, names), rows), [tipLive.entries, rows]);
   const nowRoom = useRoom(mini, scope && showing ? NOW_ROOM : null, scopeKey, checkDoing).room;
   const nowLive = useCollabRoom(nowRoom);
   const nextRoom = useRoom(mini, scope && following ? NEXT_ROOM : null, scopeKey, checkNext).room;
@@ -136,20 +139,20 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   const trail = useMemo(() => trailOf(nextLive.entries, rows), [nextLive.entries, rows]);
   const watchRoom = useRoom(mini, scope && following ? WATCH_ROOM : null, scopeKey, checkWatch).room;
   const watchLive = useCollabRoom(watchRoom);
-  const watchers = useMemo(() => watchersOf(watchLive.entries, rows), [watchLive.entries, rows]);
+  const watchers = useMemo(() => watchersOf(named(watchLive.entries, names), rows), [watchLive.entries, rows]);
   const partRoom = useRoom(mini, scope && parting ? PARTS_ROOM : null, scopeKey, checkPart).room;
   const partLive = useCollabRoom(partRoom);
-  const parts = useMemo(() => partsOf(partLive.entries, rows), [partLive.entries, rows]);
+  const parts = useMemo(() => partsOf(named(partLive.entries, names), rows), [partLive.entries, rows]);
   const wantRoom = useRoom(mini, scope && wanting ? WANTS_ROOM : null, scopeKey, checkWant).room;
   const wantLive = useCollabRoom(wantRoom);
   // Where nothing shows who has which line, an ask counts until it is taken away.
-  const wants = useMemo(() => wantsOf(wantLive.entries, rows, parts), [wantLive.entries, rows, parts]);
+  const wants = useMemo(() => wantsOf(named(wantLive.entries, names), rows, parts), [wantLive.entries, rows, parts]);
   const checkRoom = useRoom(mini, scope && showing ? CHECKS_ROOM : null, scopeKey, checkCheck).room;
   const checkLive = useCollabRoom(checkRoom);
-  const checks = useMemo(() => checksOf(checkLive.entries, rows), [checkLive.entries, rows]);
+  const checks = useMemo(() => checksOf(named(checkLive.entries, names), rows), [checkLive.entries, rows]);
   const topRoom = useRoom(mini, scope && showing ? TOP_ROOM : null, scopeKey, checkTop).room;
   const topLive = useCollabRoom(topRoom);
-  const top = useMemo(() => topOf(topLive.entries, rows), [topLive.entries, rows]);
+  const top = useMemo(() => topOf(named(topLive.entries, names), rows), [topLive.entries, rows]);
   // A word that is not said again goes stale by itself, so it is looked at again now and then.
   const [look, setLook] = useState(0);
   const doing = useMemo(() => doingOf(nowLive.entries, rows), [nowLive.entries, rows, look]);
@@ -199,10 +202,10 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     if (!wantsReady || !device) return;
     void sweepWants(desk(visit.current.signal), wantDesk()).catch(() => {});
   }, [wantRoom, device, wantsReady]);
-  useClearTold(c, scope, "chats", owned.map((r) => r.by.name), owned.filter((r) => tips.get(r.id)?.waiting.length || downs.includes(r.id)).map((r) => r.id), tipsReady && wantsReady);
+  useClearTold(c, scope, "chats", calledIn(live.entries, me?.id, names), owned.filter((r) => tips.get(r.id)?.waiting.length || downs.includes(r.id)).map((r) => r.id), tipsReady && wantsReady);
   // What this person is asked waits in their inbox until they take it on or say that they can't.
   const asked = askedOf(wants, me?.id);
-  useClearTold(c, scope, "steps", asked.map((w) => w.to.name), asked.map((w) => chatOfWant(w.id)), wantsReady);
+  useClearTold(c, scope, "steps", calledIn(wantLive.entries, me?.id, names), asked.map((w) => chatOfWant(w.id)), wantsReady);
 
   const nowReady = !!nowRoom && nowLive.status === "live" && state === "live" && !readOnly;
   useEffect(() => {
@@ -247,11 +250,14 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   }, [watchRoom, device, watchReady]);
 
   // A mark stays until the chat is read or the visit ends, while the device already knows these were seen.
-  const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number> }>();
+  const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number>; /** The versions that were opened, which seeing the list is not. */ opened: Record<string, number> }>();
   useEffect(() => {
     if (!device || !showing) return;
     let current = true;
-    device.read("seen").then((seen) => { if (current) setMarks({ of: scopeKey, seen }); }, () => {});
+    Promise.all([device.read("seen"), device.read("read")]).then(([seen, read]) => {
+      // A note from before versions were kept counts for what the person saw last.
+      if (current) setMarks({ of: scopeKey, seen, opened: Object.fromEntries(Object.entries(read).map(([id, to]) => [id, to.v ?? seen[id] ?? 0])) });
+    }, () => {});
     return () => { current = false; };
   }, [device, showing]);
   const settled = state === "live" || state === "offline", ids = rows.map((r) => `${r.id}:${r.version}`).join(" ");
@@ -261,9 +267,22 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void device.change("read", (to) => { for (const id of Object.keys(to)) if (!rows.some((r) => r.id === id)) delete to[id]; }).catch(() => {});
   }, [showing, settled, device, ids, marks?.of]);
 
-  // An update of a chat the person follows waits in their inbox for as long as it is marked here.
-  const mine = rows.flatMap((r) => { const own = watchers.get(r.id)?.find((w) => w.by.id === me?.id); return own ? [{ chat: r, name: own.by.name }] : []; });
-  useClearTold(c, scope, "follows", mine.map((m) => m.name), mine.filter((m) => markOf(m.chat, marks?.seen ?? {}, me?.id)).map((m) => m.chat.id), watchReady && showing && marks?.of === scopeKey);
+  // An update of a chat the person follows waits in their inbox until they open the chat. Having the list in sight is not enough.
+  const mine = rows.filter((r) => watchers.get(r.id)?.some((w) => w.by.id === me?.id));
+  useClearTold(c, scope, "follows", calledIn(watchLive.entries, me?.id, names), mine.filter((r) => (marks?.opened[r.id] ?? 0) < r.version).map((r) => r.id), watchReady && showing && marks?.of === scopeKey);
+
+  // A teammate may have taken a line on in the moment an update without it went out. Its owner's next look at the copy lets go of that.
+  const tidyOwn = useRef<(chat: SharedChat, stands: readonly StandItem[] | undefined) => Promise<void>>(async () => {});
+  tidyOwn.current = async (chat, stands) => {
+    if (!partsReady || !wantsReady || scopeKey === undefined) return;
+    const over = overIn(chat, stands, partDesk().entries() as Row[], wantDesk().entries() as Row[]);
+    if (!over.parts.length && !over.wants.length) return;
+    // A newer copy may have the line, so this counts only while the list, read after those, still points at this one.
+    const now = (await rowsNow(open, CHATS_ROOM, checkChat, scopeKey, visit.current.signal))?.find((r) => r.id === chat.id);
+    if ((now?.value as SharedChat | undefined)?.copy !== chat.copy) return;
+    await hush(partDesk(), over.parts);
+    await hush(wantDesk(), over.wants);
+  };
 
   const copies = useRef(new Map<string, SharedCopy>());
   const news = useRef(new Map<string, number | undefined>());
@@ -282,11 +301,12 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   const read = useCallback(async (chat: SharedChat, signal: AbortSignal) => {
     const copy = await peek(chat, signal);
     // Worked out once for each copy, so what is new stays marked for the visit.
-    if (!signal.aborted && device && chat.by.id !== me?.id && !news.current.has(chat.copy)) await device.change("read", (to) => {
-      news.current.set(chat.copy, newFrom(copy.turns, to[chat.id]));
-      to[chat.id] = readTo(copy.turns);
+    if (!signal.aborted && device && chat.by.id !== me?.id) await device.change("read", (to) => {
+      if (!news.current.has(chat.copy)) news.current.set(chat.copy, newFrom(copy.turns, to[chat.id]));
+      to[chat.id] = readTo(copy.turns, chat.version);
     }).catch(() => {});
-    if (!signal.aborted) setMarks((now) => now?.of === scopeKey && now?.seen[chat.id] !== chat.version ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version } } : now);
+    if (!signal.aborted) setMarks((now) => now?.of === scopeKey && (now?.seen[chat.id] !== chat.version || now?.opened[chat.id] !== chat.version) ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version }, opened: { ...now?.opened, [chat.id]: chat.version } } : now);
+    if (!signal.aborted && chat.by.id === me?.id) void tidyOwn.current(chat, copy.stands).catch(() => {});
     return copy;
   }, [peek, scopeKey, device, me?.id]);
 
@@ -336,12 +356,12 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       if (chat) tellLater(c, scope, chat.by, "finished", chat.id);
     },
     want: (chat, text) => wants.get(wantId(chat.id, text)),
+    onMe: (chat) => partsIn([...parts.values()].filter((p) => p.is === "on" && p.by.id === me?.id), chat.id).length,
     asked: asked.flatMap((w) => { const chat = rows.find((r) => r.id === chatOfWant(w.id)); return chat ? [{ chat, id: w.id, at: w.at }] : []; }),
     turnedDown: (chat) => downs.filter((id) => id === chat.id).length,
     wantsLive: wantsReady,
     mates: async () => {
-      const at = scope.projectId ? `/projects/${encodeURIComponent(bareId(scope.projectId))}` : `/workspaces/${encodeURIComponent(bareId(scope.workspaceId))}`;
-      const people = me && scope.account ? matesIn(await mini.portal.request<unknown>(scope.account, "GET", `${at}/members`).catch(() => undefined), me.id) : null;
+      const people = me ? matesIn(await membersOf(mini, scope), me.id) : null;
       if (!people) throw new ShareProblem(`Mini couldn't get the names of the people in ${teamName(scope)}. Try again.`);
       return people;
     },
@@ -355,7 +375,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     },
     unask: async (want) => dropWant(desk(visit.current.signal), wantDesk(), want),
     checks: (chat) => checks.get(chat.id) ?? NO_CHECKS,
-    checked: async (chat, signal) => checkRoom && checkLive.status === "live" ? checks.get(chat.id) ?? NO_CHECKS : checksNow(open, scopeKey, chat, signal),
+    checked: async (chat, signal) => checkRoom && checkLive.status === "live" ? checks.get(chat.id) ?? NO_CHECKS : checksNow(open, scopeKey, chat, signal, names),
     checksLive: checksReady && tipsReady,
     check: async (chat, answer, wrong) => {
       const tip = await checkAnswer(desk(visit.current.signal), checkDesk(), tipDesk(), chat.id, answer, wrong);
@@ -410,12 +430,16 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
         if (!replaces) return await shareChat(desk(stop.signal), parcel);
         const done = await updateChat(desk(stop.signal), replaces.id, parcel);
         setNoted((n) => n + 1);
-        // Whoever was asked for a line that is done, gone or worded another way by now has nothing left to answer.
-        const left = new Set((parcel.stands ?? []).flatMap((i) => i.state === "done" ? [] : [wantId(replaces.id, i.text)]));
-        if (done && wantsReady) void hush(wantDesk(), partsIn(wantDesk().entries(), replaces.id).filter((id) => !left.has(id))).catch(() => {});
+        // Whoever was asked for a line that is done, gone or worded another way by now has nothing left to answer, and nobody is on it.
+        if (done && (wantsReady || partsReady)) {
+          // Read at this moment: someone may have taken a line on while the update went out.
+          const over = overIn(done, parcel.stands, partsReady ? partDesk().entries() as Row[] : [], wantsReady ? wantDesk().entries() as Row[] : []);
+          if (wantsReady) void hush(wantDesk(), over.wants).catch(() => {});
+          if (partsReady) void hush(partDesk(), over.parts).catch(() => {});
+        }
         // Another name or note is no news to read. Nobody waits for this: the update is saved.
         if (done && done.copy !== replaces.copy) void (async () => {
-          const people = watchReady ? watchers.get(done.id) : watchersOf(await rowsNow(open, WATCH_ROOM, checkWatch, scopeKey, ends) ?? [], [done]).get(done.id);
+          const people = watchReady ? watchers.get(done.id) : watchersOf(named(await rowsNow(open, WATCH_ROOM, checkWatch, scopeKey, ends) ?? [], names), [done]).get(done.id);
           await tellFollowers(c, scope, (people ?? []).map((w) => w.by), done.id);
         })();
         return done;

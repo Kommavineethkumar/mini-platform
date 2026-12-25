@@ -160,7 +160,7 @@ export class LinkBroker {
   appsChanged() {
     for (const [k, r] of [...this.regs]) {
       const app = this.env.apps().find((a) => a.id === r.appId);
-      if (!app || !app.enabled) this.remove(k, "disabled");
+      if (!app?.enabled) this.remove(k, "disabled");
     }
     this.reconcile();
     this.onChange();
@@ -308,7 +308,7 @@ export class LinkBroker {
   async call(frameId: string, msg: Extract<LinkIn, { type: "link.call" }>) {
     const c = this.regs.get(key(frameId, msg.link, "consumer"));
     const reply = (m: Record<string, unknown>) => this.env.frame(frameId)?.post({ type: "link.result", re: msg.id, ...m });
-    if (!c || c.state !== "up" || !c.bound) return reply({ ok: false, error: { code: "not_found", message: `${msg.link} is not available.` } });
+    if (c?.state !== "up" || !c.bound) return reply({ ok: false, error: { code: "not_found", message: `${msg.link} is not available.` } });
     c.lastSeen = this.env.now();
     if (!this.allow(c, "calls")) return reply({ ok: false, error: { code: "conflict", message: "Too many calls." } });
     const pf = c.bound.frameId ? this.env.frame(c.bound.frameId) : undefined;

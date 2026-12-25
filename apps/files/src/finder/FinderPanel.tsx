@@ -10,7 +10,7 @@ import { openBytes } from "../kinds/read";
 import { pathSafety, WORKSPACE } from "../policy";
 import { homeDates, homeWeek } from "@mini/types/region";
 import { midnight, spanWords, type Clock } from "./dates";
-import { addKept, KEPT_KEY, MAX_KEPT, MAX_NAME, nameFor, noFilters, queryOf, readKept, sameSearch, summaryOf, type Asked, type Kept } from "./kept";
+import { addKept, KEPT_KEY, MAX_KEPT, MAX_NAME, nameFor, noFilters, oddKept, queryOf, readKept, sameSearch, summaryOf, type Asked, type Kept } from "./kept";
 import { officeText, textOf } from "./inside";
 import { createLook, lookedWords, type Look } from "./look";
 import { arrange, fitsFilters, isEmpty, KINDS, kindOf, kindWords, missingWords, plural, rootLengthOf, SIZES, SORTS, starters, whenOf, type Kind, type KindPick, type Query, type WhenPick } from "./model";
@@ -129,9 +129,11 @@ export function FinderPanel({ host }: { host: FinderHost }) {
     try {
       for (let turn = 0; turn < 4; turn++) {
         host.here();
-        const was = await mini.kv.get(KEPT_KEY, workspace), all = next(readKept(was));
+        const was = await mini.kv.get(KEPT_KEY, workspace), odd = oddKept(was);
+        if (!odd) { mini.ui.toastError("Your kept searches could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring them back."); return false; }
+        const all = next(readKept(was));
         if (!all) return false;
-        const value = { v: 1, items: all };
+        const value = { v: 1, items: [...all, ...odd] };
         if (!mini.kv.compareExchange) await mini.kv.set(KEPT_KEY, value, workspace);
         else if (!await mini.kv.compareExchange(KEPT_KEY, was, value, workspace)) continue;
         setKept(all);

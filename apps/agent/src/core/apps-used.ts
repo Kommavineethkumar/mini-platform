@@ -113,6 +113,8 @@ function names(uses: readonly AppUse[]): string {
   return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
 }
 
+/** From here on the apps that were only read are counted: their names are a press away, in the open list. */
+const MANY_READ = 3;
 /**
  * "Read Notes and Schedule · Changed Board". An app is named once, by the most that was done to it: one that was read and
  * changed is changed. Empty when the run used no app.
@@ -123,7 +125,7 @@ export function appsLine(used: AppsUsed): string {
   const changed = take((u) => u.changed.size > 0), unsure = take((u) => u.unsure.size > 0), read = take((u) => u.read.size > 0);
   const tried = take((u) => u.tried.size > 0), refused = take((u) => u.refused.size > 0);
   return [
-    read.length ? `Read ${names(read)}` : "",
+    read.length ? `Read ${read.length > MANY_READ ? `${read.length} apps` : names(read)}` : "",
     changed.length ? `Changed ${names(changed)}` : "",
     unsure.length ? `May have changed ${names(unsure)}` : "",
     tried.length ? `Would change ${names(tried)}` : "",

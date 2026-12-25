@@ -92,7 +92,7 @@ describe("before asking", () => {
     expect(line?.textContent).toBe("The model you chose is not available right now.");
     expect(line?.classList.contains("sr-only")).toBe(false);
     await draw({ on: false, model: undefined, problem: "none_known" });
-    expect(document.querySelector('[role="status"]')?.textContent).toContain("Add one in Settings, under Models.");
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("Add one in Settings › Agent › Models.");
   });
 
   it("says why there is nothing to ask", async () => {

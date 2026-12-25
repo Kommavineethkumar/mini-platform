@@ -53,6 +53,8 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   "Asha asks you to do this" under the line, with "I'll do this" and "I can't". Saying that they can't tells the owner, who then asks someone
   else or clears it. Anyone else can still take the line on. The ask is over once someone has the line, or when an update has it done, gone
   or worded another way. Only the owner's word counts as an ask, only the asked person can say no for themselves, and nobody's agent starts.
+  The checklist or plan in the owner's own chat says it too: "You asked Ben", or "Ben can't do this" with a way to ask someone else. A chat
+  with a line this person has says "You are on 1 step" on the list, and an update that has that line done, gone or reworded ends it.
 - **“Ben shared …”** comes up in the message box of a new chat while its first message is typed, when a teammate already shared a chat about
   the same thing. A press opens that chat; what was typed stays. **Add to this chat** attaches it, and nothing is sent until the person
   sends it. It goes by the names of the shared chats: two words or more must match, and most of the name. What is typed stays on the
@@ -90,7 +92,7 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 - **Following a chat**: a teammate who can write turns on **Tell me when this is updated** on a chat that someone else shared. When its
   sharer then changes what is in it, the messages or the checklist, the follower finds "Asha mentioned you in chats Ben follows" in Mini's
   inbox, also while their Agent is closed. A new name or note alone tells nobody. The switch says that people in the workspace can see who
-  follows, and the sharer's dialog names the followers before the press that tells them. The notice is read once the chat was opened.
+  follows, and the sharer's dialog names the followers before the press that tells them. The notice is read once that version of the chat was opened.
 - **Someone whose Agent is closed** finds it in Mini's inbox when a teammate suggests a message for their chat, finishes a part of its checklist,
   can't take on a part they were asked for, says an answer in it isn't right, or answers their question: "Ben mentioned you in chats shared by Asha". A press opens that chat or
   question. The dialog says so before the press that sends it. It is read in the inbox once it is dealt with in the Agent.
@@ -167,7 +169,10 @@ writer is told that the other person will only see it in the Agent. An answer th
 Each person has three channels of their own, "chats shared by Asha", "questions from Asha" and "chats Asha follows": sending reads everything before it for the sender,
 so in one channel for all, telling a teammate something would clear one's own inbox. The Agent marks notices read up to the first one that still
 waits: a chat waits while it has a suggestion that is neither used nor dismissed, a question while it is open and has an answer that was not on
-screen in front of its owner, a chat someone follows while it is still marked New or Updated for them.
+screen in front of its owner, a chat someone follows until they opened the version they were told of. A notice may arrive a moment after the
+thing it is about, so the Agent looks once more shortly after something was dealt with.
+When the sender and the other person have the same name, the other's channel gets a number, so that sending doesn't clear the sender's own
+notices.
 
 ## Data
 
@@ -205,6 +210,9 @@ The rooms open with the page or the dialog, and with a chat this device shared, 
 of what is being worked on also opens while a chat the person chose to show is working. On the page a new chat starts on, the list and the questions open once the page has stood for a moment, and the list once a few words of the first message are typed. Any other chat opens no
 room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. An agent that looks in shared chats opens the list and the copies it reads, and closes them. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
 What a chat continues goes when either of the two is no longer shared. So does a place at the top. Checks go with their chat, and so does who follows it. Suggestions go when their chat is no longer shared, and 14 days after they were used.
+Before anything is cleared, the list is read again from the workspace: a room that opened without a connection can look empty for a moment, and what is
+missing there is not gone. When the list can't be read, nothing is cleared.
+Names on the page are the ones in the workspace's list of members, whatever name a row carries. Until that list is read, the row's own name shows.
 
 ## Limits
 
@@ -215,8 +223,7 @@ takes what an attachment may hold (40,000 characters): the checklist first, then
 
 - Nothing in the workspace itself ends a share. Until the sharer opens the Agent there again, the messages of an ended one stay in its room,
   off every list, and a version of Mini from before this doesn't show a chat that has an end at all.
-- A suggestion that is taken back stays in the owner's inbox until they open it, or open the Agent there. Two teammates of the same name share
-  their channels, so one who writes to the other reads their own notices there.
+- A suggestion that is taken back stays in the owner's inbox until they open it, or open the Agent there.
 - Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
 - The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
 - A check belongs to an answer's words. Two answers that say the same share it, and one that reads differently after an update starts unchecked.

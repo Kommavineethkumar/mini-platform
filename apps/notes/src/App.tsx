@@ -41,6 +41,7 @@ import { usePlace } from "./labs/usePlace";
 import { useSurface } from "./labs/useSurface";
 import { useBaton, useBatonState } from "./labs/useBaton";
 import { BriefSlot, useBrief, useBriefPanel } from "./ui/Brief";
+import { mayHoldFacts } from "./facts/footnotes";
 import { collabApi } from "./ui/collabApi";
 import { useNoteHistory, UNDO_RESTORE } from "./ui/NoteHistory";
 import { ROOM_OPTS } from "./ui/collabApi";
@@ -206,9 +207,9 @@ export function App() {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const composition = useRef<HTMLTextAreaElement | null>(null);
   const composingNote = (): boolean => !!composition.current && composition.current === taRef.current;
-  // A table another app wrote is made to be read, so such a note opens laid out, this once: the mode picked for the other notes stays.
+  // A table another app wrote, or a report whose figures say where they are from, is made to be read, so such a note opens laid out, this once: the mode picked for the other notes stays.
   const openId = sel.kind === "note" ? sel.id : null;
-  const laidOut = useMemo(() => handed !== null && handed === openId && noteBlocks(draft).some((b) => b.kind === "table"), [handed, openId]);
+  const laidOut = useMemo(() => handed !== null && handed === openId && (mayHoldFacts(draft) || noteBlocks(draft).some((b) => b.kind === "table")), [handed, openId]);
   useEffect(() => { if (handed !== null && handed !== openId) setHanded(null); }, [openId]);
   const previewRef = useRef<HTMLDivElement>(null);
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
@@ -1067,7 +1068,7 @@ export function App() {
   const refs: NotesRefs = { selRef, shownSel, draftRef, notesRef, taRef, previewRef, workspace, store, readOnlyRef, conflictRef, deletingRef, pending, saving, timer, navigation, listVersion };
   undo.current = useSharedUndo(refs, { rootRef, composing: composingNote, onInput, announce });
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
-  const notePast = useNotePast(room, { noteId: sel.kind === "note" ? sel.id : null, asked: confirmDelete && room ? room.get(confirmDelete.id)?.value : null, announce, setError });
+  const notePast = useNotePast(room, { noteId: sel.kind === "note" ? sel.id : null, asked: confirmDelete && room ? room.get(confirmDelete.id)?.value : null, announce, setError, reload: load });
   keepsPast.current = notePast;
   const pinChanges = useRef(new Set<string>());
   const togglePin = async () => {

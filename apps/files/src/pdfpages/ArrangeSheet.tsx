@@ -1,6 +1,6 @@
 // Arrange PDF pages (Labs): every page as a real little page, in order. Pick, drag, turn and leave out, then one button.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, EmptyPanel, Field, formatShortcut, Icon, IconButton, ProgressLine, Segmented, Sheet } from "@mini/kit";
+import { AskLeave, Banner, Button, EmptyPanel, Field, formatShortcut, Icon, IconButton, ProgressLine, Segmented, Sheet } from "@mini/kit";
 import { api, explain } from "../api";
 import { MoreMenu, type MoreRow } from "../MoreMenu";
 import { useSwapped } from "../motion";
@@ -48,7 +48,7 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
   const [trouble, setTrouble] = useState("");
   const [said, setSaid] = useState("");
   const [made, setMade] = useState<Made>();
-  const list = useRef<HTMLUListElement>(null), question = useRef<HTMLDivElement>(null), live = useRef(true), stop = useRef(false), anchor = useRef<string>(), focusOn = useRef<string>(), inHand = useRef(false);
+  const list = useRef<HTMLUListElement>(null), live = useRef(true), stop = useRef(false), anchor = useRef<string>(), focusOn = useRef<string>(), inHand = useRef(false);
   const table = useTable(start.items, deck, (pages) => { setDeck((was) => ({ ...was, pages: [...was.pages, ...pages] })); setBack((all) => all.map((d) => ({ ...d, pages: [...d.pages, ...pages] }))); }, list);
   const lookOf = useTurned(deck.pages, table.looks), { sources, opening } = table, { pages } = deck;
 
@@ -63,9 +63,6 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
   // Said once all of them were looked at, so the line does not change under the hand.
   const whole = !opening && pages.length > 0 && pages.every((p) => seen.has(p.id));
   const hints = useMemo(() => (whole && !cut ? hintsFor(deck, sources, seen) : []).filter((h) => !quiet.has(h.key)), [whole, cut, deck, sources, seen, quiet]), [hint] = hints, about = new Set(hint?.ids);
-
-  // The question takes the place of the buttons under the pages: the keyboard goes to it, which also reads it out.
-  useEffect(() => { if (leaving) question.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); }, [leaving]);
 
   // ---- changes ----
   const act = (next: Deck, words: string) => { setTrouble(""); setLeaving(false); setBack((all) => [...all, deck].slice(-STEPS_BACK)); setDeck(next); setSaid(words); };
@@ -243,10 +240,8 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
     <span>{saving.stopping ? "Stopping…" : saving.of ? `Saving ${saving.at} of ${saving.of}…` : "Saving…"}</span>
     <Button disabled={saving.stopping} onClick={halt}>Stop</Button>
     <ProgressLine value={saving.share} label="Saving" color="var(--ink2)" />
-  </div> : leaving ? <div ref={question} class="pdfp-leave" role="alertdialog" aria-label="Close without saving?">
-    <span>Close without saving? The files stay as they were.</span>
-    <Button kind="primary" onClick={() => setLeaving(false)}>Keep arranging</Button>
-    <Button onClick={onClose}>Close</Button>
+  </div> : leaving ? <div class="pdfp-leave">
+    <AskLeave question="Close without saving? The files stay as they were." stay="Keep arranging" leave="Close without saving" onStay={() => setLeaving(false)} onLeave={onClose} />
   </div> : <div class="papers-foot">
     <Field label={cut ? "Name of the folder" : "Name"} value={name} onInput={setTyped} onEnter={() => void save()} error={wrong} trailing={cut ? undefined : <span class="papers-ending" aria-hidden="true">.pdf</span>} />
     <Button kind="primary" disabled={!!opening || !pages.length || same || !!wrong || (!!cut && parts.length < 2)} onClick={() => void save()}>{cut ? `Save ${filesWord(parts.length)}` : sources.length > 1 ? `Save as one PDF, ${pagesWord(pages.length)}` : `Save a new PDF, ${pagesWord(pages.length)}`}</Button>

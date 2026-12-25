@@ -44,6 +44,7 @@ import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { afterFirstScreen } from "./state/firstScreen";
+import { bringVoiceFramesAfterFirstScreen } from "./frame/voice/afterPage";
 import { startLauncherLink } from "./state/launcherLink";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import { receiveMenubarFiles } from "./state/pickedFiles";
@@ -204,6 +205,8 @@ function bootShell() {
   // A `mini://` link clicked outside Mini (state/hostLinks.ts): desktop main window only, once loaded and unlocked.
   if (isDesktop()) startHostLinks();
 
+  // Voice and the Island, first in the queue: each job waits for a quiet moment of its own, and a person can miss these two.
+  if (!isAuxiliaryWindow) bringVoiceFramesAfterFirstScreen();
   // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
   // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.
   afterFirstScreen(() => import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}));
@@ -230,6 +233,8 @@ function bootShell() {
     // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
     // on (state/unfold.ts). Main windows only; a runtime window opens without it.
     if (!isRuntimeWindow) afterFirstScreen(() => import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}));
+    // The theme pack and the named layouts, for a backup: the main window leaves a copy with the host (state/deviceLook.ts).
+    if (!isRuntimeWindow) afterFirstScreen(() => import("./state/deviceLook").then((m) => { m.startDeviceLook(); }, () => {}));
     // Screen pictures on Windows (Labs): the desktop offers them to the menu bar window only while the switch is on
     // (state/screenPictureLab.ts). The desktop's main window only.
     if (!isRuntimeWindow && isDesktop()) afterFirstScreen(() => import("./state/screenPictureLab").then((m) => { m.startScreenPictureLab(); }, () => {}));

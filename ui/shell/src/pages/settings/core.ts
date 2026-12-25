@@ -46,9 +46,9 @@ export function useCoreSettings() {
 
 export type AgentMode = "ask" | "full" | "read";
 export const AGENT_MODES: { value: AgentMode; title: string; sub: string }[] = [
-  { value: "ask", title: "Ask", sub: "Asks before anything that changes data or leaves Mini." },
-  { value: "full", title: "Full", sub: "Makes changes in Mini without asking. Still asks before anything leaves Mini or is deleted." },
-  { value: "read", title: "Read", sub: "Reads and answers. Never clicks, types or runs." },
+  { value: "ask", title: "Ask first", sub: "Asks before anything that changes data or leaves Mini." },
+  { value: "full", title: "Make changes in Mini", sub: "Goes ahead inside Mini without asking. Still asks before anything leaves Mini or is deleted." },
+  { value: "read", title: "Look only", sub: "Reads and answers. Never clicks, types or runs." },
 ];
 export const asMode = (v: unknown): AgentMode => (v === "full" || v === "read" ? v : "ask");
 

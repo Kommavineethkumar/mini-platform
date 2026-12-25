@@ -12,12 +12,19 @@
 //   "without your name", so nobody types into it believing otherwise;
 // - with fewer than three people here, the host is told that people can still guess.
 //
+// The team's Portal keeps that promise for a shared session, so names can be turned off only where it says it does (NAMES_FEATURE).
+//
 // Votes and reactions are not cards: they still count once per person, as before.
 import type { Card, Entry, Item, Person } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). It only offers the control: a session whose names are
  *  already off is honoured whatever this says, so nobody writes a named card into an anonymous room. */
 export const NAMES_SETTING = "labsNamesOff";
+/** What a Portal that keeps names off a shared session's cards says about its room (docs/PORTAL_API.md § Collaboration rooms). */
+export const NAMES_FEATURE = "unsigned";
+/** Whether names can be turned off here: in your own session, or where the team's Portal says it can do it. */
+export const canTurnNamesOff = (room: { scope: { kind: string }; features?: readonly string[] } | null | undefined): boolean =>
+  !!room && (room.scope.kind === "personal" || !!room.features?.includes(NAMES_FEATURE));
 /** The lab is on only when the setting is exactly `true`. */
 export function namesLab(settings: Readonly<Record<string, unknown>> | null | undefined): boolean {
   return settings?.[NAMES_SETTING] === true;
@@ -125,6 +132,9 @@ export const NAMES_OFF_LINES = [
   "New cards are saved with no name on them. Nobody here can see who wrote one, including whoever runs the session.",
   "Turning names back on keeps those cards anonymous. Only the writer can put their name on one, from its menu.",
 ] as const;
+export const NAMES_NEEDS_PORTAL = "Needs a newer version of your team's Portal";
+/** Instead of NAMES_OFF_LINES, where names were turned off with a Portal that cannot do it yet. */
+export const NAMES_PARTLY_LINES = ["New cards show no name. Names off needs a newer version of your team's Portal to work fully."] as const;
 export const NAMES_OFF_ASIDE = "While names are off, Mini doesn't share which card you're looking at.";
 
 /** A lane's Add box while names are off: "Add an idea without your name". */

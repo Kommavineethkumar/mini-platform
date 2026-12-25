@@ -353,7 +353,7 @@ describe("thanks to whoever cooked", () => {
   it("is also said and taken back from today's dinner, not from one to come or one's own", async () => {
     await cooked(TODAY, "asha"); await dinner("a2", "Pie", { date: "2026-12-25" }); await put(cookKey("a2", "asha"), { name: "Asha" }); await dinner("a3", "Soup"); await put(cookKey("a3", "me1"), { name: "Ben" }, "me1"); await open();
     for (const name of ["Pie", "Soup"]) { await press(`More for ${name}`); expect(has("Say thanks")).toBe(false); await key("Escape"); }
-    await press("More for Dal"); await press("Say thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in, You say thanks");
+    await press("More for Dal"); await press("Say thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in · You say thanks");
     await press("More for Dal"); await press("Take back your thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in"); expect(ids()).not.toContain(thanksKey("a1", "me1"));
   });
   it("is read by a viewer and not said", async () => {
@@ -371,7 +371,7 @@ describe("bringing something", () => {
     expect(has("Bread")).toBe(false); expect(has("Bring nothing")).toBe(false);
     await press("Save"); expect(text()).toContain("Say what you bring, like “salad”.");
     await press("Salad"); expect(nameOf(document.activeElement as Element)).toBe("You bring"); await press("Save");
-    expect(text()).toContain("You bring salad to Dal, today."); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, You are in, You bring salad, Kim brings bread"]);
+    expect(text()).toContain("You bring salad to Dal, today."); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, You are in · You bring salad, Kim brings bread"]);
     expect(team.all("dinners").find((e) => e.id === bringKey("a1", "me1"))?.value).toEqual({ name: "Ben", date: TODAY, what: "salad" });
     await press("Undo"); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, Kim brings bread"]); expect(ids()).not.toContain(eatKey("a1", "me1"));
   });

@@ -14,6 +14,7 @@ import { DraftSaver, DraftStore, browserStorage } from "./drafts";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaved } from "./saved";
 import { saveFailureCard, saveFailureKind, type SaveFailureCard } from "./saveFailure";
+import { savedWords, toSave } from "./saveAll";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { fileIcon } from "./fileIcon";
@@ -1233,6 +1234,18 @@ export function App() {
       setSaving(new Set(saves.current.keys()));
     }
   }, [patchTab, saver]);
+
+  /** Every file with unsaved edits, one after another. The one in front goes first, as Save does it: that takes away an older error, and must not take one of the others. */
+  const saveAll = async () => {
+    const seq = contextSeq.current, front = (p: string) => Number(p === activeRef.current), paths = toSave(tabsRef.current).sort((a, b) => front(b) - front(a));
+    let done = 0, failed = 0;
+    for (const p of paths) {
+      const ok = p === activeRef.current ? await save() : await save(false, p, true);
+      if (seq !== contextSeq.current || folderTaken()) return;
+      if (ok || !isEdited(p)) done++; else if (!desks.tab(p)?.external) failed++;
+    }
+    mini.ui.toast(savedWords(done, tabsRef.current, failed));
+  };
 
   /** Let go of the text of a file that is open nowhere any more, with the draft of it. */
   const forget = (path: string) => {
@@ -3023,6 +3036,7 @@ export function App() {
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
+  const unsavedFiles = toSave(tabs).length;
   useFileShown(bodyRef, host, tab?.path ?? "", shown);
   textShows.current = showEditor && !looking;
   leaveLook.current = () => looks?.close();
@@ -3417,6 +3431,7 @@ export function App() {
         <Popover x={moreMenu.x} y={moreMenu.y} width={288} label="More" onClose={() => setMoreMenu(null)}>
           {/* About ten rows at a time: past that the ones with a key or another place of their own wait behind More…, those first that are found most easily without it. */}
           <FoldedRows>
+          {unsavedFiles > 1 && <MenuItem icon="check" sub={`${unsavedFiles} have unsaved edits`} onClick={() => { setMoreMenu(null); void saveAll(); }}>Save all files</MenuItem>}
           {showEditor && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) loadedEditorCore()?.openSearchPanel(v); }}>Find in this file</MenuItem>}
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {/* With Review and commit on, the status bar has it. */}{git.offered && !(git.one && git.ready) && <MenuItem icon="branch" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}

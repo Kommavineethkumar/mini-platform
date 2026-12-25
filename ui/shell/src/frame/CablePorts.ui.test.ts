@@ -117,7 +117,7 @@ describe("the cable's list", () => {
   });
 });
 
-describe("Settings › Labs, Cables now", () => {
+describe("Settings › Advanced › Labs, Cables now", () => {
   it("lists each cable, live or parked, with Hold and Unplug, and says what is supported", async () => {
     await press(q('[data-cable-port="b1:selection"]'));
     await press(q('[data-cable-port="n1:note-line"]'));

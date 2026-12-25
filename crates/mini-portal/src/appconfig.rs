@@ -305,7 +305,7 @@ pub fn app_schema(tx: &mut Tx<'_>, user: &User, org_id: &str, app_id: &str) -> M
             defs,
         });
     }
-    Err(MiniError::not_found("That app is not available to this organization or declares no organization settings."))
+    Err(MiniError::not_found("That app is not available to this organisation or declares no organisation settings."))
 }
 
 // ---------------------------------------------------------------- layers and the effective view
@@ -404,7 +404,7 @@ fn config_json(
 /// `GET /orgs/{org}/apps/{appId}/config?workspace=&project=`: anyone who can see the org, workspace or project.
 pub fn get_config(tx: &mut Tx<'_>, user: &User, org_key: &str, app_id: &str, workspace: Option<&str>, project: Option<&str>) -> MiniResult<Value> {
     let (org, ws, pr) = packages::resolve_context(tx, user, Some(org_key), workspace, project)?;
-    let org_id = org.ok_or_else(|| MiniError::not_found("Organization not found."))?;
+    let org_id = org.ok_or_else(|| MiniError::not_found("Organisation not found."))?;
     let schema = app_schema(tx, user, &org_id, app_id)?;
     config_json(tx, user, &schema, &org_id, ws.as_deref(), pr.as_deref())
 }

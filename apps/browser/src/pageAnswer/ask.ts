@@ -27,7 +27,7 @@ const ANSWER = "browser.page.answer.v1", CREATE = "browser.watch.create.v1", EDI
 /** Kept once the person said that their AI service may read pages for this. */
 const YES_KEY = "browser.pageAnswer.model";
 export const NEEDS_MODEL = "Mini can’t find this by itself. Your AI service can read the page’s text and look for it.";
-export const NO_MODEL = "Mini needs an AI service to find this. Add one in Settings > Models, then try again.";
+export const NO_MODEL = "Mini needs an AI service to find this. Add one in Settings › Agent › Models, then try again.";
 const LOST = "The Browser was closed before this was finished.";
 /** Longer than a page and a model may take together. */
 const LOST_MS = 240_000;

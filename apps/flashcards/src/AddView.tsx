@@ -275,7 +275,7 @@ function PasteList({ d, set, cards, busy, ask, onAdd }: { ask?: Ask; d: Draft; s
   return (
     <>
       <TextArea label="Your list, one card on each line" rows={wanted ? 6 : 9} value={d.list} onInput={(v) => { set({ list: v }); setMark("auto"); }} placeholder={"das Brot - bread\nder Käse - cheese\ndie Milch - milk"}
-        hint="Put a dash, a colon, a semicolon, a comma or a tab between front and back. Two columns copied from a spreadsheet work too, and so do lines that begin with “Q:” and “A:”." />
+        hint="Put a dash, a colon, a semicolon, a comma or a tab between front and back. Two columns copied from a spreadsheet work too, and so does a question with its answer on the line under it." />
       {wanted && (
         <>
           {list.marks.length > 1 && <Select label="Front and back are split at" value={mark} onChange={setMark} width="min(100%, 260px)"

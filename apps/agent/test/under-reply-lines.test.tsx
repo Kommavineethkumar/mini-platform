@@ -105,7 +105,8 @@ it("puts the sources directly under the reply, above the footer, as a plain labe
   const foot = root.querySelector(".run-foot");
   const follows = (a: Element | null | undefined, b: Element | null | undefined) => !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   expect(follows(root.querySelector(".msg-agent"), box)).toBe(true);
-  expect(follows(root.querySelector(".msg-actions"), box)).toBe(true);
+  // The reply's own buttons lead the one line under it.
+  expect(foot?.firstElementChild?.className).toBe("msg-actions");
   expect(follows(box, foot)).toBe(true);
 });
 

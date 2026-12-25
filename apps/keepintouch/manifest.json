@@ -2308,6 +2308,10 @@
           "change": {
             "type": "string",
             "description": "The change's id"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -2381,6 +2385,26 @@
               "name",
               "talkedToday"
             ]
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -3462,8 +3486,8 @@
     },
     {
       "id": "keepintouch.launcher.find.v1",
-      "title": "Find a person in the launcher",
-      "description": "People as a screen of Mini's launcher. To find someone, use keepintouch.people.search.v1. Phone numbers and email addresses are only on it for the person themselves.",
+      "title": "Find a person in the command bar",
+      "description": "People as a screen of Mini's command bar. To find someone, use keepintouch.people.search.v1. Phone numbers and email addresses are only on it for the person themselves.",
       "input": {
         "type": "object",
         "properties": {
