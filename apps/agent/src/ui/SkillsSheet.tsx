@@ -10,7 +10,8 @@ import { offSkills, waitingSkills } from "../core/skillChoices";
 import { OWN_SKILLS_SOURCE, editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
 import type { Controller, UiState } from "./controller";
-import { dragHasFiles } from "./images";
+import { SKILL_ADD_WORDS } from "./controllerSkillAdd";
+import { dragHasFiles, fileNotHanded } from "./images";
 import { firstControl, keepFocus } from "./keyFocus";
 import { OffSkills, RemoveQuestion, SkillMore, SkillReader, WaitingSkills } from "./SkillKeep";
 import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
@@ -193,12 +194,15 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     if (!el) return;
     let depth = 0;
     const enter = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); depth++; setOver(true); } };
-    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
+    // While it is dragged, a file that will not be handed over looks like a link, so either may be let go here. A text box takes a drop by itself.
+    const maybe = (e: DragEvent) => c.state.skillsSheet.canEdit === true && Array.from(e.dataTransfer?.types ?? []).includes("text/uri-list") && !(e.target instanceof Element && e.target.closest("input, textarea"));
+    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer) || maybe(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
     const leave = () => { depth = Math.max(0, depth - 1); if (!depth) setOver(false); };
     const drop = (e: DragEvent) => {
       depth = 0;
       setOver(false);
-      if (!dragHasFiles(e.dataTransfer)) return;
+      if (fileNotHanded(e.dataTransfer)) { e.preventDefault(); c.set({ skillsSheet: { ...c.state.skillsSheet, error: SKILL_ADD_WORDS.notHanded } }); return; }
+      if (!dragHasFiles(e.dataTransfer)) { if (maybe(e)) e.preventDefault(); return; }
       e.preventDefault();
       void c.addSkillFile(takeSkillDrop(e.dataTransfer));
     };
