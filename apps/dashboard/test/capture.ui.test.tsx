@@ -83,6 +83,7 @@ it("Down inside the text is the cursor's own", async () => {
 it("keeps the words and says what happened when they did not arrive", async () => {
   let answer: SentIntent = { ok: false, status: "cancelled" };
   const m = await mount("t.four", () => answer);
+  await act(async () => { m.store.minute.value = new Date(2026, 11, 24, 9).getTime(); });
   await type("Lunch tomorrow");
   await press(/^Event/);
   expect(box().value).toBe("Lunch tomorrow");
