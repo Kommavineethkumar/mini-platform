@@ -244,3 +244,34 @@ it("reads the bills of 0.1.0 as they were, and asks Spending nothing for them", 
   await run("bills.paid.v1", { id: "a" }); await run("bills.spending.write.v1", {});
   expect(host.invoked).toEqual([]);
 });
+
+describe("the marks of what was written there, when they cannot be read", () => {
+  const setUp = async () => {
+    const id = await add("Music", 499, { next: "2026-12-24", intoSpending: true });
+    at(2, 25, 2027);
+    await write();
+    expect(await spending.rows()).toHaveLength(3);
+    return id;
+  };
+  it("a payment the person took out of Spending does not come back, and the marks stay as they are", async () => {
+    const id = await setUp(), newer = { v: 2, written: [["2026-12-24", "499"], ["2027-01-24", "499"]] };
+    const [entry] = await spending.entries();
+    await spending.run("spending.delete.v1", { id: entry?.id });
+    host.kv.set(`spent:${id}`, newer);
+    await write();
+    expect(await spending.rows()).toHaveLength(2);
+    expect(host.kv.get(`spent:${id}`)).toEqual(newer);
+    await expect(put(id)).rejects.toThrow("could not be read. Nothing was changed");
+    expect(host.kv.get(`spent:${id}`)).toEqual(newer);
+  });
+  it("one of them stays with the others, and its payment counts as written", async () => {
+    const id = await setUp(), key = `spent:${id}`, was = host.kv.get(key) as { done: Record<string, unknown> }, odd = { sum: "499.00" };
+    const entry = (await spending.entries()).find((e) => e.date === "2027-01-24");
+    await spending.run("spending.delete.v1", { id: entry?.id });
+    host.kv.set(key, { ...was, done: { ...was.done, "2027-01-24": odd } });
+    at(3, 25, 2027);
+    await write();
+    expect(await spending.rows()).toHaveLength(3);
+    expect((host.kv.get(key) as typeof was).done).toMatchObject({ "2027-01-24": odd, "2027-03-24": 499 });
+  });
+});

@@ -190,7 +190,7 @@
     {
       "id": "chores.team.v1",
       "title": "See the shared chores",
-      "description": "Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. Use this when the person asks whose turn it is, what is due for the team or who did something last. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: a shared chore is marked done in Chores itself. The person's own chores are in “chores.list.v1”.",
+      "description": "Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. Use this when the person asks whose turn it is, what is due for the team or who did something last. It is read from the copy on this computer, so give the day in “readOn” when it is not today. To change one, use “chores.team.change.v1”. The person's own chores are in “chores.list.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -416,6 +416,601 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "chores.team.change.v1",
+      "title": "Change a shared chore",
+      "description": "Changes a chore the team shares, for the person: mark it done, put it off, say they are doing it now, ask for help or offer it, pass their turn on, take turns, leave a note, or say which days they are away. Use this when the chore is in “chores.team.v1”. Everyone in the workspace or project sees it at once. For the person's own chores use “chores.done.v1” and “chores.putoff.v1”.",
+      "input": {
+        "type": "object",
+        "required": [
+          "do"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "do": {
+            "type": "string",
+            "title": "What to do",
+            "enum": [
+              "done",
+              "not-done",
+              "put-off",
+              "not-put-off",
+              "on-it",
+              "not-on-it",
+              "ask-for-help",
+              "stop-asking",
+              "help",
+              "stop-helping",
+              "leave-note",
+              "remove-note",
+              "join",
+              "leave",
+              "pass-turn",
+              "away",
+              "not-away"
+            ],
+            "description": "Each “not-”, “stop-” or “remove-” takes back the person's own word. “away” and “not-away” are for all chores, so they need no name."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The chore's name, or enough words of it to fit only one"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The chore's key from “chores.team.v1”, in place of the name"
+          },
+          "date": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "For done and not-done: the day, YYYY-MM-DD, or “today” or “yesterday”. Left out: today. For put-off, in place of “by”: a day after today, YYYY-MM-DD"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "For done, ask-for-help and leave-note: the person's own words, which the team reads"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "few-days",
+              "week",
+              "month"
+            ],
+            "description": "For put-off: how long. A few days is three",
+            "title": "Put off"
+          },
+          "person": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "For pass-turn: who gets it, one of those who take turns",
+            "title": "Turn goes to"
+          },
+          "from": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "For away: the first day away, YYYY-MM-DD. Left out: today",
+            "title": "Away from"
+          },
+          "until": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "For away: the day they are back, YYYY-MM-DD",
+            "title": "Back on"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What was changed, in a sentence or two"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares the chore"
+          },
+          "chore": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "due",
+                  "soon",
+                  "later",
+                  "paused"
+                ]
+              },
+              "pausedBy": {
+                "type": "string",
+                "description": "Who paused it, “You” for the person. It is due for nobody until someone turns it on again"
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “due 3 days ago”"
+              },
+              "howOften": {
+                "type": "string",
+                "description": "Like “every week”"
+              },
+              "due": {
+                "type": "string",
+                "description": "The day it is next due, YYYY-MM-DD"
+              },
+              "lastDone": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "lastDoneBy": {
+                "type": "array",
+                "description": "“You” for the person",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "turn": {
+                "type": "string",
+                "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
+              },
+              "onItNow": {
+                "type": "string",
+                "description": "Who has begun with it today, “You” for the person, so nobody else needs to"
+              },
+              "asksForHand": {
+                "type": "object",
+                "description": "Whoever has the turn asks someone else to do it this time, and nobody has offered yet",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Their own words with it"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              },
+              "doneFor": {
+                "type": "string",
+                "description": "Who asked, when “turn” does it for them this time"
+              },
+              "notesForNext": {
+                "type": "array",
+                "description": "What people left for whoever does it next",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Who wrote it, “You” for the person"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "Their own words"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "note"
+                  ]
+                }
+              },
+              "takeTurns": {
+                "type": "array",
+                "description": "Everyone who takes turns, whoever is next first",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "next": {
+                "type": "array",
+                "description": "Whose turn it is the next times it is due, if it is done on each of these days",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "day",
+                    "who"
+                  ],
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "who": {
+                      "type": "string",
+                      "description": "“You” for the person"
+                    }
+                  }
+                }
+              },
+              "away": {
+                "type": "array",
+                "description": "Those who take turns but are away now",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "back": {
+                      "type": "string",
+                      "description": "The day they are back, YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "back"
+                  ]
+                }
+              },
+              "parts": {
+                "type": "array",
+                "description": "What it takes, for a chore that several people do together",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "doneBy": {
+                      "type": "array",
+                      "description": "Who did it this time, “You” for the person. Missing while nobody has",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "place": {
+                "type": "string",
+                "description": "Like Kitchen"
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "status",
+              "when",
+              "howOften"
+            ]
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "message",
+          "place"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "ui",
+      "view": "main",
+      "timeoutMs": 60000,
+      "preview": {
+        "kind": "text",
+        "template": "Changes a chore your team shares: {do} {name}"
+      },
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "partly",
+          "note": "Teammates may have seen it"
+        },
+        "cost": {
+          "free": true
+        }
+      }
+    },
+    {
+      "id": "chores.team.add.v1",
+      "title": "Add a shared chore",
+      "description": "Adds a chore to the list that the team in front shares, like “take out the bins” every week. Use this when the person says it is for everyone in the team, the flat or the family. Everyone in the workspace or project sees it at once, and nobody takes turns on it until they join. For a chore of the person's own use “chores.add.v1”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What needs doing, like “Change the water filter”",
+            "maxLength": 200
+          },
+          "rhythm": {
+            "type": "string",
+            "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”",
+            "maxLength": 40
+          },
+          "place": {
+            "type": "string",
+            "description": "A place or group, like Kitchen or Car",
+            "maxLength": 200
+          },
+          "notes": {
+            "type": "string",
+            "description": "Part number, how to do it",
+            "maxLength": 4000
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "description": "Only in these months, 1 (January) to 12. Empty or left out: all year"
+          },
+          "lastDone": {
+            "type": "string",
+            "description": "The day it was last done as YYYY-MM-DD, or “today” or “yesterday”. Left out or “unknown”: it is due as “not done yet”"
+          },
+          "parts": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "description": "What it takes, when several people do it together, each a few words"
+          }
+        },
+        "required": [
+          "name",
+          "rhythm"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What was changed, in a sentence or two"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares the chore"
+          },
+          "chore": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "due",
+                  "soon",
+                  "later",
+                  "paused"
+                ]
+              },
+              "pausedBy": {
+                "type": "string",
+                "description": "Who paused it, “You” for the person. It is due for nobody until someone turns it on again"
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “due 3 days ago”"
+              },
+              "howOften": {
+                "type": "string",
+                "description": "Like “every week”"
+              },
+              "due": {
+                "type": "string",
+                "description": "The day it is next due, YYYY-MM-DD"
+              },
+              "lastDone": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "lastDoneBy": {
+                "type": "array",
+                "description": "“You” for the person",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "turn": {
+                "type": "string",
+                "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
+              },
+              "onItNow": {
+                "type": "string",
+                "description": "Who has begun with it today, “You” for the person, so nobody else needs to"
+              },
+              "asksForHand": {
+                "type": "object",
+                "description": "Whoever has the turn asks someone else to do it this time, and nobody has offered yet",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Their own words with it"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              },
+              "doneFor": {
+                "type": "string",
+                "description": "Who asked, when “turn” does it for them this time"
+              },
+              "notesForNext": {
+                "type": "array",
+                "description": "What people left for whoever does it next",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Who wrote it, “You” for the person"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "Their own words"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "note"
+                  ]
+                }
+              },
+              "takeTurns": {
+                "type": "array",
+                "description": "Everyone who takes turns, whoever is next first",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "next": {
+                "type": "array",
+                "description": "Whose turn it is the next times it is due, if it is done on each of these days",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "day",
+                    "who"
+                  ],
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "who": {
+                      "type": "string",
+                      "description": "“You” for the person"
+                    }
+                  }
+                }
+              },
+              "away": {
+                "type": "array",
+                "description": "Those who take turns but are away now",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "back": {
+                      "type": "string",
+                      "description": "The day they are back, YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "back"
+                  ]
+                }
+              },
+              "parts": {
+                "type": "array",
+                "description": "What it takes, for a chore that several people do together",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "doneBy": {
+                      "type": "array",
+                      "description": "Who did it this time, “You” for the person. Missing while nobody has",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "place": {
+                "type": "string",
+                "description": "Like Kitchen"
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "status",
+              "when",
+              "howOften"
+            ]
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "message",
+          "place"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "ui",
+      "view": "main",
+      "timeoutMs": 60000,
+      "preview": {
+        "kind": "text",
+        "template": "Adds the chore “{name}”, {rhythm}, for everyone in your team"
+      },
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "partly",
+          "note": "Teammates may have seen it"
+        },
+        "cost": {
+          "free": true
+        }
+      }
     },
     {
       "id": "chores.last.v1",

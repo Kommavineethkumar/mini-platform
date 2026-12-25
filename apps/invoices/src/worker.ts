@@ -20,6 +20,8 @@ export interface Undo { action: "invoices.undo.v1"; input: { token: string }; ti
 /** `detail`: one more sentence, like what happens to a number. */
 export interface Did { message: string; detail?: string; undo: Undo }
 export interface Changed extends Did { invoice: InvoiceOut }
+/** What a call that adds answers: `already` when it was there, and nothing was added. */
+export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true };
 /** An invoice by its id or its number. */
 export interface Which { id?: string; number?: string }
 
@@ -38,7 +40,7 @@ export interface YearOut { year: number; by: YearBy; years: number[]; count: num
 export type Filter = "open" | "overdue" | "draft" | "paid" | "cancelled";
 
 export type Actions = {
-  "invoices.create.v1": { input: Content; output: Changed };
+  "invoices.create.v1": { input: Content; output: Added };
   "invoices.list.v1": { input: { query?: string; state?: Filter; year?: number; limit?: number }; output: ListOut };
   "invoices.get.v1": { input: Which; output: InvoiceOut };
   "invoices.update.v1": { input: Which & { set: Content; changeSent?: boolean }; output: Changed };
@@ -67,6 +69,16 @@ const LOGO = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
 const today = (): string => dayOf(new Date());
 const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
+
+/** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
+const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+/** Everything on it that a person would read, but for its number. */
+const plain = (i: Invoice): string => JSON.stringify([i.client.name, i.client.address, i.client.taxNumber, i.currency, i.lines.map((l) => [l.what, l.quantity, l.price]), i.discount ? Object.entries(i.discount) : [], i.taxes.map((t) => [t.name, t.rate]), i.inclusive, i.date, i.due, i.note]);
+/** A draft with all of the same on it, when an assistant makes it again. */
+async function draftAs(d: Draft, inv: Invoice): Promise<Invoice | undefined> {
+  for (const r of d.rows()) if (r.client === inv.client.name && r.date === inv.date && !r.sent && !r.over && !r.payments.length) { const there = await d.get(r.id); if (there && !there.corrects && plain(there) === plain(inv)) return there; }
+  return undefined;
+}
 
 const undoing = (token: string, title: string): Undo => ({ action: "invoices.undo.v1", input: { token }, title: title.slice(0, TITLE_MAX) });
 const same = (r: Row, q: string): boolean => numberKey(r.number) === numberKey(q) || numberKey(r.client) === numberKey(q);
@@ -154,9 +166,11 @@ const FILTER: Record<Filter, (s: State) => boolean> = { open: isOpen, overdue: (
 export default defineWorker<Actions>({
   async "invoices.create.v1"(input, ctx) {
     const now = today();
-    return change(ctx, now, (d) => {
-      const content: Content = { date: now, ...input }, start = blank(d, now);
-      const inv = d.put(withContent(start, content, around(d, start.id)));
+    return change<Added>(ctx, now, async (d) => {
+      const content: Content = { date: now, ...input }, start = blank(d, now), made = withContent(start, content, around(d, start.id));
+      const there = assists(ctx) && content.number === undefined ? await draftAs(d, made) : undefined;
+      if (there) return { invoice: invoiceOut(there, d.book.details, now), message: `${there.number}${forWhom(there)} is there already, as a draft.`, already: true, undo: null };
+      const inv = d.put(made);
       keepClient(d, inv);
       if (content.taxes !== undefined) { d.book.taxes = inv.taxes; d.book.inclusive = inv.inclusive; }
       count(d, inv);
@@ -303,7 +317,7 @@ export default defineWorker<Actions>({
         d.book.gone = d.book.gone.filter((g) => g !== numberKey(was.number));
         const number = d.used(id).has(numberKey(was.number)) ? freeFrom(d.book.next, d.used(id)) : was.number;
         if (number !== was.number) renumbered = `${was.number} is in use now, so it came back as ${number}.`;
-        d.put({ ...was, number, ...(inv?.out || was.out ? { out: true } : {}) });
+        d.put({ ...was, number, ...(inv?.out || was.out ? { out: true } : {}) }, number === was.number ? was.rev : undefined);
       }
       if (free) d.book.next = back.next.was;
       if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }

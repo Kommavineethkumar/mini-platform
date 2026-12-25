@@ -2,6 +2,7 @@
 // break between them, for today only. The plan never starts anything: it remembers which of its blocks were begun, and works
 // out the times of the rest from now or from the block that runs. Pure: BlockPlanView.tsx keeps it and draws it.
 import type { TaskPlace } from "./focusTasks";
+import { NOT_READ } from "./store";
 
 /** The `storage.kv` key, one plan per workspace on this device. */
 export const PLAN_KEY = "focus.blockPlan";
@@ -52,6 +53,15 @@ export function parsePlan(v: unknown, today: string, readTask: (v: unknown) => P
     }];
   });
   return { day: o.day, blocks: blocks.slice(0, PLAN_MAX) };
+}
+
+/** What to store in place of `stored`. A block of today's plan that cannot be read stays in it; a plan of another day goes. One that cannot be read at all is not written over on the day it is about. */
+export function packPlan(plan: BlockPlan, stored: unknown, today: string): unknown {
+  const o = typeof stored === "object" && stored !== null ? (stored as Record<string, unknown>) : {};
+  if (stored !== undefined && stored !== null && !(typeof o.day === "string" && Array.isArray(o.blocks)) && JSON.stringify(stored).includes(today)) throw new Error(NOT_READ);
+  const known = new Set(parsePlan(stored, today).blocks.map((b) => b.id)), rows: unknown[] = o.day === today && Array.isArray(o.blocks) ? o.blocks : [];
+  const odd = rows.filter((x) => x !== null && !known.has((x as { id?: string }).id ?? ""));
+  return plan.blocks.length || odd.length ? { ...plan, blocks: [...plan.blocks, ...odd] } : undefined;
 }
 
 // ------------------------------------------------------------------ changes; the same plan back means nothing changed

@@ -1,6 +1,7 @@
 // Writing a dish down: plain fields, with ingredients and steps typed or pasted as lines. "Paste a whole recipe" takes a text
 // apart into the same fields, so the person sees and corrects what was read before anything is saved.
 import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, TextArea } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { Fragment } from "preact";
 import type { MutableRef } from "preact/hooks";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -14,11 +15,13 @@ import { readWhole } from "./paste";
 import { focusSoon, Top, useEscape, Words } from "./parts";
 import type { Sent } from "./sent";
 import { counted } from "./sentences";
+import { type Draft, here, keep, type Written, writtenKey, writtenOf } from "./unfinished";
 
-interface Draft { name: string; serves: number | null; minutes: number | null; ingredients: string; steps: string; tags: string; notes: string; source: string }
 const EMPTY: Draft = { name: "", serves: SERVES, minutes: null, ingredients: "", steps: "", tags: "", notes: "", source: "" };
 /** Tags already in use that are offered to press. */
 const OFFERED = 8;
+/** How long typing rests before the words are kept. */
+const KEEP_AFTER_MS = 600;
 
 const draftOf = (f: DishFields): Draft => ({
   name: f.name ?? "", serves: f.serves ?? SERVES, minutes: f.minutes ?? null, ingredients: (f.ingredients ?? []).join("\n"), steps: (f.steps ?? []).join("\n"), tags: (f.tags ?? []).join(", "), notes: f.notes ?? "", source: f.source ?? "",
@@ -55,18 +58,63 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
   const set = (patch: Partial<Draft>): void => { setProblem(null); setD((was) => (was ? { ...was, ...patch } : was)); };
   const field = (name: string): HTMLElement | null | undefined => form.current?.querySelector<HTMLElement>(`[data-field="${name}"] :is(input, textarea)`);
 
+  // What was written here before Mini or the pane closed is back, with its note above it.
+  /** `back`: what was put away with Start again. */
+  const [came, setCame] = useState(false), [back, setBack] = useState<Written | null>(null);
+  const at = useRef(here()), ready = useRef(!!sent), stored = useRef(false), later = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | null>(null);
+  const flush = (): void => { const l = later.current; later.current = null; if (l) { clearTimeout(l.timer); l.write(); } };
+  const show = (w: Written): void => { setD(w.d); setText(w.text); setReading(w.reading); setWasPasted(w.wasPasted); };
+  const written = useRef(false);
   useEffect(() => {
-    if (!id) { focusSoon(() => field(reading ? "text" : "name")); return; }
     let live = true;
-    call("cookbook.dish.get.v1", { id }).then(({ dish }) => { if (live) { const was = draftOf({ ...dish, ingredients: linesOf(dish) }); setD(was); setStart(was); } }, (e: unknown) => { if (live) setError(words(e)); });
+    const restore = (w: Written | null, start: Draft): void => {
+      ready.current = true;
+      // Changes to a dish that is another one by now are left, and so is everything once something new is typed.
+      if (!w || written.current || JSON.stringify(w.start) !== JSON.stringify(start) && id) return;
+      stored.current = true; setStart(w.start); show(w); setCame(true);
+    };
+    if (!id) {
+      focusSoon(() => field(reading ? "text" : "name"));
+      if (!sent) void writtenOf(undefined, at.current).then((w) => { if (live) restore(w, first); });
+      return () => { live = false; };
+    }
+    Promise.all([call("cookbook.dish.get.v1", { id }), writtenOf(id, at.current)]).then(([{ dish }, w]) => { if (live) { const was = draftOf({ ...dish, ingredients: linesOf(dish) }); setD(was); setStart(was); restore(w, was); } }, (e: unknown) => { if (live) setError(words(e)); });
     return () => { live = false; };
   }, [id]);
 
   const dirty = d !== null && JSON.stringify(d) !== JSON.stringify(start) || text.trim() !== (sent?.text ?? "");
+  written.current = dirty;
   useEffect(() => { unsaved.current = dirty; });
-  useEffect(() => () => { unsaved.current = false; }, []);
+  useEffect(() => {
+    if (!d || !ready.current) return;
+    if (later.current) clearTimeout(later.current.timer);
+    later.current = null;
+    if (!dirty) { if (stored.current) { stored.current = false; void keep(writtenKey(id), null, at.current); } return; }
+    const write = (): void => { stored.current = true; void keep(writtenKey(id), { at: Date.now(), d, start, text, reading, wasPasted }, at.current); };
+    later.current = { write, timer: setTimeout(flush, KEEP_AFTER_MS) };
+  }, [d, start, text, reading, wasPasted, dirty]);
+  useEffect(() => {
+    const hidden = (): void => { if (document.visibilityState === "hidden") flush(); };
+    document.addEventListener("visibilitychange", hidden); window.addEventListener("pagehide", flush);
+    const off = mini.on("lifecycle", ({ state }) => { if (state === "discarding") flush(); });
+    return () => {
+      document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", flush); off?.();
+      // Gone while something is unsaved, as when another workspace opens: it stays. Saved or discarded: it is over.
+      if (unsaved.current) flush();
+      else { if (later.current) clearTimeout(later.current.timer); if (stored.current) void keep(writtenKey(id), null, at.current); }
+      unsaved.current = false;
+    };
+  }, []);
+  /** Leaves the form with nothing of it to come back to. */
+  const done = (then: () => void): void => { unsaved.current = false; then(); };
   const leave = (): void => { if (dirty) setLeaving(true); else onBack(); };
   useEscape(leave);
+  const startAgain = (): void => {
+    if (!d) return;
+    setBack({ d, start, text, reading, wasPasted }); setCame(false); setProblem(null);
+    show({ d: start, start, text: "", reading: !!paste, wasPasted: false });
+    focusSoon(() => field(paste ? "text" : "name"));
+  };
 
   const readText = (): void => { setReading(true); focusSoon(() => field("text")); };
   function read(): void {
@@ -87,7 +135,7 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
     setError("");
     try {
       const r = id ? await call("cookbook.dish.update.v1", { id, ...fields }) : await call("cookbook.dish.add.v1", fields);
-      onSaved(r.dish, r.message, r.undo, !id);
+      done(() => onSaved(r.dish, r.message, r.undo, !id));
     } catch (e) { setError(words(e)); setBusy(false); }
   }
 
@@ -98,6 +146,8 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
   return (
     <form ref={form} class="form" onSubmit={(e) => { e.preventDefault(); if (reading) read(); else void save(); }}>
       <Top title={id ? "Edit dish" : reading || (wasPasted && !sent) ? "Paste a whole recipe" : sent ? "Save as a dish" : "Add dish"} back={{ label: "Go back", go: leave }} focus={false} />
+      {d && came && <div class="read-note"><p role="status">{id ? "These are the changes you had begun. They are not saved yet." : "This is the dish you had begun. It is not saved yet."}</p><Button size="sm" onClick={startAgain}>Start again</Button></div>}
+      {d && back && !dirty && <div class="read-note"><p role="status">{id ? "The dish is as it was saved." : "Started again."}</p><Button size="sm" onClick={() => { show(back); setBack(null); setCame(true); }}>Bring it back</Button></div>}
       {!d ? <ErrorNote error={error} /> : reading ? (
         // Keyed, so that no button of one becomes the button in the same place of the other while it is pressed.
         <Fragment key="text">
@@ -106,7 +156,7 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
         </Fragment>
       ) : (
         <Fragment key="fields">
-          {wasPasted && <p class="read-note" role="status">This is what was read. Check it, then save.</p>}
+          {wasPasted && !came && <p class="read-note" role="status">This is what was read. Check it, then save.</p>}
           {sent && !wasPasted && <div class="read-note"><p role="status">{`Only the page's ${sent.fields.name ? "name and address" : "address"} came along, not the recipe itself. Copy the recipe from the page and paste it, or type it here.`}</p><Button size="sm" icon="copy" onClick={readText}>Paste the recipe</Button></div>}
           <div data-field="name"><Field label="Name" value={d.name} error={wrong("name")} onInput={(name) => set({ name })} /></div>
           <div class="pair">
@@ -138,7 +188,7 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
       )}
       {leaving && (
         <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setLeaving(false)}
-          footer={<><Button onClick={() => setLeaving(false)}>Keep editing</Button><Button kind="danger" onClick={onBack}>Discard</Button></>} />
+          footer={<><Button onClick={() => setLeaving(false)}>Keep editing</Button><Button kind="danger" onClick={() => done(onBack)}>Discard</Button></>} />
       )}
     </form>
   );
