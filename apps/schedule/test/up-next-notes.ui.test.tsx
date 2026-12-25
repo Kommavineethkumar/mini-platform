@@ -71,7 +71,7 @@ it("opens them as soon as a teammate has begun them, before Notes here has heard
   await start();
   const standup = () => cards().find((c) => c.textContent?.includes("Standup"));
   expect(words(standup())).toContain("Take notes");
-  await act(async () => { lab.talk.write([{ op: "set", id: "s~w@2024-02-07", value: { name: "Asha", at: Date.now() } }], asha.id); });
+  await act(async () => { lab.talk.write([{ op: "set", id: "sn~w@2024-02-07", value: { name: "Asha", at: Date.now() } }], asha.id); });
   expect(words(standup())).toEqual(["I’ll be late", "Join", "Open shared notes"]);
 });
 

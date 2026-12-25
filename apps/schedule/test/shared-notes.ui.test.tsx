@@ -8,7 +8,9 @@ import { asha, button, click, lab, me, press, root, row, setUp, tearDown, type }
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
-import { begunProblem, isBegun, staleBegun } from "../src/begun";
+import { begunId, begunProblem, isBegun, isBegunId, staleBegun } from "../src/begun";
+import { isLeftId } from "../src/cameOfIt";
+import { isTurnsId } from "../src/turns";
 import { sharedNotesView, TEAM_NOTES } from "../src/sharedNotes";
 
 // Monday 5 February 2024.
@@ -67,8 +69,8 @@ it("tells the team's other Schedules that they were begun, once, and goes by a t
   await openEvent("Workshop");
   await vi.waitFor(() => expect(start()).toBeTruthy());
   await press("Start shared notes");
-  const marks = () => lab.talk.rows.filter((r) => r.id.startsWith("s~"));
-  expect(marks()).toEqual([expect.objectContaining({ id: "s~a", value: { name: me.name, at: expect.any(Number) } })]);
+  const marks = () => lab.talk.rows.filter((r) => r.id.startsWith("sn~"));
+  expect(marks()).toEqual([expect.objectContaining({ id: "sn~a", value: { name: me.name, at: expect.any(Number) } })]);
   // Notes still says that it knows of none.
   await vi.waitFor(() => expect(button("Open shared notes")).toBeTruthy());
   await press("Open shared notes");
@@ -77,9 +79,11 @@ it("tells the team's other Schedules that they were begun, once, and goes by a t
 
 it("takes its own marks away once the event is gone or long over", () => {
   const mark = (id: string, by: string, at: number) => ({ id, value: { name: "Rico", at }, by, seq: 1 }), now = on(5, 7), old = now - 31 * 86_400_000;
-  const entries = [mark("s~a", me.id, now), mark("s~gone", me.id, now), mark("s~w@2024-01-02", me.id, old), mark("s~gone2", asha.id, old)];
-  expect(staleBegun(entries, me.id, now, (e) => e === "a" || e === "w")).toEqual(["s~gone", "s~w@2024-01-02"]);
-  expect([isBegun(entries, "a"), isBegun(entries, "b"), begunProblem("s~a", { name: 4 })]).toEqual([true, false, "This mark is not valid."]);
+  const entries = [mark("sn~a", me.id, now), mark("sn~gone", me.id, now), mark("sn~w@2024-01-02", me.id, old), mark("sn~gone2", asha.id, old)];
+  expect(staleBegun(entries, me.id, now, (e) => e === "a" || e === "w")).toEqual(["sn~gone", "sn~w@2024-01-02"]);
+  // The room holds other things under ids of their own, and none of those modules takes a mark for its own, or the room would drop it.
+  expect([isLeftId(begunId("a")), isTurnsId(begunId("a")), isBegunId("s~abcdefgh~u1")]).toEqual([false, false, false]);
+  expect([isBegun(entries, "a"), isBegun(entries, "b"), begunProblem("sn~a", { name: 4 })]).toEqual([true, false, "This mark is not valid."]);
 });
 
 it("is not there for an Only me event, and Notes is not even asked", async () => {
