@@ -89,7 +89,7 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
   const hint = group ? `${group.mine ? "You" : group.by.name || "A teammate"} shared it, with ${group.pages.length === 1 ? "1 page" : `${group.pages.length} pages`} so far. Whoever has it open gets this page as a sleeping tab.` : undefined;
   return (
     <Dialog title={group ? "Add to a shared tab group" : row ? "Edit page" : send ? "Send to a teammate" : "Add to team reading list"}
-      sub={send ? `It goes on the reading list, which everyone in ${place} sees. Then you pick who to tell.` : `Everyone in ${place} sees this.`} width={400} onClose={close}
+      sub={send ? `It goes on the reading list, which everyone in ${place} sees. Then you pick who to tell.` : `Everyone in ${place} sees this.`} width={400} typed={[title, why, needed, into]} onClose={close}
       footer={<>
         {row && !group && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTeamPage(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />

@@ -108,6 +108,26 @@ describe("the box on the phone", () => {
     } finally { reads.mockRestore(); }
   });
 
+  it("says so when no text came, and how else to paste when the window never answers", async () => {
+    let answer: (v: string) => void = () => {};
+    const reads = vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ readText: () => new Promise<string>((done) => { answer = done; }) } as Clipboard);
+    vi.useFakeTimers();
+    try {
+      const p = phone(() => ({ ok: true }), { snapshot: snapshot({ apps: [AGENT] }) }), said = () => p.root.textContent ?? "";
+      act(() => { p.button("Paste clipboard")?.click(); });
+      await act(async () => { answer(""); await vi.advanceTimersByTimeAsync(0); });
+      expect(said()).toContain("No text came. Paste from your clipboard into the message field.");
+      act(() => { p.button("Paste clipboard")?.click(); });
+      expect(said()).not.toContain("No text came.");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+      expect(said()).toContain("Paste from your clipboard into the message field.");
+      // A phone that was still asking the person: the words come after all.
+      await act(async () => { answer("Late words"); await vi.advanceTimersByTimeAsync(0); });
+      expect(p.root.querySelector("textarea")?.value).toBe("Late words");
+      expect(said()).not.toContain("Paste from your clipboard into the message field.");
+    } finally { vi.useRealTimers(); reads.mockRestore(); }
+  });
+
   it("fills the one the words read like, in a row that never moves, and starts from where the last one went", async () => {
     const p = phone(() => ({ ok: true, output: {} }));
     const row = () => [...p.root.querySelectorAll(".keep-to .tb-btn")].map((b) => `${b.textContent}${b.classList.contains("on") ? "*" : ""}`);

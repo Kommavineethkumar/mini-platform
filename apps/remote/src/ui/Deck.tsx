@@ -254,12 +254,19 @@ function LiveWidget({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor }) 
   }, [widgetKey, app.id, w.id, w.refreshSec, ctl.source, ctl.visible, asked]);
   return (
     <div class="widget card" aria-label={`${w.title} widget`} aria-busy={st.status === "loading"}>
-      <div class="widget-head"><strong>{(st.data?.title as string) || w.title}</strong>{st.data?.subtitle && <span class="muted">{st.data.subtitle}</span>}</div>
+      <div class="widget-head"><strong>{(st.data?.title as string) || w.title}</strong>{headWords(st.data) && <span class="muted">{headWords(st.data)}</span>}</div>
       {st.status === "loading" && <div class="skel" />}
       {st.status === "error" && <p class="muted">{st.error} <LinkButton onClick={() => { setSt({ status: "loading" }); setAsked((n) => n + 1); }}>Try again</LinkButton></p>}
       {st.status === "ok" && st.data && <WidgetBody ctl={ctl} app={app} d={st.data} />}
     </div>
   );
+}
+
+/** Beside a card's name: its figure with the words that belong to it ("25 min to go"), as the desktop's card has it. */
+function headWords(d: Record<string, any> | undefined): string {
+  const list = d?.kind === "list" || d?.kind === "timeline";
+  const figure = list && (typeof d.value === "number" || (typeof d.value === "string" && d.value)) ? String(d.value) : "";
+  return [figure, figure && typeof d?.unit === "string" ? d.unit : "", typeof d?.subtitle === "string" ? d.subtitle : ""].filter(Boolean).join(" ");
 }
 
 export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDescriptor; d: Record<string, any> }) {

@@ -69,7 +69,7 @@ function Ask({ id }: { id?: string }) {
   const same = !!set && draft === first;
   const title = set ? `When “${setName(set)}” opens` : group?.name ? `Open “${group.name}” at a set time` : "Open pages at a set time";
   return (
-    <Dialog title={title} sub={set ? undefined : "They open together, as a tab group."} width={440} onClose={close} first={set ? ".snz-fields input" : undefined}
+    <Dialog title={title} sub={set ? undefined : "They open together, as a tab group."} width={440} typed={[name, draft, [...picked].sort()]} onClose={close} first={set ? ".snz-fields input" : undefined}
       footer={<>
         {set && <Button kind="danger" disabled={busy} onClick={() => void run(() => stopPageSet(set))}>Stop opening these</Button>}
         <span style={{ flex: 1 }} />

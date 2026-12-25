@@ -155,6 +155,8 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
       ...(same("taxes") ? {} : { taxes: t }), ...(same("inclusive") ? {} : { pricesIncludeTax }), ...(same("date") && same("due") ? {} : { date: day, due: until }), ...(same("note") ? {} : { note: said }), ...(called === undefined ? {} : { number: called }),
     };
   }
+  /** Sent from elsewhere while the form was open: the person was told, and a second press changes it anyway. */
+  const sentSince = useRef(false);
   async function save(): Promise<void> {
     if (busy) return;
     const content = check();
@@ -168,8 +170,14 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
     try {
       const told = Object.fromEntries(Object.entries(mine).filter(([k, v]) => v.trim() !== me[k as keyof Mine]));
       if (asks && Object.keys(told).length) await api.call("invoices.setup.save.v1", told);
-      onSaved(await (of ? api.call("invoices.update.v1", { id: of.id, set: changes(content), ...(of.sentOn ? { changeSent: true } : {}) }) : api.call("invoices.create.v1", content)));
-    } catch (e) { setError(messageOf(e)); setBusy(false); }
+      onSaved(await (of ? api.call("invoices.update.v1", { id: of.id, set: changes(content), ...(of.sentOn || sentSince.current ? { changeSent: true } : {}) }) : api.call("invoices.create.v1", content)));
+    } catch (e) {
+      // The worker's own words are for the Agent. Here the invoice was a draft when the form opened, and was sent from elsewhere since.
+      const since = of && !of.sentOn && !sentSince.current && await api.call("invoices.get.v1", { id: of.id }).catch(() => null);
+      sentSince.current ||= !!since && !!since.sentOn;
+      setError(since && since.sentOn ? `${of.number} was marked as sent while you were changing it, so ${since.client} may have it as it was. Press Save changes again to do it anyway.` : messageOf(e));
+      setBusy(false);
+    }
   }
   const leave = (): void => { if (typed === opened) onClose(); else setLeaving(true); };
 
