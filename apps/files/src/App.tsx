@@ -2109,11 +2109,14 @@ export function App() {
         event.preventDefault();
         if (!event.repeat) openCheckpoints();
       }
-      if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
+      if (event.key === "Escape" && checkpointOpen) { closeCheckpoints(); return; }
+      // Where the open file covers the list, Escape goes back to it. An edit, a field and whatever is open over the file keep the key.
+      if (event.key === "Escape" && narrow && showPreview && !edit && !event.defaultPrevented && !event.repeat && !rootRef.current?.querySelector('[aria-modal="true"]') &&
+          !(event.target instanceof Element && event.target.closest("input, textarea, select, [role=dialog], [role=menu], [contenteditable]:not([contenteditable=false])"))) { event.preventDefault(); backToFiles("list"); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [checkpointOpen, openCheckpoints, canFind, findFile]);
+  }, [checkpointOpen, openCheckpoints, canFind, findFile, narrow, showPreview, edit, backToFiles]);
 
   /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
   const openInReader = async (file: string, request: number, workspace: string | undefined) => {
@@ -2470,12 +2473,7 @@ export function App() {
           }}>Retry search</Button>
         </div>}
       </section>
-      <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview"
-        onKeyDown={(e) => {
-          // Where the file covers the list, Escape goes back to it. An edit, a search and a menu keep the key.
-          if (e.key !== "Escape" || !narrow || !showPreview || edit || e.defaultPrevented || e.isComposing || e.repeat || (e.target instanceof Element && e.target.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
-          e.preventDefault(); backToFiles("list");
-        }}>
+      <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
         <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} title={`Save (${formatShortcut("Mod+S")})`} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={startEdit}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}</div>
         {!foreign && !changed.gone && flags.line(selection)}
         {!checkpointOpen && restoreNotice}
