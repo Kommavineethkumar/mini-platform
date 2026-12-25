@@ -21,16 +21,21 @@ import { TeamMark } from "../../frame/sidebar/TeamMark";
 import { inviteCard } from "../../state/orgJoin";
 import { takeInvite } from "../../state/joinLink";
 
+const JOIN_TAKEN = "mini.settings.joinTaken";
+let taken: string | null = null;
+const joinTaken = (): string | null => { try { return localStorage.getItem(JOIN_TAKEN) ?? taken; } catch { return taken; } };
+const takeJoin = (key: string): void => { taken = key; try { localStorage.setItem(JOIN_TAKEN, key); } catch { /* private mode: for this window's life */ } };
+
 export function Accounts(props: PageProps) {
   const tree = useContexts();
   const [connect, setConnect] = useState<Partial<ConnectForm> | false>(false);
   const [leaving, setLeaving] = useState<AccountNode | undefined>();
-  // "Join with a link" in the Portal opens the form itself: params {join: "invite", n: <time>}. Each such opening is taken once.
+  // "Join with a link" in the Portal opens the form itself: params {join: "invite", n: <time>}. Each such opening is taken once,
+  // also over a restart: the pane comes back with the params it had, and a form that was closed must not open again by itself.
   const join = joinFrom(props.params);
-  const joinTaken = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!join || joinTaken.current === join.key) return;
-    joinTaken.current = join.key;
+    if (!join || joinTaken() === join.key) return;
+    takeJoin(join.key);
     // The link that opened Mini (state/joinLink.ts), if that is why they are here.
     const invite = join.mode === "invite" ? takeInvite() : undefined;
     setConnect({ mode: join.mode, ...(invite ? { invite, portal: parseInvite(invite)?.portalUrl ?? "" } : {}) });
