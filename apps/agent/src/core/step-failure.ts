@@ -117,22 +117,40 @@ export function inputHint(input: unknown, schema: unknown): string {
 
 // ---------------------------------------------------------------- where to look something up
 
-const FINDS = /^(?:search|list|find|lookup|all)$/;
+const FINDS = /^(?:search|list|find|lookup|all|recent|recall)$/;
 /** Lists made for a screen or for one other app: not where a model looks something up. */
 const NOT_FOR_LOOKUP = /\.(?:widget|launcher|import|undo|dates|team)\./;
+/** Lists of copies that Mini kept, and rows for another app: only for an action on one of those. */
+const ONLY_ITS_OWN = new Set(["copy", "kept"]);
 const partsOf = (id: string) => id.replace(/\.v\d+$/, "").split(".");
-/** `note` for `notes`, so an action on one thing meets the list of them. */
-const one = (w: string) => w.toLowerCase().replace(/s$/, "");
+/** `note` for `notes` and `dish` for `dishes`, so an action on one thing meets the list of them. */
+const one = (w: string) => w.toLowerCase().replace(/(ch|sh|x)es$/, "$1").replace(/s$/, "");
 
 /** The reads of the same app that list or find what `action` works on, nearest first: where an id that was not found comes from. */
 export function lookupsFor(action: ActionInfo, offered: readonly ActionInfo[], most = 2): ActionInfo[] {
   const mine = new Set(partsOf(action.id).map(one));
   return offered
-    .filter((a) => a.appId === action.appId && a.id !== action.id && a.sideEffect === "none" && a.handler !== "ui" && !NOT_FOR_LOOKUP.test(a.id) && partsOf(a.id).some((w) => FINDS.test(w)))
+    .filter((a) => a.appId === action.appId && a.id !== action.id && a.sideEffect === "none" && a.handler !== "ui" && !NOT_FOR_LOOKUP.test(a.id) && partsOf(a.id).some((w) => FINDS.test(w)) && partsOf(a.id).every((w) => !ONLY_ITS_OWN.has(w) || mine.has(w)))
     .map((a) => { const parts = partsOf(a.id); return { a, shared: parts.filter((w) => mine.has(one(w))).length, size: parts.length }; })
     .filter((x, _i, all) => x.shared === Math.max(...all.map((y) => y.shared)))
+    // The app's own list (`workouts.recent`) before a list of something else in it (`workouts.exercise.list`).
+    .filter((x, _i, all) => x.shared > 1 || x.size === Math.min(...all.map((y) => y.size)))
     .sort((x, y) => x.size - y.size || x.a.id.localeCompare(y.a.id))
     .slice(0, most).map((x) => x.a);
+}
+
+/**
+ * A name given where an action takes an id. Apps answer `That bill is not there any more.`, which is true of an id that was read
+ * before; of a name it only says that the wrong thing was handed over, and the person would hear that their bill is gone.
+ */
+export function nameForId(input: unknown, schema: unknown): string {
+  const props = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
+  for (const [k, v] of Object.entries(isRecord(input) ? input : {})) {
+    // An id that an app gives has a number in it. Some take the name in the same field, and say so.
+    if (!/^(?:id|\w+Id)$/.test(k) || typeof v !== "string" || !v || /\d/.test(v) || /\bname\b/i.test(text(isRecord(props[k]) ? props[k].description : undefined) ?? "")) continue;
+    return ` ${k} takes an id and ${shown(v)} reads like a name, so this does not mean that it is gone.`;
+  }
+  return "";
 }
 
 // ---------------------------------------------------------------- the words
@@ -142,9 +160,14 @@ export interface FailedCall { action: ActionInfo; input: unknown; message: strin
 function next({ action, input, failure, offered, retried }: FailedCall): string {
   const reads = action.sideEffect === "none";
   switch (failure.kind) {
-    case "input": return inputHint(input, action.input);
+    case "input": {
+      const named = nameForId(input, action.input), names = named ? lookupsFor(action, offered).map((a) => sanitizeToolName(a.id)) : [];
+      return names.length ? `${named} Get the id with ${names.join(" or ")}.${inputHint(input, action.input)}` : inputHint(input, action.input);
+    }
     case "missing": {
       const names = lookupsFor(action, offered).map((a) => sanitizeToolName(a.id));
+      const named = nameForId(input, action.input);
+      if (named && names.length) return `${named} Get the id with ${names.join(" or ")}. If nothing there fits, say so.`;
       return names.length ? ` Do not guess another id or name: look it up with ${names.join(" or ")}. If it is not there, say so.` : " Do not guess another id or name. Use one that an earlier result gave you, or say that it was not found.";
     }
     case "state": return " The same call will fail the same way: read how things stand now, then decide whether something else is needed.";
