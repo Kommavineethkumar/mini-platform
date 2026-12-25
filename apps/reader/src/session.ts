@@ -13,6 +13,7 @@ import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem } from "./reading/queries";
 import { keptRecord } from "./shelf/keep";
+import { notOpened } from "./notOpened";
 import { basename, hostPath, requirePdfPath } from "./policy";
 import { readPrint } from "./home/home";
 import { docProperties, type DocProperties } from "./view/docinfo";
@@ -76,7 +77,10 @@ const NO_MATCHES: PageScan = { count: 0, hits: [] };
 /** What earlier calls with the same question already know, so a page is scanned once per document, query and options. */
 interface FindMemo { generation: number; query: string; matchCase: boolean; wholeWord: boolean; pages: Map<number, PageScan> }
 
-const NOT_A_PDF = "This file could not be opened as a PDF. It may be damaged or not a PDF.";
+const whyNot = (name: string, input: Uint8Array | RangeSource | null): string => {
+  const bytes = input instanceof Uint8Array ? input : input?.initial ?? new Uint8Array();
+  return notOpened(name, input?.length ?? 0, bytes);
+};
 /** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
 const CLOSE_WAIT_MS = 4000;
 const EMPTY: DocState = { sample: false, status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
@@ -504,7 +508,9 @@ export class ReaderSession {
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }
-      return this.fail(new Error(NOT_A_PDF));
+      // Once a better copy is in its place, the same file can be tried again.
+      if (this.saveTo) this.failedWorkspaceRead = { generation, correctable: false, missing: false };
+      return this.fail(new Error(whyNot(this.state.name, this.source ?? this.whole)));
     }
     if (stale()) { this.release(doc); return this.state; }
     this.doc = doc;
@@ -634,7 +640,7 @@ export class ReaderSession {
       check();
       let doc: PdfDocument;
       try { doc = await openPdf(input); }
-      catch (e) { throw e instanceof PdfPasswordError ? e : new Error(NOT_A_PDF); }
+      catch (e) { throw e instanceof PdfPasswordError ? e : new Error(whyNot("path" in from ? basename(from.path) : from.file.name, input)); }
       try {
         check();
         const made = await use(doc, stale);

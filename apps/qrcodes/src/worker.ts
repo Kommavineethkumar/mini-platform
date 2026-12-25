@@ -7,11 +7,11 @@ export interface Undo { action: string; input: Record<string, unknown>; title: s
 interface Which { id?: string; name?: string }
 export type Actions = {
   "qrcodes.make.v1": { input: Fields & Which & { kind?: Kind }; output: { text: string; svg: string; name?: string; kind?: Kind; fields?: Fields } };
-  "qrcodes.save.v1": { input: Fields & { name?: string; kind?: Kind }; output: { code: CodeRow; undo: Undo } };
+  "qrcodes.save.v1": { input: Fields & { name?: string; kind?: Kind }; output: { code: CodeRow; undo: Undo | null; /** It was there, asked for again by an assistant, and nothing was added. */ already?: true } };
   "qrcodes.change.v1": { input: Fields & { id: string; name?: string; kind?: Kind }; output: { code: CodeRow; undo: Undo } };
   "qrcodes.list.v1": { input: { query?: string }; output: { summary: string; codes: CodeRow[] } };
   "qrcodes.delete.v1": { input: Which; output: { name: string; undo: Undo } };
-  "qrcodes.restore.v1": { input: { id: string }; output: { code: CodeRow } };
+  "qrcodes.restore.v1": { input: { id: string; /** Which change or delete to take back, from its undo; the last one when left out. */ change?: string }; output: { code: CodeRow } };
   "qrcodes.widget.saved.v1": { input: Record<string, never>; output: WidgetData };
   "qrcodes.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -19,6 +19,8 @@ export type Actions = {
 const CODE = "code:", BIN = "bin:", APP = "dev.mini.qrcodes";
 /** A deleted code, or a code as it was before a change, may hold a Wi-Fi password, so it does not wait long. */
 const BIN_MS = 24 * 60 * 60 * 1000;
+/** How many changes to one code can be taken back, the last one first. */
+const KEPT_PER_CODE = 8;
 const WIDGET_ROWS = 12, SCREEN_ROWS = 100;
 
 interface Binned { v: 1; at: number; code: Code }
@@ -26,6 +28,9 @@ interface Binned { v: 1; at: number; code: Code }
 const entriesOf = async (ctx: WorkerCtx, prefix: string) => (await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: 2000 })).entries;
 const readAll = async (ctx: WorkerCtx): Promise<Code[]> => (await entriesOf(ctx, CODE)).flatMap((e) => readCode(e.value) ?? []).sort(newestFirst);
 const storedAt = async (ctx: WorkerCtx, key: string) => (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key })).value;
+/** Asked by an assistant. The same asked for twice is there once then; a person who saves it twice gets two. */
+const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+const plain = (c: Code): string => JSON.stringify([c.name, c.kind, Object.entries(c.fields).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1))]);
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 async function saved(ctx: WorkerCtx, input: Which | undefined): Promise<Code> {
@@ -43,9 +48,20 @@ function given(input: (Fields & { kind?: unknown }) | undefined): { kind: Kind; 
   return { kind, fields: input ?? {} };
 }
 
+/** One that does not say when it was deleted may be of today: it stays. */
 async function sweep(ctx: WorkerCtx): Promise<void> {
-  const keys = (await entriesOf(ctx, BIN)).filter((e) => !(Date.now() - Number((e.value as Partial<Binned> | null)?.at) < BIN_MS)).map((e) => e.key);
+  const keys = (await entriesOf(ctx, BIN)).filter((e) => Date.now() - ((e.value as Partial<Binned> | null)?.at ?? Date.now()) >= BIN_MS).map((e) => e.key);
   if (keys.length) await ctx.cap("storage.kv", "deleteMany", { keys: keys.slice(0, 400) });
+}
+
+/** What is kept of a code, the oldest first: `bin:<id>:<n>`, or `bin:<id>` from an older version. */
+const keptOf = async (ctx: WorkerCtx, id: string) => (await entriesOf(ctx, BIN + id)).filter((e) => e.key === BIN + id || e.key.startsWith(`${BIN}${id}:`)).sort((a, b) => (a.key < b.key ? -1 : 1));
+/** Keeps a code as it was: what to write, what to let go of, and the name its undo gives. */
+async function keep(ctx: WorkerCtx, code: Code): Promise<{ change: string; entry: Record<string, Binned>; past: string[] }> {
+  const kept = await keptOf(ctx, code.id), n = 1 + (Number(kept.at(-1)?.key.split(":")[2]?.slice(0, 6)) || 0);
+  // The random end: a number is used again after an undo, and an undo that was used must not fit the next change.
+  const change = `${String(n).padStart(6, "0")}${Math.random().toString(36).slice(2, 6)}`;
+  return { change, entry: { [`${BIN}${code.id}:${change}`]: { v: 1, at: Date.now(), code } }, past: kept.slice(0, Math.max(0, kept.length + 1 - KEPT_PER_CODE)).map((e) => e.key) };
 }
 
 /** Writes everything in one step, and only while the record at `from` still is what was read, so no code is ever lost halfway. */
@@ -64,6 +80,8 @@ export default defineWorker<Actions>({
 
   async "qrcodes.save.v1"(input, ctx) {
     const { kind, fields } = given(input), code = newCode(newId(), input?.name, kind, fields, Date.now());
+    const there = assists(ctx) ? (await readAll(ctx)).find((c) => plain(c) === plain(code)) : undefined;
+    if (there) return { code: rowOf(there), already: true, undo: null };
     if ((await entriesOf(ctx, CODE)).length >= CODES_MAX) throw problem(`There is room for ${CODES_MAX} saved codes. Delete one you no longer need.`, "limit");
     await ctx.cap("storage.kv", "set", { key: CODE + code.id, value: code });
     return { code: rowOf(code), undo: { action: "qrcodes.delete.v1", input: { id: code.id }, title: `Delete “${code.name}”` } };
@@ -76,8 +94,9 @@ export default defineWorker<Actions>({
     const { kind, fields } = given({ ...input, kind: input.kind ?? old.kind });
     const code = newCode(id, input.name ?? old.name, kind, kind === old.kind ? { ...old.fields, ...fields } : fields, old.made);
     await sweep(ctx);
-    await swap(ctx, CODE + id, value, { [CODE + id]: code, [BIN + id]: { v: 1, at: Date.now(), code: old } satisfies Binned });
-    return { code: rowOf(code), undo: { action: "qrcodes.restore.v1", input: { id }, title: `Put “${old.name}” back as it was` } };
+    const { change, entry, past } = await keep(ctx, old);
+    await swap(ctx, CODE + id, value, { [CODE + id]: code, ...entry }, past);
+    return { code: rowOf(code), undo: { action: "qrcodes.restore.v1", input: { id, change }, title: `Put “${old.name}” back as it was` } };
   },
 
   async "qrcodes.list.v1"(input, ctx) {
@@ -90,14 +109,18 @@ export default defineWorker<Actions>({
     const { id } = await saved(ctx, input), value = await storedAt(ctx, CODE + id), code = readCode(value);
     if (!code) throw problem("That code is not saved any more.", "not_found");
     await sweep(ctx);
-    await swap(ctx, CODE + id, value, { [BIN + id]: { v: 1, at: Date.now(), code } satisfies Binned }, [CODE + id]);
-    return { name: code.name, undo: { action: "qrcodes.restore.v1", input: { id }, title: `Bring back “${code.name}”` } };
+    const { change, entry, past } = await keep(ctx, code);
+    await swap(ctx, CODE + id, value, entry, [CODE + id, ...past]);
+    return { name: code.name, undo: { action: "qrcodes.restore.v1", input: { id, change }, title: `Bring back “${code.name}”` } };
   },
 
+  /** Only the last change goes back, so none that came after it is lost; then the one before it is the last. */
   async "qrcodes.restore.v1"(input, ctx) {
-    const id = String(input?.id ?? ""), value = await storedAt(ctx, BIN + id), code = readCode((value as Partial<Binned> | null)?.code);
-    if (!code) throw problem("That was deleted for good, or is already back.", "not_found");
-    await swap(ctx, BIN + id, value, { [CODE + id]: code }, [BIN + id]);
+    const id = String(input?.id ?? ""), kept = id ? await keptOf(ctx, id) : [], last = kept.at(-1), at = input?.change === undefined ? last : kept.find((e) => e.key === `${BIN}${id}:${input.change}`);
+    const code = readCode((at?.value as Partial<Binned> | undefined)?.code);
+    if (!at || !code) throw problem("That was deleted for good, or is already back.", "not_found");
+    if (at !== last) throw problem("This code was changed again since. Take that back first.", "conflict");
+    await swap(ctx, at.key, at.value, { [CODE + id]: code }, [at.key]);
     return { code: rowOf(code) };
   },
 

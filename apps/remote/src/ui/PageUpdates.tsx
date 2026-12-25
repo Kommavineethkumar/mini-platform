@@ -140,7 +140,7 @@ export interface PageUpdatesProps { updates: PageUpdatesApi; online: boolean; se
 export function PageUpdates({ updates, online, send, haptic, newId = newCmdId }: PageUpdatesProps) {
   const { digest, items, may, waiting, undoable, shown } = updates;
   const [all, setAll] = useState(false), rows = useRef<HTMLUListElement>(null);
-  const { busy, said, press } = usePress({ last: digest?.last, online, newId, mayNot: "This phone may only read. Connect it again with full access to open pages on your computer from it." });
+  const { busy, said, press } = usePress({ card: "updates", last: digest?.last, online, newId, mayNot: "This phone may only read. Connect it again with full access to open pages on your computer from it." });
   useEffect(() => {
     shown();
     document.addEventListener("visibilitychange", shown);

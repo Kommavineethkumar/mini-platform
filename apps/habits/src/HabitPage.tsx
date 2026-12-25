@@ -4,7 +4,7 @@ import { Button, ErrorNote, IconButton, RollingTally, Skeleton, Stat, useDelayed
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type DayState, dayWords, type HabitView, type HistoryView, sinceStart, nextPauseText, todayWords } from "./core";
-import { dateOfMonth, longDate, parseDate, shortMonth, shortWeekday } from "./days";
+import { dateOfMonth, longDate, parseDate, shortMonth, shortWeekday, weekdayOf, yearOf } from "./days";
 import { type OnDay, useDayMenu } from "./DayMarks";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
@@ -23,6 +23,17 @@ function moveFrom(at: number, key: string, length: number): number | null {
   return to === undefined || to < 0 || to >= length ? null : to;
 }
 
+/** What stands beside each week: a month where it begins and, once two years are in view, the year under the first month of each. */
+export function weekLabels(weeks: readonly (readonly number[])[]): string[] {
+  const firsts = weeks.map((w, i) => w.find((d) => dateOfMonth(d) === 1) ?? (i === 0 ? w[0] : undefined));
+  const all = weeks.flat(), years = all.length > 0 && yearOf(all[0] ?? 0) !== yearOf(all[all.length - 1] ?? 0);
+  return firsts.map((first, i) => {
+    if (first !== undefined) return shortMonth(first);
+    const above = firsts[i - 1];
+    return years && above !== undefined && (i === 1 || shortMonth(above) === "Jan") ? String(yearOf(above)) : "";
+  });
+}
+
 function Calendar({ history, habit, today, onDay }: { history: HistoryView; habit: HabitView; today: number; onDay: OnDay }) {
   const days = sinceStart(history), last = days.length - 1;
   /** The day the keyboard was on last. By its date, since earlier weeks come in before it. */
@@ -31,6 +42,7 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
   const found = days.findIndex((d) => d.date === stop), at = found < 0 ? last : found, table = useRef<HTMLTableElement>(null);
   // More weeks, asked for with a press: the calendar settles as a whole.
   useListMotion(table, [], { view: days[0]?.date });
+  const weeks = Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => days.slice(w * 7, w * 7 + 7)), labels = weekLabels(weeks.map((week) => week.map((d) => parseDate(d.date) ?? 0)));
   const onKeyDown = (e: KeyboardEvent) => {
     const to = e.altKey || e.ctrlKey || e.metaKey ? null : moveFrom(at, e.key, days.length);
     if (to === null) return;
@@ -42,13 +54,12 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
     <>
       <p class="sr-only" id="weeks-text">{history.text}</p>
       <table ref={table} class="cal" aria-label="Past weeks" aria-describedby="weeks-text">
-        <thead><tr><td />{Array.from({ length: 7 }, (_, i) => <th key={i} scope="col">{shortWeekday(i)}</th>)}</tr></thead>
+        <thead><tr><td />{days.slice(0, 7).map((d) => { const on = weekdayOf(parseDate(d.date) ?? 0); return <th key={on} scope="col">{shortWeekday(on)}</th>; })}</tr></thead>
         <tbody onKeyDown={onKeyDown}>
-          {Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => {
-            const week = days.slice(w * 7, w * 7 + 7), dates = week.map((d) => parseDate(d.date) ?? 0), first = dates.find((d) => dateOfMonth(d) === 1) ?? (w === 0 ? dates[0] : undefined);
+          {weeks.map((week, w) => {
             return (
               <tr key={week[0]?.date}>
-                <th scope="row">{first === undefined ? "" : shortMonth(first)}</th>
+                <th scope="row">{labels[w]}</th>
                 {week.map((d, i) => {
                   const words = dayWords(d, habit, today), n = parseDate(d.date) ?? 0;
                   return <td key={d.date}><button type="button" class="cell num" data-state={d.state} data-today={n === today ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" aria-expanded={false} tabIndex={w * 7 + i === at ? 0 : -1} onFocus={() => setStop(d.date)} onClick={open(d)}>{dateOfMonth(n)}</button></td>;
