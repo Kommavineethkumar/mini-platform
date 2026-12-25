@@ -109,8 +109,8 @@ export interface ThreadProps {
   fill?: { ask: string; key: number };
   /** The box has taken the words of this key. */
   onFilled?: (key: number) => void;
-  /** Where words typed and not sent are kept while the chat is not on screen. Absent: they go with it. */
-  words?: { get: () => string; set: (text: string) => void };
+  /** Where words typed and not sent are kept while the chat is not on screen. Absent: they go with it. `kept`: those from before Mini closed. */
+  words?: { get: () => string; set: (text: string) => void; kept?: string };
   /** What the app was made from, with the way back (ui/origins.tsx): the first line of the chat. Absent: it was made from words alone. */
   origin?: ComponentChildren;
   /** Shown above the chat (Versions in pictures, Labs). */
@@ -474,6 +474,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const wordsRef = useRef(words);
   wordsRef.current = words;
   useEffect(() => { wordsRef.current?.set(text); }, [text]);
+  useEffect(() => { if (words?.kept && !text) setText(words.kept); }, [words?.kept]);
   const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
   // Nothing more can be asked for until the change that runs is done, or one of those in line has started.
   const waits = running !== undefined && (!lineUp || lineFull);
