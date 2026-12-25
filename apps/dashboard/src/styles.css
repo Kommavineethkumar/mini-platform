@@ -897,8 +897,6 @@ button.wk-open:active, .wk-task:active { background: var(--press); }
 .lc .wv { --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
 .lc .wv-main, .lc .td, .lc .dash-scroll { overflow: visible; -webkit-mask-image: none; mask-image: none; }
 .lc .wv-title, .lc .wv-sub, .lc .wv-when, .lc .wv-cap, .lc .wv-badge, .lc .li-tx > span, .lc .td-item-t, .lc .wv-table :is(th, td) { white-space: normal; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: none; }
-/* A medium list shares its width with the count beside it: a long name takes a second line there instead of being cut to a few letters. */
-.w[data-size="m"] .wv-main .wv-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .lc .wv-when { display: inline; }
 .lc .wv-table-wrap { overflow: auto visible; }
 .lc .wv-table:not(.wv) { font-size: var(--fs-body); }
