@@ -91,6 +91,16 @@ const PART_ENDS: Record<string, number> = { morning: 12 * 60, afternoon: 18 * 60
 /** Meals have an hour of their own: "Lunch tomorrow" is not at 9. */
 const MEALS: [RegExp, number][] = [[/\bbreakfast\b/i, 8 * 60], [/\bbrunch\b/i, 11 * 60], [/\blunch\b/i, 12 * 60], [/\b(?:dinner|supper)\b/i, 19 * 60]];
 
+/** A meal says which half of the day its time is in: "dinner at 7:30" is in the evening. Not so for what is done about one ("book dinner at 9"). */
+const EVENING_MEAL = /(?<!\b(?:book|order|plan|cancel|about)\s+(?:the\s+|a\s+)?)\b(?:dinner|supper)\b(?!\s+(?:prep|shopping|order|menu|plan|booking|reservation))/i;
+const MORNING_MEAL = /\bbreakfast\b/i;
+
+/**
+ * What follows an hour in "tonight 9 movie", and not a number of things: "tonight 9 guests", "tonight 5 course dinner" and
+ * "tonight 7 little kids" name no time.
+ */
+const AFTER_HOUR = /^\s*,?\s+(?!(?:people|persons?|pax|course|new|more|or|and|to|of|x|kms?|k|kg|miles?|pages?|years?|days?|weeks?|nights?|hours?|hrs?|h|min(?:ute)?s?)\b)(?!\p{L}*[^s\P{L}]s\b)\p{L}+(?!\p{L}|\s+\p{L}*[^s\P{L}]s\b)/iu;
+
 const HOURS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const HOUR_WORD = HOURS.join("|");
 const hourOf = (word: string): number => HOURS.indexOf(word.toLowerCase()) + 1 || Number(word);
@@ -154,6 +164,13 @@ function readings(c: Clock, part: string | null): number[] {
   // Of an evening or a night, 12 to 3 are the hours after midnight.
   if (part) return part === "morning" || part !== "afternoon" && early < NIGHT_ENDS ? [early, late] : [late, early];
   return c.hour >= 7 && c.hour < 12 ? [early, late] : [late, early];
+}
+
+/** The clock time with the half of the day that a meal in the line gives it, where the line does not say one itself. */
+function atMeal<C extends Clock>(c: C, text: string): C {
+  if (c.half || c.exact || c.hour === 12) return c;
+  const evening = EVENING_MEAL.test(text), morning = MORNING_MEAL.test(text);
+  return evening === morning ? c : { ...c, half: evening ? "p" : "a" };
 }
 
 /** The hours up to here belong to the night before them. */
@@ -417,7 +434,13 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
   if (repeat !== "none" || /\b(?:daily|weekly|fortnightly|monthly|yearly|annually)\b/i.test(text)) {
     const to = "\\b(?:until|till?|through)\\s+", set = (r: DayRef) => { until = r; };
     const before = part;
-    if (!cutDay(to, CUT, set)) cutWeekday(to, CUT, set);
+    // "Until the end of March" is its last day, this year or the next.
+    const monthEnd = cut(`${to}(?:the\\s+)?end\\s+of\\s+(?:(?:the|this)\\s+(month)|(${MONTH})(?:\\s+(20\\d\\d))?)${WORD_END}`, ([thisOne, month, year]) => {
+      const t = new Date(today), m = thisOne || !month ? t.getMonth() : monthOf(month);
+      set({ on: "day", at: new Date(year ? Number(year) : t.getFullYear() + (m < t.getMonth() ? 1 : 0), m + 1, 0).getTime() });
+      return CUT;
+    });
+    if (!monthEnd && !cutDay(to, CUT, set)) cutWeekday(to, CUT, set);
     part = before;
   }
   let soon: number | null = null;
@@ -449,7 +472,7 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     cut(`${said}${TIME}\\s*(?:-|–|—|\\bto\\b|\\btill?\\b|\\buntil\\b)\\s*${TIME}${UNITS}(\\s*${DAY})?`, (g) => {
       const [dayBefore, word, sign] = g, a = clockOf(g.slice(3, 8)), b = clockOf(g.slice(8, 13));
       if (!a || !b || !(a.sure || b.sure || word || sign || dayBefore || g[13])) return null;
-      const range = rangeOf(a, b, part);
+      const range = rangeOf(part || b.half ? a : atMeal(a, text), b, part);
       if (!range) return null;
       start = range.start; length = range.length; ends = true;
       return (dayBefore || g[13]) ? DAY : CUT;
@@ -476,8 +499,10 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
       const [dayBefore, word, sign] = g, c = clockOf(g.slice(3, 8));
       // Beside a day "12.30" is a time, and so is a bare hour that ends the line: "Coffee Mon 10".
       const after = text.slice(m.index + m[0].length), beside = g[4] === "." ? !!dayBefore || new RegExp(`^\\s*${DAY}`).test(after) : !!dayBefore && new RegExp(`^[\\s,.${CUT}]*$`).test(after);
-      if (!c || !(c.sure || sign || beside || word?.toLowerCase() === "at")) return null;
-      start = readings(c, part)[0] ?? null;
+      // "Tonight 9 movie" and "Friday night 8 dinner": an hour of that evening, with what it is after it.
+      const ofEvening = !!dayBefore && (part === "evening" || part === "night") && !!c && !g[4] && c.hour >= 5 && c.hour < 12 && AFTER_HOUR.test(after);
+      if (!c || !(c.sure || sign || beside || ofEvening || word?.toLowerCase() === "at")) return null;
+      start = readings(part ? c : atMeal(c, text), part)[0] ?? null;
       return dayBefore ? DAY : CUT;
     });
   }

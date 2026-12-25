@@ -7,6 +7,7 @@ import { isLong } from "@mini/sdk/write-down";
 import { keepsIn } from "../keep";
 import { KeepRow, KeepSaid, KeepSlot, useKeep } from "./KeepAs";
 import { PhotoButton, PhotoSaid, usePhotoSend } from "./SendPhoto";
+import { useNoFiles } from "./fileDrop";
 import type { RemoteCtl } from "./state";
 import { useKept } from "./kept";
 
@@ -70,6 +71,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const asks = ctl.snapshot.apps.some((a) => a.actions?.some((x) => x.id === ASK));
   const blank = !text.trim();
   const box = useRef<HTMLTextAreaElement>(null);
+  useNoFiles(box, setStatus, terminal);
   // The box is one line until there is more in it.
   useLayoutEffect(() => { const el = box.current; if (!el || !keeps) return; el.style.height = "auto"; if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`; }, [text, keeps]);
   const write = (v: string, whole = false) => {

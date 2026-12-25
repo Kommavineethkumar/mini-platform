@@ -31,6 +31,8 @@ const NUMBER = String.raw`\d{1,3}(?:[ .,'’]\d{2,3})+(?:[.,]\d{1,2})?(?!\d)|\d+
 const ALL_MONEY = MONEY_WORDS.map(([, w]) => w).join("|"), ALL_TIMES = TIMES_WORDS.map(([, w]) => w).join("|");
 const MONEY = new RegExp(`(?:(?<![\\p{L}\\p{M}])(?<s1>${either(ALL_MONEY)})\\s?\\.?\\s*)?(?<![\\d.,])(?<n>${NUMBER})(?:\\s*(?<x>${ended(ALL_TIMES)}))?(?:\\s*(?<s2>${ended(ALL_MONEY)}))?(?:\\s*\\/-)?`, "gu");
 const PERCENTS = new RegExp(`(?<![\\p{L}\\p{M}])(?:${either(PERCENT_BEFORE)})\\s*(\\d{1,2})(?![\\d.,])|(?<![\\d.,])(\\d{1,2})\\s*(?:${ended(PERCENT_WORDS)})`, "gu");
+/** "1 करोड़ 20 लाख", "1 lakh 20 hazaar": one amount in two parts. */
+const TWO_PARTS = new RegExp(`(?<![\\d.,])(\\d{1,3}(?:\\.\\d{1,2})?)\\s*(${either(ALL_TIMES)})\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\s*(${ended(ALL_TIMES)})`, "gu");
 const wordFor = <T>(list: readonly (readonly [T, string])[], said: string): T | undefined => list.find(([, w]) => w.split("|").some((x) => folded(x) === said.replace(/\s+/g, " ")))?.[0];
 
 interface Book { exact: Map<string, AskPart>; open: { start: string; words: number; part: AskPart }[]; sizes: RegExp[] }
@@ -127,6 +129,12 @@ export function askIn(said: string, quoted: { words: string; before: string; aft
     }
     if (quoted && !found.size) { found.quote = quoted.words; text = `${folded(quoted.before)} ${QUOTE} ${folded(quoted.after)}`; }
     text = text.replace(PERCENTS, (_, a: string | undefined, b: string | undefined) => { found.percent = Number(a ?? b); return ` ${PERCENT} `; });
+    // "85L" is 85 lakh; with a space it may be litres, or the French article.
+    text = text.replace(/(\d)l(?![\p{L}\p{M}\p{N}'’])/gu, "$1 lakh");
+    text = text.replace(TWO_PARTS, (all, a: string, x: string, b: string, y: string) => {
+      const by = wordFor(TIMES_WORDS, x) ?? 0, less = (wordFor(TIMES_WORDS, y) ?? 0) * Number(b);
+      return by >= 1e5 && less > 0 && less < by ? String(Math.round(Number(a) * by + less)) : all;
+    });
     let odd = false;
     text = text.replace(MONEY, (...m) => {
       const g = m[m.length - 1] as Record<string, string | undefined>, n = typedNumber((g.n ?? "").replace(/[ '’]/g, "")), sign = g.s1 ?? g.s2, by = g.x ? wordFor(TIMES_WORDS, g.x) : 1, u = sign ? wordFor(MONEY_WORDS, sign) : "";

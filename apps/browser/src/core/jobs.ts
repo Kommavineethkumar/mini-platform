@@ -35,6 +35,8 @@ export interface Job {
   on?: JobPage;
   /** What the page said, with the lines to check it by. `answer` has the same in words. */
   said?: PageAnswer;
+  /** When the page said so (ms). A later look that failed moves `endedAt`, never this. */
+  readAt?: number;
   /** What it said before, when that was something else. */
   was?: string;
   /** Read by a visitor who is not signed in, not in the person's own tab. */
@@ -131,9 +133,14 @@ export function pagesOf(visits: readonly Pick<HistoryEntry, "url" | "title">[], 
   return cited.length ? { pages: cited, cited: true } : { pages: [...opened.values()].slice(-PAGES_MAX).reverse(), cited: false };
 }
 
-/** An answer to paste somewhere else: the words, then where they came from. */
-export const answerText = (j: Pick<Job, "answer" | "pages">): string =>
-  [j.answer ?? "", ...(j.pages?.length ? ["", ...j.pages.map((p) => `${p.title}: ${p.url}`)] : [])].join("\n").trim();
+/** When an answer from one page was read, or undefined where that is not known: rows from before `readAt` only say when they last ended. */
+export const readTime = (j: Pick<Job, "on" | "said" | "readAt" | "endedAt" | "problem" | "repeat">): number | undefined =>
+  (j.on && j.said ? j.readAt ?? (j.problem || j.repeat ? undefined : j.endedAt) : undefined);
+/** An answer to paste somewhere else: the words, then where they came from and, for one page, when it said so: a page changes. */
+export function answerText(j: Pick<Job, "answer" | "pages" | "on" | "said" | "readAt" | "endedAt" | "problem" | "repeat">): string {
+  const at = readTime(j), read = at === undefined ? [] : [`Read ${new Date(at).toLocaleString([], { dateStyle: "long", timeStyle: "short" })}`];
+  return [j.answer ?? "", ...(j.pages?.length ? ["", ...j.pages.map((p) => `${p.title}: ${p.url}`), ...read] : [])].join("\n").trim();
+}
 
 // ---------------------------------------------------------------- the list (newest first)
 
@@ -151,7 +158,7 @@ function readJob(v: unknown): Job | undefined {
   const runId = str(o.runId, 100), chatId = str(o.chatId, 200), answer = str(o.answer, ANSWER_MAX), problem = str(o.problem, 500);
   const on = rec(o.on), onUrl = str(on?.url, 4_000), said = readPageAnswer(o.said), was = str(o.was, ANSWER_MAX), again = rec(o.repeat), watch = str(again?.watch, 80);
   const page = onUrl && isWebUrl(onUrl) ? {
-    on: { url: onUrl, title: str(on?.title, 300) ?? displayUrl(onUrl) }, ...(said ? { said } : {}), ...(was ? { was } : {}), ...(o.visitor === true ? { visitor: true as const } : {}), ...(o.needs === "model" ? { needs: "model" as const } : {}),
+    on: { url: onUrl, title: str(on?.title, 300) ?? displayUrl(onUrl) }, ...(said ? { said } : {}), ...(was ? { was } : {}), ...(typeof o.readAt === "number" ? { readAt: o.readAt } : {}), ...(o.visitor === true ? { visitor: true as const } : {}), ...(o.needs === "model" ? { needs: "model" as const } : {}),
     ...(watch ? { repeat: { watch, when: str(again?.when, 80) ?? "", speak: again?.speak === "each" ? "each" as const : "different" as const } } : {}),
   } : {};
   return {

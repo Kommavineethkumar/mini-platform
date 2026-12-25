@@ -406,6 +406,24 @@ describe("how a page changed over time", () => {
     await act(async () => { historyShown.value = "w_nothere"; });
     expect(rows()).toHaveLength(1);
   });
+  it("copies one change as text, without opening it, and says so when it can't", async () => {
+    await kept(three);
+    const copied: string[] = [], before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    let works = true;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { if (!works) throw new Error("no"); copied.push(t); } } });
+    try {
+      const buttons = () => [...view().querySelectorAll<HTMLButtonElement>(".wh-copy button")], lists = view().querySelectorAll(".wh-changes").length;
+      // How the page was at first is no change.
+      expect(buttons()).toHaveLength(2);
+      await act(async () => { buttons()[1]?.click(); }); await settle();
+      expect(copied[0]?.split("\n").filter((_l, i) => i !== 2)).toEqual(["hall", URL_, "", "“Sold out” became “Buy tickets”"]);
+      expect(toasts.at(-1)?.text).toBe("Change copied.");
+      expect(view().querySelectorAll(".wh-changes")).toHaveLength(lists);
+      works = false;
+      await act(async () => { buttons()[0]?.click(); }); await settle();
+      expect(host.now.errors.at(-1)).toBe("Couldn’t copy that. Try again.");
+    } finally { if (before) Object.defineProperty(navigator, "clipboard", before); else Reflect.deleteProperty(navigator, "clipboard"); }
+  });
   it("can be deleted, and brought back", async () => {
     const id = await kept(three);
     await press("Delete history"); await settle(30);
