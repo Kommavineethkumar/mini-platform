@@ -50,7 +50,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one writes, the other reads", async () 
     expect([notSaidYet.value, lastSaid(scope)]).toEqual([true, null]);
     expect(aboutOf(asha.id)).toMatchObject({ name: "Asha", does: "Billing", reach: "Call me", hours });
     expect(starterPaletteCommands().filter((r) => r.name.startsWith("starter.mate:")).map((r) => [r.title, r.sub])).toEqual([["About Asha", "Billing"]]);
-    // What Ben writes under her name is his, and is not read as hers.
+    // Ben cannot write under her name.
     await writeCoreRoom(scope, "about", "ben", [{ op: "set", id: aboutId(asha.id), value: aboutValue({ does: "Nothing" }, "Asha") }]).catch(() => null);
     await lookAbout(true);
     expect(aboutOf(asha.id)?.does).not.toBe("Nothing");
@@ -71,9 +71,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one writes, the other reads", async () 
     scope = await be(asha);
     await as.call?.("POST", teamRoomPath(scope, "dev.mini.schedule", "schedule", "/ops")?.replace(/^\/api\/v1/, "") ?? "", { session: "asha", ops: [{ op: "set", id: moved.id, value: { ...event, end: event.end + 9e5 }, ifSeq: moved.seq }] });
     expect([await dropEvent(scope, moved), (await cal()).events.length]).toEqual([false, 1]);
-    // Somebody wrote under her name since, so her Undo leaves it; she can write hers again.
+    // Nobody else has written under her name, so her Undo takes back what she said; she can write hers again.
     await undoAbout(scope, kept);
-    expect(toasts.value.at(-1)?.text).toBe("You have changed it since, so it stays as it is");
+    expect(toasts.value.at(-1)?.text).toBe("What you say about yourself is as it was");
     await keepAbout(scope, { does: "Billing again" }, null);
     expect(aboutOf(asha.id)?.does).toBe("Billing again");
   } finally { await t.end(); }

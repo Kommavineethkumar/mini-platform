@@ -98,7 +98,7 @@ function AskForm({ desk, team, parts, from, plan, onDone, onClose }: { desk: Ask
       {all.length > 1 && <fieldset class="tc-options" disabled={busy}><legend>Which question</legend>{all.map((p) => <Radio key={p.id} name="ask-part" checked={p === part} label={numbersMasked(p.prompt)} onChange={() => { setPart(p); setText(wordsOf(p)); }} />)}</fieldset>}
       <TextArea label="Question" rows={plan ? 9 : 4} value={text} disabled={busy} onInput={(v) => setText(cutTo(v, ASK_CHARS))} />
       {choices.length > 0 && <div class="tc-offer"><p class="tc-says">They can pick from</p><ul>{choices.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
-      <p class="tc-says">Everyone in {team} can read this and answer it, and nothing else from this chat goes with it. {plan ? "Only you can start the plan." : "Your agent gets no answer until you send one."}</p>
+      <p class="tc-says" data-tells>Everyone in {team} can read this and answer it, and nothing else from this chat goes with it. {plan ? "Only you can start the plan." : "Your agent gets no answer until you send one."}</p>
       <TellSome team={team} mates={desk.mates} chosen={tell} onChange={setTell} disabled={busy} says="They find it under Shared chats. Nobody hears of it by itself." />
       {!live && !busy && <p class="tc-note" role="status">{desk.state === "loading" ? `Connecting to ${team}…` : "You are offline. You can ask when you are back online."}</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}

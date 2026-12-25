@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import type { ShellApp } from "../api/client";
 import { AppSurfaceMenu } from "./AppSurfaceMenu";
 import { apps, layout, maxPanes, winW } from "../state/store";
+import { isPinned, togglePin } from "../state/launcher";
 import { emptyLayout, type ViewItem } from "../state/layout";
 
 vi.mock("../state/surfaces", () => ({ menuRows: () => [], setSurface: vi.fn(), surfaces: { value: [] }, wireSurfaces: vi.fn() }));
@@ -41,4 +42,17 @@ it("with the window full the entry says it replaces the focused pane, and still 
   const e = entry();
   expect(e?.textContent).toContain("Open in the focused pane");
   expect(e?.hasAttribute("disabled")).toBe(false);
+});
+
+it("pins the app to the sidebar, and says Unpin once it is there", () => {
+  const pin = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => /the sidebar$/.test(b.textContent ?? ""));
+  if (isPinned(notes.id)) togglePin(notes);
+  open();
+  expect(pin()?.textContent).toBe("Pin to the sidebar");
+  act(() => { pin()?.click(); });
+  expect(isPinned(notes.id)).toBe(true);
+  open();
+  expect(pin()?.textContent).toBe("Unpin from the sidebar");
+  act(() => { pin()?.click(); });
+  expect(isPinned(notes.id)).toBe(false);
 });

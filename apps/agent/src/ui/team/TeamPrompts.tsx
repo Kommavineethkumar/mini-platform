@@ -61,7 +61,7 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
       <div class="tc-share">
         <Field label="Name" value={draft.name} disabled={busy} onInput={(name) => setDraft({ ...draft, name: name.slice(0, PROMPT_NAME_CHARS) })} placeholder="Weekly update" />
         <TextArea label="Prompt" rows={7} value={draft.text} disabled={busy} onInput={(text) => setDraft({ ...draft, text: text.slice(0, PROMPT_CHARS) })} placeholder="What should the agent do?" />
-        <p class="tc-says">Everyone in {team} can read this and use it in their own chats.</p>
+        <p class="tc-says" data-tells>Everyone in {team} can read this and use it in their own chats.</p>
         {!live && !busy && <p class="tc-note" role="status">{desk.state === "loading" ? `Connecting to ${team}…` : "You are offline. You can share this when you are back online."}</p>}
         {error && <Banner tone="danger" role="alert">{error}</Banner>}
       </div>

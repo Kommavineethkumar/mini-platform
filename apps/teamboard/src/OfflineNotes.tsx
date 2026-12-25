@@ -5,14 +5,12 @@ import { useContext, useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Banner, Button, Icon } from "@mini/kit";
 import type { BoardData, FieldDef, Milestone } from "./core";
-import type { OfflineBoard, OfflineNow, Refusal } from "./offlineBoard";
+import { NOTHING_WAITS, type OfflineBoard, type OfflineNow, type Refusal } from "./offlineBoard";
 import { milestoneTitle, riskLabel, shortDay } from "./plan";
 import "./offline.css";
 
-const NONE: OfflineNow = { offline: false, waiting: new Set(), refused: [] };
-
-/** The tasks with changes that are only on this device so far. */
-export const WaitingHere = createContext<ReadonlySet<string>>(NONE.waiting);
+/** The tasks with changes or comments that are only on this device so far. */
+export const WaitingHere = createContext<ReadonlySet<string>>(NOTHING_WAITS.marked);
 
 /** On a card and in the table, for as long as something of the task waits. */
 export function WaitingMark({ taskId }: { taskId: string }) {
@@ -20,12 +18,12 @@ export function WaitingMark({ taskId }: { taskId: string }) {
 }
 
 export function useOfflineNow(board: OfflineBoard | null): OfflineNow {
-  const [now, setNow] = useState<OfflineNow>(board?.now() ?? NONE);
+  const [now, setNow] = useState<OfflineNow>(board?.now() ?? NOTHING_WAITS);
   useEffect(() => {
-    setNow(board?.now() ?? NONE);
+    setNow(board?.now() ?? NOTHING_WAITS);
     return board?.subscribe(() => setNow(board.now()));
   }, [board]);
-  const waiting = now.waiting.size;
+  const waiting = now.count;
   // Mini counts them with what the rooms keep: in the pill, and when the app closes.
   useEffect(() => {
     if (!board || !waiting) return;
@@ -37,7 +35,7 @@ export function useOfflineNow(board: OfflineBoard | null): OfflineNow {
 }
 
 const changes = (n: number) => `${n} ${n === 1 ? "change" : "changes"}`;
-const timeOf = (at: number) => {
+export const timeOf = (at: number) => {
   const d = new Date(at), time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 };
@@ -77,6 +75,7 @@ function plain(v: unknown, data: Pick<BoardData, "people">, label?: string): str
 }
 /** The words worth keeping of a change that has nowhere to go. */
 const wordsOf = (r: Refusal): string => {
+  if (r.say) return r.say.words.text;
   if (r.field) return typeof r.mine === "string" && (r.field === "notes" || r.field === "title") ? r.mine : "";
   const from = r.add ?? r.patch;
   return [from?.title, from?.notes].filter((x) => typeof x === "string" && x.trim()).join("\n\n");
@@ -109,7 +108,7 @@ export function RefusedNote({ refused, data, milestones, defs, busy, onMine, onD
                     <div><dt>On the board now</dt><dd>{valueSaid(r.field, r.theirs, data, milestones, defs)}</dd></div>
                     <div><dt>Yours</dt><dd>{valueSaid(r.field, r.mine, data, milestones, defs, r.mineLabel)}</dd></div>
                   </dl>
-                </> : <p class="gate-p muted">{r.why}</p>}
+                </> : <p class="gate-p muted">{r.say ? `Your comment. ${r.why}` : r.why}</p>}
               </div>
               <span class="offline-acts">
                 {(r.field || r.add || there) && <Button size="sm" disabled={busy !== null} label={`${r.field ? "Use yours" : "Try again"}: ${title}`} onClick={() => onMine(r)}>{r.field ? "Use yours" : "Try again"}</Button>}
