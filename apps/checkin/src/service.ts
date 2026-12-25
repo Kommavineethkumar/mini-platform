@@ -115,7 +115,9 @@ export function savedHistory(value: unknown, message = "The saved check-in histo
   }
   return value;
 }
-/** `most`: ask a project for up to this many (the portal sends 50 by itself, and never more than 200). */
+/** How many of a project's check-ins the portal sends by itself, and the most it ever sends. */
+export const FEED_FIRST = 50, FEED_MOST = 200;
+/** `most`: ask a project for up to this many. */
 export async function updates(client: Client, c: Context, most?: number): Promise<Update[]> {
   if (!personal(c) && c.project) {
     const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates${most ? `?limit=${most}` : ""}`);
