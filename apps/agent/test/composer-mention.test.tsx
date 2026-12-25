@@ -293,6 +293,76 @@ describe("@tab: the composer", () => {
   });
 });
 
+describe("@tab: reading indicator ownership", () => {
+  const reading = () => expect(root.textContent).toContain("Reading that tab…");
+  const idle = () => expect(root.textContent).not.toContain("Reading that tab");
+  const choose = async (words: string) => {
+    const ta = await type(words);
+    expect(rows()).toHaveLength(1);
+    await key(ta, "Enter");
+  };
+
+  it("keeps the reading line for a group when a second single-tab request finishes first", async () => {
+    const grouped = [{ ...tab("g1", "Alpha"), group: "Research" }, { ...tab("g2", "Beta"), group: "Research" }, tab("single", "Birch")];
+    let groupDone: () => void = () => {}, singleDone: () => void = () => {};
+    const c = stub({ tabs: async () => grouped, attach: () => new Promise<void>(r => { singleDone = r; }) });
+    c.attachTabGroup.mockImplementation(() => new Promise<void>(r => { groupDone = r; }));
+    await show(c, base());
+    await choose("@tab:research");
+    await show(c, base({ attaching: "page" }));
+    reading();
+    await choose("@tab:birch");
+    expect(c.attachTabGroup).toHaveBeenCalledExactlyOnceWith(sources[0], grouped.slice(0, 2));
+    expect(c.attach).toHaveBeenCalledExactlyOnceWith(sources[0], undefined, { id: "single", title: "Birch" });
+    await act(async () => { singleDone(); });
+    reading();
+    await act(async () => { groupDone(); });
+    idle();
+  });
+
+  it("retires an old line and keeps a replacement chat's reading line after the old receipt", async () => {
+    const done: (() => void)[] = [];
+    const c = stub({ attach: () => new Promise<void>(r => { done.push(r); }) });
+    await show(c, base());
+    await choose("@tab:morning");
+    await show(c, base({ attaching: "page" }));
+    reading();
+    const replacement = base({ conv: { id: "b" }, attaching: "page" });
+    await show(c, replacement);
+    idle();
+    await choose("@tab:birch");
+    expect(done).toHaveLength(2);
+    reading();
+    await act(async () => { done[0]!(); });
+    reading();
+    await act(async () => { done[1]!(); });
+    idle();
+  });
+
+  it("starts the waiting hint anew in a replacement blank-draft slot", async () => {
+    vi.useFakeTimers();
+    try {
+      const done: (() => void)[] = [];
+      const c = stub({ attach: () => new Promise<void>(r => { done.push(r); }) });
+      await show(c, base({ conv: undefined, newChatKey: 1 }));
+      await choose("@tab:morning");
+      await show(c, base({ conv: undefined, newChatKey: 1, attaching: "page" }));
+      await act(async () => { vi.advanceTimersByTime(3500); });
+      expect(root.textContent).toContain("say yes in the Browser");
+      await show(c, base({ conv: undefined, newChatKey: 2, attaching: "page" }));
+      idle();
+      await choose("@tab:birch");
+      reading();
+      expect(root.textContent).not.toContain("say yes in the Browser");
+      await act(async () => { done[0]!(); vi.advanceTimersByTime(3500); });
+      reading();
+      expect(root.textContent).toContain("say yes in the Browser");
+      await act(async () => { done[1]!(); });
+      idle();
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 // ---------------------------------------------------------------- the controller
 
 type Invoke = (action: string, input: unknown) => Promise<unknown>;
@@ -451,6 +521,28 @@ describe("@tab: Controller.attach with a tab", () => {
     await c.attach(page, undefined, { id, title: id });
     expect(inv).toHaveBeenCalledTimes(1);
     expect(chips(c).filter((x) => x.kind === "page")).toHaveLength(MAX_ATTACHMENTS);
+  });
+
+  it.each(["first", "second"])("rechecks the cap at a late tab receipt (%s receipt first)", async (which) => {
+    const deferred = new Map<string, (v: unknown) => void>();
+    const { c, inv } = start((_a, input) => new Promise((resolve) => {
+      deferred.set((input as { tabId: string }).tabId, resolve);
+    }));
+    c.set({ attachments: Array.from({ length: MAX_ATTACHMENTS - 1 }, (_, i) => ({ kind: "page" as const, label: `existing ${i}`, text: "", refId: `existing ${i}` })) });
+    const first = c.attach(page, undefined, { id: "first", title: "First" });
+    const second = c.attach(page, undefined, { id: "second", title: "Second" });
+    expect(inv).toHaveBeenCalledTimes(2);
+    expect(deferred.size).toBe(2);
+    const other = which === "first" ? "second" : "first";
+    must(deferred.get(which), "winning receipt")(readOf({ tabId: which, title: which }));
+    await (which === "first" ? first : second);
+    must(deferred.get(other), "late receipt")(readOf({ tabId: other, title: other }));
+    await (other === "first" ? first : second);
+    expect(chips(c)).toHaveLength(MAX_ATTACHMENTS);
+    expect(chips(c).at(-1)?.refId).toBe(which);
+    expect(chips(c).some(a => a.refId === other)).toBe(false);
+    expect(c.state.error).toBe("A message can carry up to 6 pages.");
+    expect(c.state.attaching).toBeUndefined();
   });
 
   it("attaches nothing, and shows nothing, in a chat the person has left", async () => {

@@ -55,17 +55,19 @@ type Send = (req: { intent: "open.url"; data: { url: string; kinFrom: string } }
  * Open `url` in Mini's Browser naming the note's row, on the person's own press. When no app takes the link, it opens as a
  * plain link would; any other refusal is said in one line. A chooser the person cancelled opens nothing.
  */
-export async function openFromNote(url: string, row: string, deps: { send?: Send; openPlain?: (url: string) => void; say?: (message: string) => void } = {}): Promise<void> {
+export async function openFromNote(url: string, row: string, deps: { send?: Send; openPlain?: (url: string) => void; say?: (message: string) => void; stillCurrent?: () => boolean } = {}): Promise<void> {
   const send = deps.send ?? ((req) => mini.intents.send(req));
   const openPlain = deps.openPlain ?? ((u) => { window.open(u, "_blank", "noopener,noreferrer"); });
   const say = deps.say ?? ((m) => { mini.ui.toastError?.(m); });
+  const stillCurrent = deps.stillCurrent ?? (() => true);
+  if (!stillCurrent()) return;
   try {
     const r = await send({ intent: "open.url", data: { url, kinFrom: row } });
-    if (r.ok || r.status === "cancelled") return;
+    if (!stillCurrent() || r.ok || r.status === "cancelled") return;
     if (r.status === "none" || r.error?.code === "not_found") { openPlain(url); return; }
     if (r.error?.message) say(r.error.message);
   } catch {
-    openPlain(url);
+    if (stillCurrent()) openPlain(url);
   }
 }
 

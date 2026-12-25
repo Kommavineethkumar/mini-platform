@@ -58,6 +58,16 @@ describe("Live board: what the strip says", () => {
     expect(boardNotes(run(board({ closed: true, on: false })))).toEqual([]);
   });
 
+  it("uses historical rather than active wording for unanswered board edits after the run ends", () => {
+    const b = board({ frame: "f1", edits: [edit("e1", "owner"), edit("e2", "new"), edit("e3", "shown"), edit("e4", "follow")] as never });
+    for (const status of ["done", "error", "stopped", "interrupted"] as const) {
+      expect(boardNotes(run(b, { status }))).toEqual(["3 board edits were left unanswered when the task ended."]);
+    }
+    expect(boardNotes(run(board({ frame: "f1", edits: [edit("e1", "owner")] as never }), { status: "done" }))).toEqual(["One board edit was left unanswered when the task ended."]);
+    expect(boardNotes(run(board({ frame: "f1" }), { status: "done" }))).toEqual([]);
+    expect(boardNotes(run(b, { status: "waiting" }))).toEqual(["An edit on the board is waiting for your answer.", "The Agent is considering 2 edits made on the board."]);
+  });
+
   it("says refused, missing, failed and closed", () => {
     const at = (reason: string, error?: string) => run(board({ lastApply: { at: 1, applied: false, reason, ...(error ? { error } : {}) } as never }));
     expect(boardPhase(at("denied"))).toBe("refused");

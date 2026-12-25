@@ -1667,6 +1667,12 @@ export class Controller {
       const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
       // A page that is not the tab the person picked is never attached in its place.
       if (tab && typeof out === "object" && typeof out?.tabId === "string" && out.tabId !== tab.id) throw new Error("the page came from another tab");
+      // Other chosen tabs may have finished while this read was pending; recheck before adding a new tab chip.
+      const currentPages = this.state.attachments.filter((a) => a.kind === "page");
+      if (tab && currentPages.length >= MAX_ATTACHMENTS && !currentPages.some((a) => a.refId === tab.id)) {
+        error = `A message can carry up to ${MAX_ATTACHMENTS} pages.`;
+        return;
+      }
       const label = tab
         ? tabText(typeof out === "object" ? out?.title : undefined, 40) || tabText(tab.title, 40) || "Tab"
         : src.kind === "page" && typeof out === "object" && (out?.title || out?.url)

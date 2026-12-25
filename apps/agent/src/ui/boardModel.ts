@@ -103,6 +103,10 @@ export function boardNotes(run: Pick<Run, "liveBoard" | "status"> | undefined): 
   const b = boardStatus(run);
   if (!b?.on || b.closed) return [];
   const out: string[] = [];
+  if (!runLive(run)) {
+    const unanswered = b.waitingOwner + b.open;
+    return unanswered === 0 ? [] : [unanswered === 1 ? "One board edit was left unanswered when the task ended." : `${unanswered} board edits were left unanswered when the task ended.`];
+  }
   if (b.waitingOwner > 0) out.push(b.waitingOwner === 1 ? "An edit on the board is waiting for your answer." : `${b.waitingOwner} edits on the board are waiting for your answer.`);
   // `open` is the edits the model has still to answer; the ones handed to the owner are counted apart, not within it.
   const rest = b.open;

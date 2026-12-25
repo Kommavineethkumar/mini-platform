@@ -167,3 +167,59 @@ it("does not say a kept rectangle was poured when the current board has no capac
     vi.unstubAllGlobals();
   }
 });
+
+it("does not pour a queued pocket choice into a replacement Lab visit", async () => {
+  fixture.settings = { labsPour: true };
+  const root = document.body.appendChild(document.createElement("div"));
+  const original = "fixture:1" as ShapeId, copy = "fixture:2" as ShapeId;
+  const store = new Layout();
+  store.update(new Map([[original, rect({ kind: "rect", x: 70, y: 80 })]]));
+  const forbidden = vi.fn((): never => { throw new Error("Unexpected Canvas action"); });
+  const network = vi.fn(async (): Promise<never> => { throw new Error("Unexpected fetch"); });
+  const fits = vi.fn(() => true), commit = vi.fn<BoardPourArgs["commit"]>().mockReturnValue(true);
+  const nextId = vi.fn(() => copy), setSelection = vi.fn<BoardPourArgs["setSelection"]>(), say = vi.fn();
+  const args: BoardPourArgs = {
+    room: {}, generation: 0, target: () => () => true, peers: [], readOnly: false,
+    stageRef: { current: null }, vpRef: { current: { x: 0, y: 0, zoom: 1 } },
+    store: { current: store }, selRef: { current: [original] }, mode: { current: { kind: "idle" } },
+    create: forbidden, cancelDrag: forbidden, commit, fits, nextId, setSelection, say,
+  };
+  const click = async (selector: string) => {
+    const button = root.querySelector<HTMLButtonElement>(selector);
+    if (!button?.isConnected) throw new Error("Missing exact pocket control");
+    await act(() => button.click());
+  };
+  const item = '.pour-pocket button[aria-label="Pour back Rectangle"]';
+  const setting = (labsPour: boolean) => {
+    fixture.settings = { labsPour };
+    for (const cb of fixture.listeners) cb(fixture.settings);
+  };
+  vi.stubGlobal("fetch", network);
+  try {
+    await act(() => render(<Probe args={args} />, root));
+    await click(".pour-pill"); await click(".pour-keep");
+    await click(".pour-pill");
+    const held = new Map<number, FrameRequestCallback>();
+    let serial = 0;
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => { held.set(++serial, cb); return serial; });
+    const cancel = vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => { held.delete(id); });
+    try { await click(item); expect(held.size).toBeGreaterThan(0); }
+    finally { raf.mockRestore(); cancel.mockRestore(); }
+    expect(commit).not.toHaveBeenCalled();
+    await act(() => { setting(false); setting(true); });
+    await act(async () => { for (const cb of held.values()) cb(0); await Promise.resolve(); });
+    expect(commit).not.toHaveBeenCalled();
+    expect(nextId).not.toHaveBeenCalled();
+    expect(setSelection).not.toHaveBeenCalled(); expect(say).not.toHaveBeenCalled();
+    await click(".pour-pill");
+    await click(item);
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ op: "create", id: copy })]));
+    expect(setSelection).toHaveBeenCalledExactlyOnceWith([copy]);
+    expect(say).toHaveBeenCalledExactlyOnceWith("Poured back Rectangle.");
+    expect([...store.doc.keys()]).toEqual([original]);
+    expect(forbidden).not.toHaveBeenCalled(); expect(network).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); vi.unstubAllGlobals();
+  }
+});

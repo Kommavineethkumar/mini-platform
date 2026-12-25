@@ -53,6 +53,8 @@ export interface PourTile {
 export interface PourPocket<T = unknown> {
   items: readonly PocketItem<T>[];
   pour(item: PocketItem<T>): PourLand | Promise<PourLand>;
+  /** The owner of an accepted choice, checked again after the sheet disappears. */
+  isCurrent?(): boolean;
   /** Turn off the menu's immediate announcement when the app reports the outcome of its own write. */
   announceSuccess?: boolean;
   /** Empty the pocket (a row at the end of it). */
@@ -384,10 +386,12 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
     void raf().then(() => pourOut(() => t.run(), t.label, t.icon));
   };
   const choosePocket = (it: PocketItem<T>) => {
+    const current = pocket?.isCurrent;
+    if (current && !current()) return;
     setOpen(false);
     void raf().then(() => {
       const p = latest.current.pocket;
-      if (!p) return;
+      if (!p || (current && !current())) return;
       if (p.announceSuccess !== false) tell(`Poured back ${it.label}.`);
       pourOut(() => p.pour(it), it.label, it.icon);
     });

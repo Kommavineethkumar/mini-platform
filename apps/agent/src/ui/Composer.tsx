@@ -938,9 +938,6 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const [mentionOff, setMentionOff] = useState(-1);
   /** The person's open tabs the "@" list offers, asked for once each time the list opens. */
   const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
-  /** A picked tab is being read (the Browser may ask the person first), and for how long it has been. */
-  const [tabRead, setTabRead] = useState(false);
-  const [tabSlow, setTabSlow] = useState(false);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
@@ -971,6 +968,24 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const draftTarget = useMemo(() => ({}), [c, convId, pre?.n]);
   const draftTargetNow = useRef(draftTarget);
   draftTargetNow.current = draftTarget;
+  // Each pending tab request belongs to this draft visit. An older completion cannot clear a newer indicator.
+  const tabReadTarget = useMemo(() => ({}), [draftTarget, s.newChatKey, c.mini?.context?.account, c.mini?.context?.org, c.mini?.context?.workspace, c.mini?.context?.project]);
+  const tabReadTargetNow = useRef(tabReadTarget);
+  tabReadTargetNow.current = tabReadTarget;
+  const [tabReads, setTabReads] = useState<{ target: object; count: number }>();
+  const tabRead = tabReads?.target === tabReadTarget && tabReads.count > 0;
+  const [tabSlowFor, setTabSlowFor] = useState<object>();
+  const tabSlow = tabSlowFor === tabReadTarget;
+  const beginTabRead = () => {
+    if (tabReadTargetNow.current !== tabReadTarget) return () => {};
+    setTabReads((prev) => ({ target: tabReadTarget, count: (prev?.target === tabReadTarget ? prev.count : 0) + 1 }));
+    let finished = false;
+    return () => {
+      if (finished) return;
+      finished = true;
+      setTabReads((prev) => prev?.target === tabReadTarget ? { target: tabReadTarget, count: Math.max(0, prev.count - 1) } : prev);
+    };
+  };
   const compositionTarget = useRef<object>();
   const [composingDraft, paintComposingDraft] = useState<object>();
   type DraftRead = { target: object; phase: "checking" | "unavailable" | "ready" };
@@ -1310,11 +1325,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [mentionOpen, c, convId]);
   const tabReading = tabRead && s.attaching === "page";
   useEffect(() => {
-    setTabSlow(false);
+    setTabSlowFor(undefined);
     if (!tabReading) return;
-    const t = setTimeout(() => setTabSlow(true), 3000);
+    const t = setTimeout(() => setTabSlowFor(tabReadTarget), 3000);
     return () => clearTimeout(t);
-  }, [tabReading]);
+  }, [tabReading, tabReadTarget]);
   const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs) : [];
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
@@ -1363,7 +1378,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     else if (it.kind === "tab") {
       const src = sources.find((x) => x.kind === "page");
       const read = it.tabs ? c.attachTabGroup(src, it.tabs) : src && c.attach(src, undefined, { id: it.id, title: it.label });
-      if (src) { setTabRead(true); void Promise.resolve(read).finally(() => setTabRead(false)); }
+      if (src) { const done = beginTabRead(); void Promise.resolve(read).finally(done); }
     }
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;

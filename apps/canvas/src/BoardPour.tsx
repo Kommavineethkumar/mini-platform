@@ -174,9 +174,10 @@ function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs;
       pocket={{
         items: pocket.items,
         empty: pocket.empty,
+        isCurrent: () => tileVisitIsCurrent() && current(),
         announceSuccess: false,
         pour: (item) => {
-          if (!current()) return null;
+          if (!tileVisitIsCurrent() || !current()) return null;
           const { store, fits, commit, nextId, setSelection } = args.current;
           const piece = item.data;
           if (!fits(piece.shapes.length)) return null;

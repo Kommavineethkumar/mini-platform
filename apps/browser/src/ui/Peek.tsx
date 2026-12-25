@@ -7,7 +7,7 @@ import { closeActions, splitTab } from "../tabActions";
 import { peekLink } from "../peekLink";
 import { hostOf } from "../core/url";
 import { canPlace, type Owners } from "../core/ownership";
-import { viewInstance } from "../mini";
+import { mini, viewInstance } from "../mini";
 import type { Tab } from "../core/types";
 import { quietToast } from "../live";
 import { wv } from "../webview";
@@ -22,25 +22,45 @@ export function dismissPeek(expectedId?: string) {
 const canSplitFrom = (source: Tab | undefined, held: Owners) =>
   !!source && !source.snoozedUntil && canPlace(held, source.id, viewInstance(), Date.now());
 
+/** The tab that was actually in front at the Keep press, not a later reuse of its id. */
+const sameOpened = (a: Tab | undefined, b: Tab): a is Tab =>
+  !!a && a.id === b.id && a.openedAt === b.openedAt && a.url === b.url &&
+  a.profile === b.profile && a.private === b.private && a.agent === b.agent;
+
+const contextOfKeep = () => {
+  const c = mini.context;
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project, viewInstance()]);
+};
+
 export async function keepPeek(tab: Tab, split: boolean) {
   const current = activeTab.peek();
-  if (!current?.peek || current.id !== tab.id || current.url !== tab.url) return;
+  if (!current?.peek || !sameOpened(current, tab)) return;
   const landing = split ? tabs.peek().tabs.find(t => t.id === current.parentId) : undefined;
   if (split && (!canSplitFrom(landing, owners.peek()) || current.parentId !== tab.parentId)) return;
-  await dispatch({ type: "update", id: tab.id, patch: { peek: undefined } },
-    { type: "activate", id: landing ? landing.id : tab.id, now: Date.now() });
-  const latest = tabs.peek();
-  const kept = latest.tabs.find(t => t.id === tab.id);
-  if (!kept) return;
-  noteVisit(kept, kept.url, kept.title);
-  if (!landing) return;
-  // The preview is kept, but saving it may have waited while the person moved elsewhere.
-  if (latest.activeId !== landing.id || kept.url !== tab.url ||
-      !canSplitFrom(latest.tabs.find(t => t.id === landing.id), owners.peek())) {
-    quietToast("Preview kept as a tab. It wasn’t opened in a split pane.");
-    return;
-  }
-  await splitTab(kept.id);
+  const context = contextOfKeep();
+  let retired = false;
+  const off = mini.on("context", () => { if (contextOfKeep() !== context) retired = true; });
+  try {
+    const saved = await dispatch({ type: "update", id: tab.id, patch: { peek: undefined } },
+      { type: "activate", id: landing ? landing.id : tab.id, now: Date.now() });
+    if (retired || contextOfKeep() !== context) return;
+    const returned = saved.tabs.find(t => t.id === current.id);
+    const latest = tabs.peek();
+    const kept = latest.tabs.find(t => t.id === current.id);
+    // The returned snapshot and current tab must both still identify this promotion.
+    // dispatch can fall back to an optimistic snapshot after a save failure; this is not a disk receipt.
+    if (!sameOpened(returned, current) || returned.peek || !sameOpened(kept, current) || kept.peek) return;
+    noteVisit(kept, kept.url, kept.title);
+    if (!landing) return;
+    // The preview is kept, but saving it may have waited while the person moved elsewhere.
+    const parent = latest.tabs.find(t => t.id === landing.id);
+    if (!visible.peek() || latest.activeId !== landing.id || !sameOpened(parent, landing) ||
+        !canSplitFrom(parent, owners.peek()) || !canPlace(owners.peek(), kept.id, viewInstance(), Date.now())) {
+      quietToast("Preview kept as a tab. It wasn’t opened in a split pane.");
+      return;
+    }
+    await splitTab(kept.id);
+  } finally { off(); }
 }
 
 export function startPeek() {
