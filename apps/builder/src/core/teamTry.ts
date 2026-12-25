@@ -37,8 +37,8 @@ export interface TeamTry {
   all(): TryChange[];
   /** What there is of one record now. */
   now(table: string, id: string): TryChange;
-  /** `ownMine`: the table has a field of its own called `mine`. */
-  put(table: string, record: TryRecord, ownMine?: boolean): Promise<void>;
+  /** `ownMine`: the table has a field of its own called `mine`. `from`: the record as the page had it, which a teammate may have changed since. */
+  put(table: string, record: TryRecord, ownMine?: boolean, from?: TryRecord): Promise<void>;
   drop(table: string, id: string): Promise<void>;
   /** Takes away what everyone added. */
   clear(): Promise<void>;
@@ -138,8 +138,10 @@ export async function openTeamTry(collab: Collab, key: string, wait: (room: Room
       if (e) given.set(at, flat(e.value)); else given.delete(at);
       return { table, id, record: e ? record(e, id) : null };
     },
-    async put(table, { id, updatedAt: _at, mine, ...rest }, ownMine) {
-      const at = `try~${table}~${id}`, old = room.get(at)?.value;
+    async put(table, { id, updatedAt: _at, mine, ...rest }, ownMine, from) {
+      const at = `try~${table}~${id}`, old = room.get(at)?.value, { id: _id, updatedAt: _was, mine: wasMine, ...before }: Partial<TryRecord> = from ?? {};
+      /** Theirs since then stays beside it: only what was changed here counts. */
+      const base = from ? { ...before, ...(ownMine && wasMine !== undefined ? { mine: wasMine } : {}) } : old;
       // As in the finished app: who added a record goes with it, and `mine` is worked out by each page, unless the app has a field of that name.
       const by = old && "addedBy" in old ? { addedBy: old.addedBy, ...("addedById" in old ? { addedById: old.addedById } : {}) } : { addedBy: me.name, addedById: me.id };
       const signed = "addedBy" in rest ? rest : { ...rest, ...by };
@@ -150,7 +152,7 @@ export async function openTeamTry(collab: Collab, key: string, wait: (room: Room
       if (!old && room.entries().length >= TRY_LIMITS.records) throw new Error(FULL);
       mayWrite();
       given.set(at, flat(value));
-      try { await room.update(at, value, old ? { base: old } : {}); } catch (e) { given.delete(at); throw said(e); }
+      try { await room.update(at, value, old ? { base } : {}); } catch (e) { given.delete(at); throw said(e); }
     },
     async drop(table, id) {
       const at = `try~${table}~${id}`;
@@ -185,7 +187,7 @@ export function serveTry(live: TeamTry, specs: readonly Pick<TableSpec, "name" |
       if (e.type === "try-open") { send("try-rows", { list: known(live.all()), people: people() }); return; }
       const table = typeof e.table === "string" && tables.has(e.table) ? e.table : undefined;
       if (!table) return;
-      if (e.type === "try-put" && isRecord(e.record) && typeof e.record.id === "string") { const r = e.record as TryRecord; live.put(table, r, tables.get(table)).catch(refuse(table, r.id)); }
+      if (e.type === "try-put" && isRecord(e.record) && typeof e.record.id === "string") { const r = e.record as TryRecord; live.put(table, r, tables.get(table), isRecord(e.from) ? e.from as TryRecord : undefined).catch(refuse(table, r.id)); }
       if (e.type === "try-drop" && typeof e.id === "string") live.drop(table, e.id).catch(refuse(table, e.id));
     },
     stop: off,
@@ -224,11 +226,11 @@ export function bootTogether(win: Window, cfg: { channel: string; me: { id: stri
     return {
       ...own,
       load: async (table: string) => Array.from(of(table).values()),
-      put: (table: string, record: TryRecord) => {
+      put: (table: string, record: TryRecord, from?: TryRecord) => {
         const fresh = !of(table).has(record.id) && !("addedBy" in record);
         const kept = fresh ? { ...record, addedBy: cfg.me.name, addedById: cfg.me.id, ...("mine" in record ? {} : { mine: true }) } : record;
         of(table).set(record.id, kept);
-        post({ type: "try-put", table, record });
+        post({ type: "try-put", table, record, ...(from ? { from } : {}) });
         // The page is told who added it a moment later, as it would be by the finished app.
         if (fresh) queueMicrotask(() => { if (of(table).get(record.id) === kept) hear?.(table, record.id, kept); });
       },

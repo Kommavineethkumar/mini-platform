@@ -388,6 +388,8 @@ export async function undoRun(scope: CollabScope, run: Run): Promise<string> {
       if (await takeBack(scope, run.item, s.back)) { back++; if (run.day === "closed" && s.back.kind === "task") await unnoteMade(scope, run.item.key, s.back.id).catch(() => undefined); steps[i] = { ok: true, words: s.words }; } else stays.push("what somebody has changed since");
     } catch (e) { if (crossed(e)) stays.push("what somebody has changed since"); else if (refusal(e)) stays.push("what you may no longer change"); else left = true; }
   }
+  // This person's other window may have taken it back a moment ago: then it was not somebody's change that stood in the way.
+  if (!back && stays.length && runsOf((await readCoreRoom(scope, "ruleruns").catch(() => null))?.entries ?? []).find((r) => r.id === run.id)?.state === "undone") return "It is taken back already";
   if (left && !back) return `Nothing was taken back: ${NOT_REACHED}. Try again in a moment`;
   // Where nothing was taken back, it is not said to be.
   await settle(scope, { ...run, ...(left ? { steps } : back ? { state: "undone" as const } : { steps: run.steps.map(({ ok, words }) => ({ ok, words })) }) });

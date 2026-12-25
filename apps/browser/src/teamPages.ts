@@ -263,23 +263,32 @@ export async function changeTeamPage(id: string, title: string, words: string, n
   try { await at.room.update(id, { ...rest, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}) }); said(at.room, id, "Saved."); return null; } catch (e) { return teamWhy(e, "That was not saved."); }
 }
 
+/**
+ * The entries a row stands for, its own first. Two people who added one page at the same moment have an entry each, drawn as one row:
+ * with only the first gone, the row would be back.
+ */
+export function entriesOf(id: string): string[] {
+  const all = teamHere()?.room.entries() ?? [], was = all.find((e) => e.id === id)?.value;
+  return [id, ...(was && "url" in was ? all.filter((e) => e.id !== id && e.id.startsWith("p:") && "url" in e.value && laterKey(e.value.url) === laterKey(was.url)).map((e) => e.id) : [])];
+}
 export async function removeTeamPage(id: string): Promise<string | null> {
   const at = teamHere();
   if (!at) return TEAM_CLOSED;
-  const was = at.room.get(id)?.value;
-  if (!was) return null;
-  // Two people who added one page at the same moment have an entry each, drawn as one row: with only the first gone, the row would be back.
-  const same = "url" in was ? at.room.entries().filter((e) => e.id.startsWith("p:") && "url" in e.value && laterKey(e.value.url) === laterKey(was.url)).map((e) => e.id) : [id];
+  if (!at.room.get(id)) return null;
+  const same = entriesOf(id);
   // Mini lets go of the page's name in what it keeps for the team.
   try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); for (const x of same) mini.shared?.gone?.(x); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
 }
 
-/** Put a page the person took off back as it was: theirs only, so it is in their own name again. */
-export async function restoreTeamPage(row: TeamRow): Promise<string | null> {
+/**
+ * Put a page the person took off back as it was: theirs only, so it is in their own name again. `all`: every entry the row stood for
+ * (`entriesOf`), so that what teammates pointed out on the others is back too. Those come a moment later, and the row stays the first.
+ */
+export async function restoreTeamPage(row: TeamRow, all: readonly string[] = [row.id]): Promise<string | null> {
   const at = teamHere();
   if (!at?.self) return TEAM_CLOSED;
-  const { id, v, url, title, at: added, by, why: reason, needed } = row;
-  try { await at.room.update(id, { v, url, title, at: added, by, ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}) }); return null; } catch (e) { return teamWhy(e, "That page is not back."); }
+  const { v, url, title, at: added, by, why: reason, needed } = row;
+  try { await at.room.batch(all.map((id, i) => ({ op: "set", id, value: { v, url, title, at: added + i, by, ...(reason ? { why: reason } : {}), ...(needed ? { needed } : {}) } }))); return null; } catch (e) { return teamWhy(e, "That page is not back."); }
 }
 
 export async function markTeamPage(id: string, read: boolean): Promise<string | null> {

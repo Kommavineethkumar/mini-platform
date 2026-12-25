@@ -26,6 +26,7 @@ async function editor(net: ReturnType<typeof sharedNotes>, name: string, device 
       if (aside !== undefined) { e.conflict = { id, mine: aside, theirs: e.text, deleted: false, sentence: "" }; e.text = aside; pending = aside; }
     },
     close() { e.id = null; },
+    remove: (id: string) => store.remove(id),
     type(change: (t: string) => string) { e.text = change(e.text); pending = e.text; },
     async save(): Promise<void> {
       if (saving || e.conflict || pending === null || !e.id) return;
@@ -92,6 +93,23 @@ describe("two people in one shared note", () => {
     expect(net.text("n_a")).toBe("Plan\n\nFood\n- bread, two loaves, and jam\n\nPlaces\n- park at ten");
     expect(me.text).toBe(net.text("n_a"));
     expect(me.conflict).toBeNull();
+  });
+
+  it("a delete made offline leaves a note that a teammate wrote in since, and says so", async () => {
+    const net = start();
+    net.portal.set("n_b", note("n_b", "Old list"));
+    const me = await editor(net, "Me");
+    me.device.offline();
+    await me.remove("n_a"); await me.remove("n_b");
+    expect(me.room.get("n_a")).toBeUndefined();
+    net.teammate("n_a", (t) => `${t}\n- museum`);
+    me.device.back(); await wait(20);
+    expect(net.text("n_a")).toBe(`${PLAN}\n- museum`);
+    expect(me.room.get("n_a")?.value.text).toBe(`${PLAN}\n- museum`);
+    expect(me.notices).toEqual(["“Plan” was not deleted, because it was changed after you deleted it. Look at it, and delete it again if you still want to."]);
+    // Nobody touched this one.
+    expect(me.room.get("n_b")).toBeUndefined();
+    expect(net.text("n_b")).toBeUndefined();
   });
 
   it("a write whose answer was lost is not taken for someone else's", async () => {

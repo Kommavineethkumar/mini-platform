@@ -581,6 +581,27 @@ describe("limits, and changes that could not be sent", () => {
     expect(s.state().unsent).toBe(0);
     expect(await rowsOf(s)).toMatchObject([{ id: "a", value: { name: "Lee's" } }]);
   });
+
+  it("nor does it where this device's clock is ahead of the Portal's, and a teammate's older record can still be changed", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open(), lee = await o.person("lee").open();
+    await s.share({ copy: false }); await settle(); await lee.join();
+    await lee.store("deals").set("a", { name: "Acme" }); await lee.store("deals").set("b", { name: "Beta" }); await settle();
+    const room = o.room("t-deals"); if (!room) throw new Error("no table");
+    const kept = room.backup();
+    o.state.up = false;
+    await s.store("deals").set("a", { name: "Sam's" }); await s.store("deals").set("b", { name: "Sam's too" });
+    room.drop(); Object.assign(room, structuredClone({ head: kept.head, entries: kept.entries }));
+    o.state.up = true;
+    sam.host.hostEmit("hello", {});
+    await expect.poll(() => s.state().unsent, { timeout: 3000 }).toBe(2);
+    await settle();
+    room.set("a", { name: "Lee's" });
+    sam.host.hostEmit("portal.resync", {}); await settle();
+    await s.resend();
+    expect(room.entries.a.value).toEqual({ name: "Lee's" });
+    expect(room.entries.b.value).toEqual({ name: "Sam's too" });
+    expect(s.state()).toMatchObject({ unsent: 1, notice: "1 change was not sent, because someone changed the same record since." });
+  });
 });
 
 describe("each person chooses", () => {

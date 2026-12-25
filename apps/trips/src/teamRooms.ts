@@ -5,7 +5,7 @@
 import { createPast, type Gone, PAST_LIMITS, type Past, pastProblem, pastRoomName, type PastValue } from "@mini/past";
 import type { CollabEntry, CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { handOn, type Invoke, onSchedule, takeOff } from "./alongside";
+import { handOn, type Invoke, leftOnSchedule, takeOff } from "./alongside";
 import { backWords, didWords } from "./did";
 import { BOOKINGS_MAX, BRING_MAX, DATES_MAX, PLAN_MAX, TODO_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
@@ -84,6 +84,8 @@ export class TeamTrips {
   private readonly wrote = new Map<string, { sent: string | null; /** How many times a teammate's change was found between this view's own, and whose the last was. */ others: number; by: string | null }>();
   /** Entries as the team had them when this view last changed them: a second change without a connection is still made on that. */
   private readonly onWhat = new Map<string, Value>();
+  /** What was moved along with new dates without a connection, per trip: as it was, and as it was sent. */
+  private readonly along = new Map<string, Map<string, { was: Value; sent: Value }>>();
   /** What was deleted from a trip, for as long as the trip is on screen: in a room beside its own. */
   private readonly pasts = new Map<string, Past<Kept>>();
   private readonly seenBy = new WeakMap<object, Map<string, number>>();
@@ -223,7 +225,7 @@ export class TeamTrips {
       const made: { room: Promise<Room>; open: Room | null; holds: number } = { holds: 0, open: null, room: this.openRoom(roomOf(id), tripProblem).then((r) => {
         made.open = r;
         for (const on of ["change", "status"] as const) r.subscribe(on, () => void this.mirror(id));
-        r.subscribe("conflict", ({ id: row, mine, theirs }) => { if (!this.sending && !this.bothSaid(r, id, row, mine, theirs)) this.lost(r, [row], theirs?.by); });
+        r.subscribe("conflict", ({ id: row, mine, theirs }) => { if (!this.sending && row === "t") void this.stayPut(r, id).catch(() => {}); if (!this.sending && !this.bothSaid(r, id, row, mine, theirs)) this.lost(r, [row], theirs?.by); });
         r.subscribe("unsent", () => this.lost(r));
         this.lost(r);
         void this.mirror(id).then(() => this.deps.changed());
@@ -382,16 +384,18 @@ export class TeamTrips {
   /** The person's own days on Schedule lead to the trip that stays theirs. */
   private async daysGoOn(was: Trip, own: Trip): Promise<void> {
     const { invoke } = this.deps, of = `The days of “${was.name}” on your Schedule`;
-    if (await handOn(invoke, was.id, own)) return;
-    this.deps.tell(`${of} still lead to the shared trip.`, { label: "Try again", run: async () => {
-      if (!await handOn(invoke, was.id, own)) throw refuse("Schedule did not take it. You can change the event there.");
+    const went = await handOn(invoke, was.id, own);
+    if (went === true) return;
+    this.deps.tell(went === "late" ? `Schedule did not answer. ${of} may still lead to the shared trip.` : `${of} still lead to the shared trip.`, { label: "Try again", run: async () => {
+      if (await handOn(invoke, was.id, own) !== true) throw refuse("Schedule did not take it. You can change the event there.");
       return `${of} lead to your own trip now.`;
     } });
   }
   /** Nothing of the trip is the person's, so their days stay on Schedule until they say otherwise: they may be away all the same. */
   private async daysStay({ id, name }: Trip, shown: boolean): Promise<void> {
-    const { invoke } = this.deps, gone = `“${name}” is not shared with ${this.place} any more.`, days = !!(await onSchedule(invoke, id))?.length;
-    if (days) this.deps.tell(`${gone} Its days are still on your Schedule.`, { label: "Take them off", run: async () => {
+    const { invoke } = this.deps, gone = `“${name}” is not shared with ${this.place} any more.`, days = await leftOnSchedule(invoke, id), late = days === "late";
+    if (late || days.length) this.deps.tell(`${gone} ${late ? "Schedule did not answer, so its days may still be there." : "Its days are still on your Schedule."}`, { label: "Take them off", run: async () => {
+      if (late && (await leftOnSchedule(invoke, id)).length === 0) return "None of its days are on your Schedule";
       if (!(await takeOff(invoke, id)).off) throw refuse("Its days could not be taken off your Schedule. You can delete them there.");
       return `Taken off your Schedule: ${name}`;
     } });
@@ -448,6 +452,20 @@ export class TeamTrips {
     this.sending++;
     try { await r.batch(ops, { onApplied }); } finally { this.sending--; }
   }
+  /** New dates that waited for a connection were refused: what moved along goes back to its day, and keeps what somebody changed in it since. */
+  private async stayPut(r: Room, id: string): Promise<void> {
+    const moved = this.along.get(id);
+    if (!moved?.size) return;
+    this.along.delete(id);
+    // The connection is only just coming back, and what moved is still on its way.
+    for (const until = Date.now() + SEND_MS; Date.now() < until && (r.status !== "live" || [...moved.keys()].some((row) => onItsWay(r, row)));) await pause(10);
+    const say = (v: unknown): string => JSON.stringify(v) ?? "";
+    await this.send(r, [...moved].flatMap(([row, { was, sent }]): Op[] => {
+      const now = r.get(row)?.value, mine = now ? Object.keys(sent).filter((k) => say(sent[k]) !== say(was[k]) && say(now[k]) === say(sent[k])) : [];
+      return now && mine.length ? [{ op: "set", id: row, value: Object.fromEntries(Object.entries({ ...now, ...Object.fromEntries(mine.map((k) => [k, was[k]])) }).filter(([, v]) => v !== undefined)), ifSeq: seqOf(r, row) }] : [];
+    }));
+    await this.mirror(id);
+  }
   /** Waits until what this view sent to these entries before is through: the next change is made on that. Without a connection it stays on its way. */
   private async through(r: Room, ids: readonly string[]): Promise<void> {
     for (const until = Date.now() + SEND_MS; r.status === "live" && Date.now() < until && ids.some((id) => onItsWay(r, id));) await pause(10);
@@ -490,6 +508,11 @@ export class TeamTrips {
         // What a newer Trips keeps in the entry, and this one does not know, stays in it.
         ops.push(c.value ? { op: "set", id: c.id, value: { ...there?.value, ...c.value }, ...on } : { op: "del", id: c.id, ifSeq: seq });
       }
+      if (changes[0]?.id === "t") {
+        const moved = (r.get("t")?.pending && this.along.get(id)) || new Map<string, { was: Value; sent: Value }>();
+        for (const c of changes) { const was = r.get(c.id)?.value; if (c.id !== "t" && c.value && was) moved.set(c.id, { was: moved.get(c.id)?.was ?? was, sent: { ...was, ...c.value } }); }
+        this.along.set(id, moved);
+      }
       const wrote = (c: Change): void => {
         const { others, by } = met.get(c.id) ?? { others: 0, by: null }, mine = `${id}/${c.id}`;
         this.wrote.set(mine, { sent: reads(c.id, c.value ?? undefined), others, by });
@@ -509,7 +532,7 @@ export class TeamTrips {
         // Who does what is decided again on what is there now.
         this.did(r, id, didWords([...landed], made.undo));
         return false;
-      }
+      } finally { if (!r.get("t")?.pending) this.along.delete(id); }
       changes.forEach(wrote);
       this.tooLate(r, changes.map((c) => c.id), name);
       if (first) await this.rename(id, r);

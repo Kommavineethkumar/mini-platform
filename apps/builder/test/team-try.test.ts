@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tablesOf } from "../src/core/app/records";
 import { buildAppDoc } from "../src/core/preview";
-import { bootTogether, dropTry, openTeamTry, serveTry, type TeamTry, TRY_LIMITS } from "../src/core/teamTry";
+import { bootTogether, dropTry, openTeamTry, serveTry, type TeamTry, TRY_LIMITS, type TryRecord } from "../src/core/teamTry";
 import { togetherLine } from "../src/ui/TeamTogether";
 import { fakeTeam } from "./fakeTeam";
 
@@ -131,6 +131,17 @@ describe("the app's page, tried together", () => {
     b.store.drop("tasks", "1");
     await vi.waitFor(async () => expect(await a.titles()).toEqual(["Before"]));
     expect(b.store.people()).toEqual([{ name: "Ben", me: true }, { name: "Asha", me: false }]);
+  });
+  it("keeps what a teammate changed while the page had not heard of it yet", async () => {
+    const { asha, ben } = await two();
+    await asha.put("tasks", { id: "1", title: "Water", who: "nobody" });
+    const b = await frame(ben), [had] = await b.store.load("tasks") as TryRecord[];
+    // Asha's change is on its way to Ben's page when he presses.
+    await asha.put("tasks", { ...asha.now("tasks", "1").record, id: "1", who: "Asha" });
+    b.store.put("tasks", { ...had, title: "Water all" }, had);
+    await vi.waitFor(() => expect(asha.now("tasks", "1").record).toMatchObject({ title: "Water all" }));
+    expect(asha.now("tasks", "1").record).toMatchObject({ title: "Water all", who: "Asha", addedBy: "Asha" });
+    await vi.waitFor(async () => expect((await b.store.load("tasks"))[0]).toMatchObject({ title: "Water all", who: "Asha" }));
   });
   it("puts back what the team did not get, and says why", async () => {
     const { ben } = await two(), b = await frame(ben);

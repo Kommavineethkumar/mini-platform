@@ -33,13 +33,13 @@ import { activeTab, boot, dispatch, tabs } from "./state";
 import { owners } from "./pages";
 import { teamPagesProblem, type TeamEntry } from "./core/teamPages";
 import { teamPassageProblem, type TeamPassage } from "./core/teamPassages";
-import { teamReplyProblem, type TeamReply } from "./core/teamReplies";
+import { PASSAGE_REPLIES_MAX, teamReplyProblem, type TeamReply } from "./core/teamReplies";
 import { teamTakeProblem, type TeamTake } from "./core/teamTakes";
 import { teamWantProblem, type TeamFind, type TeamWant } from "./core/teamWants";
 import { teamSiteProblem, type TeamSiteNote } from "./core/teamSites";
 import { teamLinkProblem, type TeamLink } from "./core/teamLinks";
 import { teamOldProblem, type TeamOld } from "./core/teamOld";
-import { REFUSED, laterSide, openTeamPages, teamPages, teamPagesStatus } from "./teamPages";
+import { REFUSED, laterSide, openTeamPages, teamPages, teamPagesStatus, teamPassages } from "./teamPages";
 import { askTeamPassage } from "./teamPassages";
 import { askTake } from "./teamTakes";
 import { PageActions } from "./ui/PageActions";
@@ -58,6 +58,8 @@ type Held = TeamEntry | TeamPassage | TeamReply | TeamTake | TeamWant | TeamFind
 let entries: Map<string, CollabEntry<Held>>;
 let listeners: Set<() => void>;
 let seq = 0, offline = false;
+/** What a teammate's change that reached the Portal just before this person's next one was. */
+let first: (() => void) | null = null;
 let scope: CollabScope, scopeListeners: Set<(s: CollabScope) => void>;
 const people = { asha: { id: "u_asha", name: "Asha" }, ben: { id: "u_ben", name: "Ben" } };
 const scopeOf = (role: CollabRole = "member", over: Partial<CollabScope> = {}): CollabScope => ({ kind: "workspace", key: "w:acc/org/ws", workspaceId: "ws", label: { workspace: "Harbour" }, role, capabilities: capabilitiesFor(role, "workspace"), self: people.asha, ...over });
@@ -76,7 +78,7 @@ const collab = {
     return {
       scope: at, readOnly: !at.capabilities.canWrite, status: "live",
       get: (id: string) => entries.get(id), entries: () => [...entries.values()],
-      update: async (id: string, value: Held) => { guard(id, value); write(need(at.self).id, id, value); },
+      update: async (id: string, value: Held) => { guard(id, value); first?.(); first = null; write(need(at.self).id, id, value); },
       remove: async (id: string) => { guard(id); entries.delete(id); for (const l of [...listeners]) l(); },
       batch: async (ops: ({ op: "del"; id: string } | { op: "set"; id: string; value: Held })[]) => { for (const o of ops) { guard(o.id, "value" in o ? o.value : undefined); if ("value" in o) write(need(at.self).id, o.id, o.value); else entries.delete(o.id); } for (const l of [...listeners]) l(); },
       subscribe: (ev: string, cb: () => void) => { if (ev === "change") listeners.add(cb); return () => { listeners.delete(cb); }; },
@@ -413,6 +415,20 @@ describe("a passage on a page", () => {
   // What was seen stays known from one test to the next, so each test has passages of its own.
   beforeEach(() => { went.mockClear(); });
 
+  it("comes back with an Undo with what teammates pointed out on it, also where two people had added it at the same moment", async () => {
+    write("u_asha", "p:mine", bens({ at: 4, by: people.asha }));
+    write("u_ben", "p:tide", bens({ at: 5 }));
+    write("u_ben", "q:mine:one1", bensWords({ at: 10 })); write("u_ben", "q:tide:two2", bensWords({ quote: "Low water at six", say: undefined, at: 20 }));
+    await open("l", { url: "mini://readlater" }); await press("Team");
+    const quotes = () => (teamPassages.value["p:mine"] ?? []).map((p) => p.quote);
+    const were = quotes();
+    expect(were).toHaveLength(2);
+    await press("More for Tide tables"); await press("Remove for everyone");
+    expect(teamPages.value).toEqual([]);
+    await press("Undo");
+    expect(teamPages.value.map((r) => r.id)).toEqual(["p:mine"]);
+    expect(quotes()).toEqual(were);
+  });
   it("shows the words and the address, sends nothing until Point out, and puts the page on the list with them", async () => {
     await open("s", { url: "https://s.example/plan?access_token=abc", title: "The plan" });
     await mark("s", ` High water\n is at noon on Friday `);
@@ -625,6 +641,19 @@ describe("a reply to a passage", () => {
     expect(note()?.textContent).toContain("Ben replies: And Saturday?");
   });
 
+  it("is not called sent where teammates took the last place at the same moment, and the words stay", async () => {
+    write("u_ben", "p:tide", bens()); write("u_ben", "q:tide:ask4", passage());
+    for (let n = 1; n < PASSAGE_REPLIES_MAX; n++) write("u_ben", `y:tide:ask4:no${n}x`, reply(`Reply ${n}`, 10 + n));
+    await list();
+    await press(`Reply to “${words}”`);
+    await type(need(dialog()).querySelector("textarea"), "Thanks");
+    first = () => write("u_ben", "y:tide:ask4:last", reply("One more", 90));
+    await press("Send", need(dialog()));
+    expect(need(dialog()).textContent).toContain(`This passage has ${PASSAGE_REPLIES_MAX} replies already.`);
+    expect(need(dialog()).querySelector("textarea")?.value).toBe("Thanks");
+    expect(toast).not.toHaveBeenCalledWith("Reply sent to the team.");
+    expect([...entries.values()].filter((e) => e.by === "u_asha")).toEqual([]);
+  });
   it("stands under its passage on the list, the last ones first shown, and one’s own can be taken off", async () => {
     write("u_ben", "p:tide", bens()); write("u_ben", "q:tide:ask4", passage());
     for (const n of [1, 2, 3, 4]) write("u_ben", `y:tide:ask4:no${n}x`, reply(`Reply ${n}`, 10 + n));
