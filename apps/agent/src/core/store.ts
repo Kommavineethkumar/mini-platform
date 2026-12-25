@@ -883,6 +883,10 @@ export async function updateKv<T>(kv: KvStore, key: string, update: (cur: T | un
   return readModifyWrite(kv, key, update, false);
 }
 
+const isSchedule = (v: unknown): v is import("./types").ChatSchedule => { const s = v as Partial<import("./types").ChatSchedule> | null; return typeof s === "object" && s !== null && typeof s.id === "string" && typeof s.chatId === "string" && typeof s.expression === "string"; };
+/** The schedules that can be read. A list that is none at all has none to show; a change to it is refused (`leftOut`). */
+const schedulesIn = (stored: unknown): import("./types").ChatSchedule[] => (Array.isArray(stored) ? stored.filter(isSchedule) : []);
+
 /**
  * `updateKv` for records that decide whether something runs (idempotency keys, dead-letter retries, runs per hour): only
  * by compare-and-swap. A host without atomic storage is refused (`atomic_unavailable`) before anything is written: a plain
@@ -1424,15 +1428,15 @@ export class AgentStore {
    * tried again on the next list.
    */
   async listSchedules(): Promise<import("./types").ChatSchedule[]> {
-    return await this.kv.get<import("./types").ChatSchedule[]>("agent:schedules:v1") ?? [];
+    return schedulesIn(await this.kv.get<unknown>("agent:schedules:v1"));
   }
 
   private async mutateSchedules(change: (list: import("./types").ChatSchedule[]) => import("./types").ChatSchedule[] | false): Promise<boolean> {
     const key = "agent:schedules:v1";
     for (let attempt = 0; attempt < 20; attempt++) {
-      const previous = await this.kv.get<import("./types").ChatSchedule[]>(key);
-      const next = change(previous ?? []);
-      if (next === false) return false;
+      const previous = await this.kv.get<unknown>(key), changed = change(schedulesIn(previous));
+      if (changed === false) return false;
+      const next = [...changed, ...leftOut(previous, isSchedule, "Your schedules")];
       if (!this.kv.compareExchange) { await this.kv.set(key, next); return true; }
       if (await this.kv.compareExchange(key, previous, next)) return true;
     }
