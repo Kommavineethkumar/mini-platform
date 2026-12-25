@@ -280,7 +280,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   </>;
 }
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
@@ -860,7 +860,7 @@ export function App() {
     // Dropping a missing file from the session would also drop the only route back
     // to its draft. Keep the real path for future checkpoints, with no invented
     // disk baseline (even an empty document can be an intentional edit).
-    const unavailable = async (fallback: Tab | null, error?: unknown): Promise<Tab | null> => {
+    const unavailable = async (fallback: Tab | null, error?: unknown, missing = false): Promise<Tab | null> => {
       checkContext();
       twice = already();
       if (twice !== undefined) return twice;
@@ -877,12 +877,12 @@ export function App() {
       lang = langOf(name, draft.text);
       states.current.set(path, newState(core, draft.text, lang, path));
       saved.current.delete(path);
-      return { path, name, lang, dirty: true, mtime: draft.mtime, kind: "text", restored: draft.at, external: true, unavailable: true };
+      return { path, name, lang, dirty: true, mtime: draft.mtime, kind: "text", restored: draft.at, external: true, unavailable: true, ...(missing ? { missing } : {}) };
     };
     let st: Awaited<ReturnType<typeof fsx.stat>>;
     try { st = await fsx.stat(path); } catch (e) { return unavailable(null, e); }
     checkContext();
-    if (st.exists === false) return unavailable(null, new Error(`${path} does not exist.`));
+    if (st.exists === false) return unavailable(null, new Error(`${path} does not exist.`), true);
     if (st.kind === "dir") return unavailable(null, new Error(`${path} is a folder.`));
     if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` });
     // null: the host would not return the bytes as text (not UTF-8), which is a binary file to show as such, not an error.
@@ -1135,6 +1135,22 @@ export function App() {
    * found changed on disk gets the changed-on-disk banner instead of being written. `asked`: the person asked for that file
    * to be saved, from somewhere else than its tab, so the setting does not matter.
    */
+  /** Whether the file is gone from the folder. Its tab then says so, with the ways to keep the text. */
+  const noteMissing = useCallback(async (path: string): Promise<boolean> => {
+    const st = await fsx.stat(path).catch(() => null);
+    if (st?.exists !== false || !desks.tab(path)) return false;
+    autoFailed.current.delete(path);
+    patchTab(path, { missing: true });
+    return true;
+  }, [patchTab]);
+  /** The file is there again: what it says now is compared with the text here like any file that changed on disk. */
+  const noteFound = useCallback((path: string, disk: string, mtime?: number) => {
+    const core = loadedEditorCore();
+    if (!saved.current.has(path) && core) saved.current.set(path, core.Text.of(disk.split(/\r\n?|\n/)));
+    noteEnding(path, disk);
+    patchTab(path, { missing: false, unavailable: false, external: true, ...(mtime === undefined ? {} : { mtime }) });
+  }, [patchTab]);
+
   const save = useCallback(async (closeAfter = false, autoPath?: string, asked = false) => {
     const auto = autoPath !== undefined;
     if (!auto) gridLink.commit();
@@ -1154,7 +1170,7 @@ export function App() {
     }
     // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
-    if (t.unavailable) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
+    if (t.unavailable && !t.missing) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
     if (t.live) { setSaveAs({ token: Symbol(), path: p, name: t.name, closeAfter: false, copy: true }); return false; }
     if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: t.saveAs ?? "", closeAfter }); return false; }
     const ws = wsRef.current, seq = contextSeq.current;
@@ -1174,20 +1190,26 @@ export function App() {
       if (!currentTab()) return false;
       // A Save that was under way when the pause ended has already written this text.
       if (auto && saved.current.get(p)?.eq(doc)) return true;
-      if (currentTab()?.external) return keepDraft();
+      const missing = !!currentTab()?.missing;
+      if (currentTab()?.external && !missing) return keepDraft();
       let wrote = false, before: string | undefined;
       try {
-        const base = saved.current.get(p);
-        if (!base) throw new Error("Could not verify the last loaded version.");
-        const disk = await fsx.read(p);
+        // Gone, and the person asked for it back: there is no text on disk to compare with.
+        const gone = missing && (await fsx.stat(p)).exists === false;
+        const base = saved.current.get(p) ?? (gone ? doc : undefined);
+        if (!base && !missing) throw new Error("Could not verify the last loaded version.");
+        const disk = gone ? "" : await fsx.read(p);
         before = disk;
         if (seq !== contextSeq.current || !currentTab()) return false;
-        if (currentTab()?.external || disk.replace(/\r\n?/g, "\n") !== base.toString()) return keepDraft();
+        const same = gone || disk.replace(/\r\n?/g, "\n") === base?.toString();
+        if (!base || (missing && !same)) { noteFound(p, disk); return keepDraft(); }
+        if (!same || (currentTab()?.external && !missing)) return keepDraft();
         wrote = true;
         // Every file keeps the line endings it had on disk, which the document does not hold; in a table (Labs, grid/) a break inside a cell is its own kind.
-        const out = labSwitchOn("labsGrid") && isGridPath(t.name) ? keepLineEndings(disk, doc.toString()) : endingsForSave(disk, doc.toString(), indents.now()?.eol(p));
-        await fsx.write(p, out);
+        const out = gone ? doc.toString().replaceAll("\n", crlf.current.has(p) ? "\r\n" : "\n") : labSwitchOn("labsGrid") && isGridPath(t.name) ? keepLineEndings(disk, doc.toString()) : endingsForSave(disk, doc.toString(), indents.now()?.eol(p));
+        await fsx.write(p, out, gone);
         noteEnding(p, out);
+        if (gone) refreshTree();
         if (t.name === ".editorconfig") indents.now()?.check();
         if (seq !== contextSeq.current || !currentTab()) return false;
         taskCode.saved(p, base, doc); codeTodos.saved(p, base, doc);
@@ -1198,7 +1220,7 @@ export function App() {
         const clean = (current?.doc.eq(doc) ?? false) && saves.current.get(p) === pending;
         if (clean) saver.discard(ws, p);
         else if (current) saver.schedule(ws, p, () => draftSource(ws, p)); // bind edits during the write to the new disk baseline
-        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined });
+        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, ...(missing ? { missing: false, unavailable: false } : {}) });
         setRev((r) => r + 1);
         autoFailed.current.delete(p);
         // Where the bar goes on to say what the page being built makes of it, a note over that would say it twice.
@@ -1210,6 +1232,7 @@ export function App() {
         return clean;
       } catch (e) {
         if (seq !== contextSeq.current) return false;
+        if (!wrote && !missing && await noteMissing(p)) return false;
         const text = `Could not save ${t.name}: ${explain(e)}`;
         if (auto) autoFailed.current.add(p);
         setError(text);
@@ -1242,7 +1265,7 @@ export function App() {
     for (const p of paths) {
       const ok = p === activeRef.current ? await save() : await save(false, p, true);
       if (seq !== contextSeq.current || folderTaken()) return;
-      if (ok || !isEdited(p)) done++; else if (!desks.tab(p)?.external) failed++;
+      if (ok || !isEdited(p)) done++; else if (!desks.tab(p)?.external && !desks.tab(p)?.missing) failed++;
     }
     mini.ui.toast(savedWords(done, tabsRef.current, failed));
   };
@@ -1422,8 +1445,8 @@ export function App() {
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
       setRev((r) => r + 1);
       if (pinsRef.current.has(path)) void act.current.refreshPlaces();
-    } catch (e) { if (live(seq)) setError(explain(e)); }
-  }, [patchTab, saver]);
+    } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError(explain(e)); }
+  }, [patchTab, saver, noteMissing]);
 
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. `fresh`: other tabs are on screen now, so it runs once more. */
   const checkExternal = useCallback((fresh = false): Promise<void> => {
@@ -1438,12 +1461,16 @@ export function App() {
           const st = await fsx.stat(t.path);
           if (seq !== contextSeq.current) return;
           const now = desks.tab(t.path); // as it is after the wait: saved, edited or closed meanwhile
-          if (!now || st.exists === false || st.mtime === now.mtime) return; // deleted: the tab stays as it is
+          if (!now) return;
+          // Moved or deleted: a file with nothing to lose stays as it is, one with edits says so.
+          if (st.exists === false) { if (!now.missing && (now.dirty || isEdited(now.path))) patchTab(now.path, { missing: true }); return; }
+          if (now.missing) { const text = await fsx.read(now.path); if (seq === contextSeq.current && desks.tab(now.path)?.missing) noteFound(now.path, text, st.mtime); return; }
+          if (st.mtime === now.mtime) return;
           if (now.dirty || isEdited(now.path)) patchTab(now.path, { external: true, mtime: st.mtime }); else await reload(now.path, true);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
     }, { fresh, stale: () => seq !== contextSeq.current });
-  }, [flights, patchTab, reload]);
+  }, [flights, patchTab, reload, noteFound]);
 
   useEffect(() => {
     diskReviewRequest.current++;
@@ -1460,7 +1487,7 @@ export function App() {
       const disk = await fsx.read(path);
       if (stillHere()) setDiskReview({ path, disk, draft, own: saved.current.get(path)?.toString() ?? draft });
     } catch (e) {
-      if (stillHere()) setError(`Could not compare the disk version: ${explain(e)}`);
+      if (stillHere() && !(await noteMissing(path))) setError(`Could not compare the disk version: ${explain(e)}`);
     }
   };
 
@@ -3108,7 +3135,7 @@ export function App() {
   // A plain error note that comes with "changed on disk" (a refused save) shows with that banner as one notice: the banner
   // holds the way out (Compare versions, Save a copy).
   const notices: JSX.Element[] = [];
-  const changedOnDisk = !!tab && !tab.unavailable && !!tab.external;
+  const goneFile = !!tab?.missing && !!tab.dirty, changedOnDisk = !!tab && !goneFile && !tab.unavailable && !!tab.external;
   const failCard = premended && saveFail && saveFail.text === error && saveFail.path === tab?.path;
   const errorNote = !error ? null : failCard && saveFail ? (
     <div key="error" class="ed-save-fail" data-failure={saveFail.card.kind}>
@@ -3131,6 +3158,12 @@ export function App() {
     <Banner key="taken" class="ed-ext access-taken" layout="bleed" tone="warn" role="status" icon="lock"
       attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner>,
   );
+  if (goneFile && tab) notices.push(
+    <Banner key="missing" class="ed-ext" layout="bleed" tone="warn" role="alert"
+      action={<><Button size="sm" disabled={saving.has(tab.path)} onClick={() => void save()}>Put the file back</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button></>}>
+      {tab.name} was moved or deleted. Your text is still here, but it is not saved.
+    </Banner>,
+  );
   if (changedOnDisk && tab) notices.push(<Fragment key="external">
     {errorWithDisk && errorNote}
     <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
@@ -3142,12 +3175,12 @@ export function App() {
   if (!taken.length) for (const [path, problem] of draftProblems) notices.push(
     <Banner key={`draft:${path}`} class="ed-ext" layout="bleed" role="alert" tone="warn">{basename(path)} · {problem}</Banner>,
   );
-  if (tab?.unavailable) notices.push(
+  if (tab?.unavailable && !goneFile) notices.push(
     <Banner key="unavailable" class="ed-ext" layout="bleed" tone="warn" role="alert">
       Recovered your draft. {tab.name} could not be opened as text. Save a copy to keep your changes in a new file.
     </Banner>,
   );
-  if (tab?.restored !== undefined && tab.dirty && !tab.external) notices.push(
+  if (tab?.restored !== undefined && tab.dirty && !tab.external && !goneFile) notices.push(
     <Banner key="restored" class="ed-ext" layout="bleed" role="status" icon="history"
       action={<>
         <Button size="sm" onClick={() => { setDiffBase("saved"); setMode("diff"); }}>See changes</Button>
@@ -3207,7 +3240,7 @@ export function App() {
           {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}>{crumbs.length > 1 && <span class="dirs"><bdi>{crumbs.slice(0, -1).map((c, i) => <Fragment key={i}><span class="dir">{c}</span><span class="sep"> ›{i < crumbs.length - 2 ? " " : ""}</span></Fragment>)}</bdi></span>}<b><FileName name={crumbs[crumbs.length - 1] ?? ""} /></b></span></>}
           {comments && tab && !compact && <LazyCommentPeople desk={comments} />}
           {!tab && <span style={{ flex: 1 }} />}
-          {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
+          {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable && !tab.missing ? "Save a copy" : "Save"}</Button>}
           {isText && modes.length > 1 && <Segmented label="View" items={modes} value={both ? "both" : shown} onChange={pickMode} />}
           {showEditor && <IconButton icon="agent" label="Ask the Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 330), y: r.bottom + 6 })); }} />}

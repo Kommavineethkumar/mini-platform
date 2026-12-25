@@ -24,7 +24,8 @@ export function Marked({ text, ranges }: { text: string; ranges: [number, number
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 /** Where the results came from: a technical detail, so it waits in the status line's tooltip. */
 const sourceNote = (source: SearchResult["source"], within?: string) => source === "files" ? "Searched by Files, unsaved edits included" : `Scanned ${within ? "the project’s folder" : "the workspace folder"}, unsaved edits included`;
-const linesIn = (r: SearchResult) => `${plural(r.total, "matching line", "matching lines")} in ${plural(r.groups.length, "file", "files")}`;
+/** What was found. Files found by their name alone are not "0 matching lines". */
+const linesIn = (r: SearchResult) => !r.total && r.groups.length ? `${plural(r.groups.length, "file", "files")} by name` : `${plural(r.total, "matching line", "matching lines")} in ${plural(r.groups.length, "file", "files")}`;
 /** How long nothing being found stands before the rest of the workspace is counted. */
 const ELSE_MS = 400;
 
@@ -134,7 +135,7 @@ export function FindInFiles({ initial = "", memory, run, replace, desk, held, on
     if (within === undefined || !res || res.groups.length || res.source !== "files" || q.trim().length < MIN_QUERY) return;
     let here = true;
     const id = setTimeout(() => { run(q.trim(), { caseSensitive }, () => !here).then((r) => {
-      if (here && r) setElsewhere({ of: res, words: r.total ? linesIn(r) : r.groups.length ? `${plural(r.groups.length, "file", "files")} by name` : r.truncated ? "" : "Nothing elsewhere either" });
+      if (here && r) setElsewhere({ of: res, words: r.groups.length ? linesIn(r) : r.truncated ? "" : "Nothing elsewhere either" });
     }).catch(() => {}); }, ELSE_MS);
     return () => { here = false; clearTimeout(id); };
   }, [res]);
@@ -169,7 +170,7 @@ export function FindInFiles({ initial = "", memory, run, replace, desk, held, on
     : busy && !res ? "Searching…"
     : !res ? ""
     : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for ${nothingWords(q.trim(), scope, caseSensitive)}`)
-    : `${linesIn(res)}${res.truncated ? " (some files or matches couldn’t be included)" : ""}`;
+    : `${linesIn(res)}${res.truncated ? ". There may be more. Type more to narrow it down." : ""}`;
 
   const toField = () => input.current?.focus({ preventScroll: true });
   const offerAll = scope && !scope.everywhere && res && !res.groups.length && !short && !held && !err
