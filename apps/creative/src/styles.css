@@ -735,6 +735,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    brought into view (CardField scrolls the form; --bottom-inset, kit tokens.css). */
 .creative-app .lane-add { scroll-margin-bottom: var(--bottom-inset, 0px); }
 .creative-app .card-edit { scroll-margin-bottom: var(--bottom-inset, 0px); }
+/* While more of a pasted list waits, "25 cards added" shows along the bottom: room for it, so that it never lies on the button for the next ones. */
+.creative-app .lane-add[data-waits] { margin-bottom: calc(var(--sp-12) + var(--sp-2)); }
 /* ---------------------------------------------------------------- motion
    Small and quick: things arrive, lift a little under the pointer and confirm a vote. Only a live dot loops, slowly. */
 @keyframes creative-fade { from { opacity: 0; } to { opacity: 1; } }

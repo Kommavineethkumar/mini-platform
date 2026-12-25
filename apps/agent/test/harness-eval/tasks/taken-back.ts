@@ -2,6 +2,7 @@
  * "Undo all" after a job: every way back that the apps gave, used from the last change to the first, as the person's Undo does it.
  * It has to leave each app as it was before the job, or an undo lost something or did nothing.
  */
+import { undoHintOf } from "../../../src/core/undo-hint";
 import { type Check, check } from "./checks";
 import { checkInput } from "./host-rules";
 import { refuse } from "./refuse";
@@ -40,6 +41,7 @@ export function differences(was: ReadonlyMap<string, string>, now: ReadonlyMap<s
 
 /** An app's answer can carry the call that takes it back. The host has to take that call as it is given, or Undo does nothing. */
 export const notTaken = (w: WholeMini): string[] => w.undos.flatMap(({ of, action, input }) => {
+  if (!undoHintOf({ undo: { action, input } })) return [`${of}: the Agent does not offer this undo: ${JSON.stringify(input).slice(0, 200)}`];
   try { checkInput(w.actions.find((a) => a.id === action) ?? refuse("not_found", `there is no ${action}`), input); return []; } catch (e) { return [`${of}: ${(e as Error).message}`]; }
 });
 

@@ -1,7 +1,7 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { isStill } from "@mini/sdk/undo";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import { allFields, findByName, fromStore, MAX, newCountdown, problem, rowOf, rowsOf, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
 import { dateText, localDay } from "./days";
 import { findScreen, nextWidget } from "./glances";
@@ -70,7 +70,7 @@ export default defineWorker<Actions>({
     // Only what this changed goes back, so that what is changed later stays.
     const only = (f: typeof now) => Object.fromEntries(Object.entries(f).filter(([k]) => now[k as keyof Fields] !== before[k as keyof Fields]));
     await put(ctx, c);
-    return { countdown: rowOf(c, Date.now()), undo: { action: "countdowns.update.v1", input: { id, ...only(before), expected: only(now) }, title: `Change “${was.name}” back` } };
+    return { countdown: rowOf(c, Date.now()), undo: { action: "countdowns.update.v1", input: { id, ...only(before), expected: leftAs(only(now)) }, title: `Change “${was.name}” back` } };
   },
   async "countdowns.delete.v1"(input, ctx) {
     const c = await one(ctx, input), today = localDay(Date.now()), old = (await readGone(ctx)).filter((d) => tooOld(d.day, today));

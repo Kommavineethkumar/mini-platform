@@ -2,7 +2,7 @@
 // follow the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
 import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { isStill } from "@mini/sdk/undo";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
@@ -300,7 +300,7 @@ export default defineWorker<Actions>({
       const only = (f: typeof now) => Object.fromEntries(Object.entries(f).filter(([k, v]) => !isStill({ [k]: v }, f === now ? had : now)));
       return {
         workout, message: savedWords("Saved", workout, today()),
-        undo: { action: "workouts.update.v1", input: { id, ...only(had), expected: only(now) }, title: `Put ${before.title} back as it was`.slice(0, 80) },
+        undo: { action: "workouts.update.v1", input: { id, ...only(had), expected: leftAs(only(now)) }, title: `Put ${before.title} back as it was`.slice(0, 80) },
       };
     });
   },
@@ -425,7 +425,7 @@ export default defineWorker<Actions>({
       if (was) asLeft(was.name, input.expected, held(was));
       const plan: Plan = { id: was?.id ?? newId("p"), name: name ?? was?.name ?? "", items: items ?? was?.items ?? [] };
       d.plans = was ? d.plans.map((p) => (p === was ? plan : p)) : [...d.plans, plan];
-      const undo: Undo = was ? { action: "workouts.plan.save.v1", input: { id: was.id, ...held(was), expected: held(plan) }, title: `Put ${was.name} back as it was`.slice(0, 80) } : { action: "workouts.plan.delete.v1", input: { id: plan.id }, title: `Take back ${plan.name}`.slice(0, 80) };
+      const undo: Undo = was ? { action: "workouts.plan.save.v1", input: { id: was.id, ...held(was), expected: leftAs(held(plan)) }, title: `Put ${was.name} back as it was`.slice(0, 80) } : { action: "workouts.plan.delete.v1", input: { id: plan.id }, title: `Take back ${plan.name}`.slice(0, 80) };
       return { plan: planOut(plan, d.exercises, d.setup.units), message: `${was ? "Saved" : "Added"} ${plan.name}.`, undo };
     });
   },

@@ -2,7 +2,7 @@
 // Pre-mended in Files (settings.html#premended, STA-17): with the shell's word that the lab is on, a save that failed is the
 // three-part card in place of the red line; its one button runs only on a press, and the checkpoint is named only when one
 // with the opened version exists. With the lab off the line is today's. The real App against a mocked api, as ui.test.tsx.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { contentHash } from "../src/core";
@@ -44,6 +44,8 @@ async function editAndSave(text = "# Mine") {
   await press("Save file");
 }
 
+// Reading the app's code for the first time can take a busy computer longer than a hook may.
+beforeAll(async () => { await import("../src/App"); }, 60_000);
 beforeEach(async () => {
   vi.resetModules();
   sdk.context.workspace = "ws-pm";
