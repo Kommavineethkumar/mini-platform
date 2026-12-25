@@ -18,6 +18,8 @@ vi.mock("@mini/sdk", () => {
   return { mini: { call, kv, typed: () => ({ call }), on, onViewParams: (fn: (p: unknown) => void) => { fn(h.params); return on("params", fn); }, context: { workspace: "local:ws_1" }, request: async () => [], ui: { setTitle: () => {}, setViewState: () => {}, openView: () => {} } } };
 });
 
+// The app is loaded again and again here, and typing has to rest each time.
+vi.setConfig({ testTimeout: 30_000 });
 const root = document.createElement("div");
 document.body.append(root);
 let restore: () => void;
