@@ -130,3 +130,14 @@ describe("the rest of Mini", () => {
     expect(JSON.stringify([widget, found])).not.toContain("horse");
   });
 });
+
+it("a deleted code whose day cannot be read is not thrown away early", async () => {
+  const { code } = await run("qrcodes.save.v1", { name: "Wi-Fi", ...wifi });
+  await run("qrcodes.delete.v1", { id: code.id });
+  host.kv.set(`bin:${code.id}`, { ...(host.kv.get(`bin:${code.id}`) as object), at: null });
+  const other = (await run("qrcodes.save.v1", { name: "Menu", kind: "text", text: "Soup" })).code;
+  await run("qrcodes.delete.v1", { id: other.id });
+  expect(kept()).toContain(`bin:${code.id}`);
+  await run("qrcodes.restore.v1", { id: code.id });
+  expect((await run("qrcodes.list.v1", {})).codes.map((c) => c.name)).toContain("Wi-Fi");
+});

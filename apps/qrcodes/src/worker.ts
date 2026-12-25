@@ -43,8 +43,9 @@ function given(input: (Fields & { kind?: unknown }) | undefined): { kind: Kind; 
   return { kind, fields: input ?? {} };
 }
 
+/** One that does not say when it was deleted may be of today: it stays. */
 async function sweep(ctx: WorkerCtx): Promise<void> {
-  const keys = (await entriesOf(ctx, BIN)).filter((e) => !(Date.now() - Number((e.value as Partial<Binned> | null)?.at) < BIN_MS)).map((e) => e.key);
+  const keys = (await entriesOf(ctx, BIN)).filter((e) => Date.now() - ((e.value as Partial<Binned> | null)?.at ?? Date.now()) >= BIN_MS).map((e) => e.key);
   if (keys.length) await ctx.cap("storage.kv", "deleteMany", { keys: keys.slice(0, 400) });
 }
 
