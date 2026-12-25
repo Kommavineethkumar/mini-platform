@@ -269,6 +269,10 @@ export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" |
   });
 }
 
+/** A folder as the host lists it: folders first and by name already, but letter by letter, which puts "photo 10" before "photo 2". */
+export const sortListing = <T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(rows: T[], by: SortBy): T[] =>
+  by === "name" && !rows.some((row) => /\d/.test(row.name)) ? rows : sortEntries(rows, by);
+
 /** What a search found, in the order of the list: names before words, or the newest or largest first. */
 export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy): T[] {
   if (by === "name") return [...rows].sort((a, b) => Number(a.snippet !== undefined) - Number(b.snippet !== undefined));
@@ -295,6 +299,7 @@ export function relativeTime(at: number | null | undefined, now = Date.now()): s
     ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
 }
 
+const many = (n: number): string => n.toLocaleString("en-US");
 /** A quiet line under the list: how many folders and files it shows and how much the files hold, like "2 folders · 5 files · 1.2 MB". */
 export function folderSummary(rows: readonly { kind: string; size: number }[]): string {
   let folders = 0, files = 0, bytes = 0;
@@ -303,14 +308,14 @@ export function folderSummary(rows: readonly { kind: string; size: number }[]): 
     else { files++; bytes += Number.isFinite(row.size) && row.size > 0 ? row.size : 0; }
   }
   const parts: string[] = [];
-  if (folders) parts.push(`${folders} ${folders === 1 ? "folder" : "folders"}`);
-  if (files) parts.push(`${files} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
+  if (folders) parts.push(`${many(folders)} ${folders === 1 ? "folder" : "folders"}`);
+  if (files) parts.push(`${many(files)} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
   return parts.join(" · ");
 }
 
 /** The same quiet line during a search: how many matches the list shows, like "3 matches". */
 export function matchSummary(count: number): string {
-  return count > 0 ? `${count} ${count === 1 ? "match" : "matches"}` : "";
+  return count > 0 ? `${many(count)} ${count === 1 ? "match" : "matches"}` : "";
 }
 
 /** `relativeTime` where a row has little room: "2 min ago" and "3 h ago", the words the kit's own lists use, so the name keeps more of its letters. */
