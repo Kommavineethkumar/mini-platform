@@ -175,6 +175,27 @@ describe("pasting a list", () => {
     await press("Add 450 cards");
     expect(await deck("Long")).toHaveLength(450);
   });
+  it("does not call the cards of a long list there already while it is still being added", async () => {
+    await add("Long", ["old"]);
+    await open(); await press("Add cards"); await press("Paste a list");
+    await write("Your list, one card on each line", ["old; old back", ...Array.from({ length: 450 }, (_, i) => `w${i}; m${i}`)].join("\n"));
+    const there = () => document.querySelectorAll(".tag").length;
+    expect(there()).toBe(1);
+    let most = 0, parts = 0;
+    const run = h.host.run.bind(h.host);
+    vi.spyOn(h.host, "run").mockImplementation(async (...x: Parameters<typeof run>) => {
+      const r = await run(...x);
+      // Each part is told to the view, as Mini does, and the view has time to show it.
+      if (x[1] === "flashcards.cards.add.v1") { parts++; for (const fn of h.listeners.get("storage.changed") ?? []) fn({ type: "storage.changed", key: "deck:x" }); await new Promise((done) => setTimeout(done, 200)); most = Math.max(most, there()); }
+      return r;
+    });
+    await press("Add 450 cards");
+    for (let i = 0; i < 80 && parts < 3; i++) await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    await settle(); await settle();
+    expect(parts).toBe(3);
+    expect(most).toBe(1);
+    expect(await deck("Long")).toHaveLength(451);
+  });
 });
 
 describe("reviewing", () => {
