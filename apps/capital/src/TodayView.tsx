@@ -105,9 +105,9 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  };
  const closeEdit = (h: Row) => { setEditing(""); focusSoon(()=>menuOf(h)); };
  const save = async (h: Row, patch: HourPatch) => {
-  const moved = patch.date !== h.date || patch.startTime !== h.startTime;
-  if (!moved && patch.intention === h.intention) return closeEdit(h);
-  const note = moved ? `Moved “${patch.intention}” to ${patch.date === day ? "" : `${dayInWords(patch.date, day)} at `}${clockWord(patch.startTime)}` : `Saved “${patch.intention}”`;
+  if (!Object.keys(patch).length) return closeEdit(h);
+  const called = patch.intention ?? String(h.intention), to = patch.date ?? String(h.date), at = patch.startTime ?? String(h.startTime);
+  const note = patch.date !== undefined || patch.startTime !== undefined ? `Moved “${called}” to ${to === day ? "" : `${dayInWords(to, day)} at `}${clockWord(at)}` : `Saved “${called}”`;
   if (await act("hour.restore",{hour:{...h,...patch},expectedUpdatedAt:h.updatedAt},note)) closeEdit(h);
  };
  /** The hour's close-out and, when it is to go on the backlog, its follow-up: one Undo takes both back. */

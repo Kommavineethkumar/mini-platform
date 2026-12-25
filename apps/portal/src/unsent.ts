@@ -37,6 +37,8 @@ export class UnsentBook {
   private subs = new Set<() => void>();
   private shown: ReadonlyMap<string, Unsent> = new Map();
   private prefix: string;
+  /** A sent message that is being changed, by its conversation, with its words so far: kept while the page is open. */
+  readonly begun = new Map<string, { id: string; draft: string }>();
   /** Settles once what was kept before is here, or could not be read. */
   readonly ready: Promise<void>;
 

@@ -126,6 +126,19 @@ it("edits an hour in its place, with Undo by button or keyboard, and focus stays
   expect(root.querySelector("article form")).toBeNull();
 });
 
+it("keeps what was changed elsewhere while an hour was being edited", async () => {
+  seed("a", TODAY, "11:00", "Draft");
+  await open();
+  await press("More for Draft"); await press("Edit");
+  const input = () => root.querySelector("article form input") as HTMLInputElement;
+  await type(input(), "Draft the letter");
+  seed("a", TODAY, "17:00", "Draft", { updatedAt: "2026-12-24T12:00:00Z" });
+  await act(async () => { host.on["storage.changed"]?.({ key: "capital.hours.a", workspace: "local:one" }); await new Promise(r => setTimeout(r, 250)); });
+  await submit(input());
+  expect(hours()).toEqual(["17:00 Draft the letter"]);
+  expect(toast()).toContain("Saved “Draft the letter”");
+});
+
 it("leaves a change alone that was changed again before Undo, and says so", async () => {
   seed("a", TODAY, "11:00", "Draft");
   await open();
