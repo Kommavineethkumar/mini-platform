@@ -8,6 +8,7 @@ import { whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
+import { realDay } from "./comesRound";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, standsAt, visibleFields } from "./core";
 import type { BoardData, Comment, Ctx, FieldDef, MyTask, Person, Risk, SlimTask, Task } from "./core";
 import { WORK_ROOM } from "./linkedWork";
@@ -393,7 +394,12 @@ function dueOf(v: unknown): string | null | undefined {
   if (v === undefined || v === null) return v as undefined | null;
   if (typeof v !== "string") throw Object.assign(new Error('"due" must be a date like 2026-12-01.'), { code: "invalid_input" });
   const days = DUE_WORDS[v.trim().toLowerCase()];
-  if (days === undefined) return v.trim() === "" ? null : v.trim();
+  if (days === undefined) {
+    const day = v.trim();
+    // Written as a day, and there is none such: 30 February would come due on no day at all.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day) && !realDay(day)) throw Object.assign(new Error(`There is no ${day}. "due" must be a real day like 2026-12-01.`), { code: "invalid_input" });
+    return day === "" ? null : day;
+  }
   const now = new Date();
   return dayString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
 }
