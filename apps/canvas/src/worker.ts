@@ -5,6 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { datesInRange, datesRefused, mayReadDates, parseDatesInput, type DateItem, type DatesInput, type DatesList } from "@mini/sdk/dates";
 import { COLLAB_LIMITS, collabScopeKey } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
+import type { LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import type { BoardKit } from "@mini/boardkit";
 import type { LauncherAnswer } from "@mini/types";
@@ -12,6 +13,7 @@ import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
 import { copiesWhere, type CopiesWhere } from "./copiesWhere";
 import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
+import { linkedBoards } from "./linkedBoards";
 import { placeOf } from "./links";
 import { docOf, timelineDates } from "./timelineDates";
 import type { KeptActions } from "@mini/sdk/kept";
@@ -23,6 +25,7 @@ export type CanvasActions = KeptActions<"canvas"> & {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
   "canvas.launcher.boards.v1": { input: { query?: string }; output: LauncherAnswer };
   "canvas.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
+  "canvas.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "canvas.board.forget.v1": { input: { session: string }; output: { forgotten: boolean } };
   "canvas.meeting.ready.v1": { input: Record<string, never> | undefined; output: { on: boolean } };
   "canvas.dates.list.v1": { input: DatesInput; output: DatesList };
@@ -132,6 +135,8 @@ export default defineWorker<CanvasActions>({
     if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
     return boardPageLinks(ctx);
   },
+  /** `linked.items` v1: what a board is called, for links between items of different apps (linkedBoards.ts). */
+  async "canvas.linked.items.v1"(input, ctx) { return linkedBoards(input, ctx); },
   /** The boards the person made in this workspace, by name, for the launcher. */
   async "canvas.launcher.boards.v1"(_input, ctx) {
     return boardsFound(await kitStore(ctx).get(ownBoardsKey(ctx.context.workspace)));

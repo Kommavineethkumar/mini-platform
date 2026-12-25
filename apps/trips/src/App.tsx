@@ -5,14 +5,14 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
-import { mineId, mineKey } from "@mini/sdk/linked";
-import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
+import { mineId } from "@mini/sdk/linked";
+import { asksFirstStep, askTheAgent, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
 import { PAGE_INTENT } from "./fromPage";
 import { PageBooking, type Keep } from "./PageBooking";
-import { isAhead, plural, type TripRow } from "./core";
+import { isAhead, linkKey, plural, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import type { FirstTripValues } from "./FirstTrip";
 import { ImportTrip } from "./ImportTrip";
@@ -114,26 +114,24 @@ export function App() {
     if (asksFirstStep(p)) setFirst((n) => n + 1);
     if (typeof p.trip === "string") setPlace({ trip: p.trip, tab: TABS.includes(p.tab) ? (p.tab as Tab) : "plan" });
   }), []);
-  /** One of the person's own trips, from what it is linked to in another app: it waits for the list. */
-  const [wanted, setWanted] = useState<string | null>(null);
-  useEffect(() => {
-    if (!wanted || !list) return;
-    setWanted(null);
-    if (list.trips.some((t) => t.id === wanted && !t.shared)) setPlace({ trip: wanted, tab: "plan" });
-    else fail("That trip is not there any more.");
-  }, [wanted, list]);
-  const own = trip && !trip.trip.shared ? trip.trip : null;
-  useEffect(() => { mini.shared?.linkable?.(own ? { key: mineKey(own.id), title: own.name } : null); }, [own?.id, own?.name]);
   // A press on the island's entry about a booking's page.
   useEffect(() => mini.activities.onOpen(({ id }) => { const trip = tripOfCard(id); if (trip) setPlace({ trip, tab: "bookings" }); return { ok: true }; }), []);
-  // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
-  const linked = useRef<(id: string) => void>(() => {});
-  linked.current = (to) => void (async () => {
-    const there = list?.trips.some((t) => t.id === to && t.shared) || (team ? await team.has(to) : false);
-    if (there) { await reload(); setPlace({ trip: to, tab: "plan" }); }
-    else fail(there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
-  })();
-  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setWanted(id); else linked.current(key); }), []);
+  // A link to a trip, from a teammate or from something in another app, and which one is on screen. The team only hears of a shared one.
+  const linked = useRef<(key: string) => void>(() => {});
+  linked.current = (key) => void (async () => {
+    const id = mineId(key) ?? key, mine = id !== key;
+    // Read anew, and by whose trip it is: a link can come from a stranger, so a bare key opens none of the person's own that they do not share.
+    const find = async () => (await trips.call("trips.list.v1", {})).trips.some((t) => t.id === id && (t.shared ? !!team && !team.personal && (!mine || t.shared.mine) : mine));
+    // The team's list may still be on its way.
+    let there: boolean | null = await find();
+    if (!there) { there = team ? await team.has(id) : false; if (there) there = await find(); }
+    if (windowOpen()) say({ text: "Finish or close what is open in Trips first." });
+    else if (there) { await reload(); setPlace({ trip: id, tab: "plan" }); }
+    else fail(mine ? "That trip is not there any more." : there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
+  })().catch(fail);
+  useEffect(() => mini.shared?.onOpen((key) => linked.current(key)), []);
+  const key = trip ? linkKey(trip.trip) : null;
+  useEffect(() => { mini.shared?.linkable?.(key && trip ? { key, title: trip.trip.name } : null); }, [key, trip?.trip.name]);
   useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
   // "Add to a trip", from text in another app or a page in the Browser. It is read here only once the person presses, and saved only by them.
   useEffect(() => mini.on("intent", ({ intent, data }) => {
@@ -204,7 +202,7 @@ export function App() {
     desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
   }
   if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onAsk={() => void askTheAgent((ask) => mini.intents.send(ask), "set-up-trip", fail)} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
       <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>

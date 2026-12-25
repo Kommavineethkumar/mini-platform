@@ -881,6 +881,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       const all = (t: TableSpec) => Array.from(live(t.name).values()).sort(tools.order).map((r) => copy(r, t));
       /** What removed records held in fields that were taken away: the app's own copy, which Undo puts back, does not have it. */
       const away = new Map<string, Record<string, unknown>>();
+      /** The records that this page removed, for as long as an Undo can bring them back. */
+      const removed = new Set<string>();
       /** Changes by someone else that this person was told of while saving their own. */
       const told = new Set<string>();
       const rowsOf = (name: string) => tools.over(live(name));
@@ -911,6 +913,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
 
       const save = (t: TableSpec, r: AppRecord, from?: AppRecord) => {
         if (!rows.get(t.name)?.has(r.id) && (rows.get(t.name)?.size ?? 0) >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}. Remove some first.`);
+        removed.delete(r.id);
         keep(t.name, r);
         files?.saved(t, r);
         store?.put(t.name, r, from);
@@ -991,6 +994,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             if (!r) return null;
             if (t.hidden) away.set(r.id, Object.fromEntries(t.hidden.filter((f) => r[f.name] !== undefined).map((f) => [f.name, r[f.name]])));
             live(t.name).delete(r.id);
+            removed.add(r.id);
             if (real) store?.drop(t.name, r.id);
             tell(t.name);
             return copy(r, t);
@@ -999,6 +1003,9 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           restore: asked((record: unknown) => {
             const r = tools.read(t, record);
             if (!r) throw new Error(`Give the ${t.one} that remove() returned.`);
+            // A teammate put it back already, and may have gone on with it: it stays as they have it.
+            const there = removed.has(r.id) && live(t.name).get(r.id);
+            if (there) return copy(there, t);
             for (const f of t.hidden ?? []) delete r[f.name];
             Object.assign(r, away.get(r.id));
             // One of the person's own (a scheduled job made it, jobs.ts) ends the examples, as add() does.

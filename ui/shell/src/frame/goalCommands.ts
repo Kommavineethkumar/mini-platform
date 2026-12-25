@@ -2,15 +2,16 @@
 // two rows, only for words that plainly mean a goal (@mini/types `searchGoals`), and never above something named by the same
 // words: an app, a command or a page the person typed the name of, or an everyday word for ("calendar" for Schedule), keeps
 // its place, and the goals follow it.
-import { goalMissing, searchGoals, startGoal } from "@mini/types";
-import { loadBundledApps } from "../state/bundledApps";
-import { launchable, openView } from "../state/store";
+import * as MINI from "@mini/types/appIds";
+import { agentIdea, goalMissing, ideaNeeds, searchGoals, startGoal } from "@mini/types";
+import { bundledApps, loadBundledApps } from "../state/bundledApps";
+import { launchable, openView, refreshApps, toast } from "../state/store";
 import { DASHBOARD_APP_ID } from "../state/startPage";
 import { OTHER_WORDS } from "../state/otherWords";
 import type { PaletteItem } from "../state/rank";
 import type { PaletteGroup } from "./palette/bar";
 import { focusFrontView } from "./focusReturn";
-import { goalAdds, goalMakesFolder, goalSub, goalsNow, startGoalWithToast } from "../state/startGoals";
+import { addApp, goalAdds, goalMakesFolder, goalSub, goalsNow, startGoalWithToast } from "../state/startGoals";
 
 export const GOAL_PREFIX = "goal.";
 export const GOALS_GROUP_KEY = "goals";
@@ -55,6 +56,35 @@ export function startGoalFor(from: string, view: string, params: unknown): boole
   void loadBundledApps().then(async () => {
     if (!goalsNow().includes(g)) openView({ appId: "core", viewId: view, params });
     else if (await startGoalWithToast(g, false)) focusFrontView();
+  });
+  return true;
+}
+
+const AGENT_APP_ID = MINI.agent;
+/** Opens the Agent at what it can do, or with one idea in its message box. Nothing is sent. */
+export const openIdeas = (idea?: string): unknown => openView({ appId: AGENT_APP_ID, params: idea ? { idea } : { ideas: true } });
+
+/**
+ * `openView` of the Library with an `idea`: the Agent's list of what it can do (@mini/types agentIdeas.ts), where the person pressed
+ * one that said "Adds Trips first". Only the Agent may ask, and only for an app of Mini's own list that comes with Mini; it is added,
+ * and the person is back in the Agent with the idea in the message box.
+ */
+export function startIdeaFor(from: string, view: string, params: unknown): boolean {
+  if (from !== AGENT_APP_ID || view !== "library" || !params || typeof params !== "object") return false;
+  const idea = agentIdea((params as { idea?: unknown }).idea), here = () => launchable.peek().map((a) => a.id);
+  const needs = idea && ideaNeeds(idea, here());
+  if (!idea || !needs) return false;
+  const library = (action?: string) => { if (action) toast(action, { icon: "warn", action: "Open the Library", onAction: () => openView({ appId: "core", viewId: "library" }) }); else openView({ appId: "core", viewId: "library" }); };
+  void loadBundledApps().then(async () => {
+    const name = bundledApps.peek().get(needs)?.name;
+    if (!name) { library(); return; }
+    toast(`Adding ${name}…`, { icon: "download" });
+    const problem = await addApp(needs);
+    if (problem) { library(problem); return; }
+    // As for a goal: the host's own news of an added app may start a newer read of the list.
+    for (let tries = 0; tries < 5 && !here().includes(needs); tries++) { if (tries) await new Promise((r) => setTimeout(r, 100 * tries)); await refreshApps().catch(() => {}); }
+    openIdeas(idea.id);
+    focusFrontView();
   });
   return true;
 }

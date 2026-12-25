@@ -30,7 +30,7 @@ export function Through<T extends Row>({ rows, open, go }: { rows: readonly T[];
     onClick={() => { if (!row) return; pressed.current = true; go(row); }}>{word}</Button>;
   return <nav ref={bar} class="through" aria-label="Files in this list">
     {step(near.before, "Previous")}
-    <span role="status"><span class="sr-only">{nameOf(open ?? "")}, </span>{near.at} of {near.of}</span>
+    <span role="status"><span class="sr-only">{nameOf(open ?? "")}, </span>{near.at.toLocaleString("en-US")} of {near.of.toLocaleString("en-US")}</span>
     {step(near.after, "Next")}
   </nav>;
 }

@@ -1,5 +1,5 @@
 // One trip: its head, its tabs, and the menu for the trip as a whole.
-import { AsideTime, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { AsideTime, askTheAgent, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
@@ -91,6 +91,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
         <MenuSep />
       </>}
       {!fixed && <MenuItem icon="edit" onClick={pick(edit)}>Edit trip…</MenuItem>}
+      {tab !== "packing" && !shared && trip.status === "ahead" && trip.from && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), `Get my trip “${trip.name}” ready: tell me what is still to book, pack or do before I leave.`, (m) => desk.tell(m)))}>Ask the Agent what is left to do</MenuItem>}
       {/* Once there is something on it, the list itself has the way to add more. */}
       {tab !== "packing" && !fixed && !shared?.unread && !data.todo && (trip.status === "ahead" || trip.status === "open") && <MenuItem icon="check" onClick={pick(() => { setToDo(true); if (tab !== "plan") onTab("plan"); })}>To do before you go</MenuItem>}
       {tab !== "packing" && calendar.label && <MenuItem icon="cal" onClick={pick(() => void toSchedule())}>{calendar.label}</MenuItem>}

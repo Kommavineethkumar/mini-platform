@@ -36,7 +36,7 @@ describe("the manifest", () => {
       const post = (await f.worker["articles.posts.list.v1"]({ scope: "new" }, f.ctx)).posts[0];
       const saved = (await f.worker["articles.saved.put.v1"]({ url: "https://a.example/", title: "x", blocks: [{ t: "p", spans: [{ text: "x" }] }] }, f.ctx)).page;
       const before = JSON.stringify([...f.store]), asked = f.asked.length;
-      await run[a.id]?.({ pages: [{ url: "https://a.example/", quotes: ["x"] }], scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
+      await run[a.id]?.({ keys: [`mine:${saved.id}`], pages: [{ url: "https://a.example/", quotes: ["x"] }], scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
       expect([a.id, JSON.stringify([...f.store]) === before, f.asked.length]).toEqual([a.id, true, asked]);
     }
   });
