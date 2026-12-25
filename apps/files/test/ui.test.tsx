@@ -267,13 +267,6 @@ describe("Files view", () => {
     expect(host.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(false);
     expect(host.querySelector(".preview-column")?.classList.contains("hidden-narrow")).toBe(true);
     expect(document.activeElement).toBe(list);
-    // Escape does the same from the open file, and leaves the key to a field in it.
-    await key(must(list.querySelector('[role="option"][title="README.md"]')), "Enter");
-    const again = must(host.querySelector<HTMLButtonElement>('[aria-label="Back to files"]'));
-    again.focus();
-    await key(again, "Escape");
-    expect(host.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(false);
-    expect(document.activeElement).toBe(list);
     expect(list.getAttribute("aria-activedescendant")).toBe(file.id);
 
     await key(must(document.activeElement), "ArrowDown");
@@ -281,6 +274,13 @@ describe("Files view", () => {
     expect(apiMocks.list).toHaveBeenCalledTimes(listings);
     expect(apiMocks.read).toHaveBeenCalledTimes(reads + 1);
     expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+    // Escape does the same from the open file, and leaves the key to a field in it.
+    await key(must(list.querySelector('[role="option"][title="README.md"]')), "Enter");
+    const again = must(host.querySelector<HTMLButtonElement>('[aria-label="Back to files"]'));
+    again.focus();
+    await key(again, "Escape");
+    expect(host.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(false);
+    expect(document.activeElement).toBe(list);
   });
 
   it.each([
