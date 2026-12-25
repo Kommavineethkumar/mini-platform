@@ -1,5 +1,5 @@
 // Bringing people in from a contact file or a table: choose it, see who is in it, tick who matters. Nothing is added before that.
-import { BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, FilePicker, LinkButton, Segmented, Select, useAutoChunk, textPx } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, SearchField, FilePicker, LinkButton, Segmented, Select, useAutoChunk, textPx } from "@mini/kit";
 import { useGiven } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { useMemo, useState } from "preact/hooks";
@@ -84,7 +84,7 @@ export function ImportDialog({ names, circles, today, onAdd, brought, onClose }:
         )}
         {read && <>
           <Select label="Put them in a group" value={circle} onChange={setCircle} width={textPx(200)} options={[{ value: "", label: "No group" }, ...all.map((c) => ({ value: c as string, label: c }))]} />
-          {people.length >= SEARCH_FROM && <Field ariaLabel="Search this file" type="search" icon="search" placeholder="Search this file" value={query} onInput={setQuery} />}
+          {people.length >= SEARCH_FROM && <SearchField label="Search this file" value={query} onInput={setQuery} />}
           <div class="kt-tickhead">
             <p role="status">{`${count} of ${people.length} ticked`}{read.unnamed > 0 && <span class="muted"><span aria-hidden="true"> · </span><span class="sr-only">, </span>{`${read.unnamed} without a name left out`}</span>}</p>
             <LinkButton onClick={flipAll}>{every ? "Untick all" : query ? `Tick these ${shown.length}` : "Tick all"}</LinkButton>

@@ -3,6 +3,7 @@ import { isNotesActor, type KeptList, type KeptListInput } from "@mini/sdk/kept"
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import { currencyOf, guessCurrency, isCurrency } from "@mini/types/currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
@@ -34,8 +35,8 @@ export type Actions = {
   "belongings.get.v1": { input: Which; output: { thing: ThingRow; answer: string; currency: string; pastLoans: PastLoan[] } };
   "belongings.coming.v1": { input: Record<string, never>; output: { today: string; coming: Coming[] } };
   "belongings.add.v1": { input: ThingFields; output: Changed };
-  "belongings.update.v1": { input: ThingFields & { id: string }; output: Changed };
-  "belongings.lend.v1": { input: Which & LendFields & { change?: boolean }; output: Changed };
+  "belongings.update.v1": { input: ThingFields & { id: string; expected?: Record<string, unknown> }; output: Changed };
+  "belongings.lend.v1": { input: Which & LendFields & { change?: boolean; expected?: Record<string, unknown> }; output: Changed };
   "belongings.returned.v1": { input: Which & { on?: string; mistake?: boolean; /** For a widget's button: the loan its row showed. */ loan?: { to: string; since: string } }; output: Changed };
   "belongings.gone.v1": { input: Which & { gone?: boolean }; output: Changed };
   "belongings.delete.v1": { input: Which; output: { name: string; undo: Undo } };
@@ -187,6 +188,11 @@ function fieldsBefore(before: Thing, input: ThingFields, day: string): ThingFiel
   return was;
 }
 
+/** An undo leaves alone what was changed again since. */
+function asLeft(t: Thing, expected: unknown, now: object): void {
+  if (!isStill(expected, now)) throw problem(`${quoted(t.name)} was changed again since, so it was left as it is.`, "conflict");
+}
+
 export default defineWorker<Actions>({
   async "belongings.search.v1"(input, ctx) {
     const { query, place, filter, limit = 50 } = input ?? {};
@@ -220,21 +226,21 @@ export default defineWorker<Actions>({
   },
 
   async "belongings.update.v1"(input, ctx) {
-    const day = today(), { id, ...fields } = input ?? {}, { code } = await currencyIn(ctx);
-    const { before, after } = await change(ctx, id, (t) => withFields(t, fields, day, code));
-    return { thing: rowOf(after, day), undo: { action: "belongings.update.v1", input: { id, ...fieldsBefore(before, fields, day) }, title: `Change ${quoted(before.name)} back` } };
+    const day = today(), { id, expected, ...fields } = input ?? {}, { code } = await currencyIn(ctx);
+    const { before, after } = await change(ctx, id, (t) => { asLeft(t, expected, fieldsBefore(t, fields, day)); return withFields(t, fields, day, code); });
+    return { thing: rowOf(after, day), undo: { action: "belongings.update.v1", input: { id, ...fieldsBefore(before, fields, day), expected: fieldsBefore(after, fields, day) }, title: `Change ${quoted(before.name)} back` } };
   },
 
   async "belongings.lend.v1"(input, ctx) {
     const day = today();
-    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => lend(t, input, input.change === true, day));
+    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => { asLeft(t, input.expected, t.loan ?? {}); return lend(t, input, input.change === true, day); });
     const { id, name, loan } = after;
     return {
       thing: rowOf(after, day),
-      undo: before.loan ? { action: "belongings.lend.v1", input: { id, back: "", ...before.loan, change: true }, title: `Change the loan of ${quoted(name)} back` }
+      undo: before.loan ? { action: "belongings.lend.v1", input: { id, back: "", ...before.loan, change: true, expected: { ...loan } }, title: `Change the loan of ${quoted(name)} back` }
         // Going on with the last loan is taken back by saying again when it ended.
         : after.past.length < before.past.length ? { action: "belongings.returned.v1", input: { id, on: before.past[before.past.length - 1]?.returned }, title: `${quoted(name)} is back after all` }
-        : { action: "belongings.returned.v1", input: { id, mistake: true }, title: `${quoted(name)} was not lent to ${loan?.to}` },
+        : { action: "belongings.returned.v1", input: { id, mistake: true, ...(loan ? { loan: { to: loan.to, since: loan.since } } : {}) }, title: `${quoted(name)} was not lent to ${loan?.to}` },
     };
   },
 
