@@ -192,7 +192,8 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
             if (!mayPaste) { setStatus("Paste from your clipboard into the message field."); return; }
             void navigator.clipboard
               .readText()
-              .then((v) => write(v, true))
+              // Beside what is typed already, where the keyboard is, never in place of it.
+              .then((v) => { const el = box.current, now = el?.value ?? "", at = el?.selectionStart ?? now.length, end = el?.selectionEnd ?? at; if (now.trim()) write(now.slice(0, at) + v + now.slice(end)); else write(v, true); })
               .catch(() =>
                 setStatus("Paste from your clipboard into the message field."),
               );

@@ -223,6 +223,23 @@ describe("the form", () => {
   });
 });
 
+describe("an invoice that is changed in two places", () => {
+  it("keeps what was changed elsewhere while its form was open", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Blue Door", date: "2026-12-20", lines: [{ what: "Work", price: 90 }] });
+    await open({ invoice: invoice.id });
+    await press("Edit");
+    await run("invoices.update.v1", { id: invoice.id, set: { lines: [{ what: "Work", price: 120 }] } });
+    await type(/^Note/, "Thank you");
+    await press("Save changes");
+    expect(await run("invoices.get.v1", { id: invoice.id })).toMatchObject({ note: "Thank you", total: 120 });
+    await press("Edit");
+    await run("invoices.update.v1", { id: invoice.id, set: { note: "See you soon" } });
+    await type("Line 1, price of one in euros", "130");
+    await press("Save changes");
+    expect(await run("invoices.get.v1", { id: invoice.id })).toMatchObject({ note: "See you soon", total: 130 });
+  });
+});
+
 describe("a late invoice", () => {
   it("offers a reminder to paste, which one that is not due yet does not", async () => {
     const copied: string[] = [];
