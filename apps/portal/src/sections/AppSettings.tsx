@@ -2,6 +2,8 @@
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, NumberField, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
+import { SAVED_FIRST } from "../newer";
 import * as api from "../portal";
 import { Async, Note, Page, SaidWith, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { Fold } from "../fold";
@@ -188,16 +190,29 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
   const canWrite = useRef(writable);
   canWrite.current = writable;
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  // What each setting showed when its edit began, or a teammate's newer value once the person was told it.
+  const shown = useRef<Record<string, unknown>>({});
+  const behind = useRef(false);
   const commit = async (values: Record<string, unknown>, done: string, clearEdit: () => void) => {
     if (!active.current || !canWrite.current || writing.current) return;
     writing.current = true;
     try {
       await wrap(async () => {
-        try { await api.putAppConfig(level, targetId, app.appId, values); }
+        const base = Object.fromEntries(Object.keys(values).map(key => [key, (Object.hasOwn(shown.current, key) ? shown.current[key] : cfg.values[key]) ?? null]));
+        try { await api.putAppConfig(level, targetId, app.appId, values, base); }
         catch (e) {
-          if (active.current) toast(toPortalError(e).message, "error");
+          if (!active.current) return;
+          const now = newerValues(e);
+          if (now) {
+            behind.current = true;
+            shown.current = { ...shown.current, ...now };
+            setProblems(Object.fromEntries(Object.entries(now).map(([key, v]) => [key, `A teammate changed this first. Now: ${valueWords(v)}. Save again to use yours instead.`])));
+          }
+          toast(now ? SAVED_FIRST : toPortalError(e).message, "error");
           return;
         }
+        shown.current = {};
+        behind.current = false;
         if (!active.current) return;
         toast(done);
         clearEdit();
@@ -208,7 +223,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
   const pending = changedEdits(cfg, edits);
   const dirty = Object.keys(pending).length > 0;
 
-  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; setEdits({ ...latestEdits(), [key]: v }); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
+  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; if (!Object.hasOwn(latestEdits(), key)) shown.current = { ...shown.current, [key]: cfg.values[key] }; setEdits({ ...latestEdits(), [key]: v }); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
   const dropEdit = (key: string) => { const { [key]: _, ...rest } = latestEdits(); setEdits(rest); };
 
   const save = async () => {
@@ -296,13 +311,19 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
       {writable && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap", position: "sticky", bottom: 0, padding: "var(--sp-25) 0", background: "var(--ground)" }}>
           <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this place"}`}</Button>
-          <Button disabled={!dirty || busy} onClick={() => { setEdits({}); setProblems({}); }}>Discard changes</Button>
+          <Button disabled={!dirty || busy} onClick={() => { shown.current = {}; setEdits({}); setProblems({}); if (behind.current) { behind.current = false; void onSaved(); } }}>Discard changes</Button>
           {dirty && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{Object.keys(pending).length} {Object.keys(pending).length === 1 ? "change" : "changes"} not saved</span>}
         </div>
       )}
     </div>
   );
 }
+
+/** A setting's value in a line. */
+const valueWords = (v: unknown): string => {
+  const text = v === true ? "on" : v === false ? "off" : typeof v === "string" ? v : v === null || v === undefined ? "" : JSON.stringify(v);
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text || "empty";
+};
 
 /** Settings rows shown before the rest fold into "More settings". */
 const ROWS_VISIBLE = 7;

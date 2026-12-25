@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, problemsSaid, run, toast, useBusy, useResource, useSaidWith, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
@@ -94,6 +95,18 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   // Before the page can be pressed: a passive effect could run after the first change and take it back.
   useLayoutEffect(() => setValues(initial.values), [initial]);
 
+  // The version the edits are made from: the draft as read (else the published one), or a teammate's newer one once it was shown.
+  const readAt = (draft ?? published)?.publishedAt ?? (draft || published ? undefined : 0);
+  const [met, setMet] = useState<{ at: number; json: unknown }>();
+  useLayoutEffect(() => setMet(undefined), [readAt]);
+  const savedFirst = (e: unknown) => {
+    const now = newerValues(e)?.policy as { publishedAt?: number; json?: unknown } | null | undefined;
+    if (!now || typeof now.publishedAt !== "number") return undefined;
+    setMet({ at: now.publishedAt, json: now.json });
+    return "Not done: a teammate saved a draft of this first. Look at it, then try again.";
+  };
+  const seen = met?.at ?? readAt;
+
   const errors = validate(area, values);
   const current = formToJson(area, values, initial.extra);
   const baseline = formToJson(area, initial.values, initial.extra);
@@ -114,7 +127,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
       body: `The draft goes back to the rules in force now${n ? `, dropping ${plural(n, "change")}` : ""}${dirty ? " and your unsaved edits" : ""}. Nothing changes for members until someone publishes again.`,
       confirmLabel: "Restore published version",
     }))) return;
-    await wrap(() => run({ done: `Draft reset to published v${published.version}` }, () => api.saveDraftPolicy(org, area, published.json), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
+    await wrap(() => run({ done: `Draft reset to published v${published.version}`, fail: savedFirst }, () => api.saveDraftPolicy(org, area, published.json, seen), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
   };
 
   // Said once, here: the fields themselves only carry their error, so editing one is not talked over.
@@ -129,7 +142,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
     if (JSON.stringify(json) === JSON.stringify(baseline)) return;
     savingDraft.current = true;
     try {
-      await wrap(() => run({ done: "Draft saved" }, () => api.saveDraftPolicy(org, area, json), onChanged));
+      await wrap(() => run({ done: "Draft saved", fail: savedFirst }, () => api.saveDraftPolicy(org, area, json, seen), onChanged));
     } finally { savingDraft.current = false; }
   };
 
@@ -173,6 +186,10 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
         </span>}
       </div>
       {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published.version}. Publish it, or restore the published version to start again.</Note>}
+      {met && <Note icon="warn" tone="warn">
+        A teammate saved a draft of this while you had it open. What you see below is still yours. Saving or publishing again uses yours instead of theirs, which has:
+        <ChangeList changes={policyDelta(area, startJson, met.json)} />
+      </Note>}
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
       {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 
@@ -196,7 +213,10 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
       {publishing && (
         <PublishDialog area={area} version={nextVersion} changes={changes} first={!published} members={s.badges.members || s.people.length} onClose={() => setPublishing(false)}
           onPublish={async (note) => {
-            const ok = await run({ done: `${AREAS.find((a) => a.id === area)!.label} policy v${nextVersion} published` }, async () => { if (dirty || !draft) await api.saveDraftPolicy(org, area, current); return api.publishPolicy(org, area, note); }, onChanged);
+            const ok = await run({ done: `${AREAS.find((a) => a.id === area)!.label} policy v${nextVersion} published`, fail: e => { const said = savedFirst(e); if (said) setPublishing(false); return said; } }, async () => {
+              const at = dirty || !draft || met ? (await api.saveDraftPolicy(org, area, current, seen))?.policy?.publishedAt : seen;
+              return api.publishPolicy(org, area, note, at);
+            }, onChanged);
             if (ok) setPublishing(false);
           }} />
       )}

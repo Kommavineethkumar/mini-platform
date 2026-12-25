@@ -39,12 +39,15 @@ const { Projects } = await import("./sections/Projects");
 const { ConfirmHost } = await import("./kitx");
 const { ProjectSheet } = await import("./sections/ProjectSheet");
 const { rollupProjects } = await import("./projects");
+const { PortalError } = await import("./host");
 import type { MeWorkspace } from "./types";
 
 const must = <T>(value: T | null | undefined, what: string): T => {
   if (value == null) throw new Error(`missing ${what}`);
   return value;
 };
+/** The Portal's answer when a teammate has changed these fields since they were read. */
+const refused = (now: Record<string, unknown>) => { const field = must(Object.keys(now)[0], "field"); return new PortalError("conflict", "Changed", 409, { reason: "field_conflict", field, current: now[field], conflicts: now }); };
 const root = document.createElement("div");
 document.body.append(root);
 /** Opens a "⋯" menu by its button's label (the last one, so a sheet's own menu wins) and picks one of its rows. Menus
@@ -157,7 +160,7 @@ it("saves current Portal project fields once and ignores a canceled editor", asy
   await pick("More for Payments", "Edit project");
   await act(() => type("Previous draft"));
   await act(() => { type("Latest reviewed scope"); const save = button("Save project"); save.click(); save.click(); });
-  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Latest reviewed scope" });
+  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Latest reviewed scope" }, { description: null });
 });
 
 it("does not overwrite a teammate's updated metadata while saving a project description", async () => {
@@ -183,7 +186,24 @@ it("does not overwrite a teammate's updated metadata while saving a project desc
   });
   await act(() => show({ ...row, status: "active", leadUserId: "teammate" }));
   await act(async () => button("Save project").click());
-  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Current project description" });
+  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Current project description" }, { description: null });
+});
+
+it("keeps a typed project description when a teammate saved one first, shows theirs, and saves on the second press", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = must(rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0], "row");
+  spy.patchProject.mockRejectedValueOnce(refused({ description: "Their scope", targetDate: "2027-02-01" })).mockResolvedValue({});
+  await act(() => render(h(ProjectSheet, { row, initialTab: "overview", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  await pick("More for Payments", "Edit project");
+  const field = () => must(root.querySelector<HTMLTextAreaElement>('textarea[placeholder="What this project delivers and for whom"]'), "description");
+  const save = async () => { await act(async () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save project"), "save").click()); await advance(0); };
+  await act(() => { field().value = "My scope"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+  await save();
+  expect(field().value).toBe("My scope");
+  expect(root.textContent).toContain("Description: Their scope");
+  await save();
+  expect(spy.patchProject.mock.calls[0]).toEqual(["p1", { description: "My scope" }, { description: null }]);
+  expect(spy.patchProject.mock.calls[1]?.[2]).toMatchObject({ description: "Their scope" });
 });
 
 it("adds only the current milestone draft and honors Cancel", async () => {
@@ -243,7 +263,7 @@ it.each(["title", "description"] as const)("changes only the edited Portal miles
     });
     await act(() => save.click());
     expect(spy.patchMilestone, "only reviewed milestone fields are sent")
-      .toHaveBeenCalledExactlyOnceWith("m1", field === "title" ? { title: "Renamed milestone" } : { description: null });
+      .toHaveBeenCalledExactlyOnceWith("m1", ...(field === "title" ? [{ title: "Renamed milestone" }, { title: "Original milestone" }] as const : [{ description: null }, { description: "Opening notes" }] as const));
     expect(stored).toMatchObject({
       title: field === "title" ? "Renamed milestone" : "Teammate title",
       description: field === "title" ? "Teammate notes" : null,
@@ -254,6 +274,24 @@ it.each(["title", "description"] as const)("changes only the edited Portal miles
     spy.getMilestones.mockReset();
     spy.patchMilestone.mockReset();
   }
+});
+
+it("keeps a typed milestone name when a teammate renamed it first, shows theirs, and saves on the second press", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = must(rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0], "row");
+  spy.getMilestones.mockResolvedValue([{ id: "m1", title: "Beta", description: null, dueDate: null, status: "open", doneTasks: 0, totalTasks: 0 }]);
+  spy.patchMilestone.mockRejectedValueOnce(refused({ title: "Public beta" })).mockResolvedValue({});
+  await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  await advance(0);
+  await pick("More for Beta", "Edit");
+  const name = must(root.querySelector<HTMLInputElement>('input[placeholder="Beta"]'), "name");
+  const save = async () => { await act(async () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save milestone"), "save").click()); await advance(0); };
+  await act(() => { name.value = "Private beta"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  await save();
+  expect(name.value).toBe("Private beta");
+  expect(root.textContent).toContain("Name: Public beta");
+  await save();
+  expect(spy.patchMilestone.mock.calls).toEqual([["m1", { title: "Private beta" }, { title: "Beta" }], ["m1", { title: "Private beta" }, { title: "Public beta" }]]);
 });
 
 it("does not report an old empty check-in list while checking or after the refresh fails", async () => {
@@ -681,7 +719,7 @@ it("waits for a composed project description before saving shared metadata", asy
     field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
   });
   await act(() => { save.click(); save.click(); });
-  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "設計を確認済み" });
+  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "設計を確認済み" }, { description: null });
 });
 
 it("adds a milestone only after its description finishes composing", async () => {
