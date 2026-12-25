@@ -31,6 +31,10 @@ pub trait VaultApi: Send + Sync {
     fn import_items(&self, _items: Vec<Value>, _write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
         Err(vault_unavailable())
     }
+    /// Start with an empty vault in place of one that is missing or damaged. A damaged file is kept beside it.
+    fn start_empty(&self) -> MiniResult<Value> {
+        Err(vault_unavailable())
+    }
 }
 
 /// Mirror of `mini_caps::pty::PtyInput`.

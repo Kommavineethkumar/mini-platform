@@ -5,7 +5,7 @@ import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, itemLine, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
-import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
+import { WAIT_HINT_MS, refusalMessage, lostVault, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
@@ -29,7 +29,7 @@ import { KeptByMini } from "./KeptByMini";
 import { splitMinis } from "./minis";
 import "./styles.css";
 
-type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
+type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean } | { status: "lost"; items: Item[]; why: "missing" | "damaged" };
 type NewKind = "login" | "api_key" | "note";
 type FormState = { name: string; site: string; username: string; password: string; totpSecret: string; notes: string; provider: string; key: string; text: string; /** Of a secure note that starts from a form (noteForms.ts). */ fields: NoteValues };
 type LiveCode = { code: string; period: number; secondsRemaining: number; expiresAt: number; hideAt: number };
@@ -452,8 +452,8 @@ export function App() {
       }
     } catch (error) {
       if (id !== request.current) return;
-      const refusal = refusalOf(error);
-      setVault(refusal ? { status: "declined", items: [], expired: refusal === "expired" } : { status: "unavailable", items: [] });
+      const refusal = refusalOf(error), lost = lostVault(error);
+      setVault(lost ? { status: "lost", items: [], why: lost } : refusal ? { status: "declined", items: [], expired: refusal === "expired" } : { status: "unavailable", items: [] });
     }
   }
 
@@ -937,12 +937,13 @@ export function App() {
     }, 0);
   }
 
-  const stateLabel = vault.status === "connecting" ? (waiting ? "Waiting for approval" : "Connecting") : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : vault.status === "declined" ? "Not allowed in Mini" : "Running outside Mini";
+  const stateLabel = vault.status === "connecting" ? (waiting ? "Waiting for approval" : "Connecting") : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : vault.status === "declined" ? "Not allowed in Mini" : vault.status === "lost" ? "Vault not open" : "Running outside Mini";
   const activeTitle = detail ? detail.name : formOpen ? "New item" : panel === "tidy" ? "Tidy up" : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
 
   const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Settings › Privacy and security › Vault, then choose Refresh.${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
     : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
+    : vault.status === "lost" ? { title: vault.why === "missing" ? "Your saved passwords are missing" : "Your saved passwords cannot be read", body: `The file that holds them is ${vault.why === "missing" ? "gone from this computer" : "damaged"}. Open Settings › Privacy and security › Vault to see what you can do, then choose Refresh.` }
     : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Press Review in the request, then choose Allow once." }
     : vault.status === "connecting" ? { title: "Connecting to Mini", body: "Checking for your saved items…" }
     : { title: "Running outside the vault", body: "Open this app in Mini to browse and manage saved items." };
@@ -960,9 +961,9 @@ export function App() {
   const toTidy = useMemo(() => tidying ? tidyGroups(own, reused, tidyPlace.left) : [], [tidying, own, reused, tidyPlace.left]);
   // One banner at a time: something that just went wrong, else why the vault cannot be read, else a pending approval.
   const banner = message ? <Banner key="message" role="status" onDismiss={() => setMessage("")}>{message}</Banner>
-    : vault.status !== "unlocked" ? <Banner key="state" role="status" icon={vault.status === "locked" ? "lock" : "shield"} title={notice.title}
+    : vault.status !== "unlocked" ? <Banner key="state" role="status" icon={vault.status === "locked" ? "lock" : vault.status === "lost" ? "warn" : "shield"} title={notice.title}
       action={vault.status === "declined" ? <Button size="sm" onClick={() => { setVault({ status: "connecting", items: [] }); void refresh(); }}>Try again</Button>
-        : vault.status === "locked" ? <Button size="sm" onClick={() => void refresh()}>Refresh</Button> : undefined}>
+        : vault.status === "locked" || vault.status === "lost" ? <Button size="sm" onClick={() => void refresh()}>Refresh</Button> : undefined}>
       {notice.body}
     </Banner>
     : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Press Review in the request, then choose Allow once.</Banner>

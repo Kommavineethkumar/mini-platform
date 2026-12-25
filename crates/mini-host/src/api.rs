@@ -203,6 +203,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/vault/status", get(vault_status))
         .route("/vault/unlock", post(vault_unlock))
         .route("/vault/lock", post(vault_lock))
+        .route("/vault/start-empty", post(vault_start_empty))
         .route("/vault/items", get(vault_list).post(vault_create))
         .route("/vault/items/{id}", get(vault_get).patch(vault_update).delete(vault_delete))
         .route("/vault/items/{id}/reveal", post(vault_reveal))
@@ -3665,6 +3666,16 @@ async fn vault_unlock(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value
     let pass = b["passphrase"].as_str().or(b["password"].as_str()).map(String::from);
     let r = blocking(move || v.unlock(pass.as_deref())).await?;
     s.emit(Event::new("vault.status", json!({ "locked": false })));
+    ok(r)
+}
+
+/// The person's word that a vault which is missing or damaged may be left behind.
+async fn vault_start_empty(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    let r = blocking(move || v.start_empty()).await?;
+    s.log(&Actor::User, None, "vault.started_empty", None, "Started with an empty vault", "ok", json!({}), None, None);
+    s.emit(Event::new("vault.status", json!({ "locked": r["locked"] })));
     ok(r)
 }
 

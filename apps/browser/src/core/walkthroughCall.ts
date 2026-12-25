@@ -6,7 +6,7 @@
 // The entry is said again every minute. When a presenter's computer goes to sleep or closes, nobody can take it away, so one that has
 // not been said again for a while is not believed.
 import type { CollabEntry } from "@mini/types";
-import { COLLAB_ROOM_NAME } from "@mini/types";
+import { COLLAB_ROOM_NAME } from "@mini/types/collab";
 import { plainLine } from "./readLater";
 import { isObj, isPerson, isText, isTime, type Person } from "./teamPages";
 

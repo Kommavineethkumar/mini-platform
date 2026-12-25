@@ -451,6 +451,18 @@ it("explains a denied approval and retries from a button", async () => {
   expect(button("Try again")).toBeUndefined();
 });
 
+it("says that the vault's file is missing, and where to go, and looks again", async () => {
+  mock.listStatus.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "conflict", detail: { reason: "vault_missing" } }));
+  await act(async () => render(<App />, host));
+  await flush();
+  expect(host.textContent).toContain("Your saved passwords are missing");
+  expect(host.textContent).toContain("Settings › Privacy and security › Vault");
+  expect(host.textContent).not.toContain("Running outside");
+  await act(async () => button("Refresh")?.click());
+  await flush();
+  expect(host.textContent).toContain("Vault unlocked");
+});
+
 it("tells the person nobody answered when the approval request expires", async () => {
   mock.listStatus.mockRejectedValueOnce(Object.assign(new Error("Nobody answered the request in time."), { code: "request_expired" }));
   await act(async () => render(<App />, host));

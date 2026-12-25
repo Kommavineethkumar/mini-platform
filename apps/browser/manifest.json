@@ -12,7 +12,8 @@
   "category": "browser",
   "entry": {
     "ui": "ui/index.html",
-    "worker": "worker.js"
+    "worker": "worker.js",
+    "widgetWorker": "widget-worker.js"
   },
   "views": [
     {

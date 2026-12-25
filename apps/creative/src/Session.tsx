@@ -1669,7 +1669,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
       {writingCount ? <WritingGhost n={writingCount} /> : null}
       {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
-        <form ref={form} class={`lane-add${namesOff ? " names-off" : ""}`} onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
+        <form ref={form} class={`lane-add${namesOff ? " names-off" : ""}`} data-waits={waits ? "" : undefined} onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
           {namesOff && <AddMask />}
           <CardField
             ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : namesOff ? anonPlaceholder(lane.add) : lane.add}

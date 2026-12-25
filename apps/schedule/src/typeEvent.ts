@@ -572,10 +572,12 @@ function lengthSaid(minutes: number): string {
 export const NOTHING_FOUND = "No day, time, length, person or repeat was recognised, so every word goes in the title. Only English words are read.";
 
 /** When the form would open, in full, so that a guess is never hidden: "Opens as Thu, Feb 8, 9:30 – 9:45 AM." */
-export function opensAs(d: Draft, now: number, hour12: boolean): string {
+export function opensAs(d: Draft, now: number, hour12: boolean): string { const when = whenOf(d, now, hour12); return when && `Opens as ${when}.`; }
+/** When a draft is, in words: "Thu, Feb 8, 9:30 – 9:45 AM". */
+export function whenOf(d: Draft, now: number, hour12: boolean): string {
   const day = dayFromKey(d.date), from = minuteOfInput(d.start), to = minuteOfInput(d.end), last = d.lastDay ? dayFromKey(d.lastDay) : null;
-  if (day !== null && last !== null) return `Opens as ${daySaid(day, now)}${last > day ? ` to ${daySaid(last, now)}` : ""}, all day.`;
+  if (day !== null && last !== null) return `${daySaid(day, now)}${last > day ? ` to ${daySaid(last, now)}` : ""}, all day`;
   if (day === null || from === null || to === null) return "";
   const start = atMinute(day, from), end = atMinute(to > from ? day : addDays(day, 1), to);
-  return `Opens as ${daySaid(day, now)}, ${rangeLabel(start, end, hour12)}${to > from ? "" : " the next day"}.`;
+  return `${daySaid(day, now)}, ${rangeLabel(start, end, hour12)}${to > from ? "" : " the next day"}`;
 }
