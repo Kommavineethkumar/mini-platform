@@ -41,7 +41,7 @@ import { GoToDate } from "./GoToDate";
 import { SameTimeLine } from "./SameTimeLine";
 import { sameEvent, sameTime } from "./sameTime";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
-import { write, type Written } from "./fitWrites";
+import { write, type Change, type Written } from "./fitWrites";
 import { RestLine, RestPanel, toRow } from "./RestPanel";
 import { useRestOfDay } from "./useRestOfDay";
 import { NoteTodos, todosSaid } from "./NoteTodos";
@@ -94,6 +94,8 @@ import { countedKeys, placeSig } from "./gridMotion";
 import { copyDraft } from "./copyEvent";
 import { oneOf, splitDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
+import { daysSaid, longDay, weekdayOf } from "./onDays";
+import { asOne, changeDays, changeLater, daysOfEvent, deleteAll, deleteLater, hasBefore, idsFor, laterAsOne, onOfDays, perWeekday, timesLeft, type DayKept } from "./weekdays";
 import { TalkAbout, useTalk } from "./TalkView";
 import { useSharePoint } from "./useSharePoint";
 import { seesSaid } from "./nextMeetings";
@@ -205,10 +207,10 @@ const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question.
  *  `ready`: which meeting something sent here is for (Labs), from the form it came in. */
-type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; /** Pasted here, and not sent by an app. */ pasted?: true; /** The dates of a web page. */ page?: true; /** Keeps its ticks when it is closed by mistake. */ keep?: (rows: ManyRow[]) => void } | { mode: "paste" } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; /** Pasted here, and not sent by an app. */ pasted?: true; /** The dates of a web page. */ page?: true; /** Keeps its ticks when it is closed by mistake. */ keep?: (rows: ManyRow[]) => void } | { mode: "paste" } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview; /** Every weekday of an event that is on several (weekdays.ts), as they were when it opened. */ days?: DayKept[] };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
-type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
+type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room>; /** It is one weekday of an event on several, and only that one was moved. */ oneDay?: true };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
@@ -1501,6 +1503,9 @@ export function App() {
       return;
     }
     setNotice(null);
+    const beside = daysOfEvent((o.private ? ps : rs).entries.filter((e) => eventProblem(e.value) === null).map((e) => ({ id: e.id, value: e.value, private: o.private, row: e })),
+      { id: entry.id, value: entry.value, private: o.private, row: entry }).map((d) => d.row);
+    if (beside.some((e) => source?.get(e.id)?.pending)) { setNotice("Wait for the latest event to be confirmed, then open it again."); return; }
     const watch = timingWatch.current;
     const viewSeries = o.repeating && o.readOnly && room.readOnly && !oneOff(current.value);
     const identity = watch?.room === source && source === room && !o.private &&
@@ -1519,7 +1524,8 @@ export function App() {
     }
     offerOnly(null);
     setOpen({ mode: "edit", day: o.day, at: { start: o.value.start, end: o.value.end }, seq: entry.seq,
-      reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}) });
+      reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}),
+      ...(beside.length > 1 ? { days: beside.map(({ id, value, seq }) => ({ id, value, seq })) } : {}) });
   };
 
   // What another app sent, once the schedule and the Only me events are open (Only me is where a shared schedule this role cannot
@@ -1785,6 +1791,7 @@ export function App() {
     if (!reviewed) return;
     try { reviewedRoom(source, reviewed.seq); }
     catch (e) { setNotice(explain(e)); return; }
+    const oneDay = occ.repeating && daysOfEvent(stored, source).length > 1;
     const series = shiftSeries(source.value, occ.value, to);
     const problem = eventProblem(series);
     if (problem) { setNotice(problem); return; }
@@ -1809,12 +1816,12 @@ export function App() {
       // The move stands: whoever made it can take it back, or knows and leaves it. Said once the moving rests, and only of what is still so.
       window.clearTimeout(awayTimer.current);
       if (awaySaid) awayTimer.current = window.setTimeout(() => {
-        if (gesture === gridGesture.current && roomFor(occ.private) === target && target.get(source.id)?.seq === saved.seq) setInfo(occ.repeating ? `${EVERY_TIME} ${awaySaid}` : awaySaid);
+        if (gesture === gridGesture.current && roomFor(occ.private) === target && target.get(source.id)?.seq === saved.seq) setInfo(occ.repeating && !oneDay ? `${EVERY_TIME} ${awaySaid}` : awaySaid);
       }, REST_MS);
       const kept = offerUndo({ room: target, private: occ.private, id: source.id, value: reviewed.value, before: reviewed.seq, after: saved.seq, day: occ.value.start, step: true },
-        movedSaid(occ.value, to, occ.repeating, Date.now(), hour12), onlyTime ? "" : `“${to.title}” is now ${spokenSpan(to, hour12)}.`, REST_MS);
+        movedSaid(occ.value, to, occ.repeating, Date.now(), hour12, oneDay), onlyTime ? "" : `“${to.title}” is now ${spokenSpan(to, hour12)}.`, REST_MS);
       // Steps that count as one move are one here too: the series as it was before the first of them, and the day it began on.
-      if (occ.repeating && kept.value) offerOnly({ room: target, private: occ.private, id: source.id, value: kept.value, before: kept.before, seq: saved.seq, from: kept.day, to, undo: kept });
+      if (occ.repeating && kept.value) offerOnly({ room: target, private: occ.private, id: source.id, value: kept.value, before: kept.before, seq: saved.seq, from: kept.day, to, undo: kept, ...(oneDay ? { oneDay } : {}) });
     }, (e) => {
       if (roomFor(occ.private) === target) setNotice(explain(e));
     });
@@ -1875,8 +1882,9 @@ export function App() {
     await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, from: value.from });
   };
   /** Save in the form with "This and later" chosen: the series ends before this date, and another goes on from it. */
-  const saveLater = async (s: Stored, seq: number, at: Span, value: ScheduleEvent) => {
+  const saveLater = async (s: Stored, seq: number, at: Span, value: ScheduleEvent, on = "", days: DayKept[] | undefined = undefined) => {
     const source = reviewedRoom(s, seq);
+    if (days || on.length > 1) { await saveLaterDays(s, source, days ?? [{ id: s.id, seq, value: s.value }], at, value, on); return; }
     const [rest, from] = [endBefore(s.value, dayKey(at.start)), fromDate(s.value, at)];
     if (!rest || !from) throw new Error("This date cannot be changed together with the later ones. Change every time instead.");
     if (eventFingerprint(keptIn(source, value)) === eventFingerprint(from)) return;
@@ -1895,7 +1903,7 @@ export function App() {
       if (items.length > 0) await bring.change(to, (kept) => ({ said: undefined, kept: items.reduce((k, b) => { const r = addThing(k, { event: to }, b, Date.now(), crypto.randomUUID()); return r.ok ? r.kept : k; }, kept) }));
     } catch { /* they are still with the meeting it follows */ }
   };
-  const saveNew = async (request: NewEvent, made: ScheduleEvent, visibility: Visibility) => {
+  const saveNew = async (request: NewEvent, made: ScheduleEvent, visibility: Visibility, on = "") => {
     if (roomContext.current !== scheduleContext()) throw new Error("This workspace changed. Reopen the event in the current schedule.");
     const target = roomFor(visibility === "me" && chooseVisibility);
     if (!target) throw new Error("Your Only me events are not available right now.");
@@ -1903,6 +1911,12 @@ export function App() {
     const first = createAttempts.current.get(request);
     if (first && first !== target) throw new Error("The event may already be saved for the original audience. Check it there before changing who can see it.");
     const awaitingSync = "The event is queued for syncing and has not been confirmed.";
+    const [, ...others] = perWeekday(value, on, weekStart);
+    if (others.length > 0) { await saveNewDays(request, target, value, on); return; }
+    // Monday to Friday, or all seven, is one event with a repeat of its own.
+    await saveNewOne(request, target, perWeekday(value, on, weekStart)[0] ?? value, made, visibility, awaitingSync);
+  };
+  const saveNewOne = async (request: NewEvent, target: Room, value: ScheduleEvent, made: ScheduleEvent, visibility: Visibility, awaitingSync: string) => {
     const existing = target.get(request.id);
     if (existing) {
       if (existing.pending) throw new Error(awaitingSync);
@@ -1948,7 +1962,8 @@ export function App() {
 
   /** Save over the reviewed event. Changing visibility copies first, but never removes a newer source. */
   const saveEdit = async (s: Stored, seq: number, edited: ScheduleEvent, visibility: Visibility,
-    check: TimingReview | undefined): Promise<QueuedEditCheck | undefined> => {
+    check: TimingReview | undefined, on = "", days: DayKept[] | undefined = undefined): Promise<QueuedEditCheck | undefined> => {
+    if (days || on.length > 1) { await saveDays(s, days ?? [{ id: s.id, seq, value: s.value }], edited, on, visibility); return; }
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
     const source = reviewedRoom(s, seq);
     /** Other days than before: what falls in them is said again, when they are marked as days away. */
@@ -2008,8 +2023,116 @@ export function App() {
     else setSpoken(`Saved “${value.title}”.`);
   };
 
-  const removeEvent = async (s: Stored, seq: number, which: "one" | "later" | "all", day: string) => {
+  // An event on several weekdays (weekdays.ts): what is written is one ordinary weekly event for each, as one change with one Undo.
+  /** None of its days was changed or deleted since the form opened. */
+  const reviewedDays = (s: Stored, days: DayKept[]) => { for (const d of days) reviewedRoom({ ...s, id: d.id }, d.seq); };
+  const dayUndo = (target: Room, own: boolean, w: Written): Undoable<Room> => ({
+    room: target, private: own, id: w.id, value: w.before, before: w.ifSeq, ...(w.after ? { after: w.seq } : {}), day: (w.before ?? w.after)?.start ?? now, noun: "weekday",
+  });
+  const offerDays = (target: Room, own: boolean, written: Written[], said: string, spokenOnly: string) => {
+    const [first, ...others] = written.map((w) => dayUndo(target, own, w));
+    if (first) offerUndo(others.length ? { ...first, also: others } : first, said, spokenOnly);
+  };
+  /** Writes all of it or, as far as the room lets it, nothing: what went through before a refusal is taken back. */
+  const writeDays = async (target: Room, own: boolean, changes: Change[]): Promise<Written[]> => {
+    const { written, error } = await write(target, changes);
+    if (written.length === changes.length) return written;
+    if (error === undefined) throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+    const [first, ...others] = written.map((w) => dayUndo(target, own, w));
+    if (first) {
+      const back = await takeBackAll(others.length ? { ...first, also: others } : first);
+      if (back.rest || back.changed || back.queued) throw new Error(`Only some of its days were changed. Close this and look at each of them. ${explain(error)}`);
+    }
+    throw error;
+  };
+  /** A new event on several weekdays. The first keeps the id of the request, so pressing again after a lost answer never adds it twice. */
+  const saveNewDays = async (request: NewEvent, target: Room, value: ScheduleEvent, on: string) => {
+    const values = perWeekday(value, on, weekStart), ids = idsFor(request.id, values, () => false);
+    const rows = values.map((v, i) => ({ id: ids[i] ?? request.id, value: v }));
+    const there = rows.map((r) => target.get(r.id));
+    if (there.some((e) => e?.pending)) throw new Error("The event is queued for syncing and has not been confirmed.");
+    if (there.some((e, i) => e && eventFingerprint(e.value) !== eventFingerprint(rows[i]?.value ?? value))) throw new Error("This event already exists. Check it in the schedule before changing it.");
+    createAttempts.current.set(request, target);
+    const written = await writeDays(target, target !== room, rows.filter((_, i) => !there[i]).map((r) => ({ id: r.id, before: null, after: r.value, ifSeq: 0 })));
+    project.made({ id: request.id, private: target !== room, title: value.title });
+    if (target.scope.kind !== "personal") keepOrigins(rows.map((r) => [r.id, request.draft.from]));
+    daysAway.added(request.id, value);
+    remindOffer.made(value);
+    if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, target !== room, false, "").event);
+    portfolio.close();
+    if (q && !matches(value, q)) setQuery("");
+    setAnchor(startOfDay(value.start));
+    landing.current = { eventId: request.id, day: dayKey(value.start), until: Date.now() + LANDING_MS };
+    const said = `Added every ${daysSaid(onOfDays(rows), weekStart)}`;
+    if (written.length > 0) offerDays(target, target !== room, written, said, `Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
+  };
+  /** Save in the form with "Every time" chosen. */
+  const saveDays = async (s: Stored, days: DayKept[], edited: ScheduleEvent, on: string, visibility: Visibility) => {
+    reviewedDays(s, days);
+    const toPrivate = chooseVisibility ? visibility === "me" : s.private, source = roomFor(s.private), target = roomFor(toPrivate), [first] = days;
+    if (!source || !target || !first) throw new Error("Your Only me events are not available right now.");
+    const value = !toPrivate ? keptIn(room, edited) : s.private ? edited : withoutAbout(edited);
+    const changes = changeDays(days, value, on, weekStart, (id) => !!source.get(id) || !!target.get(id));
+    if (source === target) {
+      if (changes.length === 0) return;
+      const written = await writeDays(source, s.private, changes);
+      if (!s.private && room.scope.kind !== "personal") keepOrigins(changes.map((c) => [c.id, c.after ? edited.from : undefined]));
+      if (edited.start !== first.value.start || edited.end !== first.value.end) daysAway.added(first.id, edited);
+      offerDays(source, s.private, written, savedSaid(first.value, value, Date.now(), hour12), `Saved “${value.title}”.`);
+      return;
+    }
+    // Copied first, as one event is, so that a refusal never leaves it nowhere.
+    const changed = new Map(changes.map((c) => [c.id, c.after]));
+    const after = [...days.map((d) => ({ id: d.id, value: changed.has(d.id) ? changed.get(d.id) ?? null : d.value })), ...changes.filter((c) => !c.before).map((c) => ({ id: c.id, value: c.after }))];
+    const rows = after.flatMap((r) => (r.value ? [{ id: r.id, value: r.value }] : []));
+    if (rows.some((r) => target.get(r.id))) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
+    await writeDays(target, toPrivate, rows.map((r) => ({ id: r.id, before: null, after: r.value, ifSeq: 0 })));
+    if (roomFor(toPrivate) !== target || roomFor(s.private) !== source) throw new Error("The destination copy could not be confirmed. The original event was kept.");
+    keepOrigins(rows.map((r) => [r.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined]));
+    const { written, error } = await write(source, deleteAll(days));
+    if (error !== undefined) throw new Error(`The event was copied, but the old one could not be removed: ${explain(error)}`);
+    for (const d of days) {
+      await bring.follow(bringTo(d.id, s.private, false, "").event, bringTo(d.id, toPrivate, false, "").event).catch(() => { /* it is still kept for the old copy */ });
+      if (toPrivate && source.scope.kind !== "personal") eventGone(d.id);
+    }
+    if (written.length < days.length) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
+    toast(toPrivate ? `Only you see “${value.title}” now` : `Everyone in ${place} sees “${value.title}” now`);
+  };
+  /** Save in the form with "This and later" chosen: every one of its days ends before this date, and it goes on from there as another event. */
+  const saveLaterDays = async (s: Stored, source: Room, days: DayKept[], at: Span, edited: ScheduleEvent, on: string) => {
+    reviewedDays(s, days);
+    const value = keptIn(source, edited), before = laterAsOne(days, s.value, at), day = dayKey(at.start);
+    if (before && on === onOfDays(days) && eventFingerprint(value) === eventFingerprint(before)) return;
+    const newId = crypto.randomUUID(), { changes, moved } = changeLater(days, day, value, on, weekStart, newId);
+    const made = new Map(changes.map((c) => [c.id, c.after]));
+    /** The days whose turns, points or things to bring could not go along. */
+    let behind = false;
+    if (!s.private) for (const m of moved) {
+      const to = made.get(m.to);
+      if (to && turns.series(m.from.id)?.kept && !await turns.follow({ event: m.from.id, series: m.from.value, at: m.at }, { id: m.to, value: to, later: true }).catch(() => false)) behind = true;
+    }
+    const written = await writeDays(source, s.private, changes);
+    if (source.scope.kind !== "personal") keepOrigins(changes.filter((c) => !c.before).map((c) => [c.id, edited.from]));
+    if (project.has({ eventId: s.id, private: s.private })) project.made({ id: newId, private: s.private, title: value.title });
+    const said = laterChangedSaid(at.start, Date.now());
+    offerDays(source, s.private, written, said, `${said}.`);
+    for (const m of moved) {
+      const from = dayKey(m.at);
+      if (!s.private && !turns.series(m.from.id)?.kept && talk.from(m.from.id, from)) await talk.follow({ event: m.from.id, start: m.at, of: m.from.value.start, onwards: true }, m.to).catch(() => { behind = true; });
+      await bring.follow(bringTo(m.from.id, s.private, false, "").event, bringTo(m.to, s.private, false, "").event, { day: from, onwards: true }).catch(() => { /* it is still with the old one */ });
+    }
+    if (behind && source === roomFor(s.private)) setInfo("Not everything kept with those days went along. Undo the change to see it again.");
+  };
+
+  const removeEvent = async (s: Stored, seq: number, which: "one" | "later" | "all", day: string, days: DayKept[] | undefined) => {
     const source = reviewedRoom(s, seq);
+    if (days && which !== "one") {
+      const shared = !s.private && scope.kind !== "personal", later = which === "later" && hasBefore(days, day), at = dayFromKey(day) ?? s.value.start;
+      reviewedDays(s, days);
+      const written = await writeDays(source, s.private, later ? deleteLater(days, day) : deleteAll(days));
+      offerDays(source, s.private, written, deletedSaid({ series: true, shared, ...(later ? { day: at, later } : {}) }, Date.now()), later ? "Event deleted from this date on." : "Event deleted.");
+      return;
+    }
     const series = !oneOff(s.value), shared = !s.private && scope.kind !== "personal";
     const was = { room: source, private: s.private, id: s.id, value: s.value, before: seq, day: dayFromKey(day) ?? s.value.start };
     // A date that has begun had its leader: without a word about it, everyone after it would move up.
@@ -2551,7 +2674,7 @@ export function App() {
   if (privateRecovery === "loading") banners.push({ key: "private-loading", role: "status", body: "Opening your Only me events…" });
   if (showGridReceipt || info || onlyThisNow) {
     banners.push({ key: showGridReceipt ? "receipt" : "info", role: "status",
-      body: showGridReceipt ? `The timing change was queued for syncing. It wasn’t confirmed at submission.${info ? ` ${info}` : ""}` : info ?? EVERY_TIME,
+      body: showGridReceipt ? `The timing change was queued for syncing. It wasn’t confirmed at submission.${info ? ` ${info}` : ""}` : info ?? (onlyThisNow?.oneDay ? `Every ${longDay(weekdayOf(onlyThisNow.from))} was changed. The other days stay as they were.` : EVERY_TIME),
       action: !showGridReceipt && onlyThisNow ? <Button size="sm" onClick={() => keepOnlyThis(onlyThisNow)}>Change only {dayFromKeyLabel(dayKey(onlyThisNow.from))}</Button> : undefined,
       dismiss: () => { setInfo(null); if (showGridReceipt) setQueuedGridRoom(undefined); else offerOnly(null); } });
   }
@@ -3331,7 +3454,8 @@ export function App() {
           key={open.id}
           mode="new" initial={open.draft} blank={open.blank} host={me} known={nameable} team={team} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
           titleReads={readsEnglish(homeDates()) ? weekStart : undefined}
-          onSave={(value, visibility) => saveNew(open, value, visibility)}
+          weekStart={weekStart}
+          onSave={(value, visibility, on) => saveNew(open, value, visibility, on)}
           away={awayFor(open.id, false, me)}
           openLinks={openMeetingLinks}
           onlyMeNote={onlyMeNote}
@@ -3380,18 +3504,19 @@ export function App() {
       {open?.mode === "edit" && editing && (
         <EventDialog
           key={`${editing.private ? "me:" : ""}${editing.id}`}
-          mode="edit" initial={draftOf(withFrom(editing), editing.private ? "me" : "everyone")} host={editing.value.host} known={nameable} team={editing.private ? undefined : team} onNaming={() => setNaming(true)}
+          mode="edit" initial={open.days?.[0] ? { ...draftOf(withFrom({ ...editing, value: asOne(open.days, open.days[0].value) }), editing.private ? "me" : "everyone"), on: onOfDays(open.days) } : draftOf(withFrom(editing), editing.private ? "me" : "everyone")} host={editing.value.host} known={nameable} team={editing.private ? undefined : team} onNaming={() => setNaming(true)}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
+          weekStart={weekStart} weekdays={open.days?.[0] ? { first: open.days[0].value, earlier: hasBefore(open.days, open.day), left: timesLeft(open.days, open.day) } : undefined}
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}
           sharedEvent={!editing.private && scope.kind !== "personal"}
           preserveProjectClockDates={!editing.private && scope.kind === "project"}
           occurrenceAt={open.at}
           onSaveOne={(value) => saveOne(editing, open.seq, open.at, value)}
-          onSaveLater={(value) => saveLater(editing, open.seq, open.at, value)}
+          onSaveLater={(value, on) => saveLater(editing, open.seq, open.at, value, on, open.days)}
           onDuplicate={canCreate ? duplicate(editing, open.at) : undefined}
-          onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
+          onSave={(value, visibility, on) => saveEdit(editing, open.seq, value, visibility, open.timing, on, open.days)}
           away={awayFor(editing.id, true, editing.value.host)}
-          onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
+          onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day, open.days)}
           openLinks={withWayBack(openMeetingLinks, { eventId: editing.id, day: open.day }, mini)} linksTogether={linksTogether}
           who={whoFor()} folds={foldsFor(editing, open.day)}
           onlyMeNote={onlyMeNote}

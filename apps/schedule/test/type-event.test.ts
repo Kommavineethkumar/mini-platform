@@ -287,3 +287,43 @@ describe("what someone new types", () => {
   });
   it("takes “the” with the day after tomorrow", () => expect(form("team lunch the day after tomorrow at 1", LATE)).toBe("team lunch | 2026-12-26 13:00-14:00"));
 });
+
+describe("an event on several weekdays", () => {
+  const several = (line: string, now = NOW) => readLine(line, { now, weekStart: 1, names: NAMES, dayFirst: true, several: true });
+  const opens = (line: string, now = NOW) => { const t = several(line, now), d = typedDraft(newDraft(now), t); return `${t.title} | ${d.date} ${d.start}-${d.end} | ${d.repeat} ${d.on} ${d.every} ${d.until}`.trimEnd(); };
+
+  it.each([
+    ["Study every Tue and Thu 5pm until 11 March", "Study | 2024-02-08 17:00-18:00 | weekly 24 1 2024-03-11"],
+    ["Gym Mondays, Wednesdays and Fridays 7am", "Gym | 2024-02-09 07:00-08:00 | weekly 135 1"],
+    ["Class every Mon/Wed/Fri 5pm", "Class | 2024-02-07 17:00-18:00 | weekly 135 1"],
+    ["Lab every Tuesday and every Thursday at 2", "Lab | 2024-02-08 14:00-15:00 | weekly 24 1"],
+    ["Swim weekly on Mon and Wed 6", "Swim | 2024-02-07 18:00-19:00 | weekly 13 1"],
+    ["Class every other Mon and Wed 3-4pm", "Class | 2024-02-07 15:00-16:00 | weekly 13 2"],
+    ["Class every 2 weeks on Tue and Thu 4pm", "Class | 2024-02-08 16:00-17:00 | weekly 24 2"],
+    ["Class every Mon to Wed evening", "Class | 2024-02-07 18:00-19:00 | weekly 123 1"],
+    ["Yoga every weekend 9am", "Yoga | 2024-02-10 09:00-10:00 | weekly 06 1"],
+    ["Standup every Mon to Fri 9:30", "Standup | 2024-02-07 09:30-10:30 | weekdays  1"],
+    ["Late show every Fri and Sat night at 1", "Late show | 2024-02-10 01:00-02:00 | weekly 06 1"],
+    ["Friday prep every Tue and Thu 3pm", "Friday prep | 2024-02-08 15:00-16:00 | weekly 24 1"],
+  ])("reads %s", (line, form) => { expect(opens(line)).toBe(form); expect(several(line).notes).toEqual([]); });
+
+  it("starts on the first of its days from the day the line names, and never in the past", () => {
+    expect(opens("Class every Tue and Thu from 1 March 5pm")).toBe("Class | 2024-03-05 17:00-18:00 | weekly 24 1");
+    expect(opens("Class every Tue and Thu 5pm starting Friday")).toBe("Class | 2024-02-13 17:00-18:00 | weekly 24 1");
+    expect(opens("Class every Mon and Wed 8am")).toBe("Class | 2024-02-12 08:00-09:00 | weekly 13 1");
+    expect(opens("Class every Mon and Wed")).toMatch(/^Class \| 2024-02-07/);
+  });
+
+  it("says the days in the order of the week", () => {
+    expect(chipsOf(several("Study every Thu and Tue 5pm until 11 March"), NOW, true).map((c) => c.text)).toEqual(["Thu, Feb 8", "5 PM", "Every Tue and Thu, until Mon, Mar 11"]);
+    expect(chipsOf(several("Class every other Mon and Wed 3pm"), NOW, true).at(-1)?.text).toBe("Every 2 weeks on Mon and Wed");
+  });
+
+  it("keeps several days that do not come back in the title, and every such line where nothing opens the form", () => {
+    expect(several("Class Tue and Thu 5pm")).toMatchObject({ title: "Class Tue and Thu", repeat: "none", notes: ["The form takes one day, so “Tue and Thu” stays in the title."] });
+    expect(several("Plan the weekends 5pm")).toMatchObject({ title: "Plan the weekends", repeat: "none" });
+    expect(several("Gym every Tuesday 7am")).toMatchObject({ title: "Gym", repeat: "weekly" });
+    expect(several("Gym every Tuesday 7am").on).toBeUndefined();
+    expect(read("Study every Tue and Thu 5pm")).toMatchObject({ title: "Study every Tue and Thu", repeat: "none", notes: ["The form takes one day, so “every Tue and Thu” stays in the title."] });
+  });
+});
