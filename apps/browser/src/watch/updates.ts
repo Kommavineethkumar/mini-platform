@@ -9,6 +9,7 @@ import { changedWords } from "../core/snoozeChange";
 import type { Tab } from "../core/types";
 import { pageTitle } from "../core/url";
 import { watchUrl } from "./core/page";
+import { tellsPerson } from "./core/types";
 import { opensAt } from "./posts/words";
 import { nameOf, type News, readNewsOf, says, seenOf, was } from "./news";
 import { get, readEvents, readWatches, WATCH_KV } from "./store";
