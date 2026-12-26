@@ -17,6 +17,7 @@ export const SECTION_KEYWORDS: Partial<Record<SectionId, readonly string[]>> = {
   policies: ["rules", "allow", "block"],
   approvals: ["approve", "waiting", "decide"],
   shared: ["files", "documents", "snapshots"],
+  announcements: ["news", "notice", "announce", "broadcast"],
   knowledge: ["notes", "wiki"],
   controlroom: ["agents", "runs"],
   requests: ["ask", "my requests"],

@@ -29,6 +29,8 @@
   "book": "book",
   "pin": "pin",
   "megaphone": "megaphone",
+  "bold": "bold",
+  "italic": "italic",
   "clock": "clock",
   "bookmark": "bookmark",
   "window": "app-window",

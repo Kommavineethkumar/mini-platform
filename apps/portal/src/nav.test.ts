@@ -14,7 +14,7 @@ function navEntry(role: string, id: string) {
 
 const ORG = [
   "Home: home", "Messages: messages", "Projects: projects", "People: people, workspaces",
-  "Library: shared, knowledge, teambots", "Requests: requests", "Agent work: controlroom, jointruns, compute, rollouts",
+  "Library: shared, announcements, knowledge, teambots", "Requests: requests", "Agent work: controlroom, jointruns, compute, rollouts",
 ];
 const ADMIN = [
   "Overview: overview", "Approvals: approvals", "People and access: members, offboarding, groups, devices", "Workspaces: adminws",
