@@ -103,6 +103,7 @@ body { color: var(--ink); }
 .step button:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
 .step button:disabled { opacity: .4; }
 .tick { box-sizing: border-box; width: max(34px, var(--hit)); height: max(34px, var(--hit)); padding: 0; border: 0; border-radius: var(--r-round); background: var(--field); color: var(--faint); box-shadow: inset 0 0 0 var(--bw-md) var(--ctl-line); display: grid; place-items: center; transition: background-color var(--dur-base) var(--ease), color var(--dur-base) var(--ease); }
+.tick-mark { display: grid; }
 .tick:hover { color: var(--ink); background: var(--hover); }
 .tick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tick[data-done], .tick[data-done]:hover { background: var(--ok-fill); color: var(--on-accent); box-shadow: none; }
@@ -121,9 +122,13 @@ body { color: var(--ink); }
 /* The rest between sets, at the bottom of the pane. */
 .rest { position: sticky; bottom: calc(-1 * var(--sp-12) + var(--sp-3)); z-index: var(--z-sticky, 1); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; }
 .rest p { flex: 1; display: flex; align-items: baseline; gap: var(--sp-2); }
-.rest b { font-size: var(--fs-lg); }
+.rest b { display: inline-block; font-size: var(--fs-lg); transform-origin: left; }
 .rest-bar { position: absolute; inset: auto 0 0; height: 2px; }
-.rest-bar > span { display: block; height: 100%; background: var(--accent); transform-origin: left; }
+/* More time runs back up the bar. That the rest is over comes by itself, so the words only fade in. */
+.rest-bar > span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-layout) var(--ease); }
+.rest[data-over] > p { animation: mini-fade var(--dur-slow) var(--ease-in-out); }
+:root[data-motion="reduced"] .rest-bar > span { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .rest-bar > span { transition: none; } }
 .workouts:has(.rest) { --toast-bottom: 84px; }
 
 /* ---------------------------------------------------------------- plans */

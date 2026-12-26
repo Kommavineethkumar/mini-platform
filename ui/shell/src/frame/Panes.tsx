@@ -12,10 +12,11 @@ import "./focusDim.css";
 import "./sayland.css";
 import { sayGlow } from "../state/saylandStore";
 import { signal } from "@preact/signals";
+import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
 import { SIDE_HIDE, armSideGlide, glideSideIn, glideSideOut } from "./sideGlide";
-import { AppIcon, Button, Icon, IconButton, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion, useExit } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
@@ -490,6 +491,13 @@ function NoSurface({ mode }: { mode: LayoutMode }) {
 }
 
 /** These zones sit above the iframe layer while native pages are occluded. */
+/** The areas over one pane while a tab is dragged: they fade in and out over it, the pane stays as it is. */
+function TabDropPanel({ style, children }: { style: JSX.CSSProperties; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div ref={ref} class="tab-drop-panel" style={style}>{children}</div>;
+}
+
 function TabDropZone({ target, label }: { target: TabDropTarget; label: string }) {
   const [hot, setHot] = useState(false);
   return <div class={`tab-drop-zone${hot ? " hot" : ""}`} data-tab-drop={label}
@@ -1019,14 +1027,14 @@ export function Panes() {
         const item = slots[i];
         const full = allCols.length >= 3;
         const canTransfer = Boolean(drag && item && item.appId === drag.appId && item.id !== drag.sourceInstance);
-        return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
+        return <TabDropPanel key={`tab-${i}`} style={place(i)}>
           <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New window" : "Open on the left"} />
           {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : takes(item) ? <PageDropZone item={item} /> : <div class="tab-drop-spacer" />}
           <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New window" : "Open on the right"} />
-        </div>;
+        </TabDropPanel>;
       })}
 
-      {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
+      {tabDrag.value && !extOn && takes(dock) && <TabDropPanel style={dockStyle}><PageDropZone item={dock} /></TabDropPanel>}
 
       {/* A file dragged out of Files (labs.filedrag): an area over each pane that takes it. */}
       <FileDropAreas styleOf={(id) => { const at = slotIndex.get(id); return dock?.id === id ? dockStyle : at === undefined ? undefined : place(at); }} />

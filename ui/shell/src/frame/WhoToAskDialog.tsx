@@ -2,8 +2,9 @@
 // the person who looks after it, how things are with them, and a message to them. Whoever may change the place can write the list
 // here too. Nothing is kept until "Save", and the notice takes it back.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, Select, Skeleton } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, Select, Skeleton, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { useRowMotion } from "../pages/common/hooks";
 import type { Kept } from "../state/firstStepsStore";
 import type { Member } from "../state/newHere";
 import { peopleHere } from "../state/peopleHere";
@@ -47,7 +48,7 @@ function WhoToAsk({ scope, find }: { scope: CollabScope; find: string }) {
       {failed ? (
         <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
       ) : !read ? (
-        <div class="who-ask-write" role="status" aria-label={`Reading who to ask in ${placeName(scope)}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        <Waiting class="who-ask-write" role="status" aria-label={`Reading who to ask in ${placeName(scope)}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : !read.list ? (
         <Empty icon="users" title="Nobody is named yet" sub={`Someone who can change this ${word} can write who looks after what.`} />
       ) : <Topics scope={scope} read={read} list={read.list} find={find} />}
@@ -87,6 +88,7 @@ function Write({ scope, read, onRead, onCancel }: { scope: CollabScope; read: Re
   const [rows, setRows] = useState<Draft[]>(() => (was ? [...was.topics] : [blank(), blank(), blank()])), [focus, setFocus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
   const live = useRef(true), list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, rows.map((r) => r.id));
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { if (focus) { list.current?.querySelector<HTMLElement>(`[data-topic="${focus}"] input`)?.focus(); setFocus(null); } }, [focus]);
   const said = rows.filter((r) => r.topic.trim() || r.note?.trim() || r.who), half = unfinished(rows), empty = !said.length;
@@ -122,7 +124,7 @@ function Write({ scope, read, onRead, onCancel }: { scope: CollabScope; read: Re
     </>}>
       <ul class="who-ask-write" ref={list} aria-label="Who to ask">
         {rows.map((r, i) => (
-          <li key={r.id} data-topic={r.id}>
+          <li key={r.id} data-topic={r.id} data-flip-key={r.id}>
             <Field ariaLabel={`Topic ${i + 1}`} value={r.topic} placeholder={was ? "What it is about" : LIKE[i]?.[0] ?? "What it is about"} disabled={busy} onInput={(v) => change(r.id, { topic: cut(v, TOPIC_MAX) })} onEnter={() => add(i)} />
             <Field ariaLabel={`What else topic ${i + 1} covers`} value={r.note ?? ""} placeholder={was ? "What else it covers" : LIKE[i]?.[1] ?? "What else it covers"} disabled={busy} onInput={(v) => change(r.id, { note: cut(v, NOTE_MAX) })} onEnter={() => add(i)} />
             <Select ariaLabel={`Who to ask about topic ${i + 1}`} value={r.who?.id ?? ""} options={people(r)} disabled={busy} onChange={(v) => change(r.id, { who: name(v) ?? (v === r.who?.id ? r.who : undefined) })} />

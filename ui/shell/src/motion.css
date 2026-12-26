@@ -36,6 +36,8 @@
 .ed-toolbar { --exit: on; --exit-y: calc(var(--motion-shift) * 2); }
 .ed-insp.floating { --exit: on; --exit-x: calc(var(--motion-shift) * 2); }
 .ed-modal, .sl-modal { --exit: on; }
+/* The areas a tab or a file can be let go on. */
+.tab-drop-panel, .file-drop { --exit: on; }
 /* What covers the window gives it back with a fade: the desk from above, the Hyper map, a screenshot, a phone's Rooms and its fan, away. */
 .zd, .hyper-map, .lightbox, .ph-home, .pf-scrim, .pf-box, .tr-scrim, .gl-away { --exit: on; }
 .pf-box { --exit-y: calc(var(--motion-shift) * 2); }
@@ -43,6 +45,7 @@
 .tr-sheet { --exit: on; --exit-y: calc(var(--motion-shift) * 4); }
 /* The sidebar's floating sheet goes back to the edge it came from: the left, or the bottom where a pack puts it there
    (sidebar.css, data-pack-narrow="sheet"). The docked sidebar is in flow and takes no part. */
+.sb-curtab { --exit: on; --exit-y: var(--sb-edge); }
 .sidebar.sheet { --exit: on; --exit-x: calc(var(--motion-shift) * -2); }
 @media (max-width: 799.98px) { :root[data-pack-narrow="sheet"] .sidebar.sheet { --exit-x: 0px; --exit-y: calc(var(--motion-shift) * 2); } }
 

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
 import { createTestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -159,5 +160,41 @@ describe("linked to something in another app", () => {
     await press("Add fill-up"); await go(`mine:${id}`);
     expect(text()).toContain("Finish or close what is open in Car and bike first.");
     expect(shell.linkable.at(-1)).toEqual({ key: `mine:${other}`, title: "Activa" });
+  });
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  const save = async () => { await act(async () => { top().querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle(); };
+  it("a new fill-up comes, the figures it changes roll, and the rest of the rows push what is under them", async () => {
+    await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" });
+    for (let i = 0; i < 6; i++) await run("vehicles.fill.v1", { odometer: 20_000 + i * 450, amount: 30, cost: 3000, full: true, day: `2026-12-0${i + 1}` });
+    await mount(); applyMotion("full"); const seen = watchMoves();
+    await press("Show all 6"); expect(seen).toContainEqual(expect.stringMatching(/^comes 30 L.*20,000 km/)); expect(seen).toContainEqual(expect.stringMatching(/^slides Work done/));
+    seen.length = 0; await press("Add fill-up"); await type("Odometer", "22750"); await type("Litres", "25"); await save();
+    expect(seen).toContainEqual(expect.stringMatching(/^comes 25 L/)); expect(seen.filter((s) => s.startsWith("rolls")).length).toBeGreaterThan(0);
+  });
+  it("another vehicle settles as one, and nothing moves with motion off", async () => {
+    await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" }); await run("vehicles.work.v1", { what: "Service" }); const { id } = await run("vehicles.vehicle.v1", { name: "Activa", currency: "INR" }); await run("vehicles.work.v1", { vehicle: id, what: "New tyres" });
+    await mount(); applyMotion("full"); const seen = watchMoves(), here = shell.linkable.at(-1) as { title: string }, other = here.title === "Swift" ? "Activa" : "Swift";
+    const choose = async (name: string) => { const s = field("Vehicle") as unknown as HTMLSelectElement; await act(async () => { s.value = [...s.options].find((o) => o.text === name)?.value ?? ""; s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
+    await choose(other); expect(seen.filter((s) => s.includes("Runs out next"))).toHaveLength(1); expect(seen).toHaveLength(1);
+    seen.length = 0; applyMotion("off"); await choose(here.title); expect(seen).toEqual([]);
   });
 });
