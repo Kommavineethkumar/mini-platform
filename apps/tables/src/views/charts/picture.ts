@@ -37,7 +37,8 @@ export async function pictureOf(card: HTMLElement, title: string): Promise<Blob 
     // The legend's textures live in the drawing, so a sign is drawn with them beside it.
     const defs = svg.querySelector("defs"), pictures = await Promise.all(items.map(async (i) => { if (!i.svg) return null; const own = i.svg.cloneNode(true) as SVGSVGElement; if (defs) own.prepend(defs.cloneNode(true)); card.append(own); const text = plain(own, font); own.remove(); return load(text); }));
     const drawn = await load(plain(svg, font));
-    g.fillStyle = ground || "white"; // style-ok: only where the page has no ground of its own
+    // A see-through window has no ground of its own, and words need one under them.
+    g.fillStyle = ground && ground !== "transparent" ? ground : document.documentElement.classList.contains("dark") ? "black" : "white"; // style-ok: see above
     g.fillRect(0, 0, canvas.width, canvas.height);
     g.fillStyle = ink; g.textBaseline = "middle"; g.font = big;
     heads.forEach((t, i) => { g.fillText(t, PAD, PAD + 10 + i * 20); });

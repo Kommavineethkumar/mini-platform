@@ -8,7 +8,7 @@ import type { Desk, OpenFile, SheetView } from "../../desk";
 import { count } from "../../words";
 import type { ViewProps } from "../registry";
 import { useCarry } from "../calendar/carry";
-import { showRows } from "./back";
+import { cameBack, showRows } from "./back";
 import { Card } from "./Card";
 import { called, type Chart, chartOf, fitsKept, itemsOf, mend, MOST_CHARTS, nameKept, newId, offers, pack, withMore } from "./model";
 import { KindSketch } from "./Settings";
@@ -20,7 +20,7 @@ const FULL = `This page keeps up to ${MOST_CHARTS} charts. Remove one to make ro
 const TWO = 720 + 2 * 14;
 
 export function ChartsView({ desk, file, view, set, onSet, onRow }: ViewProps) {
-  const { shown, only, words } = view, page = useRef<HTMLDivElement>(null), [fresh, setFresh] = useState(""), [told, setTold] = useState(""), [wide, setWide] = useState(true), focus = useRef<{ id: string; grip?: boolean }>();
+  const { shown, only, words } = view, page = useRef<HTMLDivElement>(null), [fresh, setFresh] = useState(""), [told, setTold] = useState(""), [wide, setWide] = useState(true), focus = useRef<{ id: string; grip?: boolean }>(), [back] = useState(cameBack);
   // Not `view.rows`: those of a chosen group of an answer have no conditions that would show them again.
   const rows = useMemo(() => { if (!only.length && !words.trim()) return null; const kept = only.length ? keep(shown, only) : undefined; return words.trim() ? find(shown, words, kept) : kept ?? null; }, [shown, only, words]);
   const found = useSuggested(shown), picked = found ?? [], items = useMemo(() => itemsOf(shown, set, picked), [shown, set.list, found]), charts = items.flatMap((i) => (i.chart ? [i.chart] : [])), more = offers(charts, picked);
@@ -61,6 +61,7 @@ export function ChartsView({ desk, file, view, set, onSet, onRow }: ViewProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useEffect(() => { if (back) focus.current = { id: back }; }, []);
   useEffect(() => {
     const to = focus.current;
     if (!to) return;
@@ -83,7 +84,7 @@ export function ChartsView({ desk, file, view, set, onSet, onRow }: ViewProps) {
           ? <Card key={it.id} sheet={shown} rows={rows} words={words} only={only} c={it.chart} place={i} of={items.length} wide={wide} opened={fresh === it.id} acts={{
             change: (c) => change(it.id, c), remove: () => remove(i), move: (by) => move(i, i + by), say: (t) => desk.said(t),
             copy: () => add({ ...(it.chart as Chart), ...(it.chart?.name ? { name: `${it.chart.name} copy` } : {}) }, false, i + 1),
-            show: (now, row, from, all) => { if (now) showRows(desk, file, view, now, from, all); else onRow(row); },
+            show: (now, row, name) => { if (now) showRows(desk, file, view, now, { id: it.id, name, all: !!it.chart?.all }); else onRow(row); },
             ...(file.path && !desk.folderTaken ? { save: (name, png) => void desk.saveBeside(file, name, png, "pictures") } : {}),
           }} />
           : <section key={it.id} class="ch-card ch-lost" data-half="" data-id={it.id} data-drop={i} aria-label={nameKept(it.raw) || "A chart that lacks a column"}>

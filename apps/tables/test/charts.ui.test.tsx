@@ -59,6 +59,7 @@ describe("the charts", () => {
     expect(desk().view()?.rows).toEqual([0, 2, 4, 7]);
     await press(named("Back to the charts"));
     expect([desk().view()?.look.kind, desk().view()?.only]).toEqual(["charts", []]);
+    expect(document.activeElement).toBe(one(".ch-box"));
   });
 
   it("are read and pressed with the keyboard", async () => {
@@ -103,6 +104,23 @@ describe("the charts", () => {
     await act(async () => { all('.ch-choices input[type="checkbox"]').at(-1)?.click(); });
     await wait();
     expect(table()[0]).toEqual(["Rent", "$1,510.00"]);
+  });
+
+  it("change with plain choices, of which only those that make sense are there", async () => {
+    await open();
+    await press(named("Change what Amount by Category shows"));
+    const kinds = () => all('.ch-kinds [role="radio"]').map(words), pick = (k: string) => press(all('.ch-kinds [role="radio"]').find((b) => words(b) === k));
+    expect(kinds()).toEqual(["Columns", "Bars", "Donut", "Figure"]);
+    await pick("Donut");
+    expect(table().map((r) => r[2])).toEqual(["87%", "8%", "4%"]);
+    await pick("Figure");
+    expect(words(one(".ch-svg .hero"))).toBe("$730.75");
+    expect(words(one(".ch-svg"))).toMatch(/6% less.*than Apr 2026: \$776\.50/);
+    expect(kinds()).toContain("Line");
+    await pick("Line");
+    expect([one(".ch-svg")?.dataset.kind, names()[0]]).toEqual(["line", "Amount by month"]);
+    await press(all('.ch-sizes [role="radio"]').find((b) => words(b) === "Tall"));
+    expect(one(".ch-box")?.style.height).toBe("360px");
   });
 
   it("keep an answer's question", async () => {

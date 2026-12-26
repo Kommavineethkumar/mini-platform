@@ -1,9 +1,9 @@
 // The choices of one chart, each a plain word, and only those that make sense for this table and for the rest of what is chosen
 // (model.ts, `mend`). Every change shows at once in the chart beside them.
 import type { Every, Measure, Question, Sheet } from "@mini/tables";
-import { Checkbox, Listbox, Popover } from "@mini/kit";
+import { Checkbox, Listbox, Popover, Segmented } from "@mini/kit";
 import type { VNode } from "preact";
-import { type Chart, dated, groupable, type Kind, KINDS, kindsFor, measuresFor, MOST_PARTS, numbers, ordersFor, splittable, stacks } from "./model";
+import { type Chart, dated, groupable, type Kind, KINDS, kindsFor, measuresFor, MOST_PARTS, numbers, ordersFor, splittable, stacks, type Tall } from "./model";
 
 const WIDTH = 304;
 const EVERY: readonly { value: Every; label: string }[] = [{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }, { value: "quarter", label: "Quarter" }, { value: "year", label: "Year" }, { value: "weekday", label: "Day of the week" }];
@@ -22,7 +22,7 @@ export function KindSketch({ kind }: { kind: Kind }): VNode {
   }</svg>;
 }
 
-export function Settings({ sheet, c, at, onChange, onClose, narrow }: { sheet: Sheet; c: Chart; at: { x: number; y: number }; onChange: (c: Chart) => void; onClose: () => void; /** Find or conditions leave some rows out just now. */ narrow: boolean }) {
+export function Settings({ sheet, c, at, onChange, onClose, narrow, wide }: { /** There is room for two charts beside each other. */ wide: boolean; sheet: Sheet; c: Chart; at: { x: number; y: number }; onChange: (c: Chart) => void; onClose: () => void; /** Find or conditions leave some rows out just now. */ narrow: boolean }) {
   const q = c.q, m = q.measure, name = (i: number) => sheet.columns[i].name, option = (i: number) => ({ value: String(i), label: name(i) }), figure = c.kind === "figure", dots = c.kind === "dots", nums = numbers(sheet), days = dated(sheet);
   const put = (change: Partial<Chart>) => onChange({ ...c, ...change }), ask = (change: Partial<Question>) => put({ q: { ...q, ...change } });
   const works: Measure["of"][] = ["rows", ...(["sum", "average", "lowest", "highest"] as const).filter((of) => nums.some((i) => measuresFor(sheet, i).includes(of))), ...(m.of === "middle" || m.of === "different" ? [m.of] : [])];
@@ -60,6 +60,10 @@ export function Settings({ sheet, c, at, onChange, onClose, narrow }: { sheet: S
           <Listbox label="Order" value={q.order ?? "own"} options={orders} onChange={(order) => ask({ order })} />
           <Listbox label="How many" value={String(q.top ?? 0)} options={[...new Set([...(c.kind === "donut" ? [3, 4, MOST_PARTS - 1] : [5, 10, 20, 50]), ...(q.top ? [q.top] : [])])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: `First ${n}` })).concat(c.kind === "donut" ? [] : [{ value: "0", label: "All of them" }])} onChange={(v) => { const { top: _top, ...open } = q; put({ q: v === "0" ? open : { ...open, top: Number(v) } }); }} />
         </div>}
+        <div class="ch-sizes">
+          <Segmented<string> kind="choice" label="Height" items={[{ value: "0", label: "Low" }, { value: "1", label: "Medium" }, { value: "2", label: "Tall" }]} value={String(c.tall ?? 1)} onChange={(v) => put({ tall: v === "1" ? undefined : Number(v) as Tall })} />
+          {wide && <Segmented<string> kind="choice" label="Width" items={[{ value: "half", label: "Half" }, { value: "full", label: "Full" }]} value={c.half ? "half" : "full"} onChange={(v) => put({ half: v === "half" || undefined })} />}
+        </div>
         <Checkbox size="sm" checked={!!c.all} label="All rows" sub={narrow || c.all ? "Also those that Find and the conditions leave out" : "Whatever Find and the conditions leave out later"} onChange={(on) => put({ all: on || undefined })} />
       </div>
     </Popover>

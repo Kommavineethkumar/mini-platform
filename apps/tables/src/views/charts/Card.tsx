@@ -1,11 +1,11 @@
 // One chart on the page: its name, which is also what it is carried by, the legend, the drawing, what has to be known about it, and its
 // menu. The drawing and its reading are Plot.tsx, the choices Settings.tsx, the order of the cards index.tsx.
-import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented } from "@mini/kit";
+import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { Filter, Sheet } from "@mini/tables";
 import { useId, useRef, useState } from "preact/hooks";
 import { Sign } from "./draw";
 import { type Figures, narrowed } from "./figures";
-import { called, type Chart, conditions, type Tall } from "./model";
+import { called, type Chart, conditions } from "./model";
 import { canCopyPicture, copyPicture, pictureName, pictureOf } from "./picture";
 import { FiguresTable, HIGH, type Part, Plot } from "./Plot";
 import { Settings } from "./Settings";
@@ -15,24 +15,24 @@ const MENU = 232, CHOICES = 304;
 export interface CardActs {
   change(c: Chart): void; remove(): void; copy(): void; move(by: number): void;
   /** Shows rows in the table by these conditions, or just the first of them where no conditions leave exactly those. */
-  show(only: Filter[] | null, row: number, from: string, all: boolean): void;
+  show(only: Filter[] | null, row: number, from: string): void;
   /** Writes a picture beside the table. Left out where nothing can be written. */
   save?(name: string, png: Uint8Array): void;
   say(words: string): void;
 }
 export function Card({ sheet, rows, words, only, c, place, of, acts, opened, wide }: { sheet: Sheet; /** The rows Find and the conditions leave, or null for all. */ rows: readonly number[] | null; words: string; only: readonly Filter[]; c: Chart; place: number; of: number; acts: CardActs; /** Just made: its choices are open. */ opened?: boolean; /** There is room for two beside each other. */ wide: boolean }) {
-  const id = useId().replace(/[^a-z0-9]/gi, ""), card = useRef<HTMLElement>(null), mine = c.all ? null : rows, { figures: f, busy } = useFigures(sheet, mine, c), name = called(sheet, c);
+  const id = useId().replace(/[^a-z0-9]/gi, "_"), card = useRef<HTMLElement>(null), mine = c.all ? null : rows, { figures: f, busy } = useFigures(sheet, mine, c), name = called(sheet, c);
   const [menu, setMenu] = useState<{ x: number; y: number }>(), [choosing, setChoosing] = useState<{ x: number; y: number } | "open" | undefined>(opened ? "open" : undefined), [naming, setNaming] = useState<string>(), [table, setTable] = useState(false);
   const under = (el: HTMLElement, width: number) => { const r = el.getBoundingClientRect(); return { x: Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)), y: r.bottom + 4 }; };
   const put = (change: Partial<Chart>) => { setMenu(undefined); acts.change({ ...c, ...change }); }, high = HIGH[c.tall ?? 1], where = conditions(sheet, c), empty = !!f && (c.kind === "dots" ? !f.dots?.list.length : !f.all.rows.length || (c.kind !== "figure" && !f.steps.length));
   const press = (p: Part) => {
     if (!f) return;
     const d = f.dots?.list[p.i];
-    if (d) { acts.show(null, d.row, name, !!c.all); return; }
+    if (d) { acts.show(null, d.row, name); return; }
     const step = p.i >= 0 ? f.steps[p.i] : undefined, one = f.series[p.s], part = step ? (f.series.length > 1 && p.s >= 0 ? step.cells[p.s] : step) : f.now?.cell ?? f.all, more = step ? [step.only, ...(f.series.length > 1 && p.s >= 0 ? [one.only] : [])] : f.now ? [f.now.only] : [];
     if (!part.rows.length) { acts.say(`There are no rows in ${step?.label ?? f.now?.label ?? "this chart"}.`); return; }
     const all = c.all ? f.only : [...only, ...f.only];
-    acts.show(narrowed(sheet, c.all ? "" : words, all, more, part.rows), part.rows[0], name, !!c.all);
+    acts.show(narrowed(sheet, c.all ? "" : words, all, more, part.rows), part.rows[0], name);
   };
   const picture = async (how: "copy" | "save") => {
     setMenu(undefined);
@@ -64,10 +64,8 @@ export function Card({ sheet, rows, words, only, c, place, of, acts, opened, wid
       {f?.noRing && !empty && <p class="ch-note">Some of these figures are no parts of a whole, or there are too many, so they are shown as bars.</p>}
       {f && !empty && f.notes.map((n) => <p key={n} class="ch-note">{n}</p>)}
       {f && !empty && <FiguresTable f={f} c={c} sheet={sheet} name={name} hidden={!table} />}
-      {choosing && <Settings sheet={sheet} c={c} narrow={!!rows} at={choosing === "open" ? { x: Math.max(8, (card.current?.getBoundingClientRect().right ?? CHOICES) - CHOICES - 16), y: (card.current?.getBoundingClientRect().top ?? 60) + 48 } : choosing} onChange={acts.change} onClose={() => setChoosing(undefined)} />}
+      {choosing && <Settings sheet={sheet} c={c} wide={wide} narrow={!!rows} at={choosing === "open" ? { x: Math.max(8, (card.current?.getBoundingClientRect().right ?? CHOICES) - CHOICES - 16), y: (card.current?.getBoundingClientRect().top ?? 60) + 48 } : choosing} onChange={acts.change} onClose={() => setChoosing(undefined)} />}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${name}`} onClose={() => setMenu(undefined)}>
-        <div class="ch-sizes"><span id={`${id}-h`}>Height</span><Segmented<string> kind="choice" label="Height" items={[{ value: "0", label: "Low" }, { value: "1", label: "Medium" }, { value: "2", label: "Tall" }]} value={String(c.tall ?? 1)} onChange={(v) => put({ tall: v === "1" ? undefined : Number(v) as Tall })} /></div>
-        {wide && <MenuItem icon="columns" onClick={() => put({ half: !c.half || undefined })}>{c.half ? "Make it full width" : "Make it half width"}</MenuItem>}
         {place > 0 && <MenuItem icon="up" onClick={() => { setMenu(undefined); acts.move(-1); }}>Move up</MenuItem>}
         {place < of - 1 && <MenuItem icon="down" onClick={() => { setMenu(undefined); acts.move(1); }}>Move down</MenuItem>}
         <MenuSep />
