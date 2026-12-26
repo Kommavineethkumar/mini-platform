@@ -8,7 +8,9 @@ use std::collections::HashSet;
 /// Most sets an app may offer, and most fields a set may have.
 pub const SETS_MAX: usize = 12;
 pub const FIELDS_MAX: usize = 24;
-pub const TITLE_MAX: usize = 60;
+pub /// All field names of a set, joined with commas: what a card has room for (`net_ask::shape`).
+const NAMES_MAX: usize = 300;
+const TITLE_MAX: usize = 60;
 pub const DESCRIPTION_MAX: usize = 200;
 pub const ID: &str = r"^[a-z][a-zA-Z0-9-]{0,39}$";
 /// The capability an app declares to read what others share.
@@ -81,6 +83,10 @@ pub(crate) fn validate(sets: &[SharedSet], has_worker: bool) -> MiniResult<()> {
                 return Err(MiniError::invalid(format!("sharedData `{}` has a field `{}` without a good id or name, or twice", s.id, f.id)));
             }
         }
+        // The question the person answers names every field, so they have to fit on it.
+        if s.fields.iter().map(|f| f.name.chars().count() + 2).sum::<usize>() > NAMES_MAX {
+            return Err(MiniError::invalid(format!("sharedData `{}` names its fields at too great a length: all names together are at most {NAMES_MAX} characters, because the person reads them when they are asked", s.id)));
+        }
     }
     Ok(())
 }
@@ -105,6 +111,7 @@ mod tests {
             SharedSet { description: "x".repeat(DESCRIPTION_MAX + 1), ..set() },
             SharedSet { fields: vec![], ..set() },
             SharedSet { fields: [set().fields, set().fields].concat(), ..set() },
+            SharedSet { fields: (0..6).map(|i| SharedField { id: format!("f{i}"), name: "n".repeat(TITLE_MAX), kind: FieldKind::Text }).collect(), ..set() },
         ] {
             assert!(validate(std::slice::from_ref(&bad), true).is_err(), "{bad:?}");
         }

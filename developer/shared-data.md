@@ -42,7 +42,7 @@ them, and tells the readers if they are different. It also asks once a minute, f
 | Rule | |
 | --- | --- |
 | Kinds | `text`, `number`, `flag`, `date` (`YYYY-MM-DD`), `time` (milliseconds) |
-| Limits | 12 sets, 24 fields each, 500 rows, 2,000 characters in a text, 512 KB together, 10 seconds |
+| Limits | 12 sets, 24 fields each whose names together are at most 300 characters (the person reads them all when asked), 500 rows, 2,000 characters in a text, 512 KB together, 10 seconds |
 | Wrong or missing values | The reader gets `null`. A field that is not in the manifest never leaves |
 | A new field | The person is asked again, because the first yes was not about it |
 

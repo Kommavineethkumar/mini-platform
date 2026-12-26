@@ -1,6 +1,6 @@
 // Shared between apps: which sets of data an app here offers, which apps read them and when they last did, and stopping it
 // (crates/mini-host/src/shareddata.rs, developer/shared-data.md). Nothing is turned on here: an app asks when the person uses it.
-import { Button, Chip, Empty, Icon, PageHead, ago } from "@mini/kit";
+import { Button, Chip, Empty, PageHead, ago } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { explain, req } from "../../api/client";
 import { useLoad, useNow } from "../common/hooks";
@@ -54,7 +54,6 @@ export function SharedPage(props: PageProps) {
                   <ul role="list" class="shd-readers" aria-label={`Apps that read ${s.title}`}>
                     {s.readers.map((r) => (
                       <li key={r.app}>
-                        <Icon name="right" size={14} />
                         {tile(r.app, r.name, 20)}
                         <span class="shd-name">{r.name}</span>
                         <span class="shd-when" data-live={r.live || undefined}>{lastRead(r)}</span>

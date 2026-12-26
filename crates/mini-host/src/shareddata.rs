@@ -149,8 +149,9 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
         place: from.clone(),
         summary: format!("{} wants to read “{}” from {from}", reader.manifest.name, o.set.title),
         what: format!("Read “{}”", o.set.title),
-        where_sub: names.join(", "),
-        what_sub: None,
+        where_sub: "On this computer".into(),
+        // All of it: a manifest whose names do not fit here is not accepted (mini_contract::shared_data).
+        what_sub: Some(names.join(", ")),
         sends: Vec::new(),
         undo_sub: "You can stop this at any time",
         title: format!("Read “{}” from {from}", o.set.title),

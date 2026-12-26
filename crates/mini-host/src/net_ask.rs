@@ -265,6 +265,10 @@ fn shape(c: &mut ApprovalCard, q: &Question) {
     if matches!(q.capability, SOURCE | API_READ | SHARED) {
         (c.undo.text, c.undo.state) = ("Read only".into(), mini_contract::card::UndoState::Readonly);
     }
+    // One app reads another's rows: nothing is changed and nothing leaves this computer.
+    if q.capability == SHARED {
+        (c.kind, c.risk_class) = (mini_contract::ActionKind::Share, Some("read".into()));
+    }
     let offer = |id, decision, label: &str, primary: bool| Offer { id, decision, label: label.into(), bound: None, primary: primary.then_some(true), default_expiry_ms: None, max_expiry_ms: None };
     // An address on their own network and a source of data are asked about once, so the lasting yes leads there; a key and a change on a site lead with once.
     let lasting_first = !matches!(q.capability, SEND | API_CHANGE);

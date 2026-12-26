@@ -1547,7 +1547,7 @@ Refusals carry `detail.reason`: `not_allowed_yet` and `agent` (an agent acting t
 
 ### 3.21 `shared.data`: one app reads what another offers (implemented in `mini-host/src/shareddata.rs`; developer/shared-data.md)
 
-An app offers **sets** in its manifest: `sharedData: [{id, title, description, fields: [{id, name, kind}]}]` (at most 12 sets of 24 fields; `kind` is `text`, `number`, `date`, `time` or `flag`; needs `entry.worker`). Its worker gives the rows to the host alone (`shared.data.host.v1`, input `{set}`, output `{rows}`; the name is in no manifest, so no app or agent can call it). Declaring a set shares nothing: the host asks the person once for each reading app and set (`request.created`, capability `shared.data.set`, the name of a grant that no app can declare). The grant names the fields, so a set with a new field is asked about again.
+An app offers **sets** in its manifest: `sharedData: [{id, title, description, fields: [{id, name, kind}]}]` (at most 12 sets of 24 fields, whose names together are at most 300 characters; `kind` is `text`, `number`, `date`, `time` or `flag`; needs `entry.worker`). Its worker gives the rows to the host alone (`shared.data.host.v1`, input `{set}`, output `{rows}`; the name is in no manifest, so no app or agent can call it). Declaring a set shares nothing: the host asks the person once for each reading app and set (`request.created`, capability `shared.data.set`, the name of a grant that no app can declare). The grant names the fields, so a set with a new field is asked about again.
 
 | op | args | result |
 | --- | --- | --- |

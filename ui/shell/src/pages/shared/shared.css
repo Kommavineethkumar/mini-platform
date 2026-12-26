@@ -10,7 +10,6 @@
 .shd-readers { border-top: 1px solid var(--line); background: var(--fill, transparent); }
 .shd-readers li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-4); }
 .shd-readers li + li { border-top: 1px solid var(--line); }
-.shd-readers li > svg:first-child { color: var(--muted); flex: none; }
 .shd-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shd-when { margin-inline-start: auto; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
 .shd-when[data-live]::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: var(--sp-15); border-radius: 50%; background: var(--ok); vertical-align: 1px; }
