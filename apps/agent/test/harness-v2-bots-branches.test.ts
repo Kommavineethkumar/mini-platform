@@ -135,18 +135,15 @@ describe("branches inside one chat", () => {
     expect(JSON.stringify(c.history[0])).not.toContain("third question");
   });
 
-  it("refuses while a run is going or for an unknown item, and keeps at most 12 branches (never main or the active one)", () => {
+  it("refuses while a run is going, for an unknown item, and in a full chat, which keeps every branch it has", () => {
     expect(branchFromItem(chat({ lastStatus: "running" }), "u2")).toEqual({ ok: false, reason: "busy" });
     expect(branchFromItem(chat(), "zzz")).toEqual({ ok: false, reason: "not_found" });
     const c = chat();
     let t = 100;
-    for (let n = 0; n < MAX_BRANCHES + 3; n++) {
-      const r = branchFromItem(c, "i1", { now: t++, newId: seqId });
-      expect(r.ok).toBe(true);
-    }
-    expect(c.branches).toHaveLength(MAX_BRANCHES);
-    expect(c.branches!.some((b) => b.id === "main")).toBe(true);
-    expect(c.branches!.some((b) => b.id === c.activeBranchId)).toBe(true);
+    while ((c.branches?.length ?? 0) < MAX_BRANCHES) expect(branchFromItem(c, "i1", { now: t++, newId: seqId }).ok).toBe(true);
+    const before = JSON.stringify(c);
+    expect(branchFromItem(c, "i1", { now: t, newId: seqId })).toEqual({ ok: false, reason: "full" });
+    expect(JSON.stringify(c)).toBe(before);
   });
 });
 

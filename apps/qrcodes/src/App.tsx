@@ -1,13 +1,15 @@
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { mini } from "@mini/sdk";
 import { Button, BusyButton, Dialog, ErrorNote, Field, SearchField, IconButton, KindTile, ListRow, type StackToast, ToastStack, useKeepFocus, useListMotion } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
 import { banknoteGlyph, wifiGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { codes, explain } from "./api";
-import { type CodeRow, countText, fieldsFor, givenText, KIND_ICONS, KIND_TONES, NAME_MAX, nameFor, partToCopy, scanLine, search } from "./core";
+import { type CodeRow, countText, fieldsFor, givenText, isBlank, KIND_ICONS, KIND_TONES, NAME_MAX, nameFor, partToCopy, scanLine, search } from "./core";
 import { styledQr } from "./design";
 import { type Draft, make, Maker } from "./Maker";
 import { Picture, PictureButtons, type Shown } from "./Picture";
+import { pictureIn, ReadDialog } from "./ReadDialog";
 import { useCodes } from "./useCodes";
 import type { Undo } from "./worker";
 
@@ -28,12 +30,14 @@ export function App() {
   const [editing, setEditing] = useState<(Editing & { aside: Draft }) | null>(null);
   const [saving, setSaving] = useState(false), [large, setLarge] = useState<Large | null>(null);
   const [query, setQuery] = useState(""), [toasts, setToasts] = useState<StackToast[]>([]);
+  /** Reading a code from a picture: one that was pasted or dropped on the page, or none yet. */
+  const [reading, setReading] = useState<{ start?: File } | null>(null);
   const list = useRef<HTMLElement>(null), page = useRef<HTMLElement>(null), next = useRef(0);
   useKeepFocus(list);
 
-  const say = (text: string, undo?: Undo, kind: StackToast["kind"] = "ok") => {
+  const say = (text: string, undo?: Undo | (() => void), kind: StackToast["kind"] = "ok") => {
     const id = ++next.current;
-    setToasts((t) => [...t, { id, text, kind, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: () => { drop(id); void takeBack(undo); } }] } : {}) }]);
+    setToasts((t) => [...t, { id, text, kind, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: () => { drop(id); if (typeof undo === "function") undo(); else void takeBack(undo); } }] } : {}) }]);
   };
   const drop = (id: StackToast["id"]) => setToasts((t) => t.filter((x) => x.id !== id));
   const fail = (words: string) => say(words, undefined, "danger");
@@ -82,6 +86,27 @@ export function App() {
   latest.current = onParams;
   useEffect(() => { latest.current(mini.view?.params); focusForm(); return mini.on("params", (p) => latest.current(p)); }, []);
 
+  // The saved code on show can be linked to items of other apps; a link from there opens it here.
+  const linked = large?.saved ?? editing;
+  useEffect(() => { mini.shared.linkable(linked ? { key: mineKey(linked.id), title: linked.name } : null); }, [linked?.id, linked?.name]);
+  const openLatest = useRef(open);
+  openLatest.current = open;
+  useEffect(() => mini.shared.onOpen((key) => { const id = mineId(key); if (id) void openLatest.current(id); }), []);
+  // A picture that is pasted or dropped anywhere is there to be read: nothing else here takes one.
+  useEffect(() => {
+    const take = (e: Event, from: DataTransfer | null | undefined) => { const start = pictureIn(from); if (start && !document.querySelector("[role=dialog]")) { e.preventDefault(); setReading({ start }); } };
+    const paste = (e: ClipboardEvent) => take(e, e.clipboardData), drop = (e: DragEvent) => { if (!e.defaultPrevented) take(e, e.dataTransfer); }, over = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
+    document.addEventListener("paste", paste); document.addEventListener("drop", drop); document.addEventListener("dragover", over);
+    return () => { document.removeEventListener("paste", paste); document.removeEventListener("drop", drop); document.removeEventListener("dragover", over); };
+  }, []);
+  /** What a picture held goes into the form, to be changed or saved. */
+  const makeAgain = (kind: Draft["kind"], fields: Draft["fields"]) => {
+    const was = draft;
+    setReading(null); setDraft({ kind, fields, design: draft.design });
+    say("The code is in the form now.", isBlank(was.kind, was.fields) ? undefined : () => setDraft(was));
+    requestAnimationFrame(() => { page.current?.scrollTo({ top: 0 }); focusForm(); });
+  };
+
   const count = rows?.length ?? 0, shown = search(rows ?? [], query);
   useListMotion(list, shown.map((r) => r.id), { view: query, ready: !!rows });
   useEffect(() => { mini.ui.setTitle(TITLE, count ? countText(count) : ""); }, [count]);
@@ -109,6 +134,7 @@ export function App() {
         <header class="qr-head">
           <h1 class="qr-title mini-home-figure">{editing ? `Change “${editing.name}”` : "Make a QR code"}</h1>
           {editing && <Button onClick={() => { stopEditing(); requestAnimationFrame(focusForm); }}>Cancel</Button>}
+          {!editing && <Button icon="image" haspopup="dialog" onClick={() => setReading({})}>Read a code…</Button>}
         </header>
         <Maker draft={draft} of={editing?.id ?? ""} onChange={setDraft} onLinked={focusForm} onKind={() => requestAnimationFrame(focusForm)} onSave={() => setSaving(true)} onLarge={() => { if (made) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", code: made, of: { kind: draft.kind, fields: fieldsFor(draft.kind, draft.fields) } }); }} onSay={say} onFail={fail} />
         <ErrorNote error={error} />
@@ -130,6 +156,7 @@ export function App() {
       {large && <Dialog title={large.name || "Your QR code"} width={520} onClose={() => setLarge(null)} footer={<div class="qr-acts">{large.saved && <Button icon="edit" onClick={() => { if (large.saved) change(large.saved); }}>Change</Button>}<PictureButtons code={large.code} name={large.name} onSay={say} onFail={fail} /></div>}>
         <div class="qr-large"><Picture code={large.code} label={`QR code: ${large.name}`} /><p>{large.detail ? `${large.detail}. ` : ""}{large.of ? scanLine(large.of.kind, large.of.fields) : "Point a phone's camera at it."}</p>{part && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyPart(part.text)}>{part.label}</Button>}</div>
       </Dialog>}
+      {reading && <ReadDialog start={reading.start} onMake={makeAgain} onSay={say} onFail={fail} onClose={() => setReading(null)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>
   );

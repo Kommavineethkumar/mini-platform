@@ -29,7 +29,7 @@ it("names the person's own tasks by their keys and by a word, not a deleted one,
   const api = personalApi(workerStore(ctx), { workspace: "local:ws_1" });
   const rent = await api.createTask({ title: "Pay the rent", notes: "Account 12345", due: dayString(new Date()) }), old = await api.createTask({ title: "Rent a van", column: "done" }), gone = await api.createTask({ title: "Rent a boat" });
   await api.deleteTask(gone.id);
-  const RENT = { key: `mine:${rent.id}`, title: "Pay the rent", kind: "Task", detail: "To do · Due today" }, VAN = { key: `mine:${old.id}`, title: "Rent a van", kind: "Task", detail: "Done" };
+  const RENT = { key: `mine:${rent.id}`, title: "Pay the rent", kind: "Task", detail: "To do · Due today", state: { label: "To do", tone: "progress" }, facts: [{ label: "Due", value: "Due today" }] }, VAN = { key: `mine:${old.id}`, title: "Rent a van", kind: "Task", detail: "Done", state: { label: "Done", tone: "ok" } };
   expect(await ask({ query: "rent" }, ctx)).toEqual([RENT, VAN]);
   expect(await ask({ keys: [`mine:${gone.id}`, `mine:${rent.id}`, "mine:tsk_none"] }, ctx)).toEqual([RENT]);
   // What is in the notes finds nothing, and a team's key names nothing of the person's own.
@@ -40,7 +40,7 @@ it("names the person's own tasks by their keys and by a word, not a deleted one,
 it("names the team's tasks on the board in front, to the person and their assistants, by one read of it", async () => {
   const p = fakePortal();
   const { task } = await create({ title: "Ship it", column: "doing", assignee: "Priya", notes: "Secret plan" }, p.ctxFor());
-  const SHIP = { key: `task:${task.id}`, title: "Ship it", kind: "Task", detail: "Doing" };
+  const SHIP = { key: `task:${task.id}`, title: "Ship it", kind: "Task", detail: "Doing", state: { label: "Doing", tone: "progress" } };
   expect(taskOfKey(SHIP.key)).toBe(task.id);
   p.calls.length = 0;
   expect(await ask({ keys: [SHIP.key, "task:tsk_gone"] }, p.ctxFor(MINI))).toEqual([SHIP]);

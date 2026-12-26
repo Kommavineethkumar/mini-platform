@@ -1,5 +1,5 @@
 // The article: site and date, title, byline, the text at a comfortable measure, and a way on to the next post.
-import { BusyButton, Button, ErrorNote, formatShortcut, Icon, MenuItem, MenuSep, useDelayed, useMakeApp } from "@mini/kit";
+import { BusyButton, Button, ErrorNote, formatShortcut, Icon, IconButton, MenuItem, useDelayed, useMakeApp } from "@mini/kit";
 import { MAKE_APP_LABEL, makeAppRequest, mini } from "@mini/sdk";
 import { MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -23,6 +23,8 @@ import { growTitle, type From } from "./motion";
 import { useOrigin } from "./origin";
 import { copyLink, openPage } from "./links";
 import { keyOf, type Reading } from "./params";
+import { LookPanel, WIDTH } from "./page/LookPanel";
+import { holdText, paperClass, type Setting } from "./page/setting";
 import { keepPlace, placeIn } from "./places";
 import { PlaysPart } from "./PlaysPart";
 import { ArticleSkeleton } from "./Skeletons";
@@ -33,7 +35,7 @@ import { getWholePost } from "./whole";
 import { fullDate, iso, markWords, plural } from "./words";
 
 /** What the bar's buttons and the keyboard do to the open article. */
-export interface ArticleActs { save: () => void; open: () => void; listen: () => void; focus: () => void }
+export interface ArticleActs { save: () => void; open: () => void; listen: () => void; focus: () => void; /** Opens the panel with how the text is set. */ look: () => void; /** The text is about to be set another way: the line that is read stays where it is. */ hold: () => void }
 
 const WHY: Record<Short, string> = {
   partial: "This site sends only the start of each post.",
@@ -60,8 +62,8 @@ export interface ArticlePaneProps {
   next: Post | null;
   /** This was the last unread post of the edition. */
   last: boolean;
-  textStep: number;
-  onTextStep: (by: number) => void;
+  setting: Setting;
+  onSetting: (to: Partial<Setting>) => void;
   onBack: () => void;
   onNext: () => void;
   acts: { current: ArticleActs | null };
@@ -74,7 +76,7 @@ export interface ArticlePaneProps {
   onTeam: () => void;
 }
 
-export function ArticlePane({ store, state, reading, beside, tight, from, next, last, textStep, onTextStep, onBack, onNext, acts, jump, onHighlights, team, onTeam }: ArticlePaneProps) {
+export function ArticlePane({ store, state, reading, beside, tight, from, next, last, setting, onSetting, onBack, onNext, acts, jump, onHighlights, team, onTeam }: ArticlePaneProps) {
   const known = reading.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.left.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
   const [got, setGot] = useState<Article | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -149,6 +151,16 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
     p.timer = window.setTimeout(tell, 900);
   };
 
+  // -------------------------------------------------- how it is set
+  const held = useRef<(() => void) | null>(null), looks = useRef<HTMLSpanElement>(null), [lookAt, setLookAt] = useState<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => { held.current?.(); held.current = null; }, [setting]);
+  const look = () => {
+    const button = looks.current?.querySelector("button"), r = button?.getBoundingClientRect();
+    if (!button || !r) return;
+    button.focus({ preventScroll: true }); // the keyboard comes back here from the panel
+    setLookAt((at) => (at ? null : { x: Math.max(8, r.right - WIDTH), y: r.bottom + 4 }));
+  };
+
   // -------------------------------------------------- what can be done with it
   const saving = url in state.saving ? state.saving[url] ?? { pictures: 0, of: 0 } : null;
   const isSaving = url in state.saving;
@@ -186,7 +198,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
     return () => { stop(); hidden(); window.removeEventListener("pagehide", stop); };
   }, []);
   useLayoutEffect(() => () => listener.stop(), [got]);
-  acts.current = { save, open, listen: () => void listen(), focus: () => title.current?.focus() };
+  acts.current = { save, open, listen: () => void listen(), focus: () => title.current?.focus(), look, hold: () => { held.current = holdText(scroller.current); } };
   useEffect(() => () => { acts.current = null; }, []);
   const getWhole = async () => {
     setFetching(true); setNotWhole(null);
@@ -216,7 +228,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   // A channel is its own author; its name stands above already.
   const by = post?.author || page?.byline;
   return (
-    <section class="pane" aria-label="Article" data-text={textStep}>
+    <section class={`pane${paperClass(setting.paper)}`} aria-label="Article" data-text={setting.size} data-face={setting.face} data-lines={setting.lines} data-width={setting.width} data-paper={setting.paper === "mini" ? undefined : setting.paper}>
       <div class="top" data-scrolled={scrolled ? "" : undefined}>
         {!beside && <Button kind="ghost" icon="left" onClick={onBack}>Back</Button>}
         <span class="top-title ell" aria-hidden="true">{name}</span>
@@ -224,6 +236,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           {isSaving ? (saving?.of ? `Saving ${saving.pictures} of ${saving.of}` : "Saving…") : isSaved ? "Saved" : "Save"}
         </Button>
         {!tight && !samePage && <Button kind="ghost" icon="globe" disabled={!url} onClick={open}>Open page</Button>}
+        <span ref={looks} class="to-looks"><IconButton icon="text" label="Look" shortcut="T" haspopup="dialog" expanded={!!lookAt} onClick={look} /></span>
         <MoreMenu label="More for this article">{(close) => <>
           {tight && !samePage && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
           {post && <MenuItem icon="mail" shortcut="M" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{markWords(post)}</MenuItem>}
@@ -234,17 +247,15 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
           {shared && team ? <MenuItem icon="users" onClick={() => { close(); onTeam(); }}>{`See what ${team.place} shares`}</MenuItem>
             : mayShare && <MenuItem icon="share" onClick={() => { close(); setSharing(true); }}>{`Share with ${team.place}…`}</MenuItem>}
-          <MoreRows long={[tight && !samePage, post, canListen() && !plays, post && site, true, marked > 0, true, shared || mayShare, holds, true, makesApp, true, true].filter(Boolean).length > MENU_MOST}>
+          <MoreRows long={[tight && !samePage, post, canListen() && !plays, post && site, true, marked > 0, true, shared || mayShare, holds, true, makesApp].filter(Boolean).length > MENU_MOST}>
             {holds && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
             <MenuItem icon="layers" disabled={!cards} onClick={() => { close(); if (cards) void askForCards(store, cards); }}>{MAKE_CARDS_LABEL}</MenuItem>
             {makesApp && <MenuItem icon="puzzle" disabled={!seed} onClick={() => { close(); makeApp(); }}>{MAKE_APP_LABEL}</MenuItem>}
           </MoreRows>
-          <MenuSep />
-          <MenuItem icon="plus" shortcut="+" disabled={textStep >= 3} onClick={() => onTextStep(1)}>Larger text</MenuItem>
-          <MenuItem icon="minus" shortcut="-" disabled={textStep <= -1} onClick={() => onTextStep(-1)}>Smaller text</MenuItem>
         </>}</MoreMenu>
         {holds && <span class="reached" aria-hidden="true"><i ref={bar} /></span>}
       </div>
+      {lookAt && <LookPanel x={lookAt.x} y={lookAt.y} now={setting} narrow={tight} onChange={onSetting} onClose={() => setLookAt(null)} />}
       {finding.open > 0 && <FindBar finding={finding} scroller={scroller} text={got} />}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the text scrolls, so the keyboard needs to reach it */}
       <section class="scroll" ref={scroller} onScroll={onScroll} onKeyUp={(e) => { if (e.key === "Tab" && e.target === e.currentTarget) e.currentTarget.dataset.ring = ""; }} onBlur={(e) => { delete e.currentTarget.dataset.ring; }} tabIndex={0} aria-label="Article text">

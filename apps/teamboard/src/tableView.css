@@ -31,8 +31,8 @@
 .tv-g .tv-st[data-dot="done"] { --hue: var(--ok); }
 .tv-g .tv-st > i { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--hue); pointer-events: none; }
 .tv-g .tv-st > i:has(+ .tv-status) { position: absolute; left: 0; }
-.tv-g .tv-st > .tv-status { padding-left: calc(var(--sp-2) * 2 + 8px); margin-left: calc(-1 * var(--sp-2)); width: calc(100% + var(--sp-2)); font-size: var(--fs-body); }
-.tv-narrow .tv-st > .tv-status { margin-left: 0; width: 100%; padding-left: calc(var(--sp-2) * 2 + 10px); }
+.tv-g .tv-st > .tv-status { padding-left: calc(var(--sp-2) * 3); margin-left: calc(-1 * var(--sp-2)); width: calc(100% + var(--sp-2)); font-size: var(--fs-body); }
+.tv-narrow .tv-st > .tv-status { margin-left: 0; width: 100%; padding-left: calc(var(--sp-2) * 2 + var(--sp-25)); }
 .tv-narrow .tv-st > i:has(+ .tv-status) { left: var(--sp-25); }
 .tv-g:not(.tv-narrow) .tv-st > .tv-status:not(:hover, :focus) { border-color: transparent; background-color: transparent; background-image: none; box-shadow: none; }
 .tv-g .tv-c-due { text-overflow: ellipsis; }

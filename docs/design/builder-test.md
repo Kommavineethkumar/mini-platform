@@ -24,15 +24,27 @@ or clear. Builder's smoke run and its page check are part of the test too.
 | --- | --- |
 | Errors | What the page's own code throws, in a test and while the person uses the app or a copy |
 | Runs off the side, cut off, on top of each other | Measured in the copy. A part inside something that scrolls is not cut off, and the part that causes it is named, not its neighbours |
-| Too small to tap | Under 32 px, on a phone |
+| Too small to tap | Under 28 px, the smallest that Builder's own parts are drawn, on a phone |
 | Hard to read, can't be seen | The contrast of the words with what is behind them, in each theme |
 | No name | A button or field that a screen reader has no words for |
 | Blank | A screen that shows nothing when the app has nothing in it |
 
 The same problem at several sizes is one line. The accent colour is the person's own choice, so it is not reported as faint.
 
-After a change the app is tested once more by itself, one copy at a time and without opening forms or pressing buttons, for the
+After a change the app is tested once more by itself, one copy at a time and without opening forms, pressing buttons or made-up records, for the
 number on the button.
+
+## What the app has in it
+
+An app that declares tables (`core/app/records.ts`) has a choice beside the sizes: **As it is**, **Nothing yet**, **A lot** (300
+believable records in each table) and **Awkward**: long names, one very long word, accents, right-to-left words, very large, zero
+and negative numbers, far dates, empty fields, every choice, and links to a record that was deleted where a link may be missing.
+Every record is made by the app's own rules (`recordTools`), and the same each time. They stand only in the storage of a test copy:
+they are never saved, and the app on the stage and Data never see them.
+
+The test tries the app with them too: Awkward on a phone and a wide screen, A lot on a phone, all in light. What shows only then
+says so ("with long names"), and pressing it puts those records in the copies. What is also seen without them is said once, as it
+was. On a small app the test went from about 1.3 to 2.1 seconds; the ready-made apps take 2.5 to 7.5 with it. A table that must have a file gets no made-up records.
 
 ## Fixing
 
@@ -57,6 +69,6 @@ and its shape (`readReport`), and a selector is used in a rule only when it is a
 
 ## Code
 
-`apps/builder/src/core/testFrame.ts` (what runs in a copy), `core/testRun.ts` (findings and their words), `core/testFix.ts` (fixes
+`apps/builder/src/core/testFrame.ts` (what runs in a copy), `core/testData.ts` (made-up records), `core/testRun.ts` (findings and their words), `core/testFix.ts` (fixes
 and the change asked for), `ui/testCopies.ts` (runs the copies), `ui/useTestFix.ts` (tests, fixes, undo), `ui/TestFix.tsx` and
-`TestFix.css`. Tests: `apps/builder/test/testfix.test.tsx`.
+`TestFix.css`. Tests: `apps/builder/test/testfix.test.tsx` and `testdata.test.ts`.

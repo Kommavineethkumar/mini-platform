@@ -1,0 +1,80 @@
+/* How an article is set (setting.ts): the pane carries the choices, and the text follows (styles.css, "the article"). */
+/* style-ok: samples of paper and ink are the same in every theme, or they would show nothing */
+:root { --paper-light: #fafafb; --paper-light-ink: #111216; --paper-sepia: #f4ecd8; --paper-sepia-ink: #33261a; --paper-dark: #0c0c0e; --paper-dark-ink: #f5f5f7; --face-plain: var(--sans); --face-clear: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", "Lexend", "OpenDyslexic", "Verdana", "DejaVu Sans", var(--sans); }
+
+.pane { --face: 1; --lines: 1.66; --measure: 55ch; }
+/* A face without serifs looks larger at the same size. Verdana and its like are wide too. */
+.pane[data-face="plain"] { --read: var(--face-plain); --face: .95; }
+.pane[data-face="clear"] { --read: var(--face-clear); --face: .92; }
+.pane[data-face="clear"] .art { letter-spacing: .012em; word-spacing: .07em; }
+/* Slanted letters are harder to tell apart: a quotation has a line beside it instead. */
+.pane[data-face="clear"] .art blockquote { font-style: normal; padding-inline-start: 1em; border-inline-start: 3px solid var(--hair3); } /* style-ok: in em, so it follows the text size picked for reading */
+.pane[data-lines="close"] { --lines: 1.46; } .pane[data-lines="open"] { --lines: 1.95; }
+.pane[data-width="narrow"] { --measure: 43ch; } .pane[data-width="wide"] { --measure: 76ch; }
+
+/* ------------------------------------------------------------------ the colour of the page. The pane takes the kit's light or dark set (its
+   classes say which), so the bars and buttons in it fit too; what stands over it, menus and windows, stays as Mini is. */
+.pane[data-paper] { color: var(--ink); }
+.pane[data-paper="sepia"] {
+  --ground: var(--paper-sepia); --raised: #fbf5e6; --raised2: #faf3e2; --field: #fbf5e6; --pill: #fbf5e6; --wash: #efe5cd; /* style-ok: warm paper is a colour the person picks, the same in every theme */
+  --ink: var(--paper-sepia-ink); --ink2: #3e2f1e; --muted: #66553e; --faint: #75624a; --link: #8a4b12; /* style-ok: warm paper is a colour the person picks, the same in every theme */
+  --hair: rgba(90, 60, 30, .18); --hair2: rgba(90, 60, 30, .26); --hair3: rgba(90, 60, 30, .38); /* style-ok: warm paper is a colour the person picks, the same in every theme */
+  --sel: rgba(90, 60, 30, .12); --hover: rgba(90, 60, 30, .06); --press: rgba(90, 60, 30, .11); --fill: rgba(90, 60, 30, .07); --fill2: rgba(90, 60, 30, .1); /* style-ok: warm paper is a colour the person picks, the same in every theme */
+}
+/* The inks of highlights and of found words on each paper. They are named at the root and once for each paper, as not every engine looks up a
+   colour for painted words from the page they are on. */
+:root {
+  --on-light-yellow: #fbe68a; --on-light-blue: #bfdcfb; --on-light-pink: #f9c6d8; --on-light-green: #c7ecc0; --on-light-lit: rgba(17, 18, 22, .14); --on-light-found: rgba(214, 140, 0, .24); --on-light-here: rgba(214, 120, 0, .48); /* style-ok: highlighter ink is content, as in styles.css */
+  --on-sepia-yellow: #fadb6a; --on-sepia-blue: #b9d3e8; --on-sepia-pink: #f3b9c6; --on-sepia-green: #bfdfa9; --on-sepia-lit: rgba(40, 25, 10, .15); --on-sepia-found: rgba(214, 140, 0, .24); --on-sepia-here: rgba(214, 120, 0, .48); /* style-ok: highlighter ink is content, as in styles.css */
+  --on-dark-yellow: rgba(240, 205, 70, .38); --on-dark-blue: rgba(110, 170, 245, .38); --on-dark-pink: rgba(240, 120, 165, .38); --on-dark-green: rgba(120, 200, 110, .36); --on-dark-lit: rgba(255, 255, 255, .16); --on-dark-found: rgba(242, 193, 78, .22); --on-dark-here: rgba(242, 193, 78, .46); /* style-ok: highlighter ink is content, as in styles.css */
+}
+.pane[data-paper="light"] { --mark-yellow: var(--on-light-yellow); --mark-blue: var(--on-light-blue); --mark-pink: var(--on-light-pink); --mark-green: var(--on-light-green); }
+.pane[data-paper="sepia"] { --mark-yellow: var(--on-sepia-yellow); --mark-blue: var(--on-sepia-blue); --mark-pink: var(--on-sepia-pink); --mark-green: var(--on-sepia-green); }
+.pane[data-paper="dark"] { --mark-yellow: var(--on-dark-yellow); --mark-blue: var(--on-dark-blue); --mark-pink: var(--on-dark-pink); --mark-green: var(--on-dark-green); }
+@media (forced-colors: none) {
+  .pane[data-paper="light"] ::highlight(article-mark-yellow) { background-color: var(--on-light-yellow); }
+  .pane[data-paper="light"] ::highlight(article-mark-blue) { background-color: var(--on-light-blue); }
+  .pane[data-paper="light"] ::highlight(article-mark-pink) { background-color: var(--on-light-pink); }
+  .pane[data-paper="light"] ::highlight(article-mark-green) { background-color: var(--on-light-green); }
+  .pane[data-paper="light"] ::highlight(article-mark-lit) { background-color: var(--on-light-lit); }
+  .pane[data-paper="light"] ::highlight(article-found) { background-color: var(--on-light-found); }
+  .pane[data-paper="light"] ::highlight(article-found-here) { background-color: var(--on-light-here); }
+  .pane[data-paper="light"] .found { background: var(--on-light-found); } .pane[data-paper="light"] .found-here { background: var(--on-light-here); }
+  .pane[data-paper="sepia"] ::highlight(article-mark-yellow) { background-color: var(--on-sepia-yellow); }
+  .pane[data-paper="sepia"] ::highlight(article-mark-blue) { background-color: var(--on-sepia-blue); }
+  .pane[data-paper="sepia"] ::highlight(article-mark-pink) { background-color: var(--on-sepia-pink); }
+  .pane[data-paper="sepia"] ::highlight(article-mark-green) { background-color: var(--on-sepia-green); }
+  .pane[data-paper="sepia"] ::highlight(article-mark-lit) { background-color: var(--on-sepia-lit); }
+  .pane[data-paper="sepia"] ::highlight(article-found) { background-color: var(--on-sepia-found); }
+  .pane[data-paper="sepia"] ::highlight(article-found-here) { background-color: var(--on-sepia-here); }
+  .pane[data-paper="sepia"] .found { background: var(--on-sepia-found); } .pane[data-paper="sepia"] .found-here { background: var(--on-sepia-here); }
+  .pane[data-paper="dark"] ::highlight(article-mark-yellow) { background-color: var(--on-dark-yellow); }
+  .pane[data-paper="dark"] ::highlight(article-mark-blue) { background-color: var(--on-dark-blue); }
+  .pane[data-paper="dark"] ::highlight(article-mark-pink) { background-color: var(--on-dark-pink); }
+  .pane[data-paper="dark"] ::highlight(article-mark-green) { background-color: var(--on-dark-green); }
+  .pane[data-paper="dark"] ::highlight(article-mark-lit) { background-color: var(--on-dark-lit); }
+  .pane[data-paper="dark"] ::highlight(article-found) { background-color: var(--on-dark-found); }
+  .pane[data-paper="dark"] ::highlight(article-found-here) { background-color: var(--on-dark-here); }
+  .pane[data-paper="dark"] .found { background: var(--on-dark-found); } .pane[data-paper="dark"] .found-here { background: var(--on-dark-here); }
+}
+
+/* ------------------------------------------------------------------ the panel */
+.look { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--fs-body); color: var(--ink); }
+.look-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); min-height: 30px; }
+.look-row > .mini-seg { max-width: 100%; }
+.look-name { color: var(--muted); font-size: var(--fs-sm); }
+.face-book { font-family: var(--read); } .face-plain { font-family: var(--face-plain); } .face-clear { font-family: var(--face-clear); }
+.look-size { display: flex; align-items: center; gap: var(--sp-1); }
+.look-n { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+.look-papers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); padding-top: var(--sp-1); }
+.look-paper { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); line-height: var(--lh); text-align: center; cursor: pointer; }
+.look-sheet { display: grid; place-items: center; box-sizing: border-box; width: 100%; height: 40px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair2); font: var(--fw-medium) var(--fs-title)/1 var(--read); forced-color-adjust: none; }
+.look-paper[data-of="light"] > .look-sheet { background: var(--paper-light); color: var(--paper-light-ink); }
+.look-paper[data-of="sepia"] > .look-sheet { background: var(--paper-sepia); color: var(--paper-sepia-ink); }
+.look-paper[data-of="dark"] > .look-sheet { background: var(--paper-dark); color: var(--paper-dark-ink); }
+.look-paper[data-of="mini"] > .look-sheet { background: var(--ground); color: var(--ink); }
+.look-paper[aria-checked="true"] { color: var(--ink); font-weight: var(--fw-medium); }
+.look-paper[aria-checked="true"] > .look-sheet { outline: 2px solid var(--accent); outline-offset: 1px; }
+.look-paper:hover:not([aria-checked="true"]) > .look-sheet { box-shadow: inset 0 0 0 1px var(--hair3); }
+.look-paper:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 5px; }
+.look-back { align-self: center; }

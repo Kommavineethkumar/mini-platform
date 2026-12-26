@@ -13,7 +13,7 @@ export function linkedEvents(stored: readonly Stored[], input: unknown, now: num
   const found = stored.flatMap((s) => {
     if ((s.private && !includePrivate) || (keys && !keys.has(s.id))) return [];
     const at = occurrenceOf(s, undefined, now)?.value;
-    return at ? [{ key: eventLinkKey(s), title: clean(s.value.title, 120) || "An event", kind: "Event", detail: whenWords(at.start, at.end), at }] : [];
+    return at ? [{ key: eventLinkKey(s), title: clean(s.value.title, 120) || "An event", kind: "Event", detail: whenWords(at.start, at.end), state: at.end <= now ? { label: "Over" } : at.start <= now ? { label: "Now", tone: "ok" as const } : { label: "Ahead", tone: "progress" as const }, at }] : [];
   });
   // What is to come, the soonest first, then what is over, the latest first.
   const ahead = (e: { at: { end: number } }) => e.at.end > now;

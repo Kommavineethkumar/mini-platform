@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { ITEMS_FIND, ITEMS_LINK, ITEMS_LINKED, ITEMS_UNLINK, LINKED_GONE } from "@mini/types/linkedItem";
-import { linkableOf, linkableSaid, linkedSheet, linksChanged, loadLinked, openLinkedSheet, resetLinkedForTests, wireLinkedItems } from "../state/linkedItems";
+import { linkableOf, linkableSaid, linkedSheet, linksChanged, loadLinked, openLinkedSheet, resetLinkedForTests, wireLinkedItems, wordToTry } from "../state/linkedItems";
 import { emptyLayout, type ViewItem } from "../state/layout";
 import { apps, contexts, eventTaps, focusedId, layout, paletteOpen, toasts, winH, winW } from "../state/store";
 import { parseAppMessage } from "../state/bridgeMsg";
@@ -38,6 +38,9 @@ const draw = async (what: "sheet" | "button" | "menu" = "sheet") => {
 const buttons = () => [...document.querySelectorAll<HTMLElement>("button")];
 const button = (name: string) => { const b = buttons().find((x) => (x.getAttribute("aria-label") ?? x.textContent?.trim()) === name); if (!b) throw new Error(`no “${name}” among ${buttons().map((x) => x.getAttribute("aria-label") ?? x.textContent).join(" | ")}`); return b; };
 const press = async (name: string) => { await act(async () => { button(name).click(); }); await settle(); };
+const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.getAttribute("aria-label"));
+const key = async (k: string) => { await act(async () => { document.querySelector("input")?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+const type = async (words: string) => { const f = document.querySelector("input"); if (!f) throw new Error("no field"); await act(async () => { f.value = words; f.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(260); };
 const shows = () => { const v = linkableOf("p"); if (!v) throw new Error("not linkable"); return v; };
 
 beforeEach(() => {
@@ -117,16 +120,71 @@ describe("the sheet", () => {
     await press("Link an item");
     const field = document.querySelector("input"); if (!field) throw new Error("no field");
     expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("role")).toBe("combobox");
     await act(async () => { field.value = "rent"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await settle(260);
     // The item itself is not offered to be linked to itself.
-    expect(buttons().filter((b) => b.getAttribute("aria-label")?.startsWith("Link Rent")).map((b) => b.getAttribute("aria-label"))).toEqual(["Link Rent notes, Note in Notes"]);
-    await press("Link Rent notes, Note in Notes");
+    expect(options()).toEqual(["Link Rent notes, Note in Notes"]);
+    await key("Enter");
     expect(mock.calls.find((c) => c.action === ITEMS_LINK)?.input).toEqual({ item: { app: BILLS, id: "mine:b1" }, to: [{ app: "dev.mini.notes", id: "mine:n1" }] });
     const t = toasts.value.at(-1);
     expect(t).toMatchObject({ text: "Linked to Rent notes", action: "Undo" });
     await act(async () => { t?.onAction?.(); }); await settle();
     expect(mock.calls.filter((c) => c.action === ITEMS_UNLINK).map((c) => c.input)).toEqual([{ ids: ["l1"] }]);
+  });
+  it("suggests what has a word of the item's own name, by app, and shows how the chosen one stands", async () => {
+    const TASK = { app: "dev.mini.teamboard", appName: "Board", there: true, key: "task:9", title: "Rent talk", kind: "Task", detail: "Doing", state: { label: "Doing", tone: "progress" }, facts: [{ label: "Due", value: "Tomorrow" }] };
+    mock.answers[ITEMS_LINKED] = () => ({ linked: [] });
+    mock.answers[ITEMS_FIND] = () => ({ items: [{ ...NOTE, id: undefined }, TASK, { ...NOTE, id: undefined, key: "mine:n2", title: "Rent rules" }], notAsked: ["Trips"] });
+    openLinkedSheet(shows(), true);
+    await draw(); await settle(20);
+    expect(mock.calls.find((c) => c.action === ITEMS_FIND)?.input.query).toBe("Rent");
+    expect([...document.querySelectorAll('[role="listbox"] [role="group"]')].map((g) => g.getAttribute("aria-label"))).toEqual(["Notes", "Board"]);
+    expect(options()).toEqual(["Link Rent notes, Note in Notes", "Link Rent rules, Note in Notes", "Link Rent talk, Task in Board · Doing"]);
+    expect(document.body.textContent).toContain("Trips did not answer, so more may be there.");
+    const at = () => document.getElementById(document.querySelector("input")?.getAttribute("aria-activedescendant") ?? "")?.getAttribute("aria-label");
+    expect(at()).toBe("Link Rent notes, Note in Notes");
+    await key("ArrowUp");
+    expect(at()).toBe("Link Rent talk, Task in Board · Doing");
+    expect(document.querySelector(".item-preview")?.textContent).toContain("DueTomorrow");
+    await key("Escape");
+    expect(document.querySelector(".item-picker")).toBeNull();
+    expect(linkedSheet.value).not.toBeNull();
+  });
+  it("chooses nothing with Enter while the newest words are still being looked for", async () => {
+    mock.answers[ITEMS_LINKED] = () => ({ linked: [] });
+    mock.answers[ITEMS_FIND] = () => ({ items: [{ ...NOTE, id: undefined }] });
+    openLinkedSheet(shows(), true);
+    await draw(); await settle(20);
+    await act(async () => { const f = document.querySelector("input"); if (f) { f.value = "gas"; f.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await key("Enter");
+    expect(mock.calls.some((c) => c.action === ITEMS_LINK)).toBe(false);
+  });
+  it("says when nothing is called that, and when the search failed, with a way to try again", async () => {
+    mock.answers[ITEMS_LINKED] = () => ({ linked: [] });
+    mock.answers[ITEMS_FIND] = () => ({ items: [] });
+    openLinkedSheet(shows(), true);
+    await draw(); await type("zebra");
+    expect(document.body.textContent).toContain("Nothing is called “zebra”.");
+    mock.answers[ITEMS_FIND] = () => { throw new Error("offline"); };
+    await type("zebras");
+    mock.answers[ITEMS_FIND] = () => ({ items: [{ ...NOTE, id: undefined }] });
+    await press("Try again"); await settle(260);
+    expect(options()).toEqual(["Link Rent notes, Note in Notes"]);
+  });
+  it("keeps what points at the item apart, folds out what an app says of one, and asks a slow app again", async () => {
+    mock.answers[ITEMS_LINKED] = () => ({ linked: [{ ...NOTE, state: { label: "Open" }, facts: [{ label: "Where", value: "Home" }] }, { ...NOTE, id: "l3", key: "mine:n3", title: "House", from: true }, { ...GONE, id: "l4", why: "Schedule did not answer. Try again in a moment.", late: true }] });
+    await open();
+    const from = document.querySelector("section");
+    expect(from?.textContent).toContain("Linked from");
+    expect(from?.textContent).toContain("House");
+    expect(from?.textContent).not.toContain("Rent notes");
+    expect(document.body.textContent).not.toContain("WhereHome");
+    await press("Details of Rent notes");
+    expect(document.body.textContent).toContain("WhereHome");
+    mock.answers[ITEMS_LINKED] = () => ({ linked: [{ ...NOTE, title: "Rent, new name" }] });
+    await press("Try again");
+    expect(document.body.textContent).toContain("Rent, new name");
   });
   it("runs no other action, whatever an answer calls its way back", async () => {
     mock.answers[ITEMS_UNLINK] = () => ({ undo: { action: "notes.delete.v1", input: {} } });
@@ -142,6 +200,22 @@ describe("what the shell takes from an app, and hears of others", () => {
     expect(say({ key: "mine:b1", title: "Rent", params: { x: 1 } })).toEqual({ type: "shared.linkable", item: { key: "mine:b1", title: "Rent" } });
     expect(say(null)).toEqual({ type: "shared.linkable", item: null });
     for (const bad of [undefined, "x", { key: "" , title: "a" }, { key: "a" }]) expect(say(bad)).toBeNull();
+  });
+  it("takes an app's wish to open the list, and has a word of the name to try", () => {
+    const from = {}, say = (add: unknown) => parseAppMessage({ data: { mini: 1, type: "shared.linked", add }, source: from, origin: "null" } as never, from);
+    expect(say(true)).toEqual({ type: "shared.linked", add: true });
+    expect(say("x")).toEqual({ type: "shared.linked" });
+    expect(["Trip to Tuscany", "Q3 2026", "A cat"].map(wordToTry)).toEqual(["Tuscany", null, null]);
+  });
+  it("asks for the names again when something was done in the app of a listed item", async () => {
+    wireLinkedItems();
+    openLinkedSheet(shows()); await settle(200);
+    mock.calls.length = 0;
+    const did = (action: string) => { for (const tap of eventTaps) tap({ type: "activity.appended", activity: { kind: "action.invoke", action } } as never); };
+    did("notes.linked.items.v1"); did("bills.add.v1"); await settle(700);
+    expect(mock.calls).toEqual([]);
+    did("notes.update.v1"); await settle(700);
+    expect(mock.calls.map((c) => c.action)).toEqual([ITEMS_LINKED]);
   });
   it("looks again when an assistant linked something", async () => {
     wireLinkedItems();

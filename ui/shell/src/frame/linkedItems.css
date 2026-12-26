@@ -7,7 +7,6 @@
 .mini-sheet .linked-body { padding: var(--sp-15); gap: var(--sp-2); }
 .linked-gone { white-space: normal; }
 .linked-add { padding: 0 var(--sp-2); }
-.linked-find { display: flex; flex-direction: column; gap: var(--sp-2); }
-.linked-field { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-2); }
-.linked-field .inp { flex: 1; min-width: 0; }
-.linked-quiet { margin: 0; padding: 0 var(--sp-3) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.linked-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.linked-from { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.linked-more { margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--raised); }

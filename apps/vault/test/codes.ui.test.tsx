@@ -7,6 +7,8 @@ import { App } from "../src/main";
 import { AWAY_MS, readCodes, turn } from "../src/Codes";
 import { fitting, grouped, readSetup, setupLine } from "../src/otpauth";
 import type { Item } from "../src/core";
+import { code, exported } from "./exported";
+import { readQr, type ReadPicture } from "../src/qr";
 
 type Row = { id: string; name: string; [k: string]: unknown };
 const KEY = "JBSWY3DPEHPK3PXP";
@@ -19,6 +21,8 @@ vi.mock("@mini/sdk", () => ({ mini: {
     setTotp: async (id: string, secret: string, opts: unknown) => { mock.calls.push(["set", id, secret, opts]); if (mock.fail) throw Object.assign(new Error("no"), { code: mock.fail }); mock.items = mock.items.map(i => i.id === id ? { ...i, hasTotp: true } : i); return mock.items.find(i => i.id === id); },
   },
 } }));
+const pictures = vi.hoisted(() => ({ answer: null as unknown }));
+vi.mock("../src/qr", async original => ({ ...await original<typeof import("../src/qr")>(), readQr: vi.fn(async () => pictures.answer) }));
 const must = <T,>(v: T | null | undefined, what = "that"): T => { if (v == null) throw new Error(`${what} is not on the page`); return v; };
 const host = document.createElement("div"); document.body.append(host);
 const written: string[] = [];
@@ -50,7 +54,7 @@ it("reads a setup link or key and says why one cannot be used", () => {
   expect(why(`otpauth://totp/a?secret=${KEY}&digits=7`)).toContain("codes of 7 digits");
   expect(why(`otpauth://totp/a?secret=${KEY}&algorithm=MD5`)).toContain("MD5");
   expect(why(`otpauth://totp/a?secret=${KEY}&secret=${KEY}`)).toContain("twice");
-  expect(why("otpauth-migration://offline?data=x")).toContain("one code at a time");
+  expect(why("otpauth-migration://offline?data=x")).toContain("export of several codes");
   for (const text of ["hello world 1", "otpauth://totp/a?issuer=x", "https://a.example"]) expect(why(text)).not.toBe("");
   expect([grouped("123456"), grouped("12345678")]).toEqual(["123 456", "1234 5678"]);
 });
@@ -129,4 +133,49 @@ it("says so when a saved key cannot be read, and shows the others", async () => 
   await start();
   expect(host.querySelector(".code-card.broken")?.textContent).toContain("cannot be read");
   expect(digits().length).toBe(2);
+});
+
+it("reads a chosen or pasted picture of the QR code, and says why one cannot be used", async () => {
+  await start(); await press("Add code");
+  const png = new File(["x"], "code.png", { type: "image/png" }), answer = (a: ReadPicture) => { pictures.answer = a; };
+  const choose = async (file: File) => { const input = must(host.querySelector<HTMLInputElement>('.code-form input[type="file"]')); Object.defineProperty(input, "files", { configurable: true, value: [file] }); await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); }); await flush(); };
+  answer({ ok: false, why: "Vault found no QR code in this picture." }); await choose(png);
+  expect(host.querySelector(".code-form [role=alert]")?.textContent).toContain("found no QR code");
+  answer({ ok: true, text: "https://shop.example" }); await choose(png);
+  expect(host.querySelector(".code-form [role=alert]")?.textContent).toContain("not for setting up 2FA");
+  answer({ ok: true, text: `otpauth://totp/Forum:ava?secret=${KEY}` });
+  const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [png] } });
+  await act(async () => { must(host.querySelector(".code-form")).dispatchEvent(paste); }); await flush();
+  expect(vi.mocked(readQr).mock.calls.length).toBe(3);
+  expect(host.querySelector(".code-read")?.textContent).toContain("Forum · ava");
+  await press("Add to Forum");
+  expect(mock.calls.filter(c => c[0] === "set").length).toBe(1);
+  expect((await vi.importActual<typeof import("../src/qr")>("../src/qr")).PICTURE_TYPES).toContain("image/png");
+});
+
+it("adds several from an export after one press, leaves a login that has 2FA alone, and says what was skipped", async () => {
+  mock.items.push({ id: "t", kind: "login", name: "Trains", site: "https://trains.example", username: "bo", hasTotp: false });
+  await start(); await press("Add code");
+  const names = ["Mail:ava", "Forum:ava", "Nowhere:ava"].map((name, i) => code({ name, key: [i + 1, 2, 3, 4, 5] }));
+  await typeKey(exported([...names, code({ name: "Bank:ava", type: 1 })], { size: 2, index: 0 }));
+  expect(host.textContent).toContain("4 codes in this export. 1 more picture belongs to it");
+  pictures.answer = { ok: true, text: exported([code({ name: "Trains:bo", key: [7, 7, 7, 7, 7] })], { size: 2, index: 1 }) };
+  const input = must(host.querySelector<HTMLInputElement>('.code-form input[type="file"]')); Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "2.png", { type: "image/png" })] });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); }); await flush();
+  const ticks = () => [...host.querySelectorAll<HTMLInputElement>(".code-tick input")].map(t => t.checked);
+  expect(ticks()).toEqual([false, true, false, true]);
+  expect(host.querySelector(".code-row")?.textContent).toContain("has 2FA already, so it is left alone");
+  // Two for one login cannot be added.
+  const select = must(host.querySelectorAll<HTMLSelectElement>(".code-row select")[2]);
+  await act(async () => { select.value = "f"; select.dispatchEvent(new Event("change", { bubbles: true })); }); await flush();
+  expect([host.textContent?.includes("Two codes are for this login"), must(host.querySelector<HTMLButtonElement>(".code-many .btn.primary")).disabled]).toEqual([true, true]);
+  await act(async () => { select.value = ""; select.dispatchEvent(new Event("change", { bubbles: true })); }); await flush();
+  expect(mock.calls.some(c => c[0] === "set")).toBe(false);
+  await press("Add 2 codes");
+  expect(mock.calls.filter(c => c[0] === "set").map(c => [c[1], c[3]])).toEqual([["f", { replace: false }], ["t", { replace: false }]]);
+  const said = must(host.querySelector(".code-many")).textContent ?? "";
+  for (const line of ["2 codes added", "3 codes not added", "Mail · ava: Mail has 2FA already.", "Nowhere · ava: no login was chosen.", "Bank · ava: its codes count up"]) expect(said).toContain(line);
+  expect(host.querySelector('.code-form input[type="file"]')).toBeNull();
+  await press("Close adding a code");
+  expect(digits().length).toBe(4);
 });

@@ -264,6 +264,8 @@ export const K = {
   botPrecheckLast: (convId: string) => `bot-precheck-last:${convId}`, // the same key as `botPrecheckLastKey`
   /** A bot's run ledger. */
   botRuns: (convId: string) => `bot-runs:${convId}`,
+  /** The answers of several models to one message, side by side (`AnswerCompare[]`, core/answer-compare.ts). */
+  answerCompares: (convId: string) => `answer-compares:${convId}`,
   lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
@@ -500,7 +502,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId), K.harness(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId), K.harness(convId), K.answerCompares(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -2845,6 +2847,18 @@ export class AgentStore {
       return;
     }
     await this.kv.set(K.draft(convId), text.slice(0, 20_000));
+  }
+
+  /** Several chats with the runs in them, for a search that shows the messages themselves. One that is gone is left out. */
+  async chatsWithRuns(ids: readonly string[]): Promise<Map<string, { conv: Conversation; runs: Map<string, Run> }>> {
+    const convs = (await this.readMany(ids.map((id) => K.conv(id)))).map((v) => bareRecord(v));
+    const runs = await this.getRuns(convs.flatMap((c) => (c?.items ?? []).flatMap((i) => (i.kind === "run" ? [i.runId] : []))));
+    return new Map(convs.flatMap((conv, i) => (conv ? [[ids[i]!, { conv, runs }] as const] : [])));
+  }
+  /** The chats the index names for these words; undefined when it can't say. */
+  async chatsHolding(words: readonly string[]): Promise<Set<string> | undefined> {
+    const prefix = K.conv(""), keys = await this.o.candidateKeys?.(words);
+    return keys && new Set(keys.map((k) => k.slice(prefix.length)));
   }
 
   /** Chats whose title or messages contain every word of `query` (newest first), with a short excerpt. */

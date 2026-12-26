@@ -15,6 +15,12 @@ function detailOf(t: Task, data: BoardData, today: string): string {
   return [data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, ...(due ? [due] : [])].join(" · ");
 }
 
+/** Its column as its state, and its day. Who has it stays on the board. */
+function previewOf(t: Task, data: BoardData, today: string): Pick<LinkedItem, "state" | "facts"> {
+  const done = isDone(t, data), due = done ? undefined : dueInfo(t.due, today);
+  return { state: { label: done ? "Done" : data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, tone: done ? "ok" : "progress" }, ...(due ? { facts: [{ label: "Due", value: due.label }] } : {}) };
+}
+
 /** `read`: the board as this caller may see it, or null when there is none. Not asked when no key can be on it. */
 export async function linkedTasks(input: unknown, personal: boolean, today: string, read: () => Promise<BoardData | null>): Promise<{ items: LinkedItem[] }> {
   const ask = parseLinkedAsk(input), own = taskLinkKey("", personal);
@@ -26,5 +32,5 @@ export async function linkedTasks(input: unknown, personal: boolean, today: stri
   if (!data) return { items: [] };
   // What is open first, then what changed last.
   const tasks = [...data.tasks].sort((a, b) => Number(isDone(a, data)) - Number(isDone(b, data)) || b.updatedAt - a.updatedAt);
-  return linkedItems(input, tasks.map((t) => ({ key: taskLinkKey(t.id, personal), title: t.title, kind: "Task", detail: detailOf(t, data, today) })));
+  return linkedItems(input, tasks.map((t) => ({ key: taskLinkKey(t.id, personal), title: t.title, kind: "Task", detail: detailOf(t, data, today), ...previewOf(t, data, today) })));
 }

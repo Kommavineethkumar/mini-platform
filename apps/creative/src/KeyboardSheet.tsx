@@ -45,7 +45,7 @@ function typingIn(target: EventTarget | null): boolean {
 export function useHelpKey(open: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isHelpKey(e) || e.defaultPrevented || e.isComposing || e.repeat || typingIn(e.target)) return;
+      if (!isHelpKey(e) || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || typingIn(e.target)) return;
       if (document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return;
       e.preventDefault();
       open();

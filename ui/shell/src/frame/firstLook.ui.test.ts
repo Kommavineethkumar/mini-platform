@@ -134,7 +134,36 @@ describe("switch", () => {
     expect(document.activeElement).toBe(button());
   });
 
+  it.each([false, true])("ignores replies after Builder is removed (card already shown: %s)", async (shown) => {
+    let settle: ((s: Record<string, unknown>) => void) | undefined;
+    const held = new Promise<Record<string, unknown>>((resolve) => { settle = resolve; });
+    const read = vi.spyOn(api, "settings").mockReturnValueOnce(held).mockResolvedValue({ labsFirstLook: true });
+    const builder = { id: BUILDER_LAB_APP, version: "1.0.0", enabled: true, manifest: { name: "Builder", version: "1.0.0", views: [], entry: {}, actions: [] } } as never;
+    apps.value = [app(), builder];
+    wireFirstLook();
+    mount();
+    const enable = () => act(() => {
+      for (const tap of eventTaps) tap({ type: "app.settings", at: 1, appId: BUILDER_LAB_APP, settings: { labsFirstLook: true } });
+    });
+    if (shown) { enable(); expect(card()).not.toBeNull(); }
+    act(() => { apps.value = [app()]; });
+    expect.soft(card()).toBeNull();
+    expect.soft(occlusionReasons.value).not.toContain("first-look");
+    opener.focus();
+    await act(async () => { must(settle, "held settings")({ labsFirstLook: true }); await held; });
+    expect.soft(card()).toBeNull();
+    enable();
+    expect.soft(card()).toBeNull();
+    expect.soft(firstLookOn.value).toBe(false);
+    expect.soft(document.activeElement).toBe(opener);
+    expect(stored()).toEqual({});
+    await act(async () => { apps.value = [app(), builder]; await Promise.resolve(); });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(card()).not.toBeNull();
+  });
+
   it("follows Builder's settings event, and ignores another app's", () => {
+    apps.value = [app(), { id: BUILDER_LAB_APP } as never];
     wireFirstLook();
     mount();
     act(() => { for (const tap of eventTaps) tap({ type: "app.settings", at: 1, appId: "dev.acme.other", settings: { labsFirstLook: true } }); });

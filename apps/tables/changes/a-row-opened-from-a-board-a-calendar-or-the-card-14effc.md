@@ -1,0 +1,1 @@
+patch: A row opened from a board, a calendar or the cards gives the keyboard back to its card, and what is being typed in it is kept when the file changes on disk or another one opens. Plain table shows every row again after a view with groups.

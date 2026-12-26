@@ -296,7 +296,7 @@ describe("chores.linked.items.v1", () => {
   it("names chores by their key or by words, with when they are due, and leaves out one that is gone", async () => {
     const { id } = await add("Change the water filter", "every 3 months", { lastDone: "2026-11-02", notes: "Under the sink" });
     await add("Wash the car");
-    const row = { key: `mine:${id}`, title: "Change the water filter", kind: "Chore", detail: "Due 2 Feb" };
+    const row = { key: `mine:${id}`, title: "Change the water filter", kind: "Chore", detail: "Due 2 Feb", state: { label: "Later" }, facts: [{ label: "How often", value: "Every 3 months" }] };
     expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
     expect(await ask({ query: "filter" }, { kind: "agent", runId: "r1", appId: "dev.mini.agent" })).toEqual({ items: [row] });
     await run("chores.delete.v1", { id });

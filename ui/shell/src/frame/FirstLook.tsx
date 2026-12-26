@@ -48,9 +48,16 @@ export function wireFirstLook(): void {
     } catch { /* the host is away: the switch stays as it was (off at start) */ }
   };
   // Read once Builder is in the app list (at start, or when it is installed later); nothing is asked of a host without it.
-  stopInstalled = effect(() => { if (builderHere.value) void pull(); });
+  stopInstalled = effect(() => {
+    if (builderHere.value) void pull();
+    else {
+      // Removal retires any request made for the previous installation.
+      ++settingsRevision;
+      firstLookOn.value = false;
+    }
+  });
   tap = (ev) => {
-    if (ev.appId !== BUILDER_LAB_APP) return;
+    if (ev.appId !== BUILDER_LAB_APP || !builderHere.peek()) return;
     if (ev.type === "app.settings" && ev.settings && typeof ev.settings === "object") {
       ++settingsRevision;
       firstLookOn.value = labOn((ev.settings as Record<string, unknown>).labsFirstLook);

@@ -1,0 +1,17 @@
+/* A chat's directions in the thread and in the bar over it (Directions.tsx). */
+.turn-branch button.num { width: auto; min-width: 26px; padding: 0 var(--sp-05); font: inherit; font-variant-numeric: tabular-nums; }
+.ag-try-after { display: inline-flex; }
+.ag-dir-end { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--agent-line); border-radius: var(--c-card-r, var(--r-md)); background: var(--agent-wash); color: var(--ink); font-size: var(--fs-sm); }
+.ag-dir-end .t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 var(--sp-15); }
+.ag-dir-files { flex: 1 0 100%; display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
+.ag-dir-files > span { min-width: 0; }
+.ag-dir-name { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+.ag-dir-name .acts { display: flex; align-items: center; gap: var(--sp-1); }
+.ag-dir-chips { display: contents; }
+@media (max-width: 640px) {
+  .ag-dir-chips { position: relative; flex: 1 1 0; min-width: 0; display: flex; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
+  .ag-dir-chips > button { flex: none; }
+  .ag-dir-chips ~ span[style] { display: none; }
+  /* The words stay for a screen reader; the icon says it to the eye. */
+  .ag-branch-bar .ag-compare-open .w { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

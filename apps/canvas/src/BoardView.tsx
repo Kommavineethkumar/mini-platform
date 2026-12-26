@@ -62,7 +62,8 @@ import { hintText } from "./CommandMenu";
 import type { StarterId } from "./starters";
 import { keepBoardKeys } from "./keymap";
 import { MENU_SHORTCUT } from "./navigation";
-import { FirstRunCard, StarterDialog, toolHint } from "./FirstRun";
+import { FirstRunCard, toolHint } from "./FirstRun";
+import { LayoutGallery, type GalleryView } from "./LayoutGallery";
 import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { EXPORT_NOTICE_MS, ExportMenu } from "./ExportMenu";
@@ -194,7 +195,7 @@ export interface BoardViewProps {
   /** Laser (Labs): everyone's trails, drawn while its switch is on; `on` while mine is in hand, with a way to put it down. */
   /** What the person draws with (ink/choices.ts), and how to change it. */
   ink?: { choices: InkChoices; change(to: Partial<InkChoices>): void; /** The pointer to show, as wide as the ink. */ cursor: string | null };
-  laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; stop(): void } | null;
+  laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; /** K is held: it draws, and stays. */ held: boolean; stop(): void } | null;
   /** Edge marks (Labs): tabs on the edge of the view for teammates out of it; `go` takes the view to a board point. */
   edges?: { go(at: { x: number; y: number }, who: FollowWho, shift: boolean): void } | null;
   /** Follow along (Labs): whom a tab just took me to (offered to follow), whom I ride along with, and the ways in and out. */
@@ -420,8 +421,10 @@ export interface BoardViewProps {
   /** Put a starter layout (starters.ts) in the middle of the view, as one undo step. */
   startLayout: (id: StarterId) => void;
   /** "Start from a layout…" is open. */
-  layoutPicker: boolean;
-  setLayoutPicker: (on: boolean) => void;
+  layoutPicker: GalleryView | null;
+  setLayoutPicker: (on: GalleryView | null) => void;
+  /** The layouts used last on this device. */
+  recentLayouts?: readonly StarterId[];
 }
 
 /** The notes and groups whose buttons leave with the press: the keyboard goes back to the board. */
@@ -847,10 +850,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (error) notes.push({ key: "error", node: <><ErrorNote error={error} />{retryOpen && <Button size="sm" onClick={retryOpen}>Retry opening the board</Button>}</> });
   if (incomplete) notes.push({ key: "incomplete", node: (
     <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
-      <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
+      <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes during this edit. Undo includes only changes confirmed then. Other changes can sync later; check the board before retrying.</span>
       <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
       <details class="set-disc">
-        <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
+        <summary>Not confirmed during this edit ({incomplete.missing.length})</summary>
         {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
         <div role="group" aria-label="Unconfirmed shapes" tabIndex={0} style={{ maxHeight: "6rem", overflow: "auto" }}>
@@ -948,7 +951,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
-    { label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) },
+    { label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker("all") },
     { label: "New mind map", icon: "plus", run: mind.start },
   ];
   if (!selection.length) moreDaily.push(...starting);
@@ -1038,7 +1041,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
-    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu, find: p.openFind,
+    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker("all"), apps: () => p.things?.add?.(), commandMenu: nav.openMenu, find: p.openFind,
     // A shape unlocked where it was pressed is picked, as a press on it now does.
     flag: (flag, on) => { const { locked } = menuUp; p.flagLayer?.(locked ? [locked] : selection, flag, on); if (locked) setSelection([locked]); },
   } : null;
@@ -1214,7 +1217,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.ink && !readOnly && !nav.presenting && isInkTool(tool) && <InkTray tool={tool} choices={p.ink.choices} change={p.ink.change} pick={setTool} />}
           {laser?.on && (
             <div class="laser-pill" role="status">
-              <span>Laser on. Drag to point; draw a loop to ring shapes.</span>
+              <span>{laser.held ? "Move to draw. It stays until you let go of K." : "Laser on. Drag to point, or hold K to draw and keep it."}</span>
               <Button size="sm" kind="ghost" onClick={laser.stop}>Stop</Button>
             </div>
           )}
@@ -1355,7 +1358,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <BoardLoading on={opening} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint nothing">Nothing on this board yet. What your team draws shows up here.</div>}
           {room && !readOnly && rs.status !== "loading" && !count && !editing && toolHint(tool, TOOLS) && <p class="hint tool-hint">{toolHint(tool, TOOLS)} <Kbd>{hintText("Escape")}</Kbd> goes back to Select.</p>}
-          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter} own={p.layouts?.start} {...(p.boardFiles?.open ? { onImport: () => p.boardFiles?.open?.() } : {})}
+          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter} onMore={() => p.setLayoutPicker("all")} own={p.layouts?.start} {...(p.boardFiles?.open ? { onImport: () => p.boardFiles?.open?.() } : {})}
             copied={p.pressMenu?.clipboard.copied()} onPaste={p.pressMenu && (() => {
               const c = p.pressMenu?.clipboard;
               // The card is on its way out: the keyboard goes to the board, where what was pasted is selected.
@@ -1452,7 +1455,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {p.boardFiles?.overlay}
       {past.overlay}
       {diagram.overlay}
-      {p.layoutPicker && !readOnly && <StarterDialog timeline={p.timelines?.starter} onPick={p.startLayout} own={p.layouts?.list(() => p.setLayoutPicker(false))} onClose={() => p.setLayoutPicker(false)} />}
+      {p.layoutPicker && !readOnly && <LayoutGallery first={p.layoutPicker} recent={p.recentLayouts} timeline={p.timelines?.starter} onPick={p.startLayout} own={p.layouts?.list(() => p.setLayoutPicker(null))} onClose={() => p.setLayoutPicker(null)} />}
       {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, find: !!p.openFind, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
     </div>
   );

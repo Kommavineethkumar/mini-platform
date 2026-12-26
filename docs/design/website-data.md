@@ -130,9 +130,7 @@ the Library that would otherwise carry its own scraper and the right to reach an
 
 ## Not done
 
-* **Pages behind a sign-in, for apps.** "Watch with your sign-in" (page-watch.md) reads such a page for the person. Handing its rows to other apps is
-  another promise to the person and is left out until they ask for it.
-* **Doing something on a site** (sending a form, ordering). Reading only.
+* **Doing something on a site** (sending a form, ordering), and data behind a sign-in: that is [website-apis.md](website-apis.md).
 * **Sharing a source with a workspace.** An app can carry how a source is read (`describe`), and the other person is asked on their own Mini.
 * **Real sites are not tried** from the computer this was built on, which cannot reach them. The tests run on made-up sites with the shapes real ones
   have. Expect sites where nothing is found or a name is odd.
