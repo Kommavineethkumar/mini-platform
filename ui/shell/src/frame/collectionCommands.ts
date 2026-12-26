@@ -14,7 +14,8 @@ export function collectionPaletteCommands(): Row[] {
     { name: ALL, title: "Collections", sub: "Apps that are good together, and the collections you made", keywords: ["collection", "collections", "apps", "library", "set", "bundle", "group", "together", "add"], icon: "layers", available },
     ...allCollections.value.map((c) => ({
       name: `${OPEN}${c.id}`, title: `Collection: ${c.name}`, sub: c.about ?? `Your collection of ${c.apps.length} ${c.apps.length === 1 ? "app" : "apps"}`, icon: "layers", available,
-      keywords: ["collection", "apps", "library", ...c.name.toLowerCase().split(/\s+/), ...(c.words?.split(" ") ?? [])],
+      // Its name is found by the title. As keywords the name's words would lead before an app they stand for ("code" is the Editor).
+      keywords: ["collection", "apps", "library", ...(c.words?.split(" ") ?? [])],
     })),
   ];
 }
