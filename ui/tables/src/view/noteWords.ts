@@ -100,7 +100,7 @@ export function answerWords(sheet: Sheet, a: Answer, { when, file, sheet: part, 
   return table ? `${words}\n\n${table}` : words;
 }
 /** Whether a line of a note is the paragraph above: the table under it is an answer somebody kept, not one more to add up. */
-export const isAnswerLine = (line: string): boolean => /(?:^|\. )Worked out on \d{1,2} \p{L}+\.? \d{4}(?: from .+)?\.\s*$/u.test(line);
+export const isAnswerLine = (line: string): boolean => /(?:^|\. )Worked out on (?:\d{1,2} \p{L}+\.?|\p{L}+ \d{1,2},) \d{4}(?: from .+)?\.\s*$/u.test(line);
 
 /** An answer as a note of its own: "Budget: Cost added up for each Category", and the words. */
 export function answerNote(sheet: Sheet, a: Answer, from: NoteFrom & { file: string }): { title: string; text: string } {
