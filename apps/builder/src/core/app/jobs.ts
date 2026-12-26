@@ -272,7 +272,7 @@ export function jobNotes(html: string): string[] {
 export const jobActionId = (ns: string, id: string): string => `${ns}.job-${id}.v1`;
 
 const uses = (body: string, call: string) => new RegExp(`(?<![\\w$.])mini\\s*\\.\\s*${call}(?![\\w$])`).test(body);
-const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use") || uses(body, "webRead");
+const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use") || uses(body, "webRead") || uses(body, "webCall");
 /** `mini.fetch` with a method of its own may change something on a website. */
 const sends = (body: string) => uses(body, "fetch") && /\bmethod\s*:/.test(body);
 
@@ -306,6 +306,7 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
   for (const j of jobs) {
     if (uses(j.body, "use")) wanted.add("actions.invoke");
     if (uses(j.body, "webRead")) wanted.add("web.data");
+    if (uses(j.body, "webCall")) wanted.add("web.api");
     if (uses(j.body, "notify")) wanted.add("notify");
     if (uses(j.body, "fetch")) wanted.add("net.fetch");
     if (uses(j.body, "ask")) wanted.add("model");
@@ -336,8 +337,8 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
       ];
     }),
     budget: { timeMs: Math.max(...jobs.map(timeOf)), cpuMs: JOB_LIMITS.cpuMs, memoryMb: jobs.some((j) => TABLE_USE.test(j.body)) ? JOB_LIMITS.tablesMb : JOB_LIMITS.memoryMb },
-    // `caps` leaves out `actions.invoke` and `web.data`, which the manifest gains from the ids the code names (crossApp.ts, webData.ts).
-    capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke", "web.data"].filter((c) => wanted.has(c) && (c === "actions.invoke" || c === "web.data" || caps.includes(c))),
+    // `caps` leaves out `actions.invoke`, `web.data` and `web.api`, which the manifest gains from the ids the code names (crossApp.ts, webData.ts).
+    capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke", "web.data", "web.api"].filter((c) => wanted.has(c) && (c === "actions.invoke" || c === "web.data" || c === "web.api" || caps.includes(c))),
   };
 }
 
@@ -881,7 +882,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const rows = new Map<string, AppRecord[]>();
         if (records) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all().filter((r) => r.demo !== true));
         const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
-        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use, webRead: mini.webRead });
+        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use, webRead: mini.webRead, webCall: (mini as { webCall?: unknown }).webCall });
         const text = kit.clean(await body(over.storage, calls));
         // By time, everyone's Mini runs it: each would add its own copy. When a person asks, it is their change.
         if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "").shared())) throw new Error(kit.sharedText(""));

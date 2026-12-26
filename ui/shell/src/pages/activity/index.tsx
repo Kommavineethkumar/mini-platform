@@ -49,7 +49,7 @@ import { EventAround, EventLately, EventSteps } from "./EventMore";
 import { QuickFilters } from "./QuickFilters";
 import { EVERYTHING, QUICK, WITHOUT_MAX, loadSaved, readResult, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, boundsOf, busiestWeekday, callLineShown, eventDetailShown, eventWhatShown, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, boundsOf, busiestWeekday, callLineShown, eventDetailShown, eventWhatShown, externalAgents, finds, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 /** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
@@ -326,7 +326,7 @@ export function ActivityPage(props: PageProps) {
       [
         ...(own && app !== own ? [{ icon: "filter", label: `Only ${nameOf(own)}`, run: () => pick({ ...picked, app: own, without: without.filter((x) => x !== own) }) }] : []),
         ...(whoWords && actor !== who && e.actor.kind !== "app" ? [{ icon: actorIcon(e.actor), label: `Only ${whoWords === "You" ? "what you did" : whoWords}`, run: () => pick({ ...picked, actor: who }) }] : []),
-        ...(e.summary.toLowerCase().includes(words.toLowerCase()) && q.trim() !== words ? [{ icon: "search", label: "More like this", run: () => pick({ ...picked, app: own ?? "", q: words, without: without.filter((x) => x !== own) }) }] : []),
+        ...(finds(e, words) && q.trim() !== words ? [{ icon: "search", label: "More like this", run: () => pick({ ...picked, app: own ?? "", q: words, without: without.filter((x) => x !== own) }) }] : []),
         ...(own && app !== own && without.length < WITHOUT_MAX ? [{ icon: "eyeoff", label: `Leave out ${nameOf(own)}`, run: () => pick({ ...picked, without: [...without, own] }) }] : []),
       ],
       [{ icon: "shield", label: "Make a rule…", run: () => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(e) }) }],
@@ -484,8 +484,8 @@ export function ActivityPage(props: PageProps) {
           )}
           <EventAround e={selected} held={all} names={names} line={lineOf} onStep={(e) => { setBeside(e); setSel(e.id); }} />
           <EventLately e={selected} onAll={(() => {
-            // The search takes the words of the line as the log has them; where neither wording is in it, there is no such button.
-            const words = [lineOf(selected), eventWhatShown(selected)].find((w) => selected.summary.toLowerCase().includes(w.toLowerCase()));
+            // Where a search for the line, or for how the log says it, would not find this event, there is no such button.
+            const words = [lineOf(selected), eventWhatShown(selected)].find((w) => finds(selected, w));
             return words ? () => { setSel(undefined); setView("list"); setOnlyNew(false); pick({ ...EVERYTHING, app: selected.appId ?? "", q: words, range: "90d" }); } : undefined;
           })()} />
           {/* The exact record: ids and the event's own fields, one press away (SIMPLE_FIRST rule 4). */}

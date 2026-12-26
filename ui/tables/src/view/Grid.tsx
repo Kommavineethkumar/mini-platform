@@ -110,6 +110,8 @@ interface Inner extends Omit<GridProps, "layout" | "onLayout" | "gridRef"> {
   nameOf: (column: number) => string;
   /** The sheet's columns that are on screen, from the left. */
   order: readonly number[];
+  /** The order as the app has it, by the sheet's columns: it stays the same while a column is only moved or hidden. */
+  sorted: RowSort | null;
   frozen: number | undefined;
   height: Height | undefined;
   feet: readonly (Figure | undefined)[] | null;
@@ -235,7 +237,7 @@ function Row({ id, sheet, row, v, cols, pins, before, edges, on, sel, lit, patte
 }
 
 function Table(props: Inner) {
-  const { sheet, rows, sort, name, lit, words, onAddRow, order, headings, places, feet, paint: colours } = props;
+  const { sheet, rows, sort, name, lit, words, onAddRow, order, sorted, headings, places, feet, paint: colours } = props;
   const now = useRef(props); now.current = props;
   const [, paint] = useReducer((n: number) => n + 1, 0);
   const id = useId();
@@ -420,11 +422,11 @@ function Table(props: Inner) {
       const once = lines;
       lines = Array.from({ length: high }, (_, i) => Array.from({ length: broad }, (_, k) => once[i % once.length]?.[k % wide] ?? ""));
     }
-    // The headings of groups are stepped over: what is pasted goes into the rows under them.
+    // The headings of groups are stepped over: what is pasted goes into the rows under them, and what is left over into new ones.
     const under: number[] = [];
     if (headings) for (let v = v1; v < rows.length && under.length < lines.length; v++) if ((rows[v] ?? -1) >= 0) under.push(v);
     lines.forEach((line, i) => { line.forEach((value, k) => {
-      const row = headings ? rows[under[i] ?? -1] ?? -1 : rows[v1 + i] ?? (now.current.onAddRow ? sheet.rows + v1 + i - rows.length : -1), col = c1 + k;
+      const row = headings ? rows[under[i] ?? -1] ?? (now.current.onAddRow ? sheet.rows + i - under.length : -1) : rows[v1 + i] ?? (now.current.onAddRow ? sheet.rows + v1 + i - rows.length : -1), col = c1 + k;
       if (row >= 0 && (col < nCols || (now.current.onAddColumn && value.trim())) && formulaAt(sheet, row, col) === null) cells.push({ row, col, text: value });
     }); });
     if (!cells.length) { if (lines[0]?.length) refuse(); return; }
@@ -479,10 +481,10 @@ function Table(props: Inner) {
     if (keyOf() !== windowKey.current) paint(0);
   };
 
-  const past = useRef({ rows, sort, view: live?.view, which: props.which });
+  const past = useRef({ rows, sort: sorted, view: live?.view, which: props.which });
   /** The row being typed in is gone, and how many rows came above what is in sight. */
   const lost = useRef(false), shift = useRef(0);
-  if (live && past.current.rows !== rows && past.current.view === live.view && past.current.sort?.column === sort?.column && past.current.sort?.down === sort?.down) {
+  if (live && past.current.rows !== rows && past.current.view === live.view && past.current.sort?.column === sorted?.column && past.current.sort?.down === sorted?.down) {
     // Others change the rows. The person stays on the row they are on, not at its place.
     const was = past.current.rows, places = new Map(rows.map((row, v) => [row, v]));
     const moved = (v: number): number => { for (let i = Math.max(0, v); i < was.length; i++) { const to = places.get(was[i] ?? -1); if (to !== undefined) return to; } return rows.length - 1; };
@@ -491,13 +493,13 @@ function Table(props: Inner) {
     if (at.current.v >= 0) at.current = legal({ v: moved(at.current.v), c: at.current.c });
     if (anchor.current.v >= 0) anchor.current = legal({ v: moved(anchor.current.v), c: anchor.current.c });
     if (e) { const v = places.get(e.row); if (v === undefined) lost.current = true; else { typing.current = { ...e, v }; at.current = anchor.current = { v, c: e.c }; } }
-    past.current = { rows, sort, view: live.view, which: props.which };
+    past.current = { rows, sort: sorted, view: live.view, which: props.which };
   }
-  if (past.current.rows !== rows || past.current.sort !== sort) {
+  if (past.current.rows !== rows || past.current.sort !== sorted) {
     const was = past.current, n = was.rows.length, row = was.rows[at.current.v];
-    const alike = !live && was.sort?.column === sort?.column && was.sort?.down === sort?.down, asked = alike && props.which !== undefined && props.which === was.which;
+    const alike = !live && was.sort?.column === sorted?.column && was.sort?.down === sorted?.down, asked = alike && props.which !== undefined && props.which === was.which;
     const near = asked || (alike && Math.abs(count - n) <= 1 && (rows[0] === was.rows[0] || rows[count - 1] === was.rows[n - 1]));
-    past.current = { rows, sort, view: live?.view, which: props.which };
+    past.current = { rows, sort: sorted, view: live?.view, which: props.which };
     // Rows go by their places, so after several went the same number is another row: the place is what stays.
     if (asked && (laid.current || Math.abs(count - n) > 1)) { at.current = legal(at.current); anchor.current = laid.current ? legal(anchor.current) : at.current; }
     else if (near) { const v = row === undefined || rows[at.current.v] === row ? -1 : rows.indexOf(row); if (v >= 0) at.current = anchor.current = { v, c: at.current.c }; at.current = legal(at.current); anchor.current = legal(anchor.current); }
@@ -619,9 +621,9 @@ function Table(props: Inner) {
       if (e.isComposing || e.keyCode === 229) return;
       if (k === "Escape") { e.preventDefault(); e.stopPropagation(); endEdit(false, e0); }
       else if (k === "Enter" && (e.altKey || mod)) { e.preventDefault(); const el = area.current; if (el) { el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end"); grow(); } }
-      else if (k === "Enter") { e.preventDefault(); const c = run.current ?? e0.c; run.current = null; endEdit(true, { v: Math.max(0, e0.v + (e.shiftKey ? -1 : 1)), c }); }
+      else if (k === "Enter") { e.preventDefault(); const c = run.current ?? e0.c; run.current = null; endEdit(true, { v: beside(e0.v, e.shiftKey ? -1 : 1), c }); }
       else if (k === "Tab") { e.preventDefault(); run.current ??= e0.c; endEdit(true, step(e0, e.shiftKey) ?? e0); }
-      else if (e0.quick && !mod && !e.shiftKey && !e.altKey && k.startsWith("Arrow")) { e.preventDefault(); run.current = null; endEdit(true, { v: Math.max(0, e0.v + (k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0)), c: e0.c + (k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0) }); }
+      else if (e0.quick && !mod && !e.shiftKey && !e.altKey && k.startsWith("Arrow")) { e.preventDefault(); run.current = null; endEdit(true, { v: beside(e0.v, k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0), c: e0.c + (k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0) }); }
       return;
     }
     if (e.target !== root.current) return;
@@ -667,7 +669,7 @@ function Table(props: Inner) {
     }
     else if ((rows[p.v] ?? 0) < 0 && (k === " " || k === "Enter")) { hold(); shut(rows[p.v] ?? 0); }
     else if (k === " ") { hold(); reading.current = !reading.current; touched.current = true; paint(0); }
-    else if (k === "Enter" && run.current !== null) { hold(); const c = run.current; run.current = null; go({ v: p.v + 1, c }); }
+    else if (k === "Enter" && run.current !== null) { hold(); const c = run.current; run.current = null; go({ v: beside(p.v, 1), c }); }
     else if ((k === "Enter" && !e.shiftKey) || k === "F2") { hold(); if (now.current.onEdit) startEdit(false); else { reading.current = !reading.current; paint(0); } }
     else if (!now.current.onEdit) return;
     else if (k === "Delete" || k === "Backspace") { hold(); clear(); }
@@ -675,9 +677,13 @@ function Table(props: Inner) {
     else if ((k.length === 1 && !e.altKey) || (k.length === 1 && e.getModifierState?.("AltGraph")) || k === "Process" || k === "Dead" || e.keyCode === 229) { leaving.current = false; startEdit(true, k.length === 1 ? k : undefined); if (!typing.current) e.preventDefault(); }
   };
   const step = (p: Place, back: boolean): Place | null => {
-    const next = back ? (p.c > 0 ? { v: p.v, c: p.c - 1 } : { v: p.v - 1, c: nCols - 1 }) : p.c < nCols - 1 ? { v: p.v, c: p.c + 1 } : { v: p.v + 1, c: 0 };
-    return next.v < 0 || next.v >= count ? null : next;
+    const inside = (rows[p.v] ?? 0) >= 0;
+    if (inside && (back ? p.c > 0 : p.c < nCols - 1)) return { v: p.v, c: p.c + (back ? -1 : 1) };
+    const v = beside(p.v, back ? -1 : 1);
+    return v === p.v ? null : { v, c: back ? nCols - 1 : 0 };
   };
+  /** The next row up or down for somebody who fills cells in: the headings of groups are stepped over, for nothing can be typed there. The same row where there is no other. */
+  const beside = (v: number, by: number): number => { let to = v + by; while (by && (rows[to] ?? 0) < 0) to += by; return to < 0 || to >= count ? v : to; };
 
   // ------------------------------------------------------------------ the pointer
   const resize = (c: number, w: number) => { hand.current = [...hand.current]; hand.current[c] = Math.round(clamp(w, MIN_W, 1_200)); now.current.onWidths?.(hand.current); paint(0); };
@@ -814,10 +820,10 @@ function Table(props: Inner) {
   const wordsW = Math.min(Math.max(first, 260), Math.max(180, (box.current.w || 900) - gut - 24));
   const groupRow = (g: RowGroup, v: number, stands: boolean) => {
     const own = props.figures(g), inWords: { c: number; f: Figure }[] = [], drawn: { c: number; f: Figure }[] = [];
-    own?.forEach((f, c) => { if (f && !f.none) ((edges[c] ?? 0) < wordsW ? inWords : drawn).push({ c, f }); });
+    own?.forEach((f, c) => { if (f && !f.none) (c < frozen || (edges[c] ?? 0) < wordsW ? inWords : drawn).push({ c, f }); });
     const col = sheet.columns, name = props.nameOf(g.column), n = `${digits.format(g.rows.length)} ${g.rows.length === 1 ? "row" : "rows"}`;
     return <>
-      <span id={stands ? undefined : `${id}-${v}-g`} role="gridcell" aria-colindex={1} aria-colspan={nCols + 1} class="tb-group-in" style={{ maxWidth: box.current.w || undefined }}>
+      <span id={stands ? undefined : `${id}-${v}-g`} role="gridcell" aria-colindex={1} aria-colspan={nCols + 1} class="tb-group-in" style={{ maxWidth: Math.min(box.current.w || 900, drawn[0] ? gut + (edges[drawn[0].c] ?? 0) : Number.POSITIVE_INFINITY) }}>
         <span class="tb-group-open"><Icon name={g.shut ? "right" : "down"} size={13} /></span>
         <span class="tb-group-name" title={`${name}: ${g.label}`}>{g.label}</span><span class="tb-group-n">{n}</span>
         {inWords.map(({ c, f }) => <span key={c} class="tb-group-f"><span class="tb-foot-dim">{col[c]?.name} {FIGURE_WORDS[f.of]}</span> {f.shown}</span>)}
@@ -972,7 +978,7 @@ export function Grid({ layout, onLayout, ...props }: GridProps) {
   } : {};
   return <>
     <Table {...props} {...turned} cell={seenCell} sheet={view} rows={groups?.list ?? rows} sort={seenSort} widths={seenWidths} live={seenLive} gridRef={inner}
-      wide={wide} nameOf={(c) => sheet.columns[c]?.name ?? ""} order={order} frozen={layout?.freeze} height={layout?.height} feet={seenFeet} paint={seenPaint}
+      wide={wide} nameOf={(c) => sheet.columns[c]?.name ?? ""} order={order} sorted={sort} frozen={layout?.freeze} height={layout?.height} feet={seenFeet} paint={seenPaint}
       headings={groups?.headings ?? null} places={groups?.places ?? NO_PLACES} figures={(g) => { const f = groups?.figures(g); return f ? order.map((c) => f[c]) : null; }}
       onShut={(g) => { const shut = layout?.shut ?? []; onLayout?.({ shut: g.shut ? shut.filter((k) => k !== g.key) : [...shut, g.key] }); }}
       onFoot={(c, anchor) => { if (onLayout) open("total", anchor, to(c)); }}

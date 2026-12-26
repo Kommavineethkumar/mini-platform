@@ -600,6 +600,15 @@ export async function networkAction(input: TabInput & { since?: number; limit?: 
   });
 }
 
+export async function learnApiAction(input: TabInput & { do?: string }) {
+  const t = await prepare(input, "Learning what the page does");
+  return step(t, async () => {
+    setAgentStep(t.tab.id, "Learning what the page does");
+    const { learnOn } = await import("./siteApi/learnAction");
+    return { ...pageIdentity(t), ...(await learnOn(t.tab, input)) };
+  });
+}
+
 export const AUTOMATION_ACTIONS: Record<string, (input: any) => Promise<unknown>> = {
   "browser.snapshot.v1": snapshotAction,
   "browser.fill.v1": fillAction,
@@ -611,6 +620,7 @@ export const AUTOMATION_ACTIONS: Record<string, (input: any) => Promise<unknown>
   "browser.wait_for.v1": waitForAction,
   "browser.console.v1": consoleAction,
   "browser.network.v1": networkAction,
+  "browser.siteapi.learn.v1": learnApiAction,
 };
 
 /** Forget everything remembered about a page when it closes. */

@@ -125,6 +125,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filedrag: "Drop a file from Files on a note, a chat or an editor that is open beside it.",
   filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
   fileflags: "Mark files with a colour, a reason and a day, and see them in one list.",
+  filehistory: "See what was done to your files and take it back.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   filemake: "Start a note, a task or an event from a file, with a link that finds the file again.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",

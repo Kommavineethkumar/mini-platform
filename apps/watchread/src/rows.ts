@@ -94,6 +94,8 @@ export const newsFirst = (rows: readonly Row[], today: string): Row[] => {
   const fresh = (r: Row) => !!r.out && r.out <= today && r.out >= addDays(today, -30);
   return [...rows.filter(fresh).sort((a, b) => byText(b.out ?? "", a.out ?? "") || compareRows(a, b)), ...rows.filter((r) => !fresh(r))];
 };
+/** What the person put up next, in their order. */
+export const upNextOf = <T extends Pick<Row, "state" | "next" | "soon">>(rows: readonly T[]): T[] => rows.filter((r) => r.state === "waiting" && r.next && !r.soon).sort((a, b) => (a.next ?? 0) - (b.next ?? 0));
 /** What there is a last day for, the nearest first. */
 export const byLastDay = (rows: readonly Row[]): Row[] => [...rows].sort((a, b) => byText(a.until ?? "", b.until ?? "") || compareRows(a, b));
 /** What is not out yet, the next one first. */
