@@ -877,6 +877,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
     if (stroke.current && stroke.current.pointer === e.pointerId) { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
+    // The board was replaced or changed under the pen: the stroke goes with it.
+    if (m.kind !== "inking") hostRef.current.ink?.cancel();
     if (m.kind === "inking") { if (activePointer.current === e.pointerId) hostRef.current.ink?.move(pressesOf(e), e.shiftKey); return; }
     if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" || m.kind === "resizing" ? { alt: e.altKey } : {}) });
     // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; four arrows while
@@ -994,6 +996,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (stroke.current) { laserEnd(true); return; }
     const { mode, store, canvasRef } = hostRef.current;
     if (mode.current.kind === "inking") { mode.current = { kind: "idle" }; hostRef.current.ink?.up(); return; }
+    hostRef.current.ink?.cancel();
     if (mode.current.kind === "connecting" && canvasRef.current) {
       const at = toWorld(local(e));
       dispatch({ type: "up", release: { at, ...aimAt(store.current, at, startOf(store.current, mode.current)) } });

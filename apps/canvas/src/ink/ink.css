@@ -38,7 +38,7 @@
 .canvas-app .ink-colour > span { width: 20px; height: 20px; border-radius: var(--r-round); background: var(--ink-c); transition: transform var(--dur-layout) var(--ease); }
 .canvas-app .ink-colour:hover > span { transform: scale(1.12); }
 /* The colour in use has a ring of itself round it, with the tray showing between. */
-.canvas-app .ink-colour[aria-pressed="true"] > span { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--ink-c); }
+.canvas-app .ink-colour[aria-pressed="true"] > span { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--ink-c); } /* style-ok: a ring in the colour it stands for, not a shadow */
 .canvas-app .ink-nib:hover { background: var(--hover); }
 .canvas-app .ink-nib[aria-pressed="true"] { background: var(--sel); }
 /* Each width as the mark it makes: a dot of the pen, a square of the highlighter. */
@@ -46,7 +46,7 @@
 .canvas-app .ink-nib { --d: 5px; }
 .canvas-app .ink-nib[data-nib="1"] { --d: 9px; }
 .canvas-app .ink-nib[data-nib="2"] { --d: 15px; }
-.canvas-app .ink-nibs[data-tool="highlighter"] .ink-nib > span { width: 18px; border-radius: 1px; opacity: .55; }
+.canvas-app .ink-nibs[data-tool="highlighter"] .ink-nib > span { width: 18px; border-radius: 1px; opacity: .55; } /* style-ok: the mark of a square nib, not a control */
 
 .canvas-app:not([data-readonly]):is([data-tool="pen"], [data-tool="highlighter"], [data-tool="eraser"]) .stage canvas { cursor: var(--ink-cursor, crosshair); }
 

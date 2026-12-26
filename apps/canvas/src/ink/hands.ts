@@ -157,6 +157,7 @@ export function inkHands(host: () => HandsHost) {
     },
     /** Gives it up: the board stays as it was. */
     cancel() {
+      if (!drawing && !erasing) return;
       if (drawing) { drawing = null; look.current.mine = null; host().live(null, true); }
       if (erasing) { erasing = null; forget(); }
       host().invalidate();
