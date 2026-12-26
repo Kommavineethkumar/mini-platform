@@ -69,6 +69,7 @@ const WHOLE: Record<string, string> = {
   "snapshot.pin": "Pinned a page", "snapshot.unpin": "Unpinned a page", "knowledge.entry.read": "Read a knowledge entry", "knowledge.update": "Brought the knowledge up to date",
   "decision.registered": "Asked for a decision", "decision.resolved": "Settled a decision", "decision.suggest": "Suggested a change to a decision",
   "escalation.created": "Passed a waiting decision on", "escalation.acknowledged": "Said they have seen a waiting decision", "escalation.owners_set": "Chose who decides", "escalation.primary_away": "Changed whether the person who decides is away", "escalation.rerouted": "Sent a waiting decision to someone else",
+  "time_away.add": "Added time away", "time_away.change": "Changed their time away", "time_away.cancel": "Cancelled their time away", "time_away.cover_declined": "Said they cannot cover for someone",
   "evidence_grant.create": "Lent a run's evidence to another team", "evidence_grant.read": "Read a run's evidence", "evidence_grant.revoke": "Took back a run's evidence",
   "deliverable.verification_propose": "Offered to check a deliverable", "deliverable.verification_review": "Reviewed the check of a deliverable", "deliverable.revise": "Asked for changes to a deliverable", "deliverable.reject": "Rejected a deliverable",
   "work_order.assignment_transferred": "Gave a work order to someone else", "work_order.clarify": "Asked a question about a work order",

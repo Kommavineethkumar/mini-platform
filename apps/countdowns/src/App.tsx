@@ -1,7 +1,7 @@
 import { sayDate } from "@mini/sdk/days";
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, RollingFigures, RollingTally, Skeleton, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, RollingFigures, RollingTally, Segmented, Skeleton, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY, moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -17,14 +17,17 @@ import { toSchedule } from "./toSchedule";
 import { counts, explain, useCountdowns } from "./useCountdowns";
 import { alongOf, nextStep } from "./way";
 import type { Undo } from "./worker";
+import { YearView } from "./YearView";
 
 const TITLE = "Countdowns", TOAST_MS = 8000;
 const STARTERS = [
   { name: "New Year", line: `New Year ${sayDate(1, "January")} every year` }, { name: "Exam", line: `Exam ${sayDate(14, "March")}` }, { name: "Stopped smoking", line: `Stopped smoking ${sayDate(1, "January")}` },
 ];
+/** With fewer there is nothing to see in a year that the list does not show. */
+const YEAR_FROM = 2;
 const BUSY = "Finish or close what is open in Countdowns first.";
 /** `turn`: goes up with every line another app hands over, so that the form starts again with it. */
-type Open = { row?: Row; line?: string; turn?: number; pasted?: Line[] };
+type Open = { row?: Row; line?: string; /** The day that was pressed in the year. */ day?: string; turn?: number; pasted?: Line[] };
 
 const asked = (params: unknown): string => { const id = (params as { countdown?: unknown } | null | undefined)?.countdown; return typeof id === "string" ? id : ""; };
 
@@ -59,6 +62,7 @@ export function App() {
   const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState("");
   /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
   const [sent, setSent] = useState<string | null>(null);
+  const [year, setYear] = useState(false);
   const main = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), toastId = useRef(0), [old, setOld] = useState(false);
   /** The key of one that is linked to something in another app, until the list is here. */
   const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
@@ -91,7 +95,7 @@ export function App() {
   useLayoutEffect(() => {
     if (main.current) main.current.scrollTop = shown ? 0 : down.current;
     const id = left.current;
-    if (!shown && id && rows) { left.current = null; column.current?.querySelector<HTMLElement>(`li[data-id="${id}"] .cd-row`)?.focus(); }
+    if (!shown && id && rows) { left.current = null; (column.current?.querySelector<HTMLElement>(`li[data-id="${id}"] .cd-row`) ?? column.current?.querySelector<HTMLElement>(".cd-day[tabindex='0']"))?.focus(); }
     if (shown) left.current = shown.id;
   }, [shown?.id]);
   useEffect(() => { mini.shared?.linkable?.(shown ? { key: mineKey(shown.id), title: shown.name } : null); }, [shown?.id, shown?.name]);
@@ -146,7 +150,7 @@ export function App() {
 
   const of = (g: Row["group"]) => (rows ?? []).filter((r) => r.group === g), coming = of("coming"), since = of("since"), passed = of("passed");
   // A countdown that is added, deleted or given another day: it comes, goes or travels to where it stands now, between the groups too.
-  useListMotion(column, [...coming, ...since, ...(old ? passed : [])].map((r) => r.id), { view: shown ? "page" : rows?.length ? "list" : "none", ready: !!rows, still: useFolding(old) });
+  useListMotion(column, [...coming, ...since, ...(old ? passed : [])].map((r) => r.id), { view: shown ? "page" : year ? "year" : rows?.length ? "list" : "none", ready: !!rows, still: useFolding(old) });
   const list = (all: Row[], folded = false) => <ul class="cd-card mini-home-list">{all.map((r) => <CountRow key={r.id} row={r} folded={folded} onOpen={show} onDelete={(row) => void removeHere(row)} />)}</ul>;
   return (
     <main ref={main} class="mini-root countdowns" data-page-scroll>
@@ -161,14 +165,17 @@ export function App() {
           ) : <>
             <header class="cd-head"><p class="cd-sum mini-home-figure"><RollingFigures text={summary(rows)} /></p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
             <ErrorNote error={error} />
+            {(year || rows.length >= YEAR_FROM) && <Segmented label="How to see them" value={year ? "year" : "list"} onChange={(v) => setYear(v === "year")} items={[{ value: "list", label: "List" }, { value: "year", label: "Year ahead" }]} />}
+            {year ? <YearView rows={rows} today={localDay(Date.now())} onOpen={show} onAdd={(day) => setOpen({ day })} /> : <>
             {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group mini-home-label">Coming up</h2>}{list(coming)}</section>}
             {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group mini-home-label">Counting up</h2>{list(since)}</section>}
             {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`} open={old} onToggle={setOld}>{list(passed, !old)}
               {passed.length > 1 && <div class="cd-clear"><Button size="sm" onClick={() => void each(passed, (r) => counts.call("countdowns.delete.v1", { id: r.id }), (n) => `Deleted ${plural(n, "countdown")} that passed`).catch(failed)}>{`Delete all ${passed.length}`}</Button></div>}
             </Disclosure>}
+            </>}
           </>}
       </div>
-      {open?.pasted ? <PastedForm lines={open.pasted} onSave={addAll} onClose={() => setOpen(null)} /> : open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} onPasted={(pasted) => setOpen({ pasted })} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
+      {open?.pasted ? <PastedForm lines={open.pasted} onSave={addAll} onClose={() => setOpen(null)} /> : open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} day={open.day} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} onPasted={(pasted) => setOpen({ pasted })} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>
   );
