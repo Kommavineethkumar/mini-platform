@@ -83,6 +83,10 @@ import { MenuRoom } from "./sidebar/MenuRoom";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { ProjectHead, ProjectList, projectRowKey, ProjectsRail, ProjectsShelf } from "./sidebar/Projects";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
+import { appsHere, drawStrip, FolderTile, SpacesRail, SpacesRow, stripPlan, tileKeys, useSpaceGlide } from "./sidebar/Spaces";
+import { carryOver, tileMarks } from "./sidebar/spacesDrag";
+import { canAddSpace, folderOpen, shownItems, spaceAsk, spaces, wireSpaces } from "../state/spaces";
+import { isFolder, itemId } from "../state/spacesModel";
 import { TeamMark } from "./sidebar/TeamMark";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
@@ -154,6 +158,8 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
         </>
       ) : <MenuItem icon={ICON[current.id]} onClick={showLayouts}>{`Layout: ${current.label}…`}</MenuItem>}</MenuRoom>
       <MenuItem icon="plus" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
+      <MenuItem icon="folder" onClick={() => { onClose(); spaceAsk.value = { kind: "folder" }; }}>New folder…</MenuItem>
+      {canAddSpace() && <MenuItem icon="layers" onClick={() => { onClose(); spaceAsk.value = { kind: "space" }; }}>New space…</MenuItem>}
       {scope && (
         <MenuItem icon={scope.scoped ? "window" : "layers"} sub={scope.scoped ? "Choose to show everything" : "Choose to show this window's apps only"} onClick={() => { onClose(); scope.toggle(); }}>
           {scope.scoped ? "Show: This window's apps" : "Show: Everything"}
@@ -197,7 +203,8 @@ function SidePanel() {
 }
 
 /** `tab`: the button's tabIndex in a strip that is one Tab stop (`RovingStrip`); its update corner follows it. */
-function AppButton({ a, big, rail, tab }: { a: ShellApp; big?: boolean; rail?: boolean; tab?: 0 | -1 }) {
+/** `tile`: it stands among the tiles of a space, so it can be arranged (sidebar/spacesDrag.ts); `inFolder` is the open folder it is drawn in. */
+function AppButton({ a, big, rail, tab, tile, inFolder }: { a: ShellApp; big?: boolean; rail?: boolean; tab?: 0 | -1; tile?: boolean; inFolder?: string }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
   const badge = useRef<HTMLSpanElement>(null);
@@ -217,9 +224,9 @@ function AppButton({ a, big, rail, tab }: { a: ShellApp; big?: boolean; rail?: b
   const dot = !counted && !at && attention(a.id);
   const name = counted ? `${a.manifest.name}, ${n} new` : phase ? `${a.manifest.name}, ${PHASE_WORDS[phase]}` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
   return (
-    <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage} data-grid-cell="">
+    <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage} data-grid-cell="" {...(tile ? { "data-tile": a.id, "data-tile-in": inFolder, ...tileMarks(a.id, inFolder) } : {})}>
       <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined}
-        tabIndex={tab} data-grid-focus="" {...btn.props}>
+        tabIndex={tab} data-grid-focus="" {...btn.props} {...(tile ? { "aria-keyshortcuts": "Alt+ArrowLeft Alt+ArrowRight", onKeyDown: (e) => { if (!tileKeys(a.id, e)) btn.props.onKeyDown(e); } } : {})}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
         {counted ? <span ref={badge} class="sb-badge num" aria-hidden="true"><RollingNumber value={n > 99 ? "99+" : n} /></span> : phase ? <span class="app-run"><RunMark phase={phase} agent={a.id === AGENT_APP} /></span> : dot && <span class="dot" aria-hidden="true" />}
       </button>
@@ -267,11 +274,12 @@ function AllAppsButton({ label, onClick, children, cls = "app-btn", tab }: { lab
  * wraps (kit grid.ts), and Alt or Shift with an arrow stays with the buttons' own keys (reordering a pin). `children` gets
  * each cell's tabIndex, in the order the cells are drawn. Its layout-edit region is passed as the plain data attributes.
  */
-function RovingStrip({ tiles, label, class: cls, pinDrop, children, ...region }: { /** The key of each tile, in the order they are drawn. */ tiles: readonly string[]; label: string; class: string; /** A tab dropped on the strip, beside its tiles, is pinned last. */ pinDrop?: boolean; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
-  const grid = useRovingGrid(tiles.length);
+function RovingStrip({ tiles, cells = tiles.length, label, class: cls, pinDrop, arrange, children, ...region }: { /** What the arrows walk, when that is more than the tiles: an open folder's apps too. */ cells?: number; /** Its app tiles are the person's to arrange: a drop past the last one stands last. */ arrange?: boolean; /** The key of each tile, in the order they are drawn. */ tiles: readonly string[]; label: string; class: string; /** A tab dropped on the strip, beside its tiles, is pinned last. */ pinDrop?: boolean; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
+  const grid = useRovingGrid(cells);
   useTilesMotion(grid.props.ref, tiles);
+  useSpaceGlide(grid.props.ref);
   return (
-    <div {...grid.props} class={cls} role="toolbar" aria-label={label} {...region} {...(pinDrop ? { onDragOver: overPinStrip, onDragLeave: (ev: DragEvent) => leave(PIN_STRIP, ev), onDrop: dropOnPinStrip, "data-drop": sbDrop.value?.key === PIN_STRIP ? "into" : undefined } : {})}>
+    <div {...grid.props} class={cls} role="toolbar" aria-label={label} {...region} {...(arrange ? { "data-tiles": "", "data-over": carryOver.value?.on === "strip" ? "end" : undefined } : {})} {...(pinDrop ? { onDragOver: overPinStrip, onDragLeave: (ev: DragEvent) => leave(PIN_STRIP, ev), onDrop: dropOnPinStrip, "data-drop": sbDrop.value?.key === PIN_STRIP ? "into" : undefined } : {})}>
       {children(grid.tabIndex)}
     </div>
   );
@@ -285,6 +293,8 @@ function SheetTrap({ root }: { root: RefObject<HTMLElement> }) {
 
 /** The first apps in the usual order that stand in the rail while nothing is pinned, at most. */
 const RAIL_PINS = 12;
+/** The room the button of the spaces takes in the rail (sidebar/Spaces.tsx SpacesRail). */
+const RAIL_SPACE_PX = 38;
 
 /** The layouts with keys of their own over their rows; in the others the arrows walk the list (rows.tsx onListKey). */
 const OWN_KEYS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["rooms", "journal", "tape"]);
@@ -319,7 +329,7 @@ function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
 }
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input until the apps in it are ready. */ locked?: boolean }) {
-  useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
+  useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireSpaces(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   // Before the first draw, so the rows do not move from their sections to their apps a moment later.
   useState(wireOpenApps);
   const detached = detachedAppIds !== undefined;
@@ -442,10 +452,17 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // half of its height to them. An open app that is not among the pinned icons has one of its own, so it can be switched back to.
   const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
   const railPins = rail ? sidebarApps(apps_, stored, RAIL_PINS).pinned : [];
-  const railFit = rail ? railApps(winH.value, railTabs.length, railPins.map((a) => a.id), openRows.value.filter((r) => apps_.some((a) => a.id === r.appId))) : undefined;
+  const railFit = rail ? railApps(winH.value - ((spaces.value?.spaces.length ?? 0) > 1 ? RAIL_SPACE_PX : 0), railTabs.length, railPins.map((a) => a.id), openRows.value.filter((r) => apps_.some((a) => a.id === r.appId))) : undefined;
   const railShown = railFit ? [...railPins.slice(0, railFit.pins), ...railFit.open.flatMap((id) => apps_.find((a) => a.id === id) ?? [])] : [];
   const railHidden = apps_.length - railShown.length;
-  const favApps = grid.shown;
+  // With folders or spaces (state/spaces.ts) the tiles are the ones of the space in front, all of them: past the lines there is room for they scroll.
+  const spaced = !!spaces.value && !draft;
+  const favItems = spaced ? shownItems(appsHere(apps_)) : grid.shown.map((a) => a.id);
+  const emptySpace = spaced && favItems.length === 0;
+  const plan = stripPlan(pins.map(keyOf), favItems, [...pending.map((a) => `pending/${a.id}`), ...(emptySpace ? ["empty"] : []), ...(apps_.length > 0 ? ["all"] : [])], folderOpen);
+  const appOf = new Map(apps_.map((a) => [a.id, a]));
+  const inStrip = new Set(favItems.flatMap((i) => (isFolder(i) ? i.apps : [i])));
+  const stripHidden = spaced ? apps_.filter((a) => !inStrip.has(a.id)).length : grid.hidden.length;
   const allBtn = (hidden: number) => (
     <>
       <Icon name="grid" size={15} />
@@ -511,6 +528,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {rail ? (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
           <IconButton icon="search" label="Search, open or ask" onClick={(e) => { paletteOpen.value = true; slowUse("palette", anchorOf(e.currentTarget as Element)); }} />
+          <SpacesRail />
           <fieldset class="app-row" aria-label="Apps">
             {railShown.map((a) => <AppButton key={a.id} a={a} rail />)}
             <AllAppsButton label={hiddenLabel(railHidden)} onClick={openLauncher}>{allBtn(railHidden)}</AllAppsButton>
@@ -544,6 +562,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
               </button>}
             </ThreadHeader>
           ) : <ThreadHeader />)}
+          {/* The spaces stand right over their tiles, in every layout. */}
+          {!placed && !locked && <SpacesRow />}
           {/* Day, Stacks and Rooms list no pinned tab (they are not of an hour, a pile or a room), and their apps have a row of their own: only the pins. */}
           {!placed && (lay === "day" || lay === "stacks" || lay === "rooms") && pins.length > 0 && (
             <RovingStrip tiles={pins.map(keyOf)} class="sb-pins" label="Pinned" pinDrop>
@@ -552,14 +572,19 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           )}
           {!placed && pins.length === 0 && PINS_ABOVE.has(lay) && <PinFirst />}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
-          {!placed && (lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
-            <RovingStrip tiles={[...pins.map(keyOf), ...favApps.map((a) => a.id), ...pending.map((a) => `pending/${a.id}`), ...(apps_.length > 0 ? ["all"] : [])]} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
-              {(tab) => <>
-                {pins.map((e, i) => <PinButton key={`${e.appId}/${e.id}`} e={e} tab={tab(i)} onMenu={onMenu} />)}
-                {favApps.map((a, i) => <AppButton key={a.id} a={a} big tab={tab(pins.length + i)} />)}
-                {pending.map((a, i) => <PendingAppButton key={`pending/${a.id}`} a={a} big tab={tab(pins.length + favApps.length + i)} />)}
-                {apps_.length > 0 && <AllAppsButton cls="sb-allapps sb-allapps-tile" label={hiddenLabel(grid.hidden.length)} onClick={openLauncher} tab={tab(pins.length + favApps.length + pending.length)}><Icon name="grid" size={16} /></AllAppsButton>}
-              </>}
+          {!placed && (lay === "browser" || lay === "thread") && (favItems.length + pins.length + pending.length + apps_.length > 0) && (
+            <RovingStrip tiles={plan.tiles} cells={plan.cells} arrange={!detached} class={`sb-pins${spaced ? " sp-strip" : ""}`} label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
+              {(tab) => drawStrip(plan, tab, (i, t) => {
+                const pin = pins[i], item = favItems[i - pins.length], at = i - pins.length - favItems.length;
+                if (pin) return <PinButton key={`${pin.appId}/${pin.id}`} e={pin} tab={t} onMenu={onMenu} />;
+                if (item !== undefined && isFolder(item)) return <FolderTile key={itemId(item)} f={item} tab={t} />;
+                const app = item !== undefined ? appOf.get(item) : undefined;
+                if (app) return <AppButton key={app.id} a={app} big tab={t} tile={!detached} />;
+                const wait = pending[at];
+                if (wait) return <PendingAppButton key={`pending/${wait.id}`} a={wait} big tab={t} />;
+                if (emptySpace && at === pending.length) return <button key="empty" type="button" class="sp-empty" data-grid-cell="" data-grid-focus="" tabIndex={t} onClick={openLauncher}>Pin the apps you want here</button>;
+                return <AllAppsButton key="all" cls="sb-allapps sb-allapps-tile" label={hiddenLabel(stripHidden)} onClick={openLauncher} tab={t}><Icon name="grid" size={16} /></AllAppsButton>;
+              }, (a, t, folder) => <AppButton key={a.id} a={a} big tab={t} tile={!detached} inFolder={folder} />)}
             </RovingStrip>
           )}
         </div>

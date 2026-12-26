@@ -1,5 +1,6 @@
 // Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar (its Search entry, Relay chip and Voice button, and its island).
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
+import { barSummary, openNow } from "../../state/now";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, ErrorNote, Toggle, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range, trackpadName } from "@mini/kit";
 import { rowHere } from "../../state/desktopWords";
@@ -209,6 +210,8 @@ export function Appearance(props: PageProps) {
             control={<Toggle label="Remote access button" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />}
           <Setting id="topbar-voice" title="Voice button" sub="Starts Voice from the top bar." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
             control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
+          <Setting id="topbar-now" title="What is running" sub={barSummary()} help="Timers, downloads, calls, agents at work and your next event, in the order you choose. The button beside them opens everything."
+            control={<Button onClick={() => openNow({ choose: true })}>Choose…</Button>} />
         </>}
         {topBar && <Setting id="island" title="Live activity in the top bar" sub={island.text}
           control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Install Island"}</Button>} />}
