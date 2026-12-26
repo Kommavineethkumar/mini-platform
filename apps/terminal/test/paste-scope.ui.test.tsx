@@ -122,10 +122,10 @@ it("steps through the latest query and options even before Find repaints", async
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
   });
   expect(fixture.find.mock.calls).toEqual([
-    ["one", "new query", { caseSensitive: false, regex: false }, 1, true],
+    ["one", "new query", { caseSensitive: false, regex: false }, -1, true], // a new search goes up from what is on screen
     ["one", "new query", { caseSensitive: true, regex: false }, 1, false],
     ["one", "new query", { caseSensitive: true, regex: true }, 1, false],
-    ["one", "new query", { caseSensitive: true, regex: true }, -1, false],
+    ["one", "new query", { caseSensitive: true, regex: true }, 1, false], // Shift+Enter: down
   ]);
 });
 
@@ -308,7 +308,7 @@ it("runs the last search of a session again when Find opens there again, also af
   fixture.find.mockClear();
   await openFind();
   expect(field()?.value).toBe("failed");
-  expect(fixture.find.mock.calls).toEqual([["one", "failed", { caseSensitive: true, regex: false }, 1, true]]);
+  expect(fixture.find.mock.calls).toEqual([["one", "failed", { caseSensitive: true, regex: false }, -1, true]]);
   await act(() => { (fixture.panes.get("one")?.onFindResults as ((i: number, n: number, id: string) => void) | undefined)?.(2, 17, "one"); });
   expect(root.querySelector(".findn")?.textContent).toBe("3 of 17");
 
@@ -321,7 +321,7 @@ it("runs the last search of a session again when Find opens there again, also af
   fixture.find.mockClear();
   await openFind();
   expect(field()?.value).toBe("failed");
-  expect(fixture.find.mock.calls).toEqual([["one", "failed", { caseSensitive: true, regex: false }, 1, true]]);
+  expect(fixture.find.mock.calls).toEqual([["one", "failed", { caseSensitive: true, regex: false }, -1, true]]);
 });
 
 it.each(["switch", "hide"])("drops a delayed Terminal export after a pane %s", async (change) => {
