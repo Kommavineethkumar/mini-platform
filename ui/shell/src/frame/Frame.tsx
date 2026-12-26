@@ -126,6 +126,7 @@ import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
 import { installPageBack } from "./pageBack";
 import { focusFrontView, holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
+import { NowLone } from "./NowBar";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
@@ -535,7 +536,7 @@ export function Frame() {
       data-chrome={!def && bandSettled.value ? "seam" : undefined}
       style={def ? undefined : { "--sbw": slideW !== null ? `${slideW}px` : mode === "full" ? sidebarWidthPx() : mode === "rail" ? "var(--rail-w)" : "0px", "--rpw": tools ? `${toolsWidthNow()}px` : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
-      {def ? <><def.Chrome /><FrameInbox /></> : (
+      {def ? <><def.Chrome /><FrameInbox /><NowLone /></> : (
         <>
           {(mode !== "hidden" || sidebarGlidingOut.value) && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
           {/* Out of the way, by the person or because the window is too narrow for it, it comes back at the window's edge. Not at phone widths. */}
