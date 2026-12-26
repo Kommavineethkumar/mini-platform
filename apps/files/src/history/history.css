@@ -15,7 +15,7 @@
 .hist-body ul { margin: 0; padding: 0; list-style-type: ""; }
 
 /* ---- a day */
-.hist-day h3 { position: sticky; top: 0; z-index: 1; /* style-ok: over the rows that scroll under it, inside this list only */ display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-15) var(--sp-1); background: var(--side); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.hist-day h3 { position: sticky; top: 0; z-index: 2; /* style-ok: over the rows that scroll under it, inside this list only */ display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-15) var(--sp-1); background: var(--side); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .hist-day h3 span { color: var(--muted); font-weight: var(--fw-normal, 400); font-variant-numeric: tabular-nums; }
 
 /* ---- one thing that was done, with its mark on the line of the day */
@@ -87,6 +87,10 @@
   .hist-line:not(:hover, :focus-within) > .hist-acts > :last-child { opacity: 0; }
   .hist-items > li > div:not(:hover, :focus-within) > .btn { opacity: 0; }
   .hist-line:not(:hover, :focus-within) > .hist-acts > .btn { color: var(--ink2); }
+}
+@container (max-width: 560px) {
+  .hist-tools:has(> :nth-child(3)) { flex-wrap: wrap; }
+  .hist-tools:has(> :nth-child(3)) > :first-child { flex-basis: 100%; }
 }
 @container (max-width: 460px) {
   .hist-tools { flex-wrap: wrap; }

@@ -133,8 +133,8 @@ export function useHistory(needs: HistoryNeeds): FilesHistory {
   const start = (of?: string, dir?: boolean) => { needs.makeRoom(); setShown({ at: here, ...(of ? { of, dir } : {}) }); };
   return {
     on, leave,
-    rows: (path, kind) => path && !inTrash(path) ? [{ key: "history", label: "History…", icon: "history", onSelect: () => start(path, kind === "dir") }] : [],
-    folderRows: [{ key: "history-all", label: "History", icon: "history", onSelect: () => start() }],
+    rows: (path, kind) => path && !inTrash(path) ? [{ key: "history", label: "History…", icon: "clock", onSelect: () => start(path, kind === "dir") }] : [],
+    folderRows: [{ key: "history-all", label: "History", icon: "clock", onSelect: () => start() }],
     panel: host ? <Page key={`${workspace}`} host={host} /> : null,
   };
 }
