@@ -7,7 +7,7 @@ import { GOAL_KINDS, type GoalKind, goalName, type Goals, type GoalStand, goalWo
 import type { Given } from "./listFile";
 import { compareRows, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, type Year, yearsOf } from "./rows";
 import {
-  asGiven, fieldsBack, findByName, KINDS, type Length, type Move, moveTo, newTitle, nextOne, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields,
+  asGiven, fieldsBack, findByName, KINDS, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields,
 } from "./title";
 import { understandLines } from "./understand";
 import { type Fact, reviewYears, yearReview } from "./year";
@@ -20,7 +20,7 @@ export interface LastImport { id: string; name: string; on: string; count: numbe
 interface Which { id?: string; name?: string }
 /** What a title is given with. An empty text or 0 takes a detail away. */
 export interface Details {
-  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string;
+  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string; /** The day it comes out. */ out?: string;
   season?: number; episode?: number; episodes?: number; chapter?: number; chapters?: number; page?: number; pages?: number;
 }
 export interface Dates { state?: State; added?: string; began?: string; ended?: string; stopped?: boolean; verdict?: Verdict | ""; before?: string[] }
@@ -30,7 +30,7 @@ export interface YearAnswer { year: number; count: number; text: string; beside:
 export type Actions = {
   "watchread.add.v1": { input: Details & { text?: string }; output: { titles: Row[]; already: string[]; undo: Undo | null } };
   "watchread.list.v1": { input: Wanted & { limit?: number }; output: { today: string; summary: string; titles: Row[]; count: number; total: number; years: Year[]; goals: Goals; deleted: number } };
-  "watchread.pick.v1": { input: Omit<Wanted, "state" | "year"> & { not?: string[] }; output: { title: Row | null; of: number } };
+  "watchread.pick.v1": { input: Omit<Wanted, "state" | "year" | "soon"> & { not?: string[] }; output: { title: Row | null; of: number } };
   "watchread.move.v1": { input: Which & { to: State; on?: string; stopped?: boolean; verdict?: Verdict | ""; notes?: string }; output: Changed };
   "watchread.next.v1": { input: Which & { season?: boolean; /** For a button: the place it showed. */ at?: string }; output: Changed };
   "watchread.update.v1": { input: Details & Dates & { id: string; expected?: Record<string, unknown> }; output: Changed };
@@ -57,6 +57,8 @@ const SWAP = 160;
 /** Titles in one call. */
 const PART_MAX = 400;
 const TRIES = 5;
+/** Titles looked at for the idea of the day. */
+const IDEAS = 12;
 
 const today = () => localDay(Date.now());
 const notThere = () => problem("That title is not in your list any more.", "not_found");
@@ -193,7 +195,7 @@ export default defineWorker<Actions>({
 
   async "watchread.pick.v1"(input, ctx) {
     const { not = [], ...wanted } = input ?? {}, day = today();
-    const fits = search((await readState(ctx, "waiting")).map((t) => rowOf(t, day)), wanted);
+    const fits = search((await readState(ctx, "waiting")).map((t) => rowOf(t, day)), wanted).filter((r) => !r.soon);
     return { title: pickOne(fits, Array.isArray(not) ? not : [], Math.random()), of: fits.length };
   },
 
@@ -288,10 +290,13 @@ export default defineWorker<Actions>({
   async "watchread.widget.underway.v1"(_input, ctx) {
     const day = today(), underway = (await readState(ctx, "underway")).map((t) => rowOf(t, day));
     if (underway.length) return underwayWidget(underway, null, true);
-    // Only one of the many that wait is read: the same one all day.
-    const waiting = await keysAt(ctx, AT.waiting), key = waiting[[...day].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7) % Math.max(1, waiting.length)];
-    const idea = key ? readTitle(await get(ctx, key), "waiting") : null;
-    return underwayWidget([], idea && rowOf(idea, day), !!idea || (await keysAt(ctx, AT.finished)).length > 0);
+    // Only a few of the many that wait are read: the same one is the idea all day.
+    const waiting = await keysAt(ctx, AT.waiting), first = [...day].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
+    // What is not out yet is no idea for tonight: then the ones after it, a few at most.
+    const keys = Array.from({ length: Math.min(IDEAS, waiting.length) }, (_, i) => waiting[(first + i) % waiting.length] ?? "");
+    const { values } = keys.length ? await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys }) : { values: {} };
+    const idea = keys.map((k) => readTitle(values[k], "waiting")).find((t) => t && !notOut(t, day)) ?? null;
+    return underwayWidget([], idea && rowOf(idea, day), waiting.length > 0 || (await keysAt(ctx, AT.finished)).length > 0);
   },
 
   async "watchread.launcher.find.v1"(input, ctx) {
@@ -303,5 +308,5 @@ export default defineWorker<Actions>({
 /** Who told the person about titles, and where they find them, so far. Read from what is still open: the names they use now. */
 async function knownIn(ctx: WorkerCtx) {
   const open = await readAll(ctx, ["waiting", "underway"]);
-  return { thisYear: Number(today().slice(0, 4)), from: open.flatMap((t) => t.from ?? []), where: open.flatMap((t) => t.where ?? []) };
+  return { thisYear: Number(today().slice(0, 4)), today: today(), from: open.flatMap((t) => t.from ?? []), where: open.flatMap((t) => t.where ?? []) };
 }

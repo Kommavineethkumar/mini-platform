@@ -1,7 +1,7 @@
 // A title as every place shows it, and the lists made of them: what is found, what can be chosen by, what a year held. Pure.
-import { dateText, yearOf } from "./days";
+import { addDays, dateText, outText, shortDate, yearOf } from "./days";
 import { leftText } from "./progress";
-import { compareNames, fold, type Kind, KINDS, type Length, type State, STATES, type Title, type Verdict } from "./title";
+import { compareNames, fold, type Kind, KINDS, type Length, type State, notOut, STATES, type Title, type Verdict } from "./title";
 
 export const KIND_WORD: Record<Kind, { one: string; many: string }> = {
   film: { one: "Film", many: "Films" }, series: { one: "Series", many: "Series" }, book: { one: "Book", many: "Books" }, podcast: { one: "Podcast", many: "Podcasts" }, game: { one: "Game", many: "Games" },
@@ -28,6 +28,8 @@ export interface Row extends Omit<Title, "v" | "in"> {
   at?: string;
   /** How much is left, in words, when it is under way and its end is known: "6 episodes left". */
   left?: string;
+  /** It waits and is not out yet. */
+  soon?: true;
   /** What is worth knowing beside the title now: "Film · 2023 · MUBI · from Ravi", "Book · by Susanna Clarke", "Season 2, episode 4 · Disney+", "Book · 12 Mar · Loved it". */
   line: string;
 }
@@ -37,21 +39,22 @@ const endText = (t: Pick<Title, "ended" | "stopped">, today: string): string => 
 
 export function rowOf(t: Title, today: string): Row {
   const { v: _v, in: _in, ...plain } = t, at = atText(t), left = t.state === "underway" ? leftText(t) : undefined, kind = KIND_WORD[t.kind].one, from = t.from && `from ${t.from}`, by = t.by && `by ${t.by}`;
-  const facts = t.state === "waiting" ? [kind, by, at && small(at), t.year, t.where, from, t.length && small(LENGTH_WORD[t.length])]
+  const out = t.state === "waiting" && t.out ? outText(t.out, today) : "", soon = notOut(t, today);
+  const facts = t.state === "waiting" ? [kind, by, out, at && small(at), !out && t.year, t.where, from, t.length && small(LENGTH_WORD[t.length])]
     : t.state === "underway" ? [...(at ? [at] : [kind, t.began && `started ${dateText(t.began, today)}`]), t.where]
     : [kind, endText(t, today), t.verdict && VERDICT_WORD[t.verdict]];
-  return { ...plain, ...(at ? { at } : {}), ...(left ? { left } : {}), line: facts.filter(Boolean).join(DOT) };
+  return { ...plain, ...(at ? { at } : {}), ...(left ? { left } : {}), ...(soon ? { soon: true as const } : {}), line: facts.filter(Boolean).join(DOT) };
 }
 
 // ---------------------------------------------------------------- finding and choosing
 
-export interface Wanted { query?: string | undefined; state?: State | undefined; kind?: Kind | undefined; length?: Length | undefined; where?: string | undefined; from?: string | undefined; year?: number | undefined; verdict?: Verdict | undefined }
+export interface Wanted { query?: string | undefined; state?: State | undefined; kind?: Kind | undefined; length?: Length | undefined; where?: string | undefined; from?: string | undefined; year?: number | undefined; verdict?: Verdict | undefined; /** Only what is not out yet. */ soon?: boolean | undefined }
 
 /** The titles that hold every word of the query and fit whatever else was chosen. */
 export function search<T extends Row>(rows: readonly T[], w: Wanted): T[] {
   const words = fold(w.query ?? "").split(/\s+/).filter(Boolean), where = fold(w.where?.trim() ?? ""), from = fold(w.from?.trim() ?? "");
   return rows.filter((r) => {
-    if ((w.state && r.state !== w.state) || (w.kind && r.kind !== w.kind) || (w.length && r.length !== w.length) || (w.verdict && r.verdict !== w.verdict)) return false;
+    if ((w.state && r.state !== w.state) || (w.kind && r.kind !== w.kind) || (w.length && r.length !== w.length) || (w.verdict && r.verdict !== w.verdict) || (w.soon && !r.soon)) return false;
     if ((where && fold(r.where ?? "") !== where) || (from && fold(r.from ?? "") !== from) || (w.year && !yearsIn(r).includes(w.year))) return false;
     if (!words.length) return true;
     const all = fold([r.name, r.by, r.from, r.where, r.year, KIND_WORD[r.kind].one, r.notes].filter(Boolean).join("\n"));
@@ -80,6 +83,14 @@ export function compareRows(a: Row, b: Row): number {
   const day = (r: Row): string => (r.state === "waiting" ? r.added : r.state === "underway" ? r.began : r.ended) ?? "";
   return STATES.indexOf(a.state) - STATES.indexOf(b.state) || byText(day(b), day(a)) || byText(b.id, a.id);
 }
+
+/** What waits, as it is worth looking at: what came out lately first, for that is news. */
+export const newsFirst = (rows: readonly Row[], today: string): Row[] => {
+  const fresh = (r: Row) => !!r.out && r.out <= today && r.out >= addDays(today, -30);
+  return [...rows.filter(fresh).sort((a, b) => byText(b.out ?? "", a.out ?? "") || compareRows(a, b)), ...rows.filter((r) => !fresh(r))];
+};
+/** What is not out yet, the next one first. */
+export const bySoonest = (rows: readonly Row[]): Row[] => [...rows].sort((a, b) => byText(a.out ?? "", b.out ?? "") || compareRows(a, b));
 
 /** Each place or person once, as first written: the most used first. */
 export function usedOf(rows: readonly Row[], what: "where" | "from"): string[] {
@@ -114,15 +125,15 @@ export function yearsOf(rows: readonly Row[]): Year[] {
 
 /** The one figure that matters now: "23 to watch or read". */
 export function summaryText(rows: readonly Row[]): string {
-  const n = (s: State) => rows.filter((r) => r.state === s).length, [waiting, underway, finished] = [n("waiting"), n("underway"), n("finished")];
+  const n = (s: State) => rows.filter((r) => r.state === s).length, soon = rows.filter((r) => r.soon).length, [waiting, underway, finished] = [n("waiting") - soon, n("underway"), n("finished")];
   if (!rows.length) return "Nothing yet";
-  return waiting ? `${waiting} to watch or read` : underway ? `${underway} under way` : `${finished} finished`;
+  return waiting ? `${waiting} to watch or read` : underway ? `${underway} under way` : soon ? `${soon} not out yet` : `${finished} finished`;
 }
 
 // ---------------------------------------------------------------- the list as text
 
 /** One title in the words that are understood when they are pasted back. */
-const asLine = (r: Row): string => [r.name, KIND_WORD[r.kind].one.toLowerCase(), r.by && `by ${r.by}`, r.year, r.where && (r.state === "finished" ? "" : r.where), r.from && `from ${r.from}`].filter(Boolean).join(", ");
+const asLine = (r: Row): string => [r.name, KIND_WORD[r.kind].one.toLowerCase(), r.by && `by ${r.by}`, r.soon && r.out ? `out ${shortDate(r.out, yearOf(r.out)).replace(",", "")}` : r.year, r.where && (r.state === "finished" ? "" : r.where), r.from && `from ${r.from}`].filter(Boolean).join(", ");
 
 /** Everything as plain text: the three lists, and what was finished year by year. */
 export function listText(rows: readonly Row[], today: string): string {
