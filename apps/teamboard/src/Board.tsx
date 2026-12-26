@@ -2145,13 +2145,18 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (to && to !== card) to.focus();
   };
   /** Plain arrows on a card go to the card above or below, or to the one level with it in the next column that has any. */
-  const onKeyGo = (e: KeyboardEvent, t: Task) => {
+  const onKeyGo = (e: KeyboardEvent, /** Left out in the week (Labs), where a day draws all its cards. */ t?: Task) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || !(e.currentTarget instanceof HTMLElement)) return;
     const card = e.currentTarget, col = card.closest<HTMLElement>(".col");
     if (card.closest(".ln-cell")) { goInLanes(e, card); return; }
     if (!col) return;
     const cards = (el: Element) => [...el.querySelectorAll<HTMLElement>("[data-task]")];
-    if (e.key === "Home" || e.key === "End") {
+    if (!t && (e.key === "Home" || e.key === "End")) {
+      e.preventDefault();
+      cards(col).at(e.key === "Home" ? 0 : -1)?.focus();
+      return;
+    }
+    if (t && (e.key === "Home" || e.key === "End")) {
       const list = groups[t.column] ?? [], end = list[e.key === "Home" ? 0 : list.length - 1];
       if (!end) return;
       e.preventDefault();
