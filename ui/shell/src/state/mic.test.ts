@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAppMessage } from "./bridgeMsg";
-import { clampMaxMs, createMicBridge, levelEveryMs, micAccess, parseMicMessage, type MicAccess, type MicCapture, type MicDeps, type MicFrame, type MicGrant } from "./mic";
+import { clampMaxMs, createMicBridge, levelEveryMs, micAccess, parseMicMessage, type MicAccess, type MicCapture, type MicDeps, type MicFrame, type MicGrant, MIC_LONGEST_MS } from "./mic";
 
 const app = (caps: string[] = ["device.microphone"], scope = { kind: "user" }) => ({ scope, manifest: { capabilities: caps.map((id) => ({ id })) } });
 const grant = (over: Partial<MicGrant> = {}): MicGrant => ({ capability: "device.microphone", decision: "allow", scope: { kind: "user" }, createdAt: 1, ...over });
@@ -140,7 +140,7 @@ describe("microphone bridge", () => {
     const a = frame("dev.mini.voice");
     await bridge.handle(a.f, { type: "mic.start", id: "m1", partMs: 10_000, maxMs: 9_999_999 });
     expect(a.last("mic.started")).not.toHaveProperty("partMs");
-    await vi.advanceTimersByTimeAsync(120_100);
+    await vi.advanceTimersByTimeAsync(MIC_LONGEST_MS + 100);
     expect(a.last("mic.clip")).toMatchObject({ reason: "max" });
     expect(a.types()).not.toContain("mic.part");
   });
