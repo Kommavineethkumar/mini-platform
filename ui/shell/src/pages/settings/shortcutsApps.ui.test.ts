@@ -48,8 +48,8 @@ describe("an app's own keys", () => {
 
   it("records a new one, with an Undo", async () => {
     await click((b) => b.getAttribute("aria-label") === "Record a key for Change between Write and Preview");
-    await press("KeyY", "Y", { ...mod, shiftKey: true });
-    expect(shortcutPrefs.value.overrides).toEqual({ [preview]: { key: "Mod+Shift+Y" } });
+    await press("KeyJ", "J", { ...mod, shiftKey: true });
+    expect(shortcutPrefs.value.overrides).toEqual({ [preview]: { key: "Mod+Shift+J" } });
     expect(toast.mock.calls[0]![0]).toContain("Change between Write and Preview in Notes");
   });
 

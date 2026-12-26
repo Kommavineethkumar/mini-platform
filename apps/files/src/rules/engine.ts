@@ -224,6 +224,8 @@ export function rulesActions(host: RulesHost) {
   };
 
   return {
+    /** What comes back to `path` is not new there: a rule that took it away does not take it again (history/). */
+    known: (ctx: WorkerCtx, path: string) => knownIn(ctx, parentPath(path), path.slice(path.lastIndexOf("/") + 1), new Map()),
     actions: {
       async "files.rules.run.v1"(input: RulesInput | undefined, ctx: WorkerCtx): Promise<RulesRan> {
         const out: RulesRan = { runs: [], done: 0, stayed: 0, moved: [], text: "" };
