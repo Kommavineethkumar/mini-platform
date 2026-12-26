@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { JSX } from "preact";
 import { INK_TOKENS } from "./render";
 import type { ShapeId } from "./model";
-import type { WordDraft } from "./wordDraft";
+import { type WordDraft, wordsOf } from "./wordDraft";
 import { familyOf, listIn, type Words } from "./wordLayout";
 import { readLook, type Look, type TextFont } from "./wordStyle";
 
@@ -56,6 +56,10 @@ export function pickIn(el: HTMLElement, from: number, to: number): void {
   s.setBaseAndExtent(a, i, b, j);
 }
 export const wordsIn = (el: HTMLElement): string => [...el.childNodes].map((l) => l.textContent ?? "").join("\n");
+
+/** The words in the field a shape is typed in, the plain one or this one, and which of them are picked. */
+export const typedIn = (el: HTMLElement): string => (el instanceof HTMLTextAreaElement ? el.value : wordsOf(el.dataset.shape) ?? wordsIn(el));
+export const pickedOf = (el: HTMLElement): { from: number; to: number } | null => (el instanceof HTMLTextAreaElement ? { from: el.selectionStart, to: el.selectionEnd } : pickedIn(el));
 
 /** Where the list mark of the line that holds `at` ends, when `at` is before that: a caret does not stand among the characters a dot is drawn for. */
 export function pastSign(kind: string, text: string, at: number): { line: number; start: number; end: number } | null {

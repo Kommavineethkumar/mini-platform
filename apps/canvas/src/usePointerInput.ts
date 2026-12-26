@@ -762,7 +762,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       const { mode, canvasRef, vpRef, setViewport } = hostRef.current;
       const canvas = canvasRef.current;
       if (mode.current.kind !== "editingText" || !canvas) return;
-      const field = canvas.parentElement?.querySelector<HTMLElement>("textarea.text-edit");
+      const field = canvas.parentElement?.querySelector<HTMLElement>(".text-edit");
       if (!field) return;
       const r = field.getBoundingClientRect(), stage = canvas.getBoundingClientRect();
       const shown = editorRoom(stage, vv ? { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height } : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });

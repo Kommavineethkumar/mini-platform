@@ -20,6 +20,9 @@ export function typedMarks(id: ShapeId, typed: string, kept: string, s: BoxShape
   return JSON.stringify(textMarks) === JSON.stringify(s.textMarks) ? null : { textMarks };
 }
 
+/** The words being typed on shape `id` as last told, before the field may show them. */
+export const wordsOf = (id: string | undefined): string | undefined => (held && held.id === id ? held.text : undefined);
+
 interface Step { text: string; chars: readonly Look[] | null; from: number; to: number }
 /** Letters typed one after another within this long are one step back. */
 const ONE_STEP_MS = 800;

@@ -86,7 +86,7 @@ import { isMindNode } from "./mindTree";
 import type { BoardClipboard } from "./useBoardClipboard";
 import { ColourBar } from "./ColourBar";
 import { TypingBar } from "./WordsBar";
-import { lookStyle, pickedIn, WordsField } from "./WordsField";
+import { lookStyle, pickedIn, typedIn, WordsField } from "./WordsField";
 import { useWordDraft } from "./wordDraft";
 import { laidHere, layWords, nextListItem } from "./wordLayout";
 import { wordKeyOf, type WordChange } from "./wordOps";
@@ -732,8 +732,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const stage = stageRef.current;
   const localFocus = shown && stage?.ownerDocument.hasFocus() ? stage.ownerDocument.activeElement : null;
   const recovery = recovered.length === 1 ? recovered[0] : undefined;
-  const retiredEditor = recovery && !editing && localFocus instanceof HTMLTextAreaElement && stage?.contains(localFocus) &&
-    localFocus.matches("textarea.text-edit") && localFocus.value === recovery.text ? localFocus : null;
+  const retiredEditor = recovery && !editing && localFocus instanceof HTMLElement && stage?.contains(localFocus) &&
+    localFocus.matches(".text-edit") && typedIn(localFocus) === recovery.text ? localFocus : null;
   useLayoutEffect(() => {
     seenTextConflicts.current = textConflicts;
     if (unavailable || !recovery || !retiredEditor || retiredEditor.isConnected) return;

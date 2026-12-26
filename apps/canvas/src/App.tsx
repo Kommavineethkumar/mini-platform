@@ -133,6 +133,7 @@ import { CHECKED_SIZE, checkedIn, checkedWidth, checkedWords, isChecklist, LIST_
 import { fontOf, heightFor, measureFor } from "./textFit";
 import { registerWordCommands } from "./wordCommands";
 import { wordOps, wordPatch, wordsSaid, wordy, wordyIn, type WordChange } from "./wordOps";
+import { pickedOf, typedIn } from "./WordsField";
 import { sizable, sizableIn, sizeNow, sizeOf, sizeStep, sizeWords, TEXT_SIZES, textSizeOps, type SizeChoice } from "./textSize";
 import { kitInUse } from "./kits";
 import { outsideOn } from "./outside";
@@ -1990,8 +1991,8 @@ export function App() {
         if (e.removed.length && selRef.current.some((id) => !doc.has(id))) setSelection(selRef.current.filter((id) => doc.has(id)));
         const m = mode.current;
         if (m.kind === "editingText" && !doc.has(m.id)) {
-          const field = stageRef.current?.querySelector<HTMLTextAreaElement>("textarea.text-edit");
-          if (roomRef.current === room && field?.dataset.shape === m.id) keepRemovedText(m.id, field.value);
+          const field = stageRef.current?.querySelector<HTMLElement>(".text-edit");
+          if (roomRef.current === room && field?.dataset.shape === m.id) keepRemovedText(m.id, typedIn(field));
           dispatch({ type: "cancel" });
         }
         invalidate();
@@ -3067,14 +3068,14 @@ export function App() {
   // run only on the person's press in the seam's ledger, change the words in the field while the shape is being edited (and
   // on the board as one step of its Undo when the field closes), or as one step of the board's Undo otherwise, and only
   // while what landed is still there as it landed.
-  const wordsField = (id: string): HTMLTextAreaElement | null => {
+  const wordsField = (id: string): HTMLElement | null => {
     const m = mode.current;
-    return m.kind === "editingText" && m.id === id ? document.querySelector<HTMLTextAreaElement>("textarea.text-edit") : null;
+    return m.kind === "editingText" && m.id === id ? document.querySelector<HTMLElement>(".text-edit") : null;
   };
   /** The words of shape `id` now: in its field while it is being edited, else on the board; undefined when it is not there. */
   const wordsNow = (id: string): string | undefined => {
     const field = wordsField(id);
-    if (field) return field.value;
+    if (field) return typedIn(field);
     const s = store.current.doc.get(id as ShapeId);
     return s && isKnown(s) ? s.text ?? "" : undefined;
   };
@@ -3083,20 +3084,20 @@ export function App() {
     return r && r.status !== "loading" && r.status !== "closed" ? boardKey(r) : null;
   };
   useEffect(() => landWords((e) => {
-    const field = e.target instanceof HTMLTextAreaElement && e.target.classList.contains("text-edit") ? e.target : null;
+    const field = e.target instanceof Element ? e.target.closest<HTMLElement>(".text-edit") : null;
     const m = mode.current, r = roomRef.current, board = openBoard();
     if (!field || m.kind !== "editingText" || !r || r.readOnly || !board) return null;
-    const id = m.id, before = field.value;
+    const id = m.id, before = typedIn(field);
     return () => {
       const now = mode.current;
       if (!field.isConnected || now.kind !== "editingText" || now.id !== id || openBoard() !== board) return null;
-      return wordsFollow.current?.land(board, id, before, field.value) ?? null;
+      return wordsFollow.current?.land(board, id, before, typedIn(field)) ?? null;
     };
   }), [copyBoard]);
   useEffect(() => sourceSeams((how) => {
-    const m = mode.current, field = document.activeElement, board = openBoard();
-    if (how === "cut" || m.kind !== "editingText" || !board || !(field instanceof HTMLTextAreaElement) || !field.classList.contains("text-edit")) return null;
-    return wordsFollow.current?.source(board, m.id, field.value, field.selectionStart, field.selectionEnd) ?? null;
+    const m = mode.current, field = document.activeElement?.closest<HTMLElement>(".text-edit"), board = openBoard(), picked = field && pickedOf(field);
+    if (how === "cut" || m.kind !== "editingText" || !board || !field || !picked) return null;
+    return wordsFollow.current?.source(board, m.id, typedIn(field), picked.from, picked.to) ?? null;
   }), [copyBoard]);
   // Follow every change to a followed shape's words: typing in its field, a commit, the board's Undo, a collaborator's edit.
   useEffect(() => {
@@ -3128,7 +3129,7 @@ export function App() {
     if (next === null) return { ok: false, reason: "It was changed since, so Canvas left it as it is." };
     if (next.length > MAX_TEXT) return { ok: false, reason: "That change is longer than a shape holds." };
     const field = wordsField(l.id);
-    if (field) { field.value = next; setDraft(next); }
+    if (field) { if (field instanceof HTMLTextAreaElement) field.value = next; setDraft(next); }
     else if (!putWords(l.id as ShapeId, next)) return { ok: false, reason: "The board did not take it." };
     if (put === null) { f.dropLanding(token); f.sync(l.board, l.id, next); }
     else f.swapped(token, next, put);
