@@ -1389,6 +1389,8 @@ a.where-t:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 
 .where-leave { color: var(--ink); font-weight: var(--fw-medium); }
 a.where-map { flex: none; display: inline-flex; align-items: center; color: var(--muted); text-decoration: none; }
 a.where-map:hover { color: var(--ink); }
+/* In a narrow list the map stands at the end of its row, and does not take a line of its own. */
+.schedule-app .agenda .row:has(> .where-map) > .row-open { flex: 1 1 0; min-width: 0; }
 .event-form .places-before { min-width: 0; margin: calc(-1 * var(--sp-15)) 0 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-05); }
 .event-form .places-before .btn { min-width: 0; max-width: 100%; }
 .places-before .places-t { min-width: 0; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1403,7 +1405,10 @@ a.where-map:hover { color: var(--ink); }
 .schedule-app .ev-where { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .schedule-app .ev-where svg { flex: none; }
 .schedule-app .ev:is(.sm, .md) .ev-body .ev-where .t { display: block; white-space: nowrap; }
-.schedule-app .ev-way { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; display: flex; min-width: 0; padding: 1px var(--sp-15); overflow: hidden; border: 1px dashed color-mix(in srgb, var(--k) 45%, transparent); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--k) 12%, transparent) 0 1px, transparent 1px 6px), color-mix(in srgb, var(--k-wash) 45%, var(--ground)); color: var(--ink2); font-size: var(--fs-micro); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; cursor: pointer; }
+.schedule-app .ev-way .short { display: none; }
+@container sched-ev (max-width: 112px) { .schedule-app .ev-way .t { display: none; } .schedule-app .ev-way .short { display: block; } }
+@container sched-ev (max-width: 60px) { .schedule-app .ev-way .short { display: none; } }
+.schedule-app .ev-way { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; display: flex; min-width: 0; padding: 0 var(--sp-15); overflow: hidden; border: 1px dashed color-mix(in srgb, var(--k) 45%, transparent); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--k) 12%, transparent) 0 1px, transparent 1px 6px), color-mix(in srgb, var(--k-wash) 45%, var(--ground)); color: var(--ink2); font-size: var(--fs-micro); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; cursor: pointer; }
 .schedule-app .ev-way.there { bottom: 100%; align-items: flex-start; border-bottom: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; }
 .schedule-app .ev-way.back { top: 100%; align-items: flex-end; border-top: 0; border-radius: 0 0 var(--r-sm) var(--r-sm); }
 .schedule-app .ev-way:hover { background-color: color-mix(in srgb, var(--k-wash) 75%, var(--ground)); }

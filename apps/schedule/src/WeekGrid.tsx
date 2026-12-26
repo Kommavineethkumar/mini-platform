@@ -501,7 +501,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
               </span>
             )}
           </span>
-          <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}</span>
+          <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}{where && size === "sm" && !ghost ? ` · ${where}` : ""}</span>
           {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={12} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">{goes ? "Not moved yet" : "Proposed"}</span>}
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}

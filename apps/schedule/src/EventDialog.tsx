@@ -512,6 +512,8 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     }
   };
 
+  /** When to leave stands under the times from the start, or once More options is closed: never coming in above a field that is being used. */
+  const wayUp = isWay(wayOf(openingDraft.current));
   /** The way the form holds, when the event has hours. */
   const wayNow = travel && !allDay && isWay(wayOf(draft)) ? wayOf(draft) : null;
   const setWay = (way: Way) => { patch(way); if (readOnly) travel?.keep(way); };
@@ -716,7 +718,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             {when && <p class="when-said" aria-live="polite">{when}</p>}
             {when && value && !allDay && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           </div>
-          {(!moreOpen || readOnly) && <WhereLine where={(draft.where ?? "").trim()} at={value && !clockError ? seenAt(value) : null} way={wayNow} hour12={hour12} />}
+          {(!moreOpen || readOnly || wayUp) && <WhereLine where={moreOpen && !readOnly ? "" : (draft.where ?? "").trim()} at={value && !clockError ? seenAt(value) : null} way={wayNow} hour12={hour12} />}
           {stillSaid && <p class="when-said">{stillSaid}</p>}
           {beside}
           {when && value && alsoThen?.(value, seenAt(value))}
@@ -775,14 +777,14 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             {!readOnly && draft.visibility !== "me" && <PeopleHere typed={draft.people} team={team} host={host}
               onPick={(people) => { patch({ people }); form.current?.querySelector<HTMLElement>('[name="schedule-people"]')?.focus(); }} />}
             {moreOpen && finding}
-            <Field label="Place" name="schedule-where" value={draft.where ?? ""} onInput={(where) => patch({ where })} placeholder="A room, or an address" icon="map" disabled={readOnly}
+            <Field label="Place" name="schedule-where" value={draft.where ?? ""} onInput={(where) => patch({ where })} placeholder="A room, or an address" disabled={readOnly}
               error={whereLong ? `Keep the place under ${LIMITS.where} characters.` : undefined} trailing={mapLink(draft.where ?? "") && <WhereLink where={draft.where ?? ""} small />} />
             {!readOnly && <PlacesBefore typed={draft.where ?? ""} used={places} onPick={(u) => {
               // The way there is most likely what it was the last time. One that was said already stays.
               patch({ where: u.where, ...(travel && !allDay && u.way && !isWay(wayOf(currentDraft.current)) ? u.way : {}) });
               form.current?.querySelector<HTMLElement>('[name="schedule-where"]')?.focus();
             }} />}
-            {travel && !allDay && (!!draft.where?.trim() || isWay(wayOf(draft))) && <TravelFields way={wayOf(draft)} at={value && !clockError ? seenAt(value) : null} shared={!audience.startsWith("Only")} hour12={hour12} onChange={setWay} />}
+            {travel && !allDay && (!!draft.where?.trim() || isWay(wayOf(draft))) && <TravelFields way={wayOf(draft)} at={value && !clockError && !wayUp ? seenAt(value) : null} shared={!audience.startsWith("Only")} hour12={hour12} onChange={setWay} />}
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
             <div class="live-row">
               <Checkbox
