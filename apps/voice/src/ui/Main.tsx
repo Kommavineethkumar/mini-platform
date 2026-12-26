@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { type Dispatch, type StateUpdater, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, BotAvatar, Button, Dialog, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, arrive, bump, personActed, settle, textPx, useMakesRoom } from "@mini/kit";
+import { Banner, BotAvatar, Button, Dialog, Disclosure, Empty, formatShortcut, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, arrive, bump, personActed, settle, textPx, useMakesRoom } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
 import { chooseEngine, chooseSpeaker, nameOf, NO_ENGINE, type Speaker, type SpeechProvider } from "../core/providers";
@@ -547,6 +547,7 @@ function Live({ v, speech, host, cfg, platform, agentOk, bots, pictures, target,
             <div class="grow wide">
               <div class="title">Tap to talk</div>
               <div class="sub" title={talkTip || undefined}>or hold <Kbd>{label}</Kbd> and let go to send.{s.shortcut.supported ? "" : " Works while Mini is the active window."}</div>
+              <div class="sub">To open apps and run things by voice, press <Kbd>{formatShortcut("Mod+Alt+Y")}</Kbd> or the microphone in the command bar.</div>
             </div>
             <div class="acts"><Button size="sm" icon="phone" label={`Call ${who.title}`} title="Talk back and forth, hands-free, until you hang up" onClick={() => void v.call("start", { source: "home", call: who })}>Call</Button>
             <Button size="sm" kind="ghost" icon="voicemail" label={`Leave a message for ${who.title}`} title={`Leave a message for ${who.title}. It answers when it can.`} onClick={() => void v.call("start", { source: "home", message: who })}>Message</Button></div>

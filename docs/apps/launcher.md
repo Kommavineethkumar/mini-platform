@@ -96,6 +96,16 @@ To change text, type what to do and then the text: `uppercase see you at eight`.
 
 Some of the tools: `uppercase`, `title case`, `sort lines`, `remove duplicates`, `tidy spaces`, `bullet list`, `word count` and `qr code`. Type `text tools` to see them all. They work on your computer, and the text is not sent anywhere. The bottom line says whether Enter copies the result or puts it in place of your text.
 
+## Say it instead
+
+With the Voice app, press ⌥⌘Y (Ctrl+Alt+Y on Windows and Linux) or the microphone in the bar, and say what you want: "open my calendar", "create a note saying buy milk", "lunch with Sam tomorrow at 1". Mini shows the words it heard and what it understood. You can edit the words, change any part, or type the command.
+
+- **Opening something** happens after a moment. Press Wait or say "cancel" to stop it.
+- **Changing something on this device** waits until you say "do it", press Return or press the button.
+- **Deleting, sending or sharing** always shows you exactly what will happen first, and to whom. Only pressing its button goes ahead: saying yes is not enough.
+
+Say several things at once ("open Notes and then start a focus block"), "undo that" within 10 minutes, or "what can I say" for examples. Your words are matched on this device; speech is heard the way Voice is set up. Turn it off in **Settings › General › Spoken commands**.
+
 ## See what needs you
 
 Type `what needs me`. You get what waits for your answer, reminders you have not answered, messages, mentions and work that finished, in one list. `inbox`, `mentions`, `unread` and `approvals` show only that part.
