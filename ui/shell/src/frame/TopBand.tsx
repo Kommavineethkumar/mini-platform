@@ -21,11 +21,10 @@ import { BAND_ICON, PaneCountButton } from "./PaneCount";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
-import { appName } from "../state/sidebar";
-import { statusView, wireStatus, type ShownStatus } from "../state/status";
-import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarInbox } from "./Inbox";
+import { NowBar } from "./NowBar"; // Right now: what runs, waits and comes up, in every app
+import { nowOpen, nowQuiet, openNow } from "../state/now";
 import { OfflineChip } from "./OfflineChip";
 import { AppUpdateBand } from "./AppUpdateBand";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
@@ -74,93 +73,6 @@ import { TipButton } from "./TipButton";
 /** Controls for what's playing (Labs, the Browser's `labsPlayer`): loads with the switch (docs/design/player.md). */
 const PlayerPill = lazyComponent(() => import("./player/PlayerPill").then((m) => m.PlayerPill));
 
-// ---------------------------------------------------------------- status items (CONTRACT § 5)
-
-function StatusIcon({ icon }: { icon: string }) {
-  return icon.startsWith("data:") ? <img class="tb-st-img" src={icon} alt="" aria-hidden="true" /> : <Icon name={icon} size={BAND_ICON} />;
-}
-
-const label = (i: ShownStatus) => [appName(i.appId), i.tooltip ?? i.text].filter(Boolean).join(": ");
-const activate = (i: ShownStatus, menuId?: string) => void (menuId ? appCommand(i.appId, "status.menu", { id: menuId }) : appCommand(i.appId, "status.click", {}));
-
-/** What may hold the band's one status slot, most urgent first. Only the most urgent live thing shows; the rest wait in
- *  Controls › Now (docs/dev/SIMPLE_FIRST.md: show it when it applies, one thing at a time). */
-export const STATUS_RANK = ["offline", "presenting", "asks", "update", "relay", "collab", "app"] as const;
-export type StatusKind = (typeof STATUS_RANK)[number];
-
-/** The slot's candidates, most urgent first. The sort is stable, so items of one kind keep their order (app items: newest first). */
-export function rankStatus<T extends { kind: StatusKind }>(items: readonly T[]): T[] {
-  return items.map((it, n) => ({ it, n }))
-    .sort((a, b) => STATUS_RANK.indexOf(a.it.kind) - STATUS_RANK.indexOf(b.it.kind) || a.n - b.n)
-    .map((x) => x.it);
-}
-
-/** The app status item the slot shows (none while something more urgent already shows in the band), and every other item,
- *  which waits in Controls › Now. `above` is what the band already shows on its own: Offline, an update, the Relay chip, a collaborator. */
-export function slotStatus(all: readonly ShownStatus[], above: readonly StatusKind[]): { slot: ShownStatus | null; now: ShownStatus[] } {
-  const top = rankStatus([...above.map((kind) => ({ kind, item: null })), ...all.map((item) => ({ kind: "app" as const, item }))])[0]?.item ?? null;
-  return { slot: top, now: all.filter((i) => i !== top) };
-}
-
-/** "N more" asks Controls to open at its Now section. A count, so a second press asks again. */
-const controlsAtNow = signal(0);
-
-/** The top band's status slot: one item, and "N more" for the rest, which opens Controls at Now. */
-function StatusItems({ slot, more }: { slot: ShownStatus | null; more: number }) {
-  useEffect(() => { wireStatus(); }, []);
-  const [menu, setMenu] = useState<{ x: number; y: number; item: ShownStatus } | null>(null);
-  const count = useRef<HTMLSpanElement>(null);
-  useBump(count, more);
-  if (!slot && !more) return null;
-  const click = (i: ShownStatus, e: MouseEvent) => {
-    if (!i.menu?.length) { activate(i); return; }
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setMenu({ x: r.right - 240, y: r.bottom + 6, item: i });
-  };
-  // A slot that opens a menu says whether it is expanded (as Controls and the layout menu do).
-  const expanded = (i: ShownStatus) => (i.menu?.length ? !!menu && menu.item.appId === i.appId : undefined);
-  return (
-    <div class="tb-status nodrag" role="group" aria-label="Status" data-mini-region="shell.topband.status" data-mini-region-label="Status">
-      {slot && (
-        <TipButton key={slot.appId} class="tb-st" data-tint={slot.tint} aria-label={label(slot)} tip={label(slot)} aria-haspopup={slot.menu?.length ? "menu" : undefined} aria-expanded={expanded(slot)} onClick={(e) => click(slot, e as unknown as MouseEvent)}>
-          <StatusIcon icon={slot.icon} />
-          {slot.text && <span class="tb-st-t">{slot.text}</span>}
-          {slot.progress !== undefined && <span class="tb-st-bar" aria-hidden="true"><i style={{ transform: `scaleX(${Math.round(slot.progress * 100) / 100})` }} /></span>}
-        </TipButton>
-      )}
-      {more > 0 && (
-        <TipButton class="tb-st" aria-label={`${more} more status item${more > 1 ? "s" : ""}`} tip="Show them in Controls" aria-haspopup="menu" onClick={() => { controlsAtNow.value += 1; }}>
-          <span ref={count} class="quiet-n">{more} more</span>
-        </TipButton>
-      )}
-      {menu && (
-        <Popover x={menu.x} y={menu.y} width={240} label="Status" onClose={() => setMenu(null)}>
-          {menu.item.menu?.map((m) => <MenuItem key={m.id} onClick={() => { setMenu(null); activate(menu.item, m.id); }}>{m.label}</MenuItem>)}
-        </Popover>
-      )}
-    </div>
-  );
-}
-
-/** Controls › Now: the status items that wait behind the slot's "N more", one row each, with their own menu rows under them. */
-function NowItems({ items, close }: { items: readonly ShownStatus[]; close: () => void }) {
-  if (!items.length) return null;
-  return (
-    <>
-      {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of menu rows, not a form; a fieldset would bring form chrome into the menu */}
-      <div role="group" aria-label="Now">
-        {items.map((i) => (
-          <div key={i.appId}>
-            <MenuItem icon={i.icon.startsWith("data:") ? "box" : i.icon} sub={i.tooltip ?? i.text} onClick={() => { close(); if (!i.menu?.length) activate(i); }}>{appName(i.appId)}</MenuItem>
-            {i.menu?.map((m) => <MenuItem key={m.id} indent={18} onClick={() => { close(); activate(i, m.id); }}>{m.label}</MenuItem>)}
-          </div>
-        ))}
-      </div>
-      <MenuSep />
-    </>
-  );
-}
-
 /** What is on, in a sentence: "Do Not Disturb is on until 6:00 PM", "Presenting and Do Not Disturb are on". */
 export function controlsTip(on: readonly string[], dndEnd: string): string {
   if (on.length === 1) return `${on[0]} is on${on[0] === "Do Not Disturb" && dndEnd ? ` ${dndEnd}` : ""}`;
@@ -168,11 +80,11 @@ export function controlsTip(on: readonly string[], dndEnd: string): string {
 }
 
 /**
- * One calm Controls button for the band's secondary switches: Presenting, Do Not Disturb, windows and runtimes, remote access
- * when it is idle or its chip is hidden, and (Now) the status items the slot folded. Each shows its state inside the menu; while
+ * One calm Controls button for the band's secondary switches: Presenting, Do Not Disturb, windows and runtimes, and remote access
+ * when it is idle or its chip is hidden. Each shows its state inside the menu; while
  * one is on, a dot on the button and its name say so ("Controls: Presenting on"), so it can never be forgotten.
  */
-function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: boolean; others: number; relayInMenu: boolean; now: readonly ShownStatus[] }) {
+function TopbarControls({ focusMode, others, relayInMenu }: { focusMode: boolean; others: number; relayInMenu: boolean }) {
   useEffect(() => { wireProactive(); }, []);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [dndPick, setDndPick] = useState(false);
@@ -199,14 +111,6 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
     if (at) { close(); return; }
     place(e.currentTarget as HTMLElement);
   };
-  // The slot's "N more": open here, at Now (the menu's first section).
-  const ask = controlsAtNow.value;
-  const seen = useRef(ask);
-  useEffect(() => {
-    if (ask === seen.current) return;
-    seen.current = ask;
-    if (btn.current) place(btn.current);
-  }, [ask]);
   return (
     <span class="tb-ctl nodrag">
       <button ref={(el) => { btn.current = el; tipRef(el); }} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-haspopup="menu" aria-expanded={!!at} {...anchor} aria-describedby={note ? noteId : undefined} onClick={(e) => open(e as unknown as MouseEvent)}>
@@ -218,7 +122,6 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
       {note && <span id={noteId} hidden>{note}</span>}
       {at && (
         <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>
-          <NowItems items={now} close={close} />
           <MenuItem icon={presentingOn ? "eyeoff" : "eye"} check={presentingOn} sub={presentingOn ? "On: private details are hidden" : "Hide private details while you share your screen"} onClick={() => { close(); setPresenting(!presentingOn); }}>Presenting</MenuItem>
           <div ref={picks} class="tb-ctl-picks">
             {dndOn
@@ -229,6 +132,8 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
             {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
             {!dndPick && !quietPick && <FocusMenuItems close={close} />}
           </div>
+          {/* While nothing runs its button rests out of sight: this is the way in that can be seen. */}
+          {nowQuiet.value && !nowOpen.value && <MenuItem icon="pulse" sub="Timers, downloads, calls and what comes up" onClick={() => { close(); openNow(); }}>Right now…</MenuItem>}
           {/* With no other window there is nothing to switch to: the key and the command still open it. */}
           {!focusMode && (others > 0 || relayInMenu) && <MenuSep />}
           {!focusMode && others > 0 && <MenuItem icon="window" sub={`${others} other ${others === 1 ? "window is" : "windows are"} open`} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
@@ -393,16 +298,13 @@ export function TopBand() {
   const relayChip = topbarRelayChip.value;
   const relayLive = !lockedNow.value && !relay.unavailable && !relay.error && !!relay.data?.status && relay.data.status.state !== "stopped";
   const relayInMenu = relayIdle || (!relayChip && relayLive);
-  // One status slot: an app's status item shows only while nothing more urgent already shows in the band; the rest wait in
-  // Controls › Now behind "N more".
+  // Something more pressing in the band (offline, an update, remote access, who is here) takes a place from what runs: NowBar.tsx.
   const above = ([
     (connection.value === "reconnecting" || hostQuiet.value || (labPremended.value && offlineSince.value != null)) && "offline",
     !!appUpdate.value?.available && "update",
     !relayIdle && relayChip && relayLive && "relay",
     !!collab && "collab",
-  ] as const).filter((k): k is "offline" | "update" | "relay" | "collab" => !!k);
-  const { shown: statusShown, more: statusMore } = statusView.value;
-  const status = slotStatus([...statusShown, ...statusMore], above);
+  ]).filter(Boolean).length;
   const rightRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   useBandSlide(rightRef);
@@ -576,7 +478,7 @@ export function TopBand() {
             onPersonalCopy={inTeamContext.value ? (on) => { setAppCollabMode(collab.appId, on ? "personal" : "team"); } : undefined} />
         </span>
       )}
-      <StatusItems slot={status.slot} more={status.now.length} />
+      <NowBar taken={above} />
       <SeasonChip />
       {/* Presenting, Do Not Disturb, a quiet hour and a focus block show as the Controls dot and name; Glance-safe (Labs) keeps its
           chip, which is its only way in. */}
@@ -592,7 +494,7 @@ export function TopBand() {
       {/* While editing, or when the layout buttons beside it are hidden or away; otherwise their menu has Edit layout (Mod+Shift+E),
           so the band says it once. */}
       {(isEditing.value || focusMode || hideLayouts || winW.value <= 720) && <EditLayoutButton />}
-      <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} now={status.now} />
+      <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} />
       <IconButton icon="agent" size={BAND_ICON} label={agentOpen ? "Close agent panel" : "Open agent panel"} color={agentOpen ? "var(--agent-mark, var(--agent))" : "var(--card-ink-muted, var(--muted))"} active={agentOpen} onClick={toggleAgentPanel} />
       </div>
       <IslandCard />
