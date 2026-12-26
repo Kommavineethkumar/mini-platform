@@ -50,6 +50,20 @@ describe("a note of highlights", () => {
     ]);
   });
 
+  it("keeps developer page titles ending in hash marks exactly as All reading writes them", () => {
+    // Browser's pageHeading writes these titles literally after ##, followed by the page address.
+    const titles = ["C#", "F#", "Release ##", "Durable queues"];
+    const text = [
+      "Highlights: reading", "",
+      ...titles.flatMap((title, i) => ["## " + title, "https://fixture.invalid/page-" + i, "", `> ${Y} Passage ${i}`, ""]),
+      "#highlights", "", "> — Source: Browser",
+    ].join("\n");
+    const h = must(highlightNote(note(text)));
+    expect(h.pages.map((p) => p.title)).toEqual(titles);
+    expect(h.pages.map((p) => p.url)).toEqual(titles.map((_, i) => "https://fixture.invalid/page-" + i));
+    expect(h.pages.map((p) => p.passages[0]?.text)).toEqual(titles.map((_, i) => "Passage " + i));
+  });
+
   it("reads an older note with no marks, its passages without a colour", () => {
     const h = must(highlightNote(note(pageNote("> live deliberately."))));
     expect(h.pages[0]?.passages).toEqual([{ text: "live deliberately." }]);

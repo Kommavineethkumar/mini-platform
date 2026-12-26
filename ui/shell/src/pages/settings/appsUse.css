@@ -36,4 +36,5 @@
 .au-in li + li { border-top: 1px solid var(--hair-0); }
 .au-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-1); }
 @media (max-width: 520px) { .au-size { width: auto; } .au-meter { display: none; } }
-@media (prefers-reduced-motion: reduce) { .au-row > summary > svg:last-child { transition: none; } }
+:root[data-motion="reduced"] .au-row > summary > svg:last-child { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .au-row > summary > svg:last-child { transition: none; } }

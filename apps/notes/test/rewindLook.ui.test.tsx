@@ -2,6 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { useLayoutEffect } from "preact/hooks";
+import { RewindLookPanel } from "../src/RewindLookPanel";
+import type { RewindLook } from "../src/rewindLook";
 
 type NoteRec = { id: string; text: string; title: string; pinned: boolean; createdAt: number; updatedAt: number };
 const NOTE: NoteRec = { id: "n_1", text: "Plan\nnew line\nend", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 };
@@ -64,6 +67,86 @@ describe("Notes draws Replay's take-back over the note", () => {
     await act(async () => { button("Hide")?.click(); });
     expect(panel()).toBeNull();
     expect(host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Note text']")?.value).toBe(NOTE.text);
+  });
+
+  it("clears the previous drawing in the first commit for another turn of the same note", async () => {
+    const snapshots: { title: string | null | undefined; back: string | null | undefined; status: string | null | undefined }[] = [];
+    let release!: (rows: typeof REVS) => void;
+    const nextRead = new Promise<typeof REVS>((resolve) => { release = resolve; });
+    const nextRows = [{ id: "r_b", text: "Plan\nother earlier line\nend", at: 2_100, savedAt: 2_600, title: "Plan", words: 5 }];
+    const loadVersions = vi.fn(async (_id: string) => REVS).mockResolvedValueOnce(REVS).mockReturnValueOnce(nextRead);
+    const onHide = vi.fn();
+    function Draw({ look }: { look: RewindLook }) {
+      useLayoutEffect(() => { snapshots.push({
+        title: panel()?.querySelector(".rewind-look-title")?.textContent,
+        back: panel()?.querySelector(".rewind-look-back .rewind-look-text")?.textContent,
+        status: panel()?.querySelector('[role="status"]')?.textContent,
+      }); }, [look]);
+      return <RewindLookPanel look={look} note={{ ...NOTE, saved: true }} loadVersions={loadVersions} onHide={onHide} />;
+    }
+    await act(async () => { render(<Draw look={{ ...LOOK, kind: "text", noteId: NOTE.id }} />, host); });
+    await vi.waitFor(() => expect(panel()?.querySelector(".rewind-look-back .rewind-look-text")?.textContent).toBe("old line"));
+    try {
+      await act(async () => { render(<Draw look={{ ...LOOK, kind: "text", noteId: NOTE.id, revisionId: "r_b", step: "Revise note", turn: 3 }} />, host); });
+      expect(loadVersions).toHaveBeenCalledTimes(2);
+      expect(snapshots.at(-1)).toEqual({
+        title: "If Replay takes back “Revise note” in turn 3",
+        back: undefined,
+        status: "Reading the version it would put back…",
+      });
+      expect(panel()?.querySelector(".rewind-look-rows")).toBeNull();
+    } finally {
+      await act(async () => { release(nextRows); await nextRead; });
+      await tick();
+    }
+    expect(panel()?.textContent).toContain("If Replay takes back “Revise note” in turn 3");
+    expect(panel()?.querySelector(".rewind-look-back .rewind-look-text")?.textContent).toBe("other earlier line");
+    await act(async () => { render(<Draw look={{ ...LOOK, kind: "text", noteId: NOTE.id, revisionId: "r_b", step: "Same version", turn: 4 }} />, host); });
+    expect(snapshots.at(-1)?.title).toBe("If Replay takes back “Same version” in turn 4");
+    expect(snapshots.at(-1)?.back).toBe("other earlier line");
+    expect(loadVersions).toHaveBeenCalledTimes(2);
+    expect(onHide).not.toHaveBeenCalled();
+    expect(apiMocks.restoreRevision).not.toHaveBeenCalled();
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
+  it.each(["comparison", "outside", "parked"] as const)("keeps the keyboard in the same Replay preview only when its retiring drawing owned focus: %s", async (owner) => {
+    const loadVersions = vi.fn(async (_id: string) => REVS);
+    const onHide = vi.fn();
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.textContent = "Other control";
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const oldFrameHidden = document.documentElement.getAttribute("data-frame-hidden");
+    const look = { ...LOOK, kind: "text" as const, noteId: NOTE.id };
+    const draw = (updatedAt: number) => act(async () => {
+      render(<RewindLookPanel look={look} note={{ text: NOTE.text, updatedAt, saved: true }} loadVersions={loadVersions} onHide={onHide} />, host);
+    });
+    try {
+      await draw(NOTE.updatedAt);
+      await vi.waitFor(() => expect(panel()?.querySelector(".rewind-look-back .rewind-look-text")?.textContent).toBe("old line"));
+      const rows = panel()?.querySelector<HTMLElement>(".rewind-look-rows");
+      const hide = button("Hide");
+      if (!rows || !hide) throw new Error("Replay comparison or Hide missing");
+      expect(rows.tabIndex).toBe(0);
+      const start = owner === "outside" ? outside : rows;
+      start.focus();
+      expect(document.activeElement).toBe(start);
+      if (owner === "parked") document.documentElement.setAttribute("data-frame-hidden", "");
+      await draw(9000);
+      expect(panel()?.textContent).toContain("This note changed since that step");
+      expect(rows.isConnected).toBe(false);
+      expect(button("Hide")).toBe(hide);
+      if (owner === "comparison") expect(document.activeElement).toBe(hide);
+      else if (owner === "outside") expect(document.activeElement).toBe(outside);
+      else expect(document.activeElement).not.toBe(hide);
+      expect(loadVersions).toHaveBeenCalledExactlyOnceWith(NOTE.id);
+      expect(onHide).not.toHaveBeenCalled();
+    } finally {
+      if (oldFrameHidden === null) document.documentElement.removeAttribute("data-frame-hidden");
+      else document.documentElement.setAttribute("data-frame-hidden", oldFrameHidden);
+      focused.mockRestore();
+      outside.remove();
+    }
   });
 
   it("says why nothing is drawn when the note changed since that step", async () => {

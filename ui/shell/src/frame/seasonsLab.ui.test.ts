@@ -166,6 +166,64 @@ describe("with the lab off", () => {
     expect(runCommand(SEASON_BACK)).toBe(false);
   });
 
+  it.each(["lab off", "empty list"] as const)("leaves the same chip's retired Seasons menu closed after %s", (hidden) => {
+    const first = makeSeason({ id: "fixture_a", name: "Fixture A", workspace: "" });
+    const current = makeSeason({ id: "fixture_b", name: "Fixture B", workspace: "" });
+    const restored = makeSeason({ id: "fixture_c", name: "Fixture C", workspace: "" });
+    const chip = () => root.querySelector<HTMLButtonElement>("[data-testid=season-chip]");
+    const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Seasons"]');
+    const names = () => [...(menu()?.querySelectorAll('[role="menuitem"]') ?? [])].map((e) => e.textContent);
+    const net = vi.fn(async () => { throw new Error("Unexpected network from a local Seasons menu"); });
+    vi.stubGlobal("fetch", net);
+    const writes = vi.spyOn(localStorage, "setItem").mockImplementation(() => {});
+
+    try {
+      seed({ seasons: [first] });
+      act(() => render(h(SeasonChip, {}), root));
+      expect(chip()?.getAttribute("aria-expanded")).toBe("false");
+      act(() => { chip()?.click(); });
+      expect(chip()?.getAttribute("aria-expanded")).toBe("true");
+      expect(names()).toEqual(["Fixture A, By hand only", "Edit seasons…"]);
+      const originalMenu = menu();
+
+      act(() => { seed({ seasons: [current] }); });
+      expect(menu()).toBe(originalMenu);
+      expect(names()).toEqual(["Fixture B, By hand only", "Edit seasons…"]);
+      expect(chip()?.getAttribute("aria-expanded")).toBe("true");
+
+      act(() => {
+        if (hidden === "lab off") labSeasons.value = false;
+        else seed({ seasons: [] });
+      });
+      expect(chip()).toBeNull();
+      expect(menu()).toBeNull();
+
+      act(() => {
+        seed({ seasons: [restored] });
+        if (hidden === "lab off") labSeasons.value = true;
+      });
+      expect(chip()?.textContent).toBe("No season");
+      expect(seasonsState.peek().seasons).toEqual([restored]);
+      expect(activeSeason.peek()).toBeNull();
+      expect(toasts.peek()).toEqual([]);
+      expect(api.coreSettings).not.toHaveBeenCalled();
+      expect(api.saveCoreSettings).not.toHaveBeenCalled();
+      expect(writes).not.toHaveBeenCalled();
+      expect(net).not.toHaveBeenCalled();
+      expect(chip()?.getAttribute("aria-expanded")).toBe("false");
+      expect(menu()).toBeNull();
+
+      act(() => { chip()?.click(); });
+      expect(chip()?.getAttribute("aria-expanded")).toBe("true");
+      expect(names()).toEqual(["Fixture C, By hand only", "Edit seasons…"]);
+      expect(activeSeason.peek()).toBeNull();
+      expect(writes).not.toHaveBeenCalled();
+    } finally {
+      writes.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("a change under way when the lab is turned off does not commit or toast", async () => {
     seed({ seasons: [{ ...weekend, start: "library" }] });
     await start();

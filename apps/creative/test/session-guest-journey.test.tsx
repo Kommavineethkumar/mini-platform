@@ -181,7 +181,8 @@ describe("the host putting a card on screen while the person writes", () => {
     try {
       fx.snap = guest(null);
       await open(cards);
-      const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea")!;
+      const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea");
+      if (!field) throw new Error("Missing lane add textarea");
       field.focus();
       await act(() => { field.value = "Half a thought"; field.dispatchEvent(new Event("input", { bubbles: true })); });
       await live(guest("b"));
@@ -240,7 +241,8 @@ describe("the host ending the session under the person", () => {
     try {
       fx.snap = guest(null);
       await open(cards);
-      const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea")!;
+      const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea");
+      if (!field) throw new Error("Missing lane add textarea");
       field.focus();
       await act(() => { field.value = "Half a thought"; field.dispatchEvent(new Event("input", { bubbles: true })); });
       await live(ended());

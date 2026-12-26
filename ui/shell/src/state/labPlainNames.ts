@@ -65,7 +65,6 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "See what is heavy in Mini": "lab-pond",
   "A room in lanes": "lab-lanes",
   "Start page that follows the day": "lab-deskhour",
-  "Speak a command": "lab-sayit",
   "Apps sized by use": "lab-grow",
   "Your organisation as a floor plan": "lab-floor",
   "Make a recipe by doing it": "lab-recdo",

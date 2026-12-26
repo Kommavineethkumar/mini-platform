@@ -1113,6 +1113,7 @@ mod keyring_mode {
 #[test]
 fn unlock_derives_the_key_without_holding_the_vault() {
     use std::time::{Duration, Instant};
+    FULL_KDF.with(|full| full.set(true)); // a sped-up unlock is over too soon to measure a wait in
     let tmp = tempfile::tempdir().unwrap();
     let v = Vault::open(tmp.path()).unwrap();
     v.unlock(Some("pw")).unwrap();

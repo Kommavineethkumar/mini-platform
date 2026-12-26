@@ -60,6 +60,23 @@ describe("where a copy came from", () => {
     return { get: async (k) => m.get(k), set: async (k, v) => { m.set(k, v); } };
   };
 
+  it("keeps a copy separate after its original is deleted, even if another app has the old name", async () => {
+    const store = new Store(memoryKv());
+    const first = { ...draftOf("focus"), projectId: "t", name: "Tally" };
+    await store.save(first);
+    await store.save({ ...first, projectId: "copy", name: "Tally (bolder)", copyOf: "t" });
+    await store.rename("t", "Counter");
+    await store.save({ ...first, projectId: "other" });
+    await store.save({ ...first, projectId: "legacy", name: "Tally (calmer)" });
+    const family = async (id: string) =>
+      groupWays(await store.projects()).find((g) => g.app.id === id)?.ways.map((w) => w.id);
+    expect(await family("t")).toEqual(["copy"]);
+    expect(await family("other")).toEqual(["legacy"]);
+    await store.remove("t");
+    expect(await family("other")).toEqual(["legacy"]);
+    expect(await family("copy")).toEqual([]);
+  });
+
   it("is kept on the copy, from the first app, and in the list of apps, also after a rename", async () => {
     const store = new Store(memoryKv());
     const first = { ...draftOf("focus"), projectId: "t", name: "Tally" };

@@ -536,7 +536,9 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     // a page of Settings named by its own name ("labs" for "Settings · Advanced › Labs"), whatever else lists the word
     if (i.kind === "setting" && page && q.length >= 4 && settingName(i.title) === q) return 1.5;
     // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
-    if (!page && tailNeedle && t.endsWith(tailNeedle)) return 2;
+    // (of "Collection: Build and code" the object is all that follows the colon, so "code" is still the Editor)
+    const label = i.title.lastIndexOf(": ");
+    if (!page && tailNeedle && t.endsWith(tailNeedle) && (label < 0 || norm(i.title.slice(label + 2)).trim() === q)) return 2;
     // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose
     // keywords say "theme"): every word starts a title word or is one of its keywords, and at least one is in the title
     // (no title word begins with it then, so only the words of state/otherWords.ts go before it)
