@@ -1,6 +1,6 @@
 /* Settings › Shortcuts (Shortcuts.tsx). The card gives the side inset, so the search, group titles and notes add none. */
-.sc-find { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
-.sc-find-f { flex: 1; min-width: 0; }
+.sc-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
+.sc-find-f { flex: 1; min-width: 180px; }
 /* Find by key: the chord that was pressed, and what it does. */
 .sc-look { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--row); font-size: var(--fs-body); }
 .sc-pad { padding: var(--sp-2) 0; font-size: var(--fs-body); }
@@ -21,6 +21,12 @@
 .sc-warn { color: var(--warn-ink, var(--danger-ink)); }
 .sc-msg { color: var(--accent-text); }
 .sc-taken { display: flex; gap: var(--sp-15); margin-top: var(--sp-15); }
+/* Free keys near the one that could not be had: a press takes one. */
+.sc-free { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-15); font-size: var(--fs-sm); }
+.sc-free-key { display: inline-flex; align-items: center; gap: var(--sp-05); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--fill2); cursor: pointer; }
+.sc-free-key:hover { background: var(--press); }
+/* A key that stays as it is says so where the others have Record and More. */
+.sc-fixed { font-size: var(--fs-sm); min-width: calc(62px + var(--icon-hit) + var(--sp-15)); text-align: end; box-sizing: border-box; padding-inline-end: var(--sp-2); }
 .sc-rec-box { display: inline-flex; align-items: center; min-width: 170px; outline: 2px solid var(--sys-accent); outline-offset: 1px; cursor: text; color: var(--muted); }
 .sc-find-f > .sc-rec-box { width: 100%; box-sizing: border-box; }
 .sc-notes { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }
@@ -33,7 +39,7 @@
 .sc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 /* The filters, how many are listed and Copy share one line, from the list's left edge to its right edge. */
 .sc-count-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: var(--row); }
-.sc-count-row > .btn { margin: 0 calc(-1 * var(--sp-2)) 0 auto; }
+.sc-count-row > .btn { margin: 0 calc(-1 * var(--sp-2)) 0 0; }
 .set-group > .sc-where { border-top: 0; }
 .sc-where > ul { margin: 0; padding: 0 0 var(--sp-2) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 /* In a narrow Settings a row's keys go under its words, at the left: the headings would name nothing. */

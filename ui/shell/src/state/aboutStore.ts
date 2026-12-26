@@ -25,7 +25,8 @@ export const teamScope = statusScope;
 // ------------------------------------------------------------------ reading
 
 const placeOf = (scope: CollabScope | null): string | null => (scope?.self && scope.account ? JSON.stringify([scope.account, scope.self.id, scope.key]) : null);
-const read = signal<{ place: string; all: About[]; people: Member[]; /** Somebody else wrote in this person's place: over which their own goes. */ over: number } | null>(null);
+const read = signal<{ place: string; all: About[]; people: Member[]; /** What stands in this person's place and is no words of theirs: over which their own goes. */ over: number;
+  /** What is written in their place, whole: the Portal keeps the hours and the time zone of their profile there too. */ mine: Record<string, unknown> | null } | null>(null);
 const here = computed(() => { const r = read.value; return r && r.place === placeOf(teamScope.value) ? r : null; });
 /** What is written, by those who are still in the workspace. Null until it was read. */
 export const abouts = computed<About[] | null>(() => here.value?.all ?? null);
@@ -48,8 +49,8 @@ export async function lookAbout(again = false): Promise<void> {
     const known = new Map(who.people.map((p) => [p.userId, p.name.trim()]));
     // Somebody who left is not shown any more. Where the list of people did not come through, nobody is taken for gone.
     const all = (doc?.entries ?? []).flatMap((e) => parseAbout(e) ?? []).filter((a) => !who.whole || known.has(a.who)).map((a) => ({ ...a, name: known.get(a.who) || a.name }));
-    const mineNow = doc?.entries.find((e) => e.id === aboutId(scope.self?.id ?? "") && e.by !== scope.self?.id);
-    read.value = { place, all, people: who.people, over: mineNow?.seq ?? 0 }; askedAt = Date.now(); aboutFailed.value = false;
+    const mineNow = doc?.entries.find((e) => e.id === aboutId(scope.self?.id ?? "")), own = mineNow?.by === scope.self?.id;
+    read.value = { place, all, people: who.people, over: mineNow && (!own || !parseAbout(mineNow)) ? mineNow.seq : 0, mine: own && isObj(mineNow?.value) ? mineNow.value : null }; askedAt = Date.now(); aboutFailed.value = false;
   } catch { if (mine === turn) aboutFailed.value = true; }
 }
 function onEvent(ev: MiniEvent): void {
@@ -80,13 +81,21 @@ function noteLast(scope: CollabScope, said: Said | null): void {
   try { ls?.setItem(LAST_KEY, JSON.stringify(said ? { ...rest, [whoIs(scope)]: { at: scope.label.workspace, said: cleanSaid(said) } } : rest)); } catch { /* the next workspace starts from nothing */ }
 }
 
+/** Hours and the time zone that came from the person's profile stay the profile's when they write here: the Portal shows them there, and
+ *  tells no guest. Hours taken away leave the time zone. */
+export function withProfile(value: Record<string, unknown>, was: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  if (was?.hoursFrom !== "profile") return value;
+  const zone = isObj(was.hours) ? was.hours.zone : was.zone;
+  return isObj(value.hours) ? { ...value, hoursFrom: "profile" } : typeof zone === "string" ? { ...value, zone, hoursFrom: "profile" } : value;
+}
+
 /** Keep what the person says of themselves; nothing at all takes it away. `was`: what it was written from. Throws `NotKept` with the reason. */
 export async function keepAbout(scope: CollabScope, said: Said, was: About | null): Promise<Kept> {
   const me = scope.self, empty = saysNothing(said);
   try {
     if (!me || teamScope.peek()?.key !== scope.key) throw new NotKept("Another workspace is in front now. Close this and open it again there.");
     const id = aboutId(me.id), ifSeq = was?.seq ?? here.peek()?.over ?? 0;
-    const mine = (await writeCoreRoom(scope, "about", session, [empty ? { op: "del", id, ifSeq } : { op: "set", id, value: aboutValue(said, me.name || "A teammate"), ifSeq }]))?.applied[0];
+    const mine = (await writeCoreRoom(scope, "about", session, [empty ? { op: "del", id, ifSeq } : { op: "set", id, value: withProfile(aboutValue(said, me.name || "A teammate"), here.peek()?.mine), ifSeq }]))?.applied[0];
     await lookAbout(true);
     if (!mine) throw new NotKept("You changed this somewhere else while it was open here. Save again to put this in its place.");
     noteLast(scope, empty ? null : said);

@@ -61,7 +61,7 @@ describe("a tile whose area was taken back", () => {
     expect(t.textContent).toContain("42");
     expect(t.textContent).toContain("You took back the use of other apps from the Dashboard today at 15:32, so this widget stopped asking. Not updated since 15:31.");
     expect(t.textContent).not.toContain("Couldn't refresh");
-    expect(button(t, "Retry")).toBeUndefined();
+    expect(button(t, "Try again")).toBeUndefined();
     expect(t.querySelector('[role="alert"]')).toBeNull();
     await act(async () => { must(button(t, "Open in Library")).click(); });
     expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { appId: "dev.mini.dashboard", section: "granted", n: NOW } });

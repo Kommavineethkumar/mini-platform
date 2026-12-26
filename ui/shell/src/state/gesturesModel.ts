@@ -11,7 +11,7 @@ import { trackpadName } from "@mini/kit";
 export const GESTURES_KEY = "gestures";
 
 /** What a two-way gesture steps through: back with one direction, on with the other. */
-export type StepTarget = "workspace" | "room" | "pane";
+export type StepTarget = "workspace" | "space" | "room" | "pane";
 export type SwipeGesture = "sidebar.swipe" | "topbar.swipe";
 export type PressGesture = "shell.pinch" | "pane.double" | "pane.middle";
 export type GestureId = SwipeGesture | PressGesture;
@@ -30,6 +30,7 @@ export const PRESSES: readonly { id: PressGesture; title: string; sub: string }[
 
 export const STEP_CHOICES: readonly { value: StepTarget | "none"; label: string }[] = [
   { value: "workspace", label: "Switch workspace" },
+  { value: "space", label: "Switch space in the sidebar" },
   { value: "room", label: "Switch room" },
   { value: "pane", label: "Switch pane" },
   { value: "none", label: "Do nothing" },
@@ -49,7 +50,7 @@ export const GESTURE_DEFAULTS: { swipes: Record<SwipeGesture, StepTarget | null>
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const STEPS: readonly string[] = ["workspace", "room", "pane"];
+const STEPS: readonly string[] = ["workspace", "space", "room", "pane"];
 /** A command's name as state/shortcutsModel.ts `parsePrefs` keeps them. */
 const COMMAND = /^[\w.:/-]{1,120}$/;
 
@@ -95,6 +96,7 @@ export const gesturesChanged = (p: GesturePrefs): number => Object.keys(p.swipes
 /** The command a swipe runs: `delta` is 1 for fingers moving left (on, as turning a page) and -1 for back. */
 export function stepCommand(to: StepTarget, delta: 1 | -1): string {
   if (to === "workspace") return delta > 0 ? "workspaceNext" : "workspacePrev";
+  if (to === "space") return delta > 0 ? "spaces.next" : "spaces.previous";
   if (to === "room") return delta > 0 ? "rooms.next" : "rooms.previous";
   return delta > 0 ? "pane.focusNext" : "pane.focusPrevious";
 }
