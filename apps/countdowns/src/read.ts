@@ -4,7 +4,7 @@
 import { addDays, addMonths, dayInYear, dayOf, isDay, isTime, MONTHS, nextYearly, parts, WEEKDAYS, weekdayOf } from "./days";
 
 export interface Read {
-  name: string; /** Empty when no day was found. */ date: string; time?: string; yearly?: true; /** `yearly` was not said: birthdays and anniversaries are. */ usual?: true; weekdays?: true; /** It is a day to count up from. */ up?: true;
+  name: string; /** Empty when no day was found. */ date: string; time?: string; yearly?: true; /** `yearly` was not said: birthdays and anniversaries are. */ usual?: true; weekdays?: true; /** It comes round every week or month. */ every?: "week" | "month"; /** It is a day to count up from. */ up?: true;
   /** The other day it may have meant, when the line did not say the year. */ other?: string;
 }
 
@@ -44,6 +44,9 @@ const HOURS = re("(?:at\\s+|from\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:([ap])\\
 const TIME_24 = re("(?:at\\s+)?(\\d{1,2}):(\\d{2})");
 const NOON = re("(?:at\\s+)?(noon|midday)");
 const YEARLY = re("every year|each year|yearly|annually|once a year");
+const WEEKLY = re("every week|each week|weekly|once a week"), MONTHLY = re("every month|each month|monthly|once a month");
+/** "every Friday" is every week, and "every 5th" every month: the day itself stays to be read. */
+const EACH_WEEKDAY = new RegExp(`(?<![\\p{L}\\d])(?:every|each)\\s+(?=${WEEKDAY}(?![\\p{L}\\d]))`, "iu"), EACH_DAY = /(?<![\p{L}\d])(?:on )?(?:every|each)\s+(?=\d{1,2}(?:st|nd|rd|th)(?![\p{L}\d]))/iu;
 const WORKING = re("(?:in\\s+)?(?:working days|work days|workdays|weekdays)(?:\\s+only)?|only (?:working days|weekdays)");
 const SINCE = re("days since|since");
 /** A name that begins like this tells of something that happened, so a day without its year is the last one. */
@@ -90,6 +93,11 @@ export function readLine(line: string, today: string): Read | null {
   const now = parts(today)[0], short = /(?:^|\s)(?:\d{1,2}(?:st|nd|rd|th)?\s+\p{L}{3,9}\.?|\p{L}{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?),?\s+['’]?(\d\d)$/iu.exec(text), year = 2000 + Number(short?.[1]);
   if (short && (DAY_MONTH.test(short[0]) || MONTH_DAY.test(short[0])) && year >= now && year <= now + 20) text = `${text.slice(0, -2).replace(/['’]$/, "")}${year}`;
   let yearly = !!take(YEARLY);
+  let every: Read["every"] = yearly ? undefined : take(WEEKLY) ? "week" : take(MONTHLY) ? "month" : undefined;
+  if (!yearly && !every) {
+    if (EACH_WEEKDAY.test(text)) { text = text.replace(EACH_WEEKDAY, ""); every = "week"; }
+    else if (EACH_DAY.test(text) && !DAY_MONTH.test(text)) { text = text.replace(EACH_DAY, "on the "); every = "month"; }
+  }
   const weekdays = !!take(WORKING);
   let date = "", open = false, time = "", begun = "";
   /** The year was said. */
@@ -148,16 +156,16 @@ export function readLine(line: string, today: string): Read | null {
   const known = date ? undefined : KNOWN.find(([what]) => what.test(name));
   if (known) date = nextYearly(dayOf(2000, known[1], known[2]), today);
   // A year to come that was said means that one alone.
-  const usual = !yearly && !!date && !(dated && date >= today) && COMES_ROUND.test(name) && !ONCE.test(name);
+  const usual = !yearly && !every && !!date && !(dated && date >= today) && COMES_ROUND.test(name) && !ONCE.test(name);
   yearly ||= usual;
-  let other: string | undefined = begun && !yearly ? begun : undefined;
-  if (date && open && !yearly) {
+  let other: string | undefined = begun && !yearly && !every ? begun : undefined;
+  if (date && open && !yearly && !every) {
     const year = parts(date)[0], before = date === today ? date : date.endsWith("02-29") ? leapDay(today, -1) : dayInYear(date, year - 1);
     if (since || HAPPENED.test(name)) { other = date; date = before; } else other = before;
     if (other === date) other = undefined;
   }
-  const up = !yearly && !!date && (since || date < today || (date === today && HAPPENED.test(name)));
-  return { name, date, ...(time ? { time } : {}), ...(yearly ? { yearly } : {}), ...(usual ? { usual } : {}), ...(weekdays ? { weekdays } : {}), ...(up ? { up } : {}), ...(other ? { other } : {}) };
+  const up = !yearly && !every && !!date && (since || date < today || (date === today && HAPPENED.test(name)));
+  return { name, date, ...(time ? { time } : {}), ...(yearly ? { yearly } : {}), ...(usual ? { usual } : {}), ...(weekdays ? { weekdays } : {}), ...(every ? { every } : {}), ...(up ? { up } : {}), ...(other ? { other } : {}) };
 }
 
 /** What is left once the day is out: without the small words that led to it. */

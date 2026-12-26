@@ -9,6 +9,7 @@ import { transact, validShape, type BoxShape, type Connector, type Doc, type Sha
 import { Layout } from "../src/spatial";
 import { boxStyleOf, lastLine, lineStyleOf, newLineFields, PLAIN_LINE, rememberLine, sharedStyle, stylable, styleOps, type StylePick } from "../src/styling";
 import { readBoardFile, writeBoard } from "../src/bring/boardFile";
+import { howChanged } from "../src/versionDiff";
 
 const id = (n: number) => `a:${n}` as ShapeId;
 const box = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 60, rot: 0, fill: "accent", stroke: "accent", ...o });
@@ -146,4 +147,10 @@ describe("a style goes along", () => {
     expect(look && lineStyleOf(transact(doc, borrowOps(doc, [id(4)], look)).doc.get(id(4)) as Connector)).toEqual(lineStyleOf(wire));
     expect(plain && transact(doc, borrowOps(doc, [id(2)], plain)).doc.get(id(2))).toEqual(box({ x: 300 }));
   });
+});
+
+it("is named in board history: a line's style, a shape's outline, corners, fill and shadow", () => {
+  expect(howChanged(line(), line({ curve: true, weight: "heavy", line: "thick" })).about).toBe("Line style");
+  expect(howChanged(box(), box({ weight: "thick", dash: "dotted" })).about).toBe("Outline");
+  expect(howChanged(box(), box({ corners: "round", sheer: true, shadow: true })).about).toBe("Corners, see-through fill, shadow");
 });
