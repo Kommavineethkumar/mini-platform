@@ -72,7 +72,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Capital | Plan, rename or move, tick off, backlog, agent tasks; keep a usual day and plan it on other days; repeat an hour, change the later ones or stop it; look back on a week and write its review; sum up a month or a year; make, change, finish and read projects, and put hours in them; put backlog items on the days of a week and move or swap hours; write the steps and notes of an hour (Focus has its timer) | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
-| Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
+| Dashboard | See which widgets there are; add, take off, put back, resize and move them, on any of the person's dashboards; apply a layout | A widget's own settings, like the links in Quick links; make a dashboard | open |
 | Files | Find, read, write, move, tidy, Trash, kept versions, and (Labs) list, read, make and add to collections | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
 | Tables | Open, ask, log rows | Change cells, rows and columns | open |
 | Reader | Read, search, go to, cite | Bookmark a page. The list of recent PDFs is private on purpose | open |
