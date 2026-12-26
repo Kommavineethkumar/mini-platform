@@ -15,10 +15,15 @@ import { useDayEventsOf } from "./useWeekEvents";
 const keyOf = (l: Laid) => `${l.date} ${l.hour.id}`;
 
 export function LayDays({ day, dates: given, hours, today, now, lookedAt, links, act, onPlanned }: { day: UsualDay; dates: string[]; hours: Row[]; today: string; now: Date; lookedAt: number; links: Links; act: Act; onPlanned: (dates: string[]) => void }) {
-  const [dates, setDates] = useState<string[]>(() => given.filter((d) => d >= today));
+  const [dates, setDates] = useState<string[]>(() => {
+    const own = given.filter((d) => d >= today);
+    if (own.length !== 1 || own[0] !== today) return own;
+    // Kept from today, or opened in the evening: it begins on the first day that can still take some of it.
+    return [Array.from({ length: 7 }, (_, i) => addDays(today, i)).find((d) => layOn(day, [d], { hours, now }).some((l) => fits(l.fit))) ?? today];
+  });
   // Which way the person turned an hour from how it starts; what clashes later on starts unticked too.
   const [turned, setTurned] = useState<ReadonlyMap<string, boolean>>(new Map()), [busy, setBusy] = useState(false), [ahead, setAhead] = useState(() => {
-    const at = given[0] ?? today, first = weekOf([], today, firstWeekday())[0]?.date ?? today;
+    const at = dates[0] ?? today, first = weekOf([], today, firstWeekday())[0]?.date ?? today;
     return at < first ? 0 : Math.floor((Date.parse(`${at}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / (7 * 86400000));
   });
   const week = weekOf(hours, addDays(today, 7 * ahead), firstWeekday()), shown = week.map((d) => d.date);
