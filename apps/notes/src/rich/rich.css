@@ -1,0 +1,73 @@
+/* Boxes, parts that open and close, formulas and diagrams in a drawn note. */
+.md .rich-box { --rich: var(--info-ink); --rich-wash: var(--info-wash); margin: 0 0 var(--sp-3); padding: var(--sp-25) var(--sp-35); border-radius: var(--r-lg); background: var(--rich-wash); }
+.md .rich-box.tip, .rich-kind.tip { --rich: var(--peer-5); --rich-wash: color-mix(in srgb, var(--peer-5) 10%, transparent); }
+.md .rich-box.important, .rich-kind.important { --rich: var(--peer-6); --rich-wash: color-mix(in srgb, var(--peer-6) 10%, transparent); }
+.md .rich-box.question, .rich-kind.question { --rich: var(--peer-3); --rich-wash: color-mix(in srgb, var(--peer-3) 9%, transparent); }
+.md .rich-box.done, .rich-kind.done { --rich: var(--ok-ink); --rich-wash: var(--ok-wash); }
+.md .rich-box.warning, .rich-kind.warning { --rich: var(--warn-ink); --rich-wash: var(--warn-wash); }
+.md .rich-box.danger, .rich-kind.danger { --rich: var(--danger-ink); --rich-wash: var(--danger-wash); }
+.md .rich-box:is(.example, .summary, .quote) { --rich: var(--ink2); --rich-wash: var(--fill); }
+/* A part that opens and closes is the note's own text, with an arrow before its title. */
+.md .rich-box.details { padding: 0; border-radius: 0; background: none; --rich: var(--ink); }
+
+.rich-head { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.rich-says, .rich-fold { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--sp-2); font-size: inherit; line-height: var(--lh); font-weight: var(--fw-semibold); color: var(--rich); text-align: start; }
+.rich-fold { appearance: none; margin: 0; padding: 0; border: 0; background: none; font-family: inherit; letter-spacing: inherit; cursor: pointer; border-radius: var(--r-xs); }
+.rich-fold:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.rich-title { min-width: 0; overflow-wrap: anywhere; }
+.rich-mark, .rich-arrow { flex: none; height: 1lh; }
+.rich-arrow { color: var(--rich); opacity: .75; transition: transform var(--dur-base) var(--ease); }
+.rich-fold:hover .rich-arrow { opacity: 1; }
+.rich-fold[aria-expanded="true"] .rich-arrow { transform: rotate(90deg); }
+[dir="rtl"] .rich-fold[aria-expanded="false"] .rich-arrow { transform: rotate(180deg); }
+.md .rich-box.folds:not(.details) .rich-arrow { order: 3; margin-inline-start: calc(-1 * var(--sp-05)); }
+:root[data-motion="reduced"] .rich-arrow { transition: none; }
+@media (prefers-reduced-motion: reduce) { .rich-arrow { transition: none; } }
+
+.rich-body { margin-top: var(--sp-15); }
+.rich-body:empty { display: none; }
+.notes .md .rich-body > :last-child { margin-bottom: 0; }
+.notes .md .rich-body > :first-child { margin-top: 0; }
+.rich-body[hidden] { margin: 0; }
+.md .rich-box.details > .rich-body { padding-inline-start: calc(14px + var(--sp-2)); }
+
+/* The way to change it waits until it is pointed at or reached; where nothing can be pointed at, it is there. */
+.rich-tool { flex: none; display: inline-flex; height: 1lh; align-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.rich-box:hover > .rich-head > .rich-tool, .rich-tool:focus-within, .rich-tool:has([aria-expanded="true"]), .rich-diagram:hover > .rich-tool { opacity: 1; }
+@media (hover: none) { .rich-tool { opacity: 1; } }
+.rich-kind { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.rich-kind.note { --rich: var(--info-ink); }
+.rich-kind .rich-mark { color: var(--rich); }
+
+.rich-math math { font-size: 1.08em; }
+.rich-math-block { margin: 0 0 var(--sp-3); padding: var(--sp-2) 0; overflow-x: auto; overflow-y: hidden; font-size: 1.12em; } /* style-ok: a share of the words it stands in, which carry the text size */
+.rich-math-block:focus-visible, .rich-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.rich-odd { text-decoration: underline dotted var(--warn); text-underline-offset: 3px; }
+
+.md figure.rich-diagram, .md figure.rich-written { position: relative; margin: 0 0 var(--sp-3); }
+.rich-diagram > .rich-tool { position: absolute; z-index: 1; top: var(--sp-1); inset-inline-end: var(--sp-1); height: auto; border-radius: var(--r-sm); background: var(--ground); }
+.rich-scroll { overflow-x: auto; padding: var(--sp-3) 0; }
+.rich-scroll > svg { display: block; margin-inline: auto; }
+.rich-scroll > .md-code { margin: 0; }
+.md figure.rich-written > .md-code { margin-bottom: 0; }
+.rich-diagram figcaption, .rich-written figcaption { margin-top: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+
+.dg { color: var(--ink2); font-family: inherit; }
+.dg :is(.dg-words, .dg-title) { fill: var(--ink); }
+.dg .dg-said { fill: var(--ink2); }
+/* Solid, so that a line passing behind a step does not run through its words. */
+.dg .dg-box { fill: color-mix(in srgb, var(--info) 9%, var(--ground)); fill-opacity: 1; stroke: color-mix(in srgb, var(--info) 55%, var(--ground)); }
+.dg .dg-edge { stroke: color-mix(in srgb, var(--info) 55%, var(--ground)); }
+.dg .dg-line { stroke: var(--muted); }
+.dg .dg-head { fill: var(--muted); stroke: var(--muted); }
+.dg .dg-frame { stroke: var(--hair3); stroke-opacity: 1; fill: var(--ink); }
+.dg .dg-thread { stroke: var(--hair3); stroke-opacity: 1; }
+.dg .dg-note { fill: color-mix(in srgb, var(--warn) 16%, var(--ground)); fill-opacity: 1; stroke: color-mix(in srgb, var(--warn) 40%, var(--ground)); stroke-opacity: 1; }
+.dg .dg-part-0 { fill: var(--peer-1); } .dg .dg-part-1 { fill: var(--peer-0); } .dg .dg-part-2 { fill: var(--peer-2); } .dg .dg-part-3 { fill: var(--peer-3); }
+.dg .dg-part-4 { fill: var(--peer-4); } .dg .dg-part-5 { fill: var(--peer-5); } .dg .dg-part-6 { fill: var(--peer-7); } .dg .dg-part-7 { fill: var(--muted); }
+
+@media (forced-colors: active) {
+  .md .rich-box:not(.details) { border: 1px solid CanvasText; }
+  .dg :is(.dg-box, .dg-note, .dg-frame) { fill: Canvas; stroke: CanvasText; }
+}
+@media (prefers-contrast: more) { .md .rich-box:not(.details) { box-shadow: inset 0 0 0 1px var(--rich); } }

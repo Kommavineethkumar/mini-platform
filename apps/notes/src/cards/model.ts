@@ -3,6 +3,7 @@
 import { homeWeek } from "@mini/types/region";
 import { folded, searchTerms } from "../accents";
 import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, type NoteKind, type NoteView } from "../core";
+import { saidOrWritten } from "../rich/said";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
 import { KIND_PLURAL } from "../kinds";
 import { isPictureCover, lookOf, type NoteLook } from "../look/model";
@@ -44,6 +45,7 @@ export function pieces(raw: string): Piece[] {
       put(url.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, ""), "link");
       put(m[10].slice(url.length));
     } else if (m[12] !== undefined) { put(m[11] ?? ""); put(`#${m[12]}`, "tag"); }
+    else if (m[16] !== undefined) put(saidOrWritten(m[16]));
     // A footnote's mark says nothing without the line it belongs to, which a card has no room for.
   }
   put(line.slice(at));
