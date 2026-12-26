@@ -90,5 +90,11 @@ describe("the keyboard map", () => {
     const find = document.querySelector<HTMLInputElement>('input[aria-label="Find a binding"]')!;
     await act(async () => { find.value = "ctrl+alt+shift+9"; find.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(document.querySelector(".km-none")!.textContent).toMatch(/^No binding matches\./);
+    const names = async (q: string) => { await act(async () => { find.value = q; find.dispatchEvent(new Event("input", { bubbles: true })); }); return [...document.querySelectorAll(".km-row")].map((r) => r.textContent); };
+    expect((await names("f6")).join()).toContain("hidden top bar");
+    // Keys typed to the end are those keys, and not Ctrl+Alt+Backslash, which only reads like Alt+B.
+    const altB = await names("alt+b");
+    expect(altB).toHaveLength(1);
+    expect(altB[0]).toContain("Sidebar and top bar");
   });
 });

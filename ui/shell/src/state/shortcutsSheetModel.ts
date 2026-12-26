@@ -128,12 +128,13 @@ const squash = (s: string) => s.toLowerCase().replace(/[\s+]+/g, "");
 const MOD_WORDS = /\b(cmd|command|ctrl|control|alt|option|opt|shift|mod|hyper|super|win|meta)\b/i;
 const KEY_SYMBOLS = /[⌘⌃⌥⇧↵⇥⌫⌦↑↓←→]/;
 
-/** Does the text look like keys rather than words: a modifier's symbol or name, a plus between keys, or one punctuation key? */
+/** Does the text look like keys rather than words: a modifier's symbol or name, a plus between keys, F1 to F12, or one punctuation key? */
 export function looksLikeKeys(q: string): boolean {
   const t = q.trim();
   if (!t) return false;
   if (KEY_SYMBOLS.test(t) || MOD_WORDS.test(t)) return true;
   if (/\S\s*\+\s*\S/.test(t)) return true;
+  if (/^f([1-9]|1[0-2])$/i.test(t)) return true;
   return t.length === 1 && !/[a-z0-9]/i.test(t);
 }
 
