@@ -133,6 +133,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filesgit: "The list says which files changed since your last commit, and shows what.",
   filespace: "See which folders and files are biggest, and files kept twice.",
   filestable: "Turns a folder of invoices, letters or orders into a table, and shows where each cell came from.",
+  filestart: "Open Files on one page with your last files, bookmarks and newest changes.",
   filestory: "See where a file came from and what still uses it, before you move or delete it.",
   filetables: "Sort and filter a CSV file, and see the total of each column.",
   filetree: "Opens folders in place, so you see the whole tree at once.",

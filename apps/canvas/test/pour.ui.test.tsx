@@ -94,7 +94,7 @@ describe("Pour in Canvas", () => {
     expect(must(pill()).getAttribute("aria-haspopup")).toBe("menu");
     await act(async () => { must(pill()).click(); });
     expect(tiles()).toEqual(["Sticky note", "Text", "Rectangle", "Ellipse", "Frame", "Diamond"]);
-    expect(el.querySelector(".pour-more")?.textContent).toContain("More (3)");
+    expect(el.querySelector(".pour-more")?.textContent).toContain("More (4)");
     const sticky = must([...el.querySelectorAll<HTMLElement>(".pour-tile")].find((t) => (t.getAttribute("aria-label") ?? t.textContent)?.includes("Sticky note")));
     await act(async () => { sticky.click(); });
     await tick(60);

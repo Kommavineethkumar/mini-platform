@@ -303,7 +303,7 @@ const plainWords = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]
  * the first). Every word typed has to start a word of the setting's name or of a word for it; a name that has them comes first.
  * Experiments keep to one: Labs has a search of its own.
  */
-export function listSettings(sections: readonly SearchableSection[], q: string): SettingsHit[] {
+export function listSettings(sections: readonly SearchableSection[], q: string, /** At most this many of one page. */ most = ROWS_OF_A_PAGE): SettingsHit[] {
   const typed = plainWords(q);
   return searchSettings(sections, q).flatMap((hit) => {
     const section = sections.find((s) => s.value === hit.value);
@@ -316,7 +316,7 @@ export function listSettings(sections: readonly SearchableSection[], q: string):
       const own = names(ROW_NAMES[row]);
       if (own || names(word)) more.set(row, { value: hit.value, label: hit.label, icon: hit.icon, match: word, row, score: own ? 1 : 0 });
     }
-    return [hit, ...[...more.values()].sort((a, b) => b.score - a.score).slice(0, ROWS_OF_A_PAGE - 1)];
+    return [hit, ...[...more.values()].sort((a, b) => b.score - a.score).slice(0, most - 1)];
   });
 }
 
