@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, Icon } from "@mini/kit";
 import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
 import { columnFoot } from "../core/columnFoot";
+import { shownDate } from "../core/shownDate";
 import { rowsWith } from "../core/tableText";
 import { preview, typeName, type Row, type Tone, type TreeNode, type ViewSpec } from "../core/views";
 import { useHeadInSight } from "./headInSight";
@@ -64,7 +65,10 @@ const toneClass = (tone?: Tone): string => (tone ? ` mo-tone mo-tone-${tone}` : 
  */
 export function Cell({ table, column, cell }: { table: Pick<Spec<"table">, "bars">; column: string; cell: string }) {
   const share = table.bars?.length ? cellBar(table, column, cell) : undefined;
-  if (share === undefined) return <>{cell}</>;
+  if (share === undefined) {
+    const day = shownDate(cell);
+    return day ? <span title={cell}>{day}</span> : <>{cell}</>;
+  }
   return (
     <span class="mo-cellbar">
       <span class="mo-cellbar-track" aria-hidden="true"><span class="mo-cellbar-fill" style={{ inlineSize: `${Math.round(share * 1000) / 10}%` }} /></span>

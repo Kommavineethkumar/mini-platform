@@ -98,6 +98,35 @@ export function useSheetStart(p: SheetStartProps | undefined): { entry: Componen
     return () => { clearTimeout(away); removeEventListener("dragover", drag); removeEventListener("drop", drop); };
   }, [on]);
 
+  /** Reads rows out of a paste. `loose`: it was made beside the box, so it can only be meant as rows: commas between the cells do too. */
+  const takePaste = (e: ClipboardEvent, loose: boolean) => {
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    // Two lines with a tab in each: worth reading as rows. Anything else goes into the box as it always did.
+    if (!(loose ? /[\t,;][^\n]*\n[^\n]*[\t,;]/ : /\t[^\n]*\n[^\n]*\t/).test(text)) return;
+    e.preventDefault();
+    void take("", async () => {
+      const { pastedSheet } = await import("../core/fromSheet");
+      const sheet = pastedSheet(text, loose);
+      if (!sheet && loose) throw new Error("What you pasted could not be read as a table. Copy the rows together with the names of their columns.");
+      if (!sheet) { p?.onWords(p.words ? `${p.words}\n${text}` : text); throw new Error("These rows could not be read as a table, so they are in the box as they are."); }
+      return { book: { names: [""], sheet: async () => sheet }, pasted: text };
+    });
+  };
+  // "Paste its rows here" holds for the whole of Start: somebody who has just come from the spreadsheet has clicked nothing yet.
+  const pasting = useRef(takePaste);
+  pasting.current = takePaste;
+  const step = given !== null;
+  useEffect(() => {
+    if (!on || step) return;
+    const paste = (e: ClipboardEvent) => {
+      const at = e.target instanceof Element ? e.target : null;
+      if (e.defaultPrevented || at?.closest("input, textarea, [contenteditable], [role=dialog]") || document.querySelector('[role="dialog"]')) return;
+      pasting.current(e, true);
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [on, step]);
+
   const close = () => {
     turn.current++;
     // Pasted rows that are not wanted as an app are what the person put in the box.
@@ -135,17 +164,6 @@ export function useSheetStart(p: SheetStartProps | undefined): { entry: Componen
         {...(p.onAsk && p.words.trim() ? { words: p.words.trim(), onAsk: p.onAsk } : {})} />
     ),
     over: over && <div class="bd-sheet-over" aria-hidden="true"><span><Icon name="columns" size={20} />Drop a spreadsheet to make an app from it</span></div>,
-    onPaste: (e) => {
-      const text = e.clipboardData?.getData("text/plain") ?? "";
-      // Two lines with a tab in each: worth reading as rows. Anything else goes into the box as it always did.
-      if (!/\t[^\n]*\n[^\n]*\t/.test(text)) return;
-      e.preventDefault();
-      void take("", async () => {
-        const { pastedSheet } = await import("../core/fromSheet");
-        const sheet = pastedSheet(text);
-        if (!sheet) { p.onWords(p.words ? `${p.words}\n${text}` : text); throw new Error("These rows could not be read as a table, so they are in the box as they are."); }
-        return { book: { names: [""], sheet: async () => sheet }, pasted: text };
-      });
-    },
+    onPaste: (e) => takePaste(e, false),
   };
 }

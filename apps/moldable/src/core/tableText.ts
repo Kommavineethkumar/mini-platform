@@ -1,4 +1,5 @@
 // A table's rows found by words, and as text another program takes: tab-separated, the way a spreadsheet pastes it, a CSV file, or a Markdown table.
+import { shownDate } from "./shownDate";
 import { str, type ViewSpec } from "./views";
 
 type Table = Extract<ViewSpec, { kind: "table" }>;
@@ -7,7 +8,7 @@ type Table = Extract<ViewSpec, { kind: "table" }>;
 export function rowsWith(rows: Table["rows"], query: string): Table["rows"] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return rows;
-  return rows.filter((r) => { const text = r.cells.join("\n").toLowerCase(); return words.every((w) => text.includes(w)); });
+  return rows.filter((r) => { const text = r.cells.map((c) => { const day = shownDate(c); return day ? `${c}\n${day}` : c; }).join("\n").toLowerCase(); return words.every((w) => text.includes(w)); });
 }
 
 // A cell with a tab, a line break or a leading quote is quoted, so it stays one cell where it is pasted.

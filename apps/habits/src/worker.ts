@@ -4,13 +4,15 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { findScreen, tickScreen, todayWidget } from "./cards";
-import { type Habit, type HabitView, type HistoryView, historyView, howOften, type Mark, planOn, reminderText, tally, type Tally } from "./core";
+import { brokenRun, dayWords, type DayState, type Habit, type HabitView, type HistoryView, habitView, historyView, howOften, type Mark, type Marks, planOn, reminderText, type Run, runText, stateOn, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
+import { type DaysOffInput, type DaysOffView, daysOffText, daysOffView, removeDaysOff, setDaysOff } from "./daysOff";
 import { backTo, type Change, changed, changedBack, heldBy, checkNameFree, cleanDay, conflict, type Details, findHabit, invalid, newHabit, skipped, ticked, type TickInput, type Undo, type Which } from "./edits";
+import { type Insights, insightsOf, RANGES, type Range } from "./insights";
 import { type FileActions, fileActions } from "./fileActions";
 import { follow, type Followed } from "./follow";
 import { remind } from "./remind";
-import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
+import { addHabit, allMarks, changeDaysOff, changeHabit, changeMark, deletedHabits, eachHabit, readDaysOff, readHabits, readLetGo, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 import { roomHere } from "@mini/sdk/teamCopy";
 import { entryProblem, groups, LINKS, oftenOf, ROOM } from "./together";
 
@@ -18,12 +20,21 @@ type OneHabit = { habit: HabitView };
 /** `undo: null`: it was so already, and there is nothing to take back. */
 type Marked = OneHabit & { undo: Undo | null };
 export interface Deleted { id: string; name: string; when: string }
+/** A run that ended in the last few days on one day that was not done, and can be put right. */
+export interface Mend { id: string; name: string; date: string; run: Run & { text: string } }
+/** One habit on one day. */
+export interface DayRow { id: string; name: string; state: DayState; amount: number; of: number; unit: string; text: string }
 /** Which habit, for an action whose `name` is a new name. */
 type Update = Change & { id?: string; habit?: string; /** What the change that this takes back left. */ expected?: Record<string, unknown> };
 export type Actions = FileActions & {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
-  "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
+  "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number; mends: Mend[]; daysOff: DaysOffView[] } };
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
+  "habits.insights.v1": { input: Which & { range?: Range; map?: boolean }; output: Insights };
+  "habits.day.v1": { input: { date?: string }; output: { date: string; done: number; of: number; text: string; habits: DayRow[]; daysOff: DaysOffView[] } };
+  "habits.daysoff.list.v1": { input: Record<string, never>; output: { daysOff: DaysOffView[]; past: DaysOffView[] } };
+  "habits.daysoff.set.v1": { input: DaysOffInput; output: { daysOff: DaysOffView; undo: Undo | null } };
+  "habits.daysoff.remove.v1": { input: { id: string }; output: { id: string; text: string; undo: Undo | null } };
   "habits.add.v1": { input: Details; output: OneHabit & { undo: Undo } };
   "habits.update.v1": { input: Update; output: OneHabit & { /** Left out in the rare case that one change cannot take it back. */ undo?: Undo | null } };
   "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: Marked };
@@ -86,14 +97,49 @@ export default defineWorker<Actions>({
     return { date: dateText(today), ...t, habits: views.filter((h) => h.today.due), notToday: views.filter((h) => !h.today.due) };
   },
   async "habits.list.v1"(_input, ctx) {
-    const today = localDay(), [habits, gone] = await Promise.all([readHabits(ctx), deletedHabits(ctx, Date.now())]), views = await viewsOf(ctx, habits, today);
-    return { date: dateText(today), habits: views.filter((h) => h.status !== "stopped"), stopped: views.filter((h) => h.status === "stopped"), deleted: gone.length };
+    const today = localDay(), [habits, gone, off, letGo] = await Promise.all([readHabits(ctx), deletedHabits(ctx, Date.now()), readDaysOff(ctx), readLetGo(ctx)]);
+    const looked = await eachHabit(ctx, habits, today, (h, marks) => ({ view: habitView(h, marks, today), broken: brokenRun(h, marks, today) })), views = looked.map((l) => l.view);
+    const mends = looked.flatMap(({ view, broken }): Mend[] => (broken && letGo[view.id] !== dateText(broken.day) ? [{ id: view.id, name: view.name, date: dateText(broken.day), run: { ...broken.run, text: runText(broken.run) } }] : [])).sort((a, b) => b.run.count - a.run.count);
+    return { date: dateText(today), habits: views.filter((h) => h.status !== "stopped"), stopped: views.filter((h) => h.status === "stopped"), deleted: gone.length, mends, daysOff: off.filter((d) => d.to >= today).map((d) => daysOffView(d, habits, today)) };
   },
   async "habits.history.v1"(input, ctx) {
     const weeks = input?.weeks ?? HISTORY_WEEKS;
     if (!Number.isInteger(weeks) || weeks < 1 || weeks > HISTORY_WEEKS_MAX) throw invalid(`Ask for 1 to ${HISTORY_WEEKS_MAX} weeks.`);
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {});
-    return historyView(h, await allMarks(ctx, h, today), today, weeks);
+    const [all] = await allMarks(ctx, [h], today);
+    return historyView(h, (all as { marks: Marks }).marks, today, weeks);
+  },
+  async "habits.insights.v1"(input, ctx) {
+    const range = input?.range ?? "quarter";
+    if (!RANGES.includes(range)) throw invalid("Choose month, quarter or year for the range.");
+    const today = localDay(), habits = await readHabits(ctx), only = input?.id || input?.name ? findHabit(habits, input) : undefined;
+    return insightsOf(await allMarks(ctx, only ? [only] : habits.filter(tracked), today), range, today, { map: input?.map === true, runs: !!only });
+  },
+  async "habits.day.v1"(input, ctx) {
+    const today = localDay(), day = cleanDay(input?.date, today), [habits, off] = await Promise.all([readHabits(ctx), readDaysOff(ctx)]);
+    const rows = await eachHabit(ctx, habits, today, (h, marks): DayRow | null => {
+      const { n, skip } = marks.at(day), state = stateOn(h, marks, day, today), plan = planOn(h, day);
+      if (!n && !skip && (day < h.from || (h.stopped !== undefined && day >= h.stopped))) return null;
+      const words = dayWords({ date: dateText(day), state, amount: n }, { amount: plan.amount, unit: plan.unit, every: plan.every, from: dateText(h.from) }, today);
+      return { id: h.id, name: h.name, state, amount: n, of: plan.amount, unit: plan.unit, text: words.slice(words.indexOf(": ") + 2) };
+    });
+    const there = rows.filter((r) => r !== null), done = there.filter((r) => r.state === "done").length, of = done + there.filter((r) => ["notdone", "open", "partly"].includes(r.state)).length;
+    return { date: dateText(day), done, of, text: `${longDate(day, today)}: ${of ? `${done} of ${of} done` : there.some((r) => r.state === "dayoff") ? "a day off" : "nothing due"}.`, habits: there, daysOff: off.filter((d) => d.from <= day && day <= d.to).map((d) => daysOffView(d, habits, today)) };
+  },
+  async "habits.daysoff.list.v1"(_input, ctx) {
+    const today = localDay(), [habits, off] = await Promise.all([readHabits(ctx), readDaysOff(ctx)]), views = off.map((d) => daysOffView(d, habits, today));
+    return { daysOff: views.filter((d) => d.when !== "past"), past: views.filter((d) => d.when === "past").reverse() };
+  },
+  async "habits.daysoff.set.v1"(input, ctx) {
+    const today = localDay(), habits = await readHabits(ctx), id = newId().replace(/^h/, "d");
+    const { set, undo } = await changeDaysOff(ctx, (list) => setDaysOff(list, input ?? {}, habits, id, today));
+    await pushWidget(ctx, today);
+    return { daysOff: daysOffView(set, habits, today), undo };
+  },
+  async "habits.daysoff.remove.v1"(input, ctx) {
+    const today = localDay(), habits = await readHabits(ctx), { gone, undo } = await changeDaysOff(ctx, (list) => removeDaysOff(list, input?.id, habits, today));
+    await pushWidget(ctx, today);
+    return { id: gone.id, text: daysOffText(gone, today), undo };
   },
   async "habits.add.v1"(input, ctx) {
     const today = localDay(), habits = await readHabits(ctx);
