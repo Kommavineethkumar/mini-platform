@@ -104,6 +104,13 @@ describe("taking back", () => {
     for (const row of [folder, moved, renamed]) expect((await back(row)).back).toBe(1);
     expect(has("Plan.md") && has("Trips/hotel.md")).toBe(true);
   });
+  it("a file written in Files since keeps its new text and gets its name back, one written elsewhere does not", async () => {
+    const { call, rows, back, fake, has } = start();
+    await call("files.rename.v1", { path: "Plan.md", name: "B.md" }); await call("files.write.v1", { path: "B.md", content: "new text" });
+    const renamed = rows()[1]; expect((await back(renamed)).back).toBe(1); expect(fake.files.get("Plan.md")?.content).toBe("new text"); expect(has("B.md")).toBe(false);
+    // The change itself was made under the other name: what took it away since says so.
+    expect((await back(rows()[0])).back).toBe(0); expect(fake.files.get("Plan.md")?.content).toBe("new text");
+  });
   it("a folder that things were put in since still goes back, another folder with its name does not", async () => {
     const { call, rows, back, fake, has } = start();
     await call("files.rename.v1", { path: "Trips", name: "Travel" }); fake.files.set("Travel/new.md", { content: "n", kind: "file", mtime: 5 });

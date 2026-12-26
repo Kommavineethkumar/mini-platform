@@ -7,7 +7,7 @@ import { PUT_BACK_PREFIX } from "../keepfolder/putBack";
 import { parentPath } from "../policy";
 import { TIDY_PREFIX } from "../tidyActions";
 import { MANY_PREFIX } from "../writeMany";
-import { byGroup, fits, isBackAll, KINDS, leaf, mayTry, placeOf, plural, readRow, ROWS, said, sizeOf, sortRows, tookLater, historyOf, whoWords, type Back, type Item, type Row, type Step } from "./model";
+import { byGroup, fits, isBackAll, KINDS, leaf, mayTry, placeOf, plural, readRow, ROWS, said, sizeOf, sortRows, tookLater, historyOf, whoWords, type Back, type Item, type Row, type Stamp, type Step } from "./model";
 import { allRows, historyOn, saveRow, stampOf, whoAsked, type AnyActions, type HistoryHost } from "./record";
 
 export interface TakenBack { id: string; back: number; left: { path: string; why: string }[]; leftCount: number; text: string; /** Where each is now, and what is gone from where. */ moved: { from: string; to?: string }[] }
@@ -53,8 +53,11 @@ export function takeBackActions(host: TakeBackHost, run: AnyActions, inLine: <T>
     }
     if (item.undo.action === "files.trash.v1" && input.expectedRevision !== undefined) return contentHash((await host.read(ctx, at)).content) === input.expectedRevision ? undefined : CHANGED;
     if (item.undo.action === "files.trash.v1" && input.expectedState !== undefined) return await host.state(ctx, at) === input.expectedState ? undefined : CHANGED;
+    // Written since, but in Files, and as Files left it: still the same file, so its name or place can go back with the new text in it.
+    const same = (s: Stamp | undefined) => !!s && s.size === now.stamp.size && s.mtime === now.stamp.mtime;
+    const known = item.undo.action !== "files.trash.v1" && rows.some((r) => r.at >= row.at && r.items.some((i) => i.to === at && same(i.stamp)));
     // A folder is known by what is in it: things may have come and gone, but one that holds none of it is another folder.
-    if (now.kind === "dir" ? !!was?.names?.length && !was.names.some((n) => now.stamp.names?.includes(n)) && !await names(ctx, at).then((all) => was.names?.some((n) => all.has(n))) : !was || was.size !== now.stamp.size || was.mtime !== now.stamp.mtime) return now.kind === "dir" ? "Another folder has its name now." : CHANGED;
+    if (now.kind === "dir" ? !!was?.names?.length && !was.names.some((n) => now.stamp.names?.includes(n)) && !await names(ctx, at).then((all) => was.names?.some((n) => all.has(n))) : !same(was) && !known) return now.kind === "dir" ? "Another folder has its name now." : CHANGED;
     if (item.undo.action === "files.trash.v1") return undefined;
     if (item.undo.action !== "files.rename.v1" && item.undo.action !== "files.move.v1") return "Nothing was kept to go back to.";
     const from = item.from ?? "", folder = parentPath(from);

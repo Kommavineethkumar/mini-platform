@@ -42,8 +42,8 @@
 .hist-said .ic, .hist-said svg { margin-inline-start: var(--sp-1); color: var(--muted); vertical-align: -1px; }
 .hist-sub { display: flex; align-items: center; min-width: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hist-sub > * { flex: none; }
-.hist-sub > * + *::before { content: "·"; margin-inline: var(--sp-15); color: var(--muted); }
-.hist-who { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.hist-sub > * + *::before { content: "·"; display: inline-block; width: var(--sp-3); color: var(--muted); font-weight: inherit; text-align: center; }
+.hist-who svg { margin-inline-end: var(--sp-05); vertical-align: -1px; }
 .hist-who[data-by] { color: var(--ink2); font-weight: var(--fw-medium); }
 .hist-place { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hist-was { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-size: var(--fs-meta); }
@@ -86,6 +86,7 @@
 @media (hover: hover) {
   .hist-line:not(:hover, :focus-within) > .hist-acts > :last-child { opacity: 0; }
   .hist-items > li > div:not(:hover, :focus-within) > .btn { opacity: 0; }
+  .hist-line:not(:hover, :focus-within) > .hist-acts > .btn { color: var(--ink2); }
 }
 @container (max-width: 460px) {
   .hist-tools { flex-wrap: wrap; }

@@ -109,7 +109,7 @@ export function HistoryPage({ host }: { host: HistoryHost }) {
         <span class="hist-what"><span class="hist-said"><bdi>{said(r)}</bdi>{group && <Icon name={isOpen ? "down" : "right"} size={12} />}</span>
           <span class="hist-sub"><time dateTime={new Date(r.at).toISOString()}>{clockTime(r.at, clock)}</time><span class="hist-who" data-by={r.by ? "other" : undefined}>{r.by && <Icon name={r.by === "agent" ? "agent" : "grid"} size={11} />}{whoWords(r.by)}</span>{place && <span class="hist-place"><bdi>{place}</bdi></span>}</span>
           {gone && did ? wasDone(did) : some > 0 ? <span class="hist-was">{plural(some, "item")} taken back</span> : null}</span></button>
-        <span class="hist-acts">{busy === r.id ? <Spinner size={13} label="Taking back" /> : mayTry(r) && <Button size="sm" disabled={!!busy} label={`Take back: ${said(r)}`} onClick={() => void back(r)}>Take back</Button>}
+        <span class="hist-acts">{busy === r.id ? <Spinner size={13} label="Taking back" /> : mayTry(r) && <Button size="sm" kind="ghost" disabled={!!busy} label={`Take back: ${said(r)}`} onClick={() => void back(r)}>Take back</Button>}
           <IconButton icon="more" size={14} label={`More for ${said(r)}`} haspopup="menu" onClick={menu.onMenu} /></span></div>
       {note && <p class="hist-why"><Icon name="info" size={12} /><span>{note}</span></p>}
       {isOpen && <ul class="hist-items">{r.items.map((i, n) => { const path = i.to ?? i.from ?? "", entry = { kind: i.kind, name: leaf(path) }, key = `${r.id}:${n}`, not = why.get(key);
