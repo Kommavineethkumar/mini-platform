@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sums practice</title>
+<style>
+body { --good: #2b7a45; --again: #9a5a00; --square: color-mix(in srgb, #4b78b5 30%, transparent); --groove: color-mix(in srgb, var(--text) 7%, transparent); }
+:root.dark body, :root[data-theme="dark"] body { --good: #74cf8c; --again: #f0b352; --square: color-mix(in srgb, #8fb4e6 24%, transparent); }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
+
+/* A page of squared paper; every figure stands on the squares. */
+.desk { container-type: inline-size; }
+.paper { --u: min(64px, calc(100cqi / (var(--n, 6) + 1))); display: grid; place-items: center; min-height: 210px; border: 1px solid var(--border); border-radius: 16px; background-color: var(--card); background-image: linear-gradient(90deg, transparent calc(50% - .5px), var(--square) 0 calc(50% + .5px), transparent 0), linear-gradient(transparent calc(50% - .5px), var(--square) 0 calc(50% + .5px), transparent 0); background-size: calc(var(--u) / 2) calc(var(--u) / 2); background-position: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .07); }
+.paper:focus { outline: none; }
+.sum { display: flex; height: calc(var(--u) * 2); align-items: center; font-size: calc(var(--u) * 1.12); font-weight: 650; line-height: 1; }
+.sum span { width: var(--u); text-align: center; }
+.sum .sign { color: var(--accent); font-weight: 500; }
+.sum .box { display: grid; place-items: center; height: calc(var(--u) * 1.5); border-block: 3px solid transparent; border-bottom-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.sum[data-state="again"] .box { border-bottom-color: var(--again); background: color-mix(in srgb, var(--again) 15%, transparent); }
+.sum[data-state="done"] .box { border-bottom-color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+
+/* A round. */
+.round { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+.way { display: flex; align-items: center; gap: 12px; }
+.steps { flex: 1; display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.steps li { display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid var(--border); border-radius: 6px; background: var(--card); }
+.steps li[data-now] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.steps svg { width: 14px; height: 14px; }
+.steps .ok { border-color: var(--good); color: var(--good); }
+.steps .miss { border-color: var(--again); color: var(--again); }
+.said { display: grid; align-content: center; min-height: 66px; padding: 10px 16px; border-radius: 12px; background: var(--groove); }
+.said strong { font-size: 16px; }
+.said[data-state="again"] { background: color-mix(in srgb, var(--again) 14%, transparent); }
+.said[data-state="good"] { background: color-mix(in srgb, var(--good) 13%, transparent); }
+.pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-content: start; }
+.pad .button { min-height: 56px; font-size: 22px; font-weight: 600; touch-action: manipulation; }
+.pad .button.go { grid-column: 1 / -1; font-size: 17px; }
+.pad .button.word { font-size: 13px; font-weight: 500; white-space: normal; padding: 0 6px; line-height: 1.2; }
+
+/* What to practise. */
+.choose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.either { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 12px; background: var(--groove); }
+.either label { position: relative; display: grid; place-items: center; min-height: 42px; padding: 0 8px; border-radius: 9px; font-weight: 600; text-align: center; cursor: pointer; }
+.either label:has(:checked) { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+.either input, .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.chips.tables { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.chip { position: relative; display: grid; align-content: center; justify-items: center; min-height: 48px; padding: 6px; border: 1.5px solid var(--border); border-radius: 12px; font-weight: 600; text-align: center; cursor: pointer; }
+.chip:hover { background: var(--page); }
+.chip b { font-size: 20px; line-height: 1.1; color: var(--accent); }
+.chip:has(:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.chip:has(:focus-visible), .either label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tick { display: flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; }
+.start { width: 100%; min-height: 52px; font-size: 17px; }
+
+/* The end of a round. */
+.end { display: grid; gap: 16px; padding-block: 28px; }
+.end h2 { font-size: 28px; line-height: 1.15; }
+.look { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.look li { padding: 10px 14px; border-radius: 10px; background: var(--groove); font-size: 18px; font-weight: 600; }
+
+/* The tables. */
+.square { width: 100%; max-width: 560px; margin-inline: auto; table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
+.square th, .square td { height: clamp(25px, 6.2vw, 40px); padding: 0; text-align: center; font-size: clamp(10px, 2.6vw, 14px); }
+.square th { color: var(--muted); font-weight: 600; }
+.square th button { width: 100%; height: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+.square th button:hover { background: var(--accent-soft); }
+.square td, .legend i { border-radius: 5px; background: var(--groove); color: var(--muted); }
+.square .well, .legend .well { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.square .some, .legend .some { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 26%, transparent) 0 2px, transparent 2px 6px); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; margin-top: 14px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { width: 18px; height: 18px; }
+
+/* Rounds by day. */
+.fortnight { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; text-align: center; font-size: 11px; color: var(--muted); }
+.fortnight b { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 4px; border-radius: 6px; background: var(--groove); color: var(--muted); font-size: 12px; }
+.fortnight [data-some] b { background: var(--accent); color: var(--on-accent); }
+.panel > h2 { margin-bottom: 10px; }
+.one-round > div { flex: 1; min-width: 0; }
+@media (min-width: 720px) {
+  .round { grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; }
+  .paper { min-height: 270px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header><h1>Sums practice</h1><p class="sub" id="headline"></p></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="sums" aria-selected="true">Practise</button>
+    <button type="button" role="tab" data-view="tables" aria-selected="false">Times tables</button>
+    <button type="button" role="tab" data-view="rounds" aria-selected="false">Past rounds</button>
+  </nav>
+
+  <section data-tab="sums" id="sums">
+    <div id="setup" class="choose">
+      <div class="desk"><div class="paper" id="sample" aria-hidden="true" style="min-height:150px"></div></div>
+      <form class="panel choose" id="choose">
+        <fieldset aria-label="What to practise"><div class="either"><label><input type="radio" name="mode" value="tables" id="mode-tables">Times tables</label><label><input type="radio" name="mode" value="mixed" id="mode-mixed">Mixed sums</label></div></fieldset>
+        <fieldset id="which-tables"><legend>Which tables</legend><div class="chips tables" id="table-chips"></div></fieldset>
+        <label class="tick" id="also-row"><input type="checkbox" id="also">Divide as well, like 42 &#247; 6</label>
+        <fieldset id="which-ops"><legend>Which sums</legend><div class="chips" id="op-chips"></div></fieldset>
+        <fieldset id="which-level"><legend>How hard</legend><div class="chips" id="level-chips"></div></fieldset>
+        <label class="tick"><input type="checkbox" id="timed">Tell me at the end how long it took</label>
+        <p class="form-error" id="choose-error" role="alert" hidden></p>
+        <button class="button primary start" id="start">Start with ten sums</button>
+      </form>
+    </div>
+
+    <div id="round" class="round" hidden>
+      <div class="sheet">
+        <div class="way"><ol class="steps" id="steps"></ol><button class="button quiet" type="button" id="stop">Stop</button></div>
+        <div class="desk"><div class="paper" id="paper" tabindex="-1" role="group" aria-live="polite"></div></div>
+        <div class="said" id="said" role="status"></div>
+      </div>
+      <div class="pad" id="pad" role="group" aria-label="Number pad"></div>
+    </div>
+
+    <div id="end" class="panel end" hidden>
+      <div><h2 id="end-title" tabindex="-1"></h2><p id="end-more"></p></div>
+      <div id="end-look"><h3>Worth another look</h3><ul class="look" id="look" style="margin-top:8px"></ul></div>
+      <div class="toolbar"><button class="button primary" type="button" id="more">Ten more</button><button class="button" type="button" id="change">Change what to practise</button></div>
+    </div>
+  </section>
+
+  <section data-tab="tables" id="tables" hidden>
+    <div class="panel">
+      <table class="square" id="square"></table>
+      <div class="legend sub" id="legend"></div>
+    </div>
+    <div class="toolbar"><p class="sub grow" id="tables-words"></p><button class="button primary" type="button" id="needed">Practise what needs it</button></div>
+    <p class="sub">Press a number at the side to practise that table. A sum is known well after three right answers in a row.</p>
+  </section>
+
+  <section data-tab="rounds" id="rounds" hidden>
+    <div class="panel empty" id="no-rounds">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 8h6M9 12h2M9 16h2M14 14l1.5 1.5L18 13"></path></svg>
+      <h2>No rounds yet</h2><p>A round is ten sums and takes a few minutes. Finished ones are kept here by day.</p><button class="button primary" type="button" id="to-sums">Begin a round</button>
+    </div>
+    <div class="panel" id="days-panel"><h2>The last two weeks</h2><div class="fortnight" id="fortnight"></div></div>
+    <div id="by-day" style="display:grid;gap:16px"></div>
+  </section>
+</main>
+
+<script>
+const OPS = [["+", "Plus", "plus"], ["\u2212", "Minus", "minus"], ["\u00d7", "Times", "times"], ["\u00f7", "Divide", "divided by"]];
+const [PLUS, MINUS, TIMES, DIVIDE] = OPS.map((o) => o[0]);
+const LEVELS = [["Easy", "8 + 5"], ["Middle", "46 + 37"], ["Hard", "258 + 367"]];
+const VIEWS = ["sums", "tables", "rounds"];
+const LENGTH = 10;
+const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 13 4.5 4.5L19 7"></path></svg>';
+const LOOP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4"></path></svg>';
+const $ = (id) => document.getElementById(id);
+
+const plan = { mode: "tables", tables: [2, 5, 10], also: false, ops: [PLUS, MINUS], level: 0, timed: false, ...load("plan", {}) };
+let facts = load("facts", {});
+let rounds = load("rounds", []);
+let round = load("round", null);
+let view = load("view", "sums");
+let typed = "", ended = null, askedAt = Date.now();
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+const count = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+const list = typeof Intl.ListFormat === "function" ? new Intl.ListFormat(undefined, { type: "conjunction" }) : { format: (a) => a.join(", ") };
+const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const today = () => dayOf(new Date());
+function dayWords(key) {
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  return key === today() ? "Today" : key === dayOf(y) ? "Yesterday" : new Date(`${key}T12:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: key.slice(0, 4) === today().slice(0, 4) ? undefined : "numeric" });
+}
+function timeWords(ms) {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`;
+}
+
+// ---- Sums ------------------------------------------------------------------------------------
+
+const any = (from, to) => from + Math.floor(Math.random() * (to - from + 1));
+function answerOf(q) { return q.op === PLUS ? q.a + q.b : q.op === MINUS ? q.a - q.b : q.op === TIMES ? q.a * q.b : q.a / q.b; }
+const textOf = (q) => `${q.a} ${q.op} ${q.b}`;
+/** The place in the tables a sum belongs to: 7 x 8, 8 x 7, 56 / 7 and 56 / 8 are one thing to know. */
+function factOf(q) {
+  const pair = q.op === TIMES ? [q.a, q.b] : q.op === DIVIDE ? [q.b, q.a / q.b] : null;
+  return pair && pair.every((n) => n >= 1 && n <= 12) ? keyOf(pair[0], pair[1]) : null;
+}
+const keyOf = (a, b) => `${Math.min(a, b)}x${Math.max(a, b)}`;
+/** "new", "some" for what needs practice, or "well" after three right answers in a row. The last few answers are kept as 1 and 0. */
+function known(key) { const f = facts[key]; return !f ? "new" : /111$/.test(f) ? "well" : "some"; }
+
+function make(op, level) {
+  let a, b;
+  if (op === PLUS) [a, b] = level === 0 ? [any(1, 10), any(2, 10)] : level === 1 ? [any(12, 70), any(6, 29)] : [any(110, 640), any(35, 359)];
+  else if (op === MINUS) {
+    b = level === 0 ? any(1, 10) : level === 1 ? any(6, 49) : any(35, 399);
+    a = b + (level === 0 ? any(0, 10) : level === 1 ? any(4, 50) : any(20, 600));
+  } else {
+    [a, b] = level === 0 ? [any(2, 5), any(2, 10)] : level === 1 ? [any(3, 12), any(3, 12)] : [any(3, 9), any(13, 29)];
+    if (level !== 2 && Math.random() < 0.5) [a, b] = [b, a];
+    if (op === DIVIDE) a *= b;
+  }
+  return { a, b, op };
+}
+/** Ten sums. Of the tables, what needs practice comes up most, then what is new. */
+function tenSums(p) {
+  const out = [], used = new Set(), take = (q) => { const t = textOf(q); if (used.has(t)) return false; used.add(t); out.push(q); return true; };
+  if (p.mode === "tables") {
+    let pool = p.facts ? p.facts.map((k) => k.split("x").map(Number)) : p.tables.flatMap((t) => Array.from({ length: 12 }, (_, i) => [i + 1, t]));
+    while (out.length < LENGTH && pool.length) {
+      const weight = ([a, b]) => ({ some: 5, new: 3, well: 1 })[known(keyOf(a, b))] * (a === 1 || b === 1 ? 0.3 : 1);
+      let at = Math.random() * pool.reduce((n, x) => n + weight(x), 0), i = 0;
+      while (i < pool.length - 1 && (at -= weight(pool[i])) > 0) i += 1;
+      const [a, b] = pool[i];
+      take(p.also && Math.random() < 0.5 ? { a: a * b, b, op: DIVIDE } : { a, b, op: TIMES });
+      pool = pool.filter((_, n) => n !== i);
+      // Fewer than ten to choose from: they come round again, the other way about.
+      if (!pool.length && out.length < LENGTH && p.facts) pool = p.facts.map((k) => k.split("x").map(Number).reverse()).filter(([x, y]) => !used.has(`${x} ${TIMES} ${y}`));
+    }
+  } else for (let tries = 0; out.length < LENGTH && tries < 400; tries++) take(make(p.ops[out.length % p.ops.length], p.level));
+  return out.sort(() => Math.random() - 0.5);
+}
+/** A way to get there, said with the numbers of this sum. */
+function wayTo(q) {
+  const r = answerOf(q);
+  if (q.op === TIMES) {
+    const [s, b] = q.a <= q.b ? [q.a, q.b] : [q.b, q.a];
+    if (s === 1) return "One times a number is the number itself.";
+    if (b > 12) return `${s} ${TIMES} ${b - b % 10} is ${s * (b - b % 10)}, and ${s} ${TIMES} ${b % 10} is ${s * (b % 10)}.`;
+    if (b === 10) return `Ten times ${s} is ${s} with a nought after it.`;
+    if (b === 9) return `${s} ${TIMES} 10 is ${s * 10}, and ${s} less is ${r}.`;
+    return `${s} ${TIMES} ${b - 1} is ${s * (b - 1)}, and ${s} more is ${r}.`;
+  }
+  if (q.op === DIVIDE) return `Think of it the other way: ${q.b} ${TIMES} ${r} is ${q.a}.`;
+  const tens = q.b - q.b % 10, ones = q.b % 10, by = q.op === PLUS ? "more" : "less";
+  if (tens && ones && q.b > 10) { const mid = q.op === PLUS ? q.a + tens : q.a - tens; return `${q.a} ${q.op} ${tens} is ${mid}, and ${ones} ${by} is ${r}.`; }
+  const toTen = q.op === PLUS ? 10 - q.a % 10 : q.a % 10;
+  if (q.b < 10 && toTen > 0 && toTen < q.b) return `${q.a} ${q.op} ${toTen} is ${q.op === PLUS ? q.a + toTen : q.a - toTen}, and ${q.b - toTen} ${by} is ${r}.`;
+  return q.op === MINUS ? `Think of it the other way: ${q.b} ${PLUS} ${r} is ${q.a}.` : `${q.b} ${PLUS} ${q.a} is ${r} as well.`;
+}
+/** The sum on squared paper, one figure in each place. */
+function drawSum(paper, q, answer, state, places) {
+  const cells = String(answer).padEnd(places, " ").split("");
+  const row = el("div", { class: "sum digits", "data-state": state, "aria-hidden": "true" }, String(q.a).split("").map((c) => el("span", null, c)), el("span", { class: "sign" }, q.op), String(q.b).split("").map((c) => el("span", null, c)), el("span", { class: "sign" }, "="), cells.map((c) => el("span", { class: "box" }, c.trim())));
+  paper.setAttribute("style", `--n:${row.children.length}${paper.id === "sample" ? ";min-height:150px" : ""}`);
+  paper.replaceChildren(row);
+}
+
+// ---- A round ---------------------------------------------------------------------------------
+
+const roundOk = round && Array.isArray(round.qs) && round.qs[round.at];
+if (!roundOk) round = null;
+if (!Array.isArray(rounds)) rounds = [];
+const about = (p) => (p.facts ? p.label : p.mode === "tables" ? (p.tables.length === 12 ? "All the times tables" : `Table${p.tables.length > 1 ? "s" : ""} of ${list.format(p.tables.map(String))}`) + (p.also ? ", with divide" : "") : `${list.format(p.ops.map((o) => OPS.find((x) => x[0] === o)[1])).replace(/(?!^)[A-Z]/g, (c) => c.toLowerCase())}, ${LEVELS[p.level][0].toLowerCase()}`);
+function tellMini() {
+  if (!rounds.length) { save("widget", null); return; }
+  const last = rounds[rounds.length - 1], well = Object.keys(facts).filter((k) => known(k) === "well").length, now = rounds.filter((r) => dayOf(new Date(r.at)) === today()).length;
+  save("widget", { label: "Sums practice", value: now ? count(now, "round") : dayWords(dayOf(new Date(last.at))), caption: now ? "today" : "was the last round", items: [{ title: last.what, badge: `${last.right} of ${last.of}` }, { title: "Table sums known well", badge: `${well} of 78` }] });
+}
+function keep() { save("facts", facts); save("rounds", rounds); save("round", round); tellMini(); }
+function begin(p) {
+  const used = JSON.parse(JSON.stringify(p));
+  round = { plan: used, what: about(used), qs: tenSums(used), at: 0, told: null, ms: 0 };
+  if (!round.qs.length) { round = null; return; }
+  typed = "";
+  ended = null;
+  askedAt = Date.now();
+  keep();
+  openView("sums");
+  drawSums();
+  $("paper").focus({ preventScroll: true });
+}
+function answer(value) {
+  const q = round && round.qs[round.at];
+  if (!q || round.told) return;
+  const right = answerOf(q), ok = value === right, key = factOf(q);
+  round.ms += Math.min(120000, Date.now() - askedAt);
+  if (key) facts[key] = ((facts[key] || "") + (ok ? "1" : "0")).slice(-6);
+  q.ok = ok;
+  // A missed one comes again after the others, twice at most.
+  if (!ok && (q.turn || 0) < 2) round.qs.push({ a: q.a, b: q.b, op: q.op, turn: (q.turn || 0) + 1 });
+  if (ok) { round.last = `${textOf(q)} = ${right}`; next(); return; }
+  round.told = { value };
+  keep();
+  drawSums();
+}
+function next() {
+  round.told = null;
+  round.at += 1;
+  typed = "";
+  askedAt = Date.now();
+  if (round.at >= round.qs.length) finish();
+  else { keep(); drawSums(); }
+}
+function finish() {
+  const first = round.qs.filter((q) => !q.turn);
+  ended = { id: uid(), at: Date.now(), what: round.what, right: first.filter((q) => q.ok).length, of: first.length, missed: first.filter((q) => !q.ok).map((q) => `${textOf(q)} = ${answerOf(q)}`), ms: round.plan.timed ? round.ms : null, plan: round.plan };
+  const { plan: _plan, ...kept } = ended;
+  rounds.push(kept);
+  round = null;
+  keep();
+  draw();
+  $("end-title").focus({ preventScroll: true });
+}
+function press(key) {
+  if (!round) return;
+  if (round.told) { if (key === "go") { round.last = null; next(); } return; }
+  if (key === "go") { if (typed !== "") answer(Number(typed)); else say("Type the answer first", "Or press the button for one you do not know yet."); return; }
+  if (key === "skip") { answer(null); return; }
+  if (key === "back") typed = typed.slice(0, -1);
+  else if (typed.length < 4) typed = typed === "0" ? key : typed + key;
+  drawPaper();
+}
+function say(strong, more, state) {
+  $("said").setAttribute("data-state", state || "");
+  $("said").replaceChildren(el("strong", null, strong), el("p", null, more));
+}
+function drawPaper() {
+  const q = round.qs[round.at], right = String(answerOf(q));
+  drawSum($("paper"), q, round.told ? right : typed, round.told ? "again" : "", Math.max(right.length, typed.length));
+  $("paper").setAttribute("aria-label", `${q.a} ${OPS.find((o) => o[0] === q.op)[2]} ${q.b}${typed && !round.told ? `, you have typed ${typed}` : ""}`);
+}
+function drawSums() {
+  $("setup").hidden = !!round || !!ended;
+  $("round").hidden = !round;
+  $("end").hidden = !!round || !ended;
+  if (round) {
+    const q = round.qs[round.at], first = round.qs.filter((x) => !x.turn).length;
+    drawPaper();
+    $("steps").replaceChildren(...round.qs.map((x, i) => {
+      const li = el("li", { class: x.ok === true ? "ok" : x.ok === false ? "miss" : "", "data-now": i === round.at ? true : null, "aria-current": i === round.at ? "step" : null, "aria-label": `Sum ${i + 1}${x.ok === true ? ", right" : x.ok === false ? ", to look at again" : ""}` });
+      li.innerHTML = x.ok === true ? TICK : x.ok === false ? LOOP : "";
+      return li;
+    }));
+    if (round.told) say(`${textOf(q)} = ${answerOf(q)}`, `${round.told.value === null ? "" : `You wrote ${round.told.value}. `}${wayTo(q)}`, "again");
+    else if (round.last) say(`Yes, ${round.last}`, q.turn ? "Now one from before, once more." : `Sum ${round.at + 1} of ${first}.`, "good");
+    else say(q.turn ? "Once more" : `Sum ${round.at + 1} of ${first}`, q.turn ? "This is one from before." : "Take the time you need.");
+    $("pad-go").textContent = round.told ? "Next sum" : "Check";
+    $("pad").querySelectorAll("[data-key]").forEach((b) => { b.disabled = !!round.told && b.dataset.key !== "go"; });
+  } else if (ended) {
+    const { right, of, missed, ms } = ended;
+    $("end-title").textContent = right === of ? `All ${of} right` : right === 0 ? "A round of new things" : `${right} of ${of} right the first time`;
+    $("end-more").textContent = `${missed.length ? "The others you have seen again, so they are a little less new." : "These sit well. A harder round may be more fun now."}${ms ? ` It took ${timeWords(ms)}.` : ""}`;
+    $("end-look").hidden = missed.length === 0;
+    $("look").replaceChildren(...missed.map((t) => el("li", { class: "digits" }, t)));
+  } else drawChoose();
+}
+$("pad").append(...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => el("button", { class: "button", type: "button", "data-key": n, onclick: () => press(n) }, n)),
+  el("button", { class: "button word", type: "button", "data-key": "skip", onclick: () => press("skip") }, "Do not know yet"),
+  el("button", { class: "button", type: "button", "data-key": "0", onclick: () => press("0") }, "0"),
+  el("button", { class: "button word", type: "button", "data-key": "back", onclick: () => press("back") }, "Delete"),
+  el("button", { class: "button primary go", type: "button", id: "pad-go", "data-key": "go", onclick: () => press("go") }, "Check"));
+document.addEventListener("keydown", (e) => {
+  if (view !== "sums" || !round || e.ctrlKey || e.metaKey || e.altKey) return;
+  const on = e.target && e.target.closest ? e.target.closest("button") : null;
+  if (/^\d$/.test(e.key)) { e.preventDefault(); press(e.key); }
+  else if (e.key === "Backspace") { e.preventDefault(); press("back"); }
+  // Enter checks, also from a figure on the pad that was pressed last; every other button keeps its own Enter.
+  else if (e.key === "Enter" && (!on || /^\d$/.test(on.dataset.key || ""))) { e.preventDefault(); press("go"); }
+});
+$("stop").addEventListener("click", () => {
+  if (!round) return;
+  const was = JSON.stringify(round);
+  round = null;
+  keep();
+  drawSums();
+  undoToast("Round stopped", () => { round = JSON.parse(was); typed = ""; ended = null; askedAt = Date.now(); keep(); openView("sums"); drawSums(); });
+  $("start").focus();
+});
+$("more").addEventListener("click", () => { if (ended) begin(ended.plan.facts ? needed() : ended.plan); });
+$("change").addEventListener("click", () => { ended = null; drawSums(); $("start").focus(); });
+
+// ---- What to practise ------------------------------------------------------------------------
+
+const chip = (type, name, value, words, act) => el("label", { class: "chip" }, el("input", { type, name, value: String(value), onchange: act }), words);
+$("table-chips").append(...Array.from({ length: 12 }, (_, i) => chip("checkbox", "table", i + 1, String(i + 1), (e) => { plan.tables = [...plan.tables.filter((t) => t !== i + 1), ...(e.target.checked ? [i + 1] : [])].sort((a, b) => a - b); chosen(); })));
+$("op-chips").append(...OPS.map(([op, word]) => chip("checkbox", "op", op, [el("b", { "aria-hidden": "true" }, op), word], (e) => { plan.ops = OPS.map((o) => o[0]).filter((o) => (o === op ? e.target.checked : plan.ops.includes(o))); chosen(); })));
+$("level-chips").append(...LEVELS.map(([word, like], i) => chip("radio", "level", i, [word, el("span", { class: "sub" }, `like ${like}`)], () => { plan.level = i; chosen(); })));
+for (const id of ["mode-tables", "mode-mixed"]) $(id).addEventListener("change", (e) => { plan.mode = e.target.value; chosen(); });
+$("also").addEventListener("change", (e) => { plan.also = e.target.checked; chosen(); });
+$("timed").addEventListener("change", (e) => { plan.timed = e.target.checked; chosen(); });
+function chosen() { save("plan", plan); drawChoose(); }
+function drawChoose() {
+  const tables = plan.mode === "tables";
+  $("mode-tables").checked = tables;
+  $("mode-mixed").checked = !tables;
+  $("which-tables").hidden = $("also-row").hidden = !tables;
+  $("which-ops").hidden = $("which-level").hidden = tables;
+  for (const i of $("table-chips").querySelectorAll("input")) i.checked = plan.tables.includes(Number(i.value));
+  for (const i of $("op-chips").querySelectorAll("input")) i.checked = plan.ops.includes(i.value);
+  for (const i of $("level-chips").querySelectorAll("input")) i.checked = Number(i.value) === plan.level;
+  $("also").checked = plan.also;
+  $("timed").checked = plan.timed;
+  $("choose-error").hidden = true;
+  // A sum of the kind that will come.
+  const t = plan.tables[plan.tables.length - 1] || 6, op = plan.ops[0] || PLUS, z = [[8, 5], [46, 37], [258, 167]][plan.level] || [8, 5], y = [[4, 7], [6, 8], [7, 18]][plan.level] || [4, 7];
+  const q = tables ? { a: 7, b: t, op: TIMES } : op === PLUS || op === MINUS ? { a: z[0], b: z[1], op } : op === TIMES ? { a: y[0], b: y[1], op } : { a: y[0] * y[1], b: y[0], op };
+  drawSum($("sample"), q, "", "", String(answerOf(q)).length);
+}
+$("choose").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const none = plan.mode === "tables" ? !plan.tables.length : !plan.ops.length;
+  if (none) { $("choose-error").textContent = plan.mode === "tables" ? "Choose at least one table." : "Choose at least one kind of sum."; $("choose-error").hidden = false; return; }
+  begin(plan);
+});
+
+// ---- The tables ------------------------------------------------------------------------------
+
+const allFacts = () => { const out = []; for (let a = 1; a <= 12; a++) for (let b = a; b <= 12; b++) out.push(keyOf(a, b)); return out; };
+/** What needs practice, filled up with what is new, from the small numbers on. */
+function needed() {
+  const all = allFacts(), some = all.filter((k) => known(k) === "some"), fresh = all.filter((k) => known(k) === "new" && !k.startsWith("1x")), well = all.filter((k) => known(k) === "well");
+  return { ...plan, mode: "tables", also: false, label: some.length ? "What needed practice" : "Something new from the tables", facts: [...some, ...fresh, ...well].slice(0, Math.max(LENGTH, some.length)) };
+}
+function drawTables() {
+  const states = { well: "known well", some: "needs practice", new: "new" }, all = allFacts(), n = (s) => all.filter((k) => known(k) === s).length, nums = Array.from({ length: 12 }, (_, i) => i + 1);
+  $("square").replaceChildren(
+    el("thead", null, el("tr", null, el("td", { style: "background:none" }), nums.map((b) => el("th", { scope: "col" }, String(b))))),
+    el("tbody", null, nums.map((a) => el("tr", null, el("th", { scope: "row" }, el("button", { type: "button", "aria-label": `Practise the table of ${a}`, title: `Practise the table of ${a}`, onclick: () => { if (round) { openView("sums"); undoToast("Finish or stop this round first"); return; } begin({ ...plan, mode: "tables", tables: [a] }); } }, String(a))),
+      nums.map((b) => { const s = known(keyOf(a, b)); return el("td", { class: s, title: `${a} ${TIMES} ${b}, ${states[s]}`, "aria-label": `${a} times ${b}, ${states[s]}` }, s === "new" ? "" : String(a * b)); })))));
+  $("legend").replaceChildren(...[["well", "Known well"], ["some", "Needs practice"], ["new", "New"]].map(([s, word]) => el("span", null, el("i", { class: s, "aria-hidden": "true" }), `${word}, ${n(s)}`)));
+  $("tables-words").textContent = n("new") === 78 ? "Nothing here yet. The squares fill as you practise the times tables." : n("well") === 78 ? "Every one of them is known well." : "7 \u00d7 8 and 8 \u00d7 7 count as one, 78 in all.";
+  $("needed").textContent = n("some") ? "Practise what needs it" : "Practise something new";
+}
+$("needed").addEventListener("click", () => { if (round) { openView("sums"); undoToast("Finish or stop this round first"); return; } begin(needed()); });
+
+// ---- Past rounds -----------------------------------------------------------------------------
+
+function drawRounds() {
+  const by = new Map();
+  for (const r of rounds) { const k = dayOf(new Date(r.at)); by.set(k, [r, ...(by.get(k) || [])]); }
+  $("no-rounds").hidden = rounds.length > 0;
+  $("days-panel").hidden = rounds.length === 0;
+  $("fortnight").replaceChildren(...Array.from({ length: 14 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - 13 + i);
+    const n = (by.get(dayOf(d)) || []).length;
+    return el("div", { "data-some": n ? true : null, role: "img", "aria-label": `${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}: ${count(n, "round")}` }, el("b", null, n ? String(n) : ""), String(d.getDate()));
+  }));
+  $("by-day").replaceChildren(...[...by.keys()].sort().reverse().map((k) => el("section", { class: "panel" }, el("h2", null, dayWords(k)), el("ul", { class: "list" }, by.get(k).map((r) => el("li", { class: "item one-round" },
+    el("div", null, el("strong", null, r.what), el("p", null, `${r.right} of ${r.of} right the first time${r.ms ? `, in ${timeWords(r.ms)}` : ""}`), r.missed.length > 0 && el("p", { class: "sub" }, `Seen again: ${r.missed.join(", ")}`)),
+    el("button", { class: "button quiet", type: "button", "aria-label": `Remove the round ${r.what}`, onclick: () => {
+      const was = rounds;
+      rounds = rounds.filter((x) => x !== r);
+      keep();
+      draw();
+      undoToast("Round removed", () => { rounds = was; keep(); draw(); });
+    } }, "Remove")))))));
+}
+$("to-sums").addEventListener("click", () => { openView("sums"); if (!round && !ended) $("start").focus(); });
+
+// ---- Views -----------------------------------------------------------------------------------
+
+function openView(name) {
+  view = VIEWS.includes(name) ? name : "sums";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+  if (view === "tables") drawTables();
+  if (view === "sums") askedAt = Date.now();
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => {
+    const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!by) return;
+    openView(VIEWS[(VIEWS.indexOf(view) + by + VIEWS.length) % VIEWS.length]);
+    document.querySelector(`[data-view="${view}"]`).focus();
+  });
+}
+function draw() {
+  const n = rounds.filter((r) => dayOf(new Date(r.at)) === today()).length;
+  $("headline").textContent = n ? `${count(n, "round")} today` : "Ten sums at a time, at your own pace";
+  drawSums();
+  drawTables();
+  drawRounds();
+}
+draw();
+openView(view);
+</script>
+</body>
+</html>

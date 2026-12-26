@@ -115,7 +115,7 @@ describe("key table", () => {
 const EVERY_COMMAND: Record<CommandId, true> = {
   next: true, prev: true, first: true, last: true, gotoPage: true, goBack: true, toggleView: true, cycleMode: true, toggleHdr: true,
   sizeUp: true, sizeDown: true, bookmark: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
-  toggleSidebar: true, find: true, findNext: true, findPrev: true, selectText: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
+  toggleSidebar: true, find: true, findNext: true, findPrev: true, selectText: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true, draw: true,
 };
 
 describe("presenting key (Task 18)", () => {

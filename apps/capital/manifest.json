@@ -128,6 +128,10 @@
             "type": "string",
             "description": "The project it is part of: its id or its name, from capital.project.list.v1. Leave out for none."
           },
+          "item": {
+            "type": "string",
+            "description": "The backlog item this hour is for: its id, from capital.backlog.list.v1. The item then knows how much of it is planned."
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
@@ -1198,6 +1202,20 @@
             "type": "string",
             "description": "The project it is part of: its id or its name, from capital.project.list.v1. Leave out for none."
           },
+          "importance": {
+            "type": "string",
+            "description": "How much it matters to the person. Leave out when they did not say; empty text takes it away.",
+            "enum": [
+              "",
+              "High",
+              "Medium",
+              "Low"
+            ]
+          },
+          "due": {
+            "type": "string",
+            "description": "The day it is wanted by, as YYYY-MM-DD. Leave out for none; empty text takes it away."
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
@@ -1248,6 +1266,14 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "importance": {
+                "type": "string",
+                "description": "How much it matters, when the person said: High, Medium or Low"
+              },
+              "due": {
+                "type": "string",
+                "description": "The day it is wanted by, when it has one"
               }
             },
             "required": [
@@ -1340,6 +1366,14 @@
                 "projectId": {
                   "type": "string",
                   "description": "The id of the project it is in, when it is in one"
+                },
+                "importance": {
+                  "type": "string",
+                  "description": "How much it matters, when the person said: High, Medium or Low"
+                },
+                "due": {
+                  "type": "string",
+                  "description": "The day it is wanted by, when it has one"
                 }
               },
               "required": [
@@ -1413,6 +1447,14 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "importance": {
+                "type": "string",
+                "description": "How much it matters, when the person said: High, Medium or Low"
+              },
+              "due": {
+                "type": "string",
+                "description": "The day it is wanted by, when it has one"
               }
             },
             "required": [
@@ -1955,22 +1997,19 @@
     {
       "id": "capital.review.week.v1",
       "title": "Review a week",
-      "description": "Answers one week: hours closed and still open, where the time went, the average value, the week before beside it, and the person's review when there is one. Use this when they ask how a week went or want help to review it. To write the review, use capital.review.save.v1.",
+      "description": "Answers one week: hours closed and still open, where the time went, the average value, the week before beside it, and the person's review when there is one. Use this when they ask how a week went or want help to review it. To write the review, use capital.review.save.v1 with the from it answers.",
       "input": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
-            "description": "The first day of the week, as YYYY-MM-DD, by the person's own week (often a Monday)."
+            "description": "Any day of the week, as YYYY-MM-DD. Left out: the week worth looking back on now, which is this one from its last working day on and the one before when a week has just begun."
           },
           "expectedWorkspace": {
             "type": "string",
             "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
-        },
-        "required": [
-          "from"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -3519,6 +3558,50 @@
       "handler": "worker"
     },
     {
+      "id": "capital.widget.project.v1",
+      "title": "Show a project in a widget",
+      "description": "How far one project is and what is next in it, as a widget. To read a project, use capital.project.read.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.widget.projects.v1",
+      "title": "List the projects a widget can show",
+      "description": "The open projects, to choose one from for the Project widget. To see how they are going, use capital.project.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "capital.backup.export.v1",
       "title": "Export a backup",
       "description": "Answers all of the person's Capital hours, backlog items, saved Agent tasks and week reviews as one backup. Use this only when they ask for a backup; to look things up, use the list actions.",
@@ -4115,6 +4198,14 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "importance": {
+                "type": "string",
+                "description": "How much it matters, when the person said: High, Medium or Low"
+              },
+              "due": {
+                "type": "string",
+                "description": "The day it is wanted by, when it has one"
               }
             },
             "required": [
@@ -4155,7 +4246,7 @@
     {
       "id": "capital.backlog.update.v1",
       "title": "Change a backlog item",
-      "description": "Changes one backlog item: its words, category, energy or length, or whether it is open. What you leave out stays as it is. Use this when the person corrects an item.",
+      "description": "Changes one backlog item: its words, category, energy, length, date or how much it matters, or whether it is open. What you leave out stays as it is. Use this when the person corrects an item.",
       "input": {
         "type": "object",
         "properties": {
@@ -4166,10 +4257,6 @@
           "project": {
             "type": "string",
             "description": "The project it is part of: its id or its name, from capital.project.list.v1. Empty text takes it out."
-          },
-          "expectedWorkspace": {
-            "type": "string",
-            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "title": {
             "type": "string",
@@ -4212,6 +4299,24 @@
               "open",
               "completed"
             ]
+          },
+          "importance": {
+            "type": "string",
+            "description": "How much it matters to the person. Leave out when they did not say; empty text takes it away.",
+            "enum": [
+              "",
+              "High",
+              "Medium",
+              "Low"
+            ]
+          },
+          "due": {
+            "type": "string",
+            "description": "The day it is wanted by, as YYYY-MM-DD. Leave out for none; empty text takes it away."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -4256,6 +4361,14 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "importance": {
+                "type": "string",
+                "description": "How much it matters, when the person said: High, Medium or Low"
+              },
+              "due": {
+                "type": "string",
+                "description": "The day it is wanted by, when it has one"
               }
             },
             "required": [
@@ -4555,7 +4668,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The usual day's name as the person says it."
+            "description": "The usual day's name as the person says it, such as Monday for \"my usual Monday\"."
           },
           "dates": {
             "type": "array",
@@ -4757,6 +4870,203 @@
           "planned",
           "hours",
           "left"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.week.arrange.v1",
+      "title": "Arrange the week",
+      "description": "Puts backlog items on days as planned hours and moves hours that are planned, all in one change with one undo. Use this when the person wants their backlog spread over a week, or hours moved or swapped between days. Nothing changes when one of them would lie over another hour or an event. For a new hour that is not on the backlog, use capital.hour.plan.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "put": {
+            "type": "array",
+            "maxItems": 60,
+            "description": "Backlog items to plan, one entry for each hour. An item of three hours takes three entries.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "description": "The backlog item's id, from capital.backlog.list.v1."
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, as YYYY-MM-DD: today or later."
+                },
+                "startTime": {
+                  "type": "string",
+                  "description": "When it starts, as HH:MM on a 24-hour clock. Leave out for the first free hour of that day."
+                }
+              },
+              "required": [
+                "item",
+                "date"
+              ]
+            }
+          },
+          "move": {
+            "type": "array",
+            "maxItems": 60,
+            "description": "Planned hours to move. Two hours that go to each other's place are swapped.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "hour": {
+                  "type": "string",
+                  "description": "The hour's id, from capital.hour.list.v1."
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, as YYYY-MM-DD: today or later."
+                },
+                "startTime": {
+                  "type": "string",
+                  "description": "When it starts, as HH:MM on a 24-hour clock. Leave out for the first free hour of that day."
+                },
+                "expectedUpdatedAt": {
+                  "type": "string",
+                  "description": "The updatedAt the hour had when this was read; nothing moves if it changed since."
+                }
+              },
+              "required": [
+                "hour",
+                "date"
+              ]
+            }
+          },
+          "anyway": {
+            "type": "boolean",
+            "description": "true plans it even where something else is, and keeps both. Only when the person said so."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "planned": {
+            "type": "integer",
+            "description": "How many new hours are on the plan"
+          },
+          "moved": {
+            "type": "integer",
+            "description": "How many hours have another place"
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The hour as it is now",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "startTime": {
+                  "type": "string",
+                  "description": "HH:MM"
+                },
+                "intention": {
+                  "type": "string",
+                  "description": "What the hour is for"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "workMode": {
+                  "type": "string"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "planned or completed"
+                },
+                "actualActivity": {
+                  "type": "string",
+                  "description": "Once it is done: what was done"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "integer",
+                  "description": "1 to 5"
+                },
+                "focus": {
+                  "type": "integer",
+                  "description": "1 to 5"
+                },
+                "energy": {
+                  "type": "string"
+                },
+                "interruptions": {
+                  "type": "integer"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "followUp": {
+                  "type": "string"
+                },
+                "tickedOff": {
+                  "type": "boolean",
+                  "description": "Done with one tick, with no ratings"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "The id of the project it is in, when it is in one"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "scheduleRead": {
+            "type": "boolean",
+            "description": "False when Schedule could not be read, so events were not looked at"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "planned",
+          "moved",
+          "hours"
         ]
       },
       "sideEffect": "local",
@@ -5473,7 +5783,7 @@
     {
       "id": "next-hour",
       "title": "Next hour",
-      "description": "The hour you are in, the ones still to close, what comes next, and a box to plan one",
+      "description": "The hour you are in or working on, with the time left, the ones still to close, what comes next, and a box to plan one",
       "action": "capital.widget.next.v1",
       "sizes": [
         "s",
@@ -5601,7 +5911,7 @@
     {
       "id": "weekly-leverage",
       "title": "This week",
-      "description": "Hours you closed on each of the last seven days, and how many you scored high",
+      "description": "Hours you closed on each of the last seven days, how many you scored high, and the way to your week review when it is time for it",
       "action": "capital.widget.weekly.v1",
       "sizes": [
         "s",
@@ -5661,12 +5971,12 @@
           }
         ],
         "footer": {
-          "text": "Open Capital",
+          "text": "Look back on this week",
           "open": {
             "app": "dev.mini.capital",
             "view": "main",
             "params": {
-              "section": "7-day patterns"
+              "review": "2026-12-21"
             }
           }
         },
@@ -5676,6 +5986,144 @@
         }
       },
       "privacy": "private"
+    },
+    {
+      "id": "project",
+      "title": "Project",
+      "description": "How far a project is, the hour that comes next in it and what is still open, with a box to plan an hour of it",
+      "action": "capital.widget.project.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "options": [
+        {
+          "id": "project",
+          "label": "Project",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "The one that is next"
+            }
+          ],
+          "from": "capital.widget.projects.v1",
+          "title": true
+        }
+      ],
+      "preview": {
+        "kind": "progress",
+        "title": "Project",
+        "private": true,
+        "chosen": {
+          "text": "New pricing page"
+        },
+        "progress": {
+          "value": 12,
+          "max": 20,
+          "label": "12 of 20 hours"
+        },
+        "subtitle": "3 planned, 5 not planned yet",
+        "items": [
+          {
+            "id": "h1",
+            "title": "Write the words for the yearly price",
+            "icon": "clock",
+            "badge": "2 h 10 min",
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main",
+              "params": {
+                "hourId": "h1"
+              }
+            }
+          },
+          {
+            "id": "b1",
+            "title": "Ask three customers to read it",
+            "subtitle": "From your backlog · 45 min",
+            "icon": "flag",
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main",
+              "params": {
+                "backlogId": "b1"
+              }
+            }
+          },
+          {
+            "id": "b2",
+            "title": "Pictures for each plan",
+            "subtitle": "From your backlog · 1 h",
+            "icon": "flag",
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main",
+              "params": {
+                "backlogId": "b2"
+              }
+            }
+          }
+        ],
+        "days": {
+          "text": "5 hours in the last 7 days",
+          "from": "2026-12-18",
+          "bars": [
+            1,
+            0,
+            0,
+            2,
+            1,
+            1,
+            0
+          ],
+          "values": [
+            "1 hour",
+            "0 hours",
+            "0 hours",
+            "2 hours",
+            "1 hour",
+            "1 hour",
+            "0 hours"
+          ]
+        },
+        "add": {
+          "id": "capital.hour.plan.v1",
+          "label": "Plan an hour of it from now",
+          "field": "intention",
+          "placeholder": "What will you do on it?",
+          "input": {
+            "date": "2026-12-24",
+            "startTime": "16:00",
+            "category": "Artifact Creation",
+            "workMode": "human",
+            "project": "p1"
+          },
+          "done": "Planned, starting now"
+        },
+        "footer": {
+          "text": "Open the project",
+          "open": {
+            "app": "dev.mini.capital",
+            "view": "main",
+            "params": {
+              "project": "p1"
+            }
+          }
+        },
+        "glance": {
+          "text": "12 of 20 hours",
+          "icon": "flag"
+        }
+      }
     }
   ],
   "roles": [

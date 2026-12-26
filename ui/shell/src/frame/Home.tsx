@@ -10,23 +10,29 @@
 // While the window is in a project (labs.projects) the page is the project's: its head, what to start in it, its part of "Right
 // now" and its things (frame/HomeProject.tsx). The question and the apps stay where they are.
 import * as MINI from "@mini/types/appIds";
-import { AppIcon, Button, Icon, ago, useKeepFocus } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover, ago, formatShortcut, useKeepFocus } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
 import { sharedKeyOf } from "@mini/types/sharedItem";
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
-import { useMoreRows } from "../pages/common/hooks";
+import { useMoreRows, useRowMotion } from "../pages/common/hooks";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest, shields } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, STATE_WORDS, type NowRow, type RecentRow } from "../state/home";
+import { appsInOrder, appsShown, blocksOf, FIRST_MAX, moved, orderFirst, setFirstApps } from "../state/homeArrange";
+import { arrange, arrangingHome, canArrange, homeView, openArrange } from "../state/homeArrangeStore";
+import { homeIdeas, homeIdeasOff } from "../state/homeIdeas";
 import { isKept } from "../state/homeKeptStore";
+import type { HomePartId } from "../state/homeParts";
 import { newsOfProjects } from "../state/homeProjectsNewsStore";
 import { showHomeRequests } from "../state/homeShown";
 import { outsideWords, ownFirst, projectNow } from "../state/homeProject";
 import { sameThing, shelfShown, type Thing } from "../state/homeTeam";
+import { teamPlace } from "../state/homeTeamStore";
+import { labAcrossDay, labKeptOnHome, labProjects } from "../state/labSignals";
 import { columns, CORE } from "../state/layout";
 import { openList } from "../state/openApps";
 import { pageIcon, resolvePage } from "../state/pages";
@@ -43,6 +49,8 @@ import { framesOf, post } from "./bridge";
 import { useFittingPlaceholder } from "./paletteFit";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
+import { HomeArrange } from "./HomeArrange";
+import { CoverArt } from "./HomeCover";
 import { HomeGoals } from "./HomeGoals";
 import { HomePolls } from "./HomePolls";
 import { HomeLookBacks } from "./HomeLookBacks";
@@ -52,7 +60,8 @@ import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
 import { ElsewhereLine, YourProjects } from "./HomeProjects";
 import { HomeColumn, useHomeRows } from "./homeMoves";
-import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
+import { HomePartMenu, type PartMenuAt } from "./HomePartMenu";
+import { HomeSection, menuAt, menuProps, PartMenu, type OnMenu } from "./HomeSection";
 import { InviteCard } from "./InviteCard";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
@@ -260,27 +269,81 @@ function Recent({ rows, column, onMenu }: { rows: readonly RecentRow[]; column: 
   );
 }
 
-/** Tiles on the page before Library. */
+/** Tiles on the page before Library, until the person chooses how many ("Arrange Home"). */
 const APPS_MAX = 8;
 
-function Apps({ column, first = [] }: { column: number; /** Apps that come before the others. */ first?: readonly string[] }) {
+/** How many tiles stand in a row of the grid now. 0 until it was measured. */
+function useAcross(box: { current: HTMLElement | null }, on: boolean): number {
+  const [cols, setCols] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !on) return undefined;
+    const measure = () => setCols(getComputedStyle(el).gridTemplateColumns.split(" ").filter((w) => /^[\d.]+px$/.test(w)).length);
+    measure();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [on]);
+  return cols;
+}
+
+/** `own`: the page the person arranges. Elsewhere (a project's page, a pane beside others) there are eight, and `first` says which lead. */
+function Apps({ column, first = [], own = false }: { column: number; /** Apps that come before the others. */ first?: readonly string[]; own?: boolean }) {
+  const view = homeView.value, box = useRef<HTMLUListElement>(null), refocus = useRef<string | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const show = own ? view.apps : "few", across = useAcross(box, show === "one" || show === "two");
+  const all = own ? appsInOrder(launchable.value, view.first) : ownFirst(launchable.value, first);
+  const shown = all.slice(0, appsShown(show, across, APPS_MAX));
+  useRowMotion(box, shown.map((a) => a.id));
+  useLayoutEffect(() => {
+    const id = refocus.current;
+    refocus.current = null;
+    if (id) box.current?.querySelector<HTMLElement>(`[data-flip-key="${id}"] .home-app`)?.focus();
+  });
+  const lead = view.first.filter((id) => all.some((a) => a.id === id)), can = own && canArrange.value;
+  const step = (id: string, dir: -1 | 1) => {
+    const next = moved(lead, id, dir), name = all.find((a) => a.id === id)?.manifest.name ?? "App";
+    refocus.current = id;
+    if (!arrange((r) => orderFirst(r, next), `Moved ${name}, ${next.indexOf(id) + 1} of ${next.length}`)) refocus.current = null;
+  };
+  const m = menu && all.find((a) => a.id === menu.id), at = m ? lead.indexOf(m.id) : -1;
+  const pick = (act: () => void) => () => { setMenu(null); act(); };
   return (
-    <ul class="home-apps">
-      {ownFirst(launchable.value, first).slice(0, APPS_MAX).map((a) => (
-        <li key={a.id}>
-          <button type="button" class="home-app" onClick={() => openHere(column, a.id)}>
-            <span class="home-app-icon"><AppIcon src={api.iconUrl(a.id)} size={28} fallback="box" /></span>
-            <span class="home-app-name">{a.manifest.name}</span>
+    <>
+      <ul ref={box} class="home-apps">
+        {shown.map((a) => {
+          const keys = own ? menuAt((x, y) => setMenu({ id: a.id, x, y })) : undefined, moves = can && lead.includes(a.id);
+          return (
+            <li key={a.id} data-flip-key={a.id}>
+              <button type="button" class="home-app" onClick={() => openHere(column, a.id)} {...keys} aria-keyshortcuts={moves ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+                onKeyDown={(e) => {
+                  if (moves && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); step(a.id, e.key === "ArrowLeft" ? -1 : 1); } else keys?.onKeyDown(e);
+                }}>
+                <span class="home-app-icon"><AppIcon src={api.iconUrl(a.id)} size={28} fallback="box" /></span>
+                <span class="home-app-name">{a.manifest.name}</span>
+              </button>
+            </li>
+          );
+        })}
+        <li data-flip-key="library">
+          <button type="button" class="home-app" onClick={() => openCore("library")}>
+            <span class="home-app-icon home-app-plain"><Icon name="grid" size={20} /></span>
+            <span class="home-app-name">Library</span>
           </button>
         </li>
-      ))}
-      <li>
-        <button type="button" class="home-app" onClick={() => openCore("library")}>
-          <span class="home-app-icon home-app-plain"><Icon name="grid" size={20} /></span>
-          <span class="home-app-name">Library</span>
-        </button>
-      </li>
-    </ul>
+      </ul>
+      {menu && m && (
+        <Popover x={menu.x} y={menu.y} width={210} onClose={() => setMenu(null)} label={m.manifest.name}>
+          <MenuItem icon="popout" onClick={pick(() => openHere(column, m.id))}>Open</MenuItem>
+          {can && <MenuSep />}
+          {can && at > 0 && <MenuItem icon="left" shortcut={formatShortcut("Alt+ArrowLeft")} onClick={pick(() => step(m.id, -1))}>Move left</MenuItem>}
+          {can && at >= 0 && at < lead.length - 1 && <MenuItem icon="right" shortcut={formatShortcut("Alt+ArrowRight")} onClick={pick(() => step(m.id, 1))}>Move right</MenuItem>}
+          {can && (at < 0 ? lead.length < FIRST_MAX && <MenuItem icon="pin" onClick={pick(() => { refocus.current = m.id; arrange((r) => setFirstApps(r, [m.id, ...view.first]), `${m.manifest.name} comes first`); })}>Put first</MenuItem>
+            : <MenuItem icon="x" onClick={pick(() => { refocus.current = m.id; arrange((r) => setFirstApps(r, view.first.filter((id) => id !== m.id)), `${m.manifest.name} no longer comes first`); })}>Don't put first</MenuItem>)}
+          <MenuItem icon="edit" onClick={pick(() => openArrange("apps"))}>Arrange Home…</MenuItem>
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -322,6 +385,9 @@ export function EmptyPaneApps({ column, note }: { column: number; note?: Compone
   );
 }
 
+/** Home pages on screen in this window. */
+let homes = 0;
+
 export function Home({ column, note }: { column: number; /** A line about this pane itself, above everything (ForkBranch.tsx). */ note?: ComponentChildren }) {
   // The rows are the sidebar's, which a narrow or popped-out window does not mount.
   useEffect(() => { wireSidebar(); }, []);
@@ -338,6 +404,8 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const quiet = lockedNow.value || audienceContext.value.presenting;
   // The project's page only while nobody else may be looking; its things then are as they are in the sidebar.
   const p = !quiet && onlyYou.value ? currentProject.value : null;
+  // How the person arranged the page (state/homeArrange.ts). A project's page keeps its own order.
+  const view = homeView.value, shows = (id: HomePartId) => !!p || !view.hidden.has(id);
   // The team's news and shelf belong to the place the window is in, which is the project only in the team's own space for it.
   const team = !quiet && (!p || (!!p.team && activeContext.value?.project === p.team));
   const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t, new Set(layout.value.items.map((i) => i.appId)));
@@ -347,38 +415,78 @@ export function Home({ column, note }: { column: number; /** A line about this p
   // The welcome and a teammate's handed over work say who gave this person a task, and the welcome lists the first things of the shelf.
   const welcome = team ? newHere.value?.things ?? [] : [], over = team ? handed.value?.overs ?? [] : [];
   const givenAbove = new Set([...welcome.flatMap((w) => (w.kind === "task" && w.given ? [w.taskId] : [])), ...over.flatMap((o) => o.tasks.map((task) => task.id))]);
-  const news = useTeamNews(team, working, t, page, (thing) => givenAbove.has(thing.key) && thing.appId === TEAMBOARD_APP);
+  const news = useTeamNews(team && (!!p || shows("team")), working, t, page, (thing) => givenAbove.has(thing.key) && thing.appId === TEAMBOARD_APP);
   // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well, and neither is
   // what the next thing's card or the day's list shows, or what the person keeps on Home (state/homeKeptStore.ts).
-  const above = listedAbove.value;
-  const shelf = shelfShown(team ? shelfRows.value : [], (r) => working(r) || welcome.some((w) => w.kind === "shelf" && w.entryId === r.id) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
+  // A part the person hid takes nothing from the others.
+  const above = listedAbove(shows("next"), shows("today"));
+  const shelf = shelfShown(team && shows("shelf") ? shelfRows.value : [], (r) => working(r) || welcome.some((w) => w.kind === "shelf" && w.entryId === r.id) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
   const things: readonly Thing[] = [...news.things, ...shelf.rows];
   const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => things.some((thing) => (thing.appId === row.appId && thing.key === key) || sameThing(thing, row));
-  const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || above.entry(e) || isKept(e))).map(keyOf)]);
+  const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || above.entry(e) || (shows("kept") && isKept(e)))).map(keyOf)]);
   const recent = covers && !p ? recentRows(entries.value, closedViews().filter((v) => !above.view(v) && !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
   const waits = (mine ?? live)?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
   // What is new in the person's projects, since they were last in each.
-  const moved = live ? newsOfProjects(live, t) : [];
+  const projectNews = live ? newsOfProjects(live, t) : [];
   const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [partMenu, setPartMenu] = useState<(PartMenuAt & { drawn: string[] }) | null>(null);
   const user = frameUserName.value;
   const desk = deskHourOn.value;
+  // Sections that change place slide there, and one that is hidden fades: an answer to a press, here or in the panel.
+  useRowMotion(col, view.order.filter((id) => !view.hidden.has(id)), { selector: '[data-flip-key^="part:"]' });
+  const arranging = !p && !!arrangingHome.value, tune = useRef<HTMLSpanElement>(null);
+  // The panel goes with the page. The page may be drawn anew (another workspace, a pane that was just put away): then it stays.
+  useEffect(() => { homes++; return () => { homes--; setTimeout(() => { if (!homes) arrangingHome.value = null; }); }; }, []);
+  useEffect(() => { if (p) arrangingHome.value = null; }, [!!p]);
+  const closeArrange = () => { arrangingHome.value = null; tune.current?.querySelector("button")?.focus(); };
+  const openPartMenu = (part: string, title: string, x: number, y: number) =>
+    setPartMenu({ part, title, x, y, drawn: [...(col.current?.querySelectorAll<HTMLElement>(".home-ideas, [data-home]") ?? [])].map((el) => el.dataset.home ?? "ideas") });
+  // What there is to arrange for this person, here: a part of a lab that is off, or of a team in a personal workspace, is not named.
+  const inTeam = team && !!teamPlace(), isHere: Partial<Record<HomePartId, boolean>> = {
+    ideas: agentApp.value?.id === MINI.agent && homeIdeas(launchable.value.map((a) => a.id), entries.value, homeIdeasOff.value).length > 0,
+    across: labAcrossDay.value, kept: labKeptOnHome.value, projects: labProjects.value, today: desk,
+    team: inTeam, polls: inTeam, looks: inTeam, goals: inTeam, shelf: inTeam,
+  };
+  // Every part by its id (state/homeParts.ts). One with nothing in it draws nothing.
+  const parts: Record<HomePartId, () => ComponentChildren> = {
+    ideas: () => <HomeIdeas ask={(text) => { askHere(column, text); }} />,
+    next: () => <><SeasonCard /><MiseCard /><NextThingCard /><StarterCard /><InviteCard quiet={quiet === true} /></>,
+    across: () => <HomeAcross open={(appId, params) => openHere(column, appId, undefined, params)} />,
+    kept: () => <HomeKept />,
+    now: () => live && <RightNow rows={live.rows} onMenu={setMenu} />,
+    team: () => <WithTeam news={news} />,
+    polls: () => <HomePolls quiet={!team} />,
+    looks: () => <HomeLookBacks quiet={!team} />,
+    goals: () => <HomeGoals quiet={!team} />,
+    projects: () => <YourProjects news={projectNews} />,
+    shelf: () => <HomeShelf {...shelf} />,
+    today: () => desk && <DeskToday column={column} />,
+    recent: () => <Recent rows={recent} column={column} onMenu={setMenu} />,
+    apps: () => <HomeSection title="Apps" name="apps"><Apps column={column} own /></HomeSection>,
+  };
+  const draw = (id: HomePartId) => <Fragment key={id}>{parts[id]()}</Fragment>;
+  const blocks = blocksOf(view), leads = blocks[0]?.kind === "wide" && blocks[0].id === "ideas", firstLists = blocks.findIndex((b) => b.kind === "lists");
   return (
+    <>
     <div ref={page} class="home" data-home-size="full" data-in-project={p ? "" : undefined}>
       {desk && <HourLight />}
       <HomeColumn.Provider value={col}>
+      <PartMenu.Provider value={p || quiet ? null : { on: partMenu?.part ?? null, open: openPartMenu }}>
       <div ref={col} class="home-col">
         {p ? <ProjectHello p={p} /> : (
-          <header class="home-head">
+          <header class={`home-head${view.cover ? " home-covered" : ""}`} data-cover={view.cover ?? undefined} data-cover-size={view.cover ? (view.tall ? "tall" : "small") : undefined}>
+            {view.cover && <span class="home-cover"><CoverArt id={view.cover} /></span>}
             <div class="home-hello">
               <h2 class="home-hi">{greetingLine(t, user === "You" ? null : user)}</h2>
               <p class="home-date"><time>{dateOf(t)}</time></p>
             </div>
             {desk && <HourArc />}
+            <span ref={tune} class="home-tune"><IconButton icon="edit" size={15} label="Arrange Home" expanded={arranging} onClick={() => { if (arranging) closeArrange(); else openArrange(); }} /></span>
           </header>
         )}
         {note}
         <AskLine key={`${activeWorkspaceId.value}:${agentApp.value?.id}`} column={column} />
-        {!p && <HomeIdeas ask={(text) => { askHere(column, text); }} />}
+        {!p && leads && draw("ideas")}
         {/* What belongs to the place the window is in: also in a team's project, in the team's own space for it. */}
         {(!p || team) && (
           <>
@@ -400,7 +508,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         )}
         {p ? (
           <>
-            <div class="home-startline"><ProjectStart p={p} /><ElsewhereLine news={moved} here={p.id} /></div>
+            <div class="home-startline"><ProjectStart p={p} /><ElsewhereLine news={projectNews} here={p.id} /></div>
             {mine && <RightNow key={`now:${p.id}`} rows={mine.rows} outside={mine.outside} onMenu={setMenu} />}
             <HomeAhead key={`ahead:${p.id}`} p={p} page={page} open={(appId, params) => openHere(column, appId, undefined, params)} />
             <InProject key={`in:${p.id}`} p={p} onMenu={setMenu} />
@@ -409,40 +517,28 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <HomeLookBacks quiet={!team} />
             <HomeGoals quiet={!team} />
             <HomeShelf {...shelf} />
+            <HomeSection title="Apps" name="apps"><Apps column={column} first={appsOf(p)} /></HomeSection>
           </>
-        ) : (
-          <>
-            <SeasonCard />
-            <MiseCard />
-            <NextThingCard />
-            <StarterCard />
-            <InviteCard quiet={quiet === true} />
-            <HomeAcross open={(appId, params) => openHere(column, appId, undefined, params)} />
-            <KeepHere />
+        ) : blocks.slice(leads ? 1 : 0).map((b, i) => (b.kind === "wide" ? draw(b.id) : (
+          <Fragment key={`lists:${i}`}>
+            {shows("kept") && i + (leads ? 1 : 0) === firstLists && <KeepHere />}
             {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
             <div class="home-main">
-              <div class="home-side">
-                <HomeKept />
-                {live && <RightNow rows={live.rows} onMenu={setMenu} />}
-                <WithTeam news={news} />
-                <HomePolls quiet={!team} />
-                <HomeLookBacks quiet={!team} />
-                <HomeGoals quiet={!team} />
-                <YourProjects news={moved} />
-                <HomeShelf {...shelf} />
-                {desk && <DeskToday column={column} />}
-              </div>
-              <Recent rows={recent} column={column} onMenu={setMenu} />
+              <div class="home-side">{b.left.map(draw)}</div>
+              {b.right.length > 1 || b.left[0] === "recent" ? <div class="home-side" data-second="">{b.right.map(draw)}</div> : b.right.map(draw)}
             </div>
-          </>
-        )}
-        <HomeSection title="Apps" name="apps"><Apps column={column} first={p ? appsOf(p) : undefined} /></HomeSection>
+          </Fragment>
+        )))}
         <div class="sr-only" role="status">{waits ? `${waits} waiting on you` : ""}</div>
       </div>
+      </PartMenu.Provider>
       </HomeColumn.Provider>
       {menu && !menu.snooze && <EntryMenu m={menu} onClose={() => setMenu(null)} onSnooze={setMenu} />}
       {menu?.snooze && !menu.pick && <SnoozeMenu e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onPick={() => setMenu({ ...menu, pick: true })} />}
       {menu?.snooze && menu.pick && <SnoozePicker e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onBack={() => setMenu({ ...menu, pick: false })} />}
+      {partMenu && <HomePartMenu m={partMenu} drawn={partMenu.drawn} onClose={() => setPartMenu(null)} />}
     </div>
+    {arranging && <HomeArrange page={col} listed={view.order.filter((id) => isHere[id] !== false)} onClose={closeArrange} />}
+    </>
   );
 }

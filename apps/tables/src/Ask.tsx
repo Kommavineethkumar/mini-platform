@@ -11,6 +11,7 @@ import { copyTable } from "./clipboard";
 import type { Desk, OpenFile, SheetView } from "./desk";
 import { answerNote, answerTable, AnswerView, AskBox, Conditions, forms, headline, Sentence } from "./parts";
 import { TidyLine } from "./Tidy";
+import { canKeep, keepAsChart } from "./views/charts";
 import { gathered, modelLine } from "./words";
 
 const NO_STARTERS: Question[] = [];
@@ -62,12 +63,13 @@ function saysTotal(v: SheetView): boolean {
 const MENU_W = 220;
 function AnswerTools({ desk, file, view: v, canSave, onAway, onBack, say }: { desk: Desk; file: OpenFile; view: SheetView; canSave: boolean; onAway: () => void; /** Left out while this is the first question. */ onBack?: () => void; say: Say }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
-  const a = v.answer, pick = (go: () => void) => () => { setAt(undefined); go(); };
+  const a = v.answer, draws = useMemo(() => !!a?.rows.length && canKeep(v, a.question), [a]), pick = (go: () => void) => () => { setAt(undefined); go(); };
   const copy = async () => { if (a) { if (await copyTable(forms(answerTable(v.shown, a), true))) say.toast("Copied. Paste it into a spreadsheet, a letter or a chat."); else say.error("This device did not let Mini copy. Save the answer as a file instead."); } };
   const toNote = () => { const sheets = file.table?.sheets ?? []; if (a) say.note(answerNote(v.shown, a, { file: file.name, sheet: sheets.length > 1 ? sheets[file.sheet]?.name : undefined, when: new Date(), caveat: caveat(v) })); };
   return (
     <span class="answer-tools">
       {onBack && <IconButton icon="undo" label="Back to the last question" onClick={onBack} />}
+      {a && draws && <IconButton icon="chart" label="Keep as a chart" onClick={() => keepAsChart(desk, file, v, a.question)} />}
       {!!a?.rows.length && <IconButton icon="more" label="More for this answer" haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? undefined : { x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />}
       <IconButton icon="x" label="Close the answer" onClick={onAway} />
       {at && <Popover x={at.x} y={at.y} width={MENU_W} label="More for this answer" onClose={() => setAt(undefined)}>

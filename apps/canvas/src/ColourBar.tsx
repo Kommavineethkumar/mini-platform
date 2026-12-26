@@ -12,6 +12,7 @@ import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
 import { onGlide } from "./glideSignal";
 import { FRAME_LABEL } from "./textLayout";
+import { isArtKind } from "./art";
 import { cardOf } from "./cards";
 import { pictureOf } from "./pictures";
 import { thingOf } from "./things";
@@ -148,7 +149,7 @@ const ADD_TEXT = 82;
 /** The one shape selected, when it can hold words and has none: a press on it selects, so how to write in it is said here. */
 export function wordless(doc: Doc, selection: readonly ShapeId[]): ShapeId | null {
   const id = selection.length === 1 ? selection[0] : undefined, s = id === undefined ? undefined : doc.get(id);
-  return id !== undefined && isBox(s) && s.kind !== "frame" && s.kind !== "text" && s.kind !== "table" && !s.text?.trim() && !isLocked(s) && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s) ? id : null;
+  return id !== undefined && isBox(s) && s.kind !== "frame" && s.kind !== "text" && s.kind !== "table" && s.kind !== "drawing" && !isArtKind(s.kind) && !s.text?.trim() && !isLocked(s) && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s) ? id : null;
 }
 
 export function ColourBar(p: ColourBarProps) {

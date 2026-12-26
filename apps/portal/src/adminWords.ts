@@ -37,6 +37,8 @@ const MORE_VERB: Record<string, string> = {
 };
 /** Actions whose noun and verb do not read as a sentence. */
 const WHOLE: Record<string, string> = {
+  "announcement.publish": "Posted an announcement", "announcement.plan": "Planned an announcement", "announcement.edit": "Changed an announcement", "announcement.delete": "Deleted an announcement",
+  "announcement.take_down": "Took down an announcement", "announcement.put_back": "Put back an announcement", "announcement.remind": "Reminded people of an announcement", "announcement.hold": "Held back a planned announcement",
   "agent_request.create": "Asked for approval", "board.template.apply": "Applied a board template", "invite.accept": "Accepted an invitation", "invite.create": "Invited someone", "invite.revoke": "Took back an invitation",
   "listing.request": "Asked to list an app", "member.auto_join": "Joined the organisation", "member.role": "Changed a role", "member.profile": "Changed their profile",
   "member.reports": "Changed a reporting line", "policy.draft": "Saved a policy draft", "project.members": "Changed project members",
@@ -67,6 +69,7 @@ const WHOLE: Record<string, string> = {
   "snapshot.pin": "Pinned a page", "snapshot.unpin": "Unpinned a page", "knowledge.entry.read": "Read a knowledge entry", "knowledge.update": "Brought the knowledge up to date",
   "decision.registered": "Asked for a decision", "decision.resolved": "Settled a decision", "decision.suggest": "Suggested a change to a decision",
   "escalation.created": "Passed a waiting decision on", "escalation.acknowledged": "Said they have seen a waiting decision", "escalation.owners_set": "Chose who decides", "escalation.primary_away": "Changed whether the person who decides is away", "escalation.rerouted": "Sent a waiting decision to someone else",
+  "time_away.add": "Added time away", "time_away.change": "Changed their time away", "time_away.cancel": "Cancelled their time away", "time_away.cover_declined": "Said they cannot cover for someone",
   "evidence_grant.create": "Lent a run's evidence to another team", "evidence_grant.read": "Read a run's evidence", "evidence_grant.revoke": "Took back a run's evidence",
   "deliverable.verification_propose": "Offered to check a deliverable", "deliverable.verification_review": "Reviewed the check of a deliverable", "deliverable.revise": "Asked for changes to a deliverable", "deliverable.reject": "Rejected a deliverable",
   "work_order.assignment_transferred": "Gave a work order to someone else", "work_order.clarify": "Asked a question about a work order",

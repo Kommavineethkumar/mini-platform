@@ -6,7 +6,7 @@ import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
 import { isLocked, selectable, type LayerFlag } from "./layerFlags";
-import { isKnown, type ShapeId } from "./model";
+import { holdsWords, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import type { OrderSide } from "./stacking";
@@ -30,6 +30,8 @@ export interface KeyActs {
   setComposeFor(id: ShapeId | null): void;
   quickAdd(dir: Dir): void;
   duplicateSelection(): void;
+  /** Mod+Alt+K makes a part of the selection (parts.ts). */
+  makePart?(): void;
   /** Mod+G puts a new frame round the selection. */
   frame?(): void;
   /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
@@ -192,6 +194,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       // Not with Shift: ⇧⌘D is no key of the board, and the shell may keep it here (Zoom out to the desk, a lab).
       if (mod && k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      if (mod && e.altKey && !e.shiftKey && (e.code ? e.code === "KeyK" : k === "k")) { e.preventDefault(); if (writes && selRef.current.length) a.makePart?.(); return; }
       if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
@@ -205,7 +208,7 @@ export function useBoardKeys(host: KeyHost): void {
       // frame's name, a session board card's fields.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
         const id = selRef.current[0], s = store.current.doc.get(id);
-        if (s && (isKnown(s) || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
+        if (s && (holdsWords(s) || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };

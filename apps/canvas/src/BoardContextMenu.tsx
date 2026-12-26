@@ -10,7 +10,8 @@ import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { alikeLabel, moreAlike, type Alike } from "./alike";
 import { hintText } from "./CommandMenu";
 import { KIND_NAME } from "./kinds";
-import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
+import { holdsWords, isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
+import { isArtKind } from "./art";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
 import { FLAG_KEYS, isHidden, isLocked, labelOff, type LayerFlag } from "./layerFlags";
@@ -66,6 +67,8 @@ export interface ContextActs {
   unframe(): void;
   /** Make the selected shapes another kind. */
   reshape(kind: ReshapeKind): void;
+  /** Opens the library to change the shape to one that is not in this menu. */
+  moreShapes?: (() => void) | undefined;
   /** Draw the words of the selected shapes at this size. */
   textSize(size: SizeChoice): void;
   /** Change how the words of the selected shapes look: bold, a list, a side, a font, a colour. */
@@ -107,7 +110,7 @@ function atMostTen(rows: ContextRow[]): ContextRow[] {
 
 const editLabel = (doc: Doc, id: ShapeId): string => {
   const s = doc.get(id);
-  return s?.kind === "frame" ? "Name this frame" : isConnector(s) ? "Edit label" : s?.kind === "table" ? "Edit the cells" : "Edit text";
+  return s?.kind === "frame" ? "Name this frame" : isConnector(s) ? "Edit label" : s?.kind === "table" ? "Edit the cells" : s && isArtKind(s.kind) ? "Change picture…" : "Edit text";
 };
 
 /** The rows of one menu in groups, and those that wait behind its "More…". */
@@ -121,7 +124,7 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * view-only board, whose short menu has no "More…". `dates` (TimelinePanels.tsx) are a timeline's own: its days, and the date of a thing on it.
  * `stand` (FrameState.tsx) says where a frame stands, and is not on a view-only board.
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Save as a team layout…" (KeptLayouts.tsx), not on a view-only board. */ keep?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** What else that card can do: "Move to…", "Show more". Copy link gives its place to a second one, as it does to a task. */ card?: readonly ContextRow[]; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Save as a team layout…" (KeptLayouts.tsx), not on a view-only board. */ keep?: ContextRow | null; /** "Make a part…" (useParts.tsx), not on a view-only board. */ part?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** What else that card can do: "Move to…", "Show more". Copy link gives its place to a second one, as it does to a task. */ card?: readonly ContextRow[]; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const cards = o.card ?? [], ten = !!o.task || cards.length > 1;
@@ -146,7 +149,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const kind = kindOf(o.doc, o.selection);
   const change: ContextRow[] = o.selection.some((id) => reshapable(o.doc.get(id))) ? [{
     label: "Change shape…", run: () => {},
-    choices: RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })),
+    choices: [...RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })), ...(a.moreShapes ? [{ label: "More shapes…", icon: "grid" as const, run: a.moreShapes }] : [])],
   }] : [];
   const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
@@ -175,11 +178,11 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, seldom: 7, run: a.tidyUp }] : [];
   return { more: atMostTen([
     ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
-    ...under("Change", ...middle, ...change, ...(styles.length ? styles : sizes), ...looks, ...flags),
+    ...under("Change", ...(o.part ? [o.part] : []), ...middle, ...change, ...(styles.length ? styles : sizes), ...looks, ...flags),
     ...under("Find", ...same, zoom),
     ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 2.6 }) }] : []), ...time, ...(o.dates ?? [])),
   ]), groups: [
-    opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", ...(o.inList ? {} : { keys: "Enter" }), run: () => a.edit(only) }] : tidy,
+    opens.length ? opens : only !== undefined && holdsWords(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", ...(o.inList ? {} : { keys: "Enter" }), run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
       copy,

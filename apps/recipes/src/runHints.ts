@@ -152,7 +152,7 @@ export const knownRead = (action: string): boolean => ONLY_LOOKS.has(action) || 
  * list (runEach.ts) has gathered one for each thing, also when it stopped partway: as many of the last ones as there is room for are kept.
  */
 export async function withHints<T extends RunRecord | RunOutput>(run: T, list: () => Promise<readonly ListedAction[]>): Promise<T> {
-  const found = run.steps.map((s) => (s.status === "ok" && !knownRead(s.action) ? undoHintOf(s.action, s.output) : undefined));
+  const found = run.steps.map((s) => (s.status === "ok" && !s.reused && !knownRead(s.action) ? undoHintOf(s.action, s.output) : undefined));
   const actions = found.some(Boolean) || run.steps.some((s) => s.undos) ? await list().catch(() => null) : null;
   let room = RUN_HINTS_MAX;
   // Newest first, as they would run: when there is no room for all, the ones that come first in an undo are kept.
@@ -183,6 +183,7 @@ export async function withHints<T extends RunRecord | RunOutput>(run: T, list: (
     kept.set(i, undo);
   }
   const steps = run.steps.map((s, i): StepResult => {
+    if (s.reused) return s; // what it did is the earlier run's, and is undone there
     if (s.undos) { const list = lists.get(i); return { ...withoutWays(s), ...(list?.length ? { undos: list } : {}) }; }
     if (s.times) return s;
     if (s.status !== "ok" || knownRead(s.action)) return s;

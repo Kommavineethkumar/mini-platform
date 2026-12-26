@@ -1,4 +1,5 @@
 // The cards of a session as a table for a spreadsheet (CSV): a row for each card, lane by lane, in the report's own order. Pure.
+import { NOBODY_YET } from "./cardDays";
 import { labelText, type Report } from "./report";
 
 /** What a spreadsheet would run instead of show, also behind spaces, an apostrophe, or in the wide forms some of them read. */
@@ -20,6 +21,7 @@ function when(at: number): string {
 /** `writers`: with who wrote each card, as the report itself says it or leaves it out. While the votes are hidden there is no column for them. */
 export function reportCsv(r: Report, { writers }: { writers: boolean }): string {
   const todo = new Map(r.actions.map((a) => [a.id, a]));
+  const days = new Map(r.timeline?.rows.map((a) => [a.id, a]));
   const all = [...r.lanes.flatMap((l) => l.cards.map((c) => ({ lane: l.title, c }))), ...r.parked.map((c) => ({ lane: `${c.lane} (parked)`, c }))];
   // A column nobody has anything in is left out, so a small session makes a small table.
   const columns: { name: string; of: (x: (typeof all)[number]) => string | number; always?: true }[] = [
@@ -28,9 +30,14 @@ export function reportCsv(r: Report, { writers }: { writers: boolean }): string 
     { name: "Label", of: (x) => (x.c.label ? labelText(x.c.label) : "") },
     ...(r.veiled ? [] : [{ name: "Votes", of: (x: (typeof all)[number]) => x.c.votes, always: true as const }]),
     ...(writers ? [{ name: "Written by", of: (x: (typeof all)[number]) => x.c.by, always: true as const }] : []),
+    { name: "Points", of: (x) => (x.c.size?.scale === "points" ? Number(x.c.size.size) : "") },
+    { name: "Days", of: (x) => (x.c.size?.scale === "days" ? Number(x.c.size.size) : "") },
+    { name: "Size", of: (x) => (x.c.size?.scale === "shirts" ? x.c.size.size : "") },
     { name: "Written on", of: (x) => when(x.c.at), always: true },
-    { name: "Owner", of: (x) => todo.get(x.c.id)?.owner ?? "" },
+    { name: "Owner", of: (x) => { const t = days.get(x.c.id); return todo.get(x.c.id)?.owner ?? (t && t.owner !== NOBODY_YET ? t.owner : ""); } },
     { name: "Due", of: (x) => todo.get(x.c.id)?.due ?? "" },
+    { name: "Starts", of: (x) => days.get(x.c.id)?.start ?? "" },
+    { name: "Ends", of: (x) => days.get(x.c.id)?.end ?? "" },
     { name: "Task", of: (x) => { const a = todo.get(x.c.id); return a?.done ? "Done" : a?.state ?? ""; } },
     { name: "Notes", of: (x) => x.c.notes ?? "" },
     { name: "Checklist", of: (x) => (x.c.steps ?? []).map((s) => `${s.done ? "[x]" : "[ ]"} ${s.text}`).join("\n") },

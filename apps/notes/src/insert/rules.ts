@@ -5,29 +5,30 @@
 import { newColumns } from "../columns/model";
 import { OFFERED } from "../rich/box";
 
-export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "drawing" | "box" | "fold" | "columns" | "columns3" | "formula" | "diagram" | "inline" | "part" | "messages" | "pie" | `box-${string}`;
-export interface AddChoice { id: AddId; label: string; /** An icon of the kit, or a sign of a character or two drawn in its place. */ icon?: string; glyph?: string; /** The marks it writes, shown at the end of the row. */ hint?: string; /** Other words people look for it by. */ words: string }
+export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "drawing" | "recording" | "box" | "fold" | "columns" | "columns3" | "formula" | "diagram" | "inline" | "part" | "messages" | "pie" | `box-${string}`;
+export interface AddChoice { id: AddId; label: string; /** An icon of the kit, or a sign of a character or two drawn in its place. */ icon?: string; glyph?: string; /** The marks it writes, shown at the end of the row. */ hint?: string; /** Other words people look for it by. */ words: string; /** Waits behind "More…" until a word is typed: a menu shows ten rows at most (docs/dev/SIMPLE_FIRST.md). */ later?: true }
 
 export const ADD_CHOICES: readonly AddChoice[] = [
   { id: "heading", label: "Heading", glyph: "H", hint: "##", words: "title section h2" },
-  { id: "subheading", label: "Small heading", glyph: "h", hint: "###", words: "subheading subtitle h3" },
+  { id: "subheading", label: "Small heading", glyph: "h", hint: "###", words: "subheading subtitle h3", later: true },
   { id: "todo", label: "To-do", icon: "check", hint: "- [ ]", words: "todo task checkbox checklist" },
   { id: "bullets", label: "Bulleted list", icon: "list", hint: "-", words: "bullets unordered points" },
   { id: "numbers", label: "Numbered list", glyph: "1.", hint: "1.", words: "ordered steps" },
   { id: "table", label: "Table", icon: "grid", hint: "| |", words: "columns rows cells" },
-  { id: "quote", label: "Quote", glyph: "“", hint: ">", words: "blockquote citation" },
+  { id: "quote", label: "Quote", glyph: "“", hint: ">", words: "blockquote citation", later: true },
   { id: "box", label: "Box", icon: "info", hint: "> [!note]", words: "callout note coloured colored highlight admonition panel" },
-  { id: "fold", label: "Part that folds", icon: "right", hint: "> [!details]", words: "toggle details collapse accordion hide open close" },
+  { id: "fold", label: "Part that folds", icon: "right", hint: "> [!details]", words: "toggle details collapse accordion hide open close", later: true },
   { id: "columns", label: "Two columns", icon: "columns", hint: "> [!columns]", words: "side by side beside split layout" },
-  { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept" },
+  { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept", later: true },
   { id: "drawing", label: "Drawing", icon: "edit", words: "draw sketch pen highlighter diagram picture shape arrow handwriting ink" },
-  { id: "code", label: "Code", icon: "code", hint: "```", words: "snippet block" },
-  { id: "formula", label: "Formula", glyph: "∑", hint: "$$", words: "math maths equation tex latex" },
-  { id: "diagram", label: "Diagram", icon: "branch", hint: "```mermaid", words: "flow flowchart chart graph process steps mermaid" },
-  { id: "divider", label: "Divider", icon: "minus", hint: "---", words: "line rule separator" },
-  { id: "date", label: "Today's date", icon: "cal", words: "date day calendar" },
+  { id: "recording", label: "Voice recording", icon: "mic", words: "record audio sound speak microphone memo dictate talk", later: true },
+  { id: "code", label: "Code", icon: "code", hint: "```", words: "snippet block", later: true },
+  { id: "formula", label: "Formula", glyph: "∑", hint: "$$", words: "math maths equation tex latex", later: true },
+  { id: "diagram", label: "Diagram", icon: "branch", hint: "```mermaid", words: "flow flowchart chart graph process steps mermaid", later: true },
+  { id: "divider", label: "Divider", icon: "minus", hint: "---", words: "line rule separator", later: true },
+  { id: "date", label: "Today's date", icon: "cal", words: "date day calendar", later: true },
   { id: "note", label: "Link to a note", icon: "link", hint: "[[", words: "wiki page reference" },
-  { id: "part", label: "Part of another note", icon: "layers", hint: "![[", words: "embed transclude show live include section synced" },
+  { id: "part", label: "Part of another note", icon: "layers", hint: "![[", words: "embed transclude show live include section synced", later: true },
 ];
 
 /** Offered once a word is typed that asks for them: the menu before that stays short. */
@@ -207,8 +208,8 @@ export function editFor(id: AddId, text: string, at: number, caret: number, toda
   }
   if (id === "inline") return edit(at, caret, "$x$", at + 1, at + 2);
   // Only the "/" goes: the list of sources (gather/) puts the quote in.
-  // So with a drawing: its picture comes once it is made.
-  if (id === "source" || id === "drawing") return edit(at, caret, "");
+  // So with a drawing: its picture comes once it is made, and with a recording.
+  if (id === "source" || id === "drawing" || id === "recording") return edit(at, caret, "");
   const ls = lineFrom(text, at), le = lineTo(text, caret);
   const head = text.slice(ls, at), tail = text.slice(caret, le);
   const indent = /^[ \t]*/.exec(head)?.[0] ?? "";

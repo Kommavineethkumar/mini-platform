@@ -24,7 +24,8 @@ import { useAsking } from "./Asks";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { MayDo } from "./MayDo";
 import { ThenLines, WhenLines } from "./After";
-import { EarlierRuns } from "./EarlierRuns";
+import { HistorySheet, RunsLine, useRuns } from "./RunHistory";
+import { Retry } from "./Retry";
 import { FixHere, type Fixing, FixingField } from "./FixIt";
 import { useHeld } from "./drafts";
 import { useLastAnswers, workspaceNow } from "./LastAnswers";
@@ -136,7 +137,7 @@ const NO_ROUTINES: RoutineRow[] = [];
 const NO_ACTIONS: ActionInfo[] = [];
 const NO_THINGS: Picked["things"] = [];
 
-export function Detail({ recipe, note, presetInputs, picked: handed, onOther, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onOwn, onRoutine, onHeld }: { recipe: Recipe; /** What did not work when it was saved. */ note?: string | undefined; presetInputs?: Record<string, string>; /** What another app handed over to run it on (../forThings.ts). */ picked?: Picked; /** Choose another recipe for them. */ onOther?: () => void; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; /** "Make it my own": a copy to change. */ onOwn?: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, note, presetInputs, picked: handed, onOther, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, startHistory, onShared, onShareResult, onClose, onEdit, onOwn, onRoutine, onHeld }: { recipe: Recipe; /** What did not work when it was saved. */ note?: string | undefined; presetInputs?: Record<string, string>; /** What another app handed over to run it on (../forThings.ts). */ picked?: Picked; /** Choose another recipe for them. */ onOther?: () => void; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Opened for its run history. */ startHistory?: boolean; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; /** "Make it my own": a copy to change. */ onOwn?: () => void; onRoutine: (values: Record<string, string>) => void }) {
   // Several things handed over: a recipe with an input for several takes the ticked ones in one run, any other runs once for each.
   const picked = useMemo(() => handed && withMore(recipe, handed), [handed, recipe]);
   const way = picked ? wayFor(recipe, picked.things) : null, ticks = useTicks(picked?.things ?? NO_THINGS);
@@ -178,6 +179,9 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
+  /** Every kept run of it, and whether they are open (RunHistory.tsx). */
+  const kept = useRuns(recipe.id, routines, place, `${tidied} ${result?.id} ${result?.status}`);
+  const [history, setHistory] = useState(!!startHistory);
   /** The input the last run stopped at, once the person asked to change it (FixIt.tsx). */
   const [fixing, setFixing] = useState<Fixing | null>(null);
   // A run that stopped to ask (RunQuestion.tsx): the one just run, or, when the sheet opens, one that still waits.
@@ -459,14 +463,15 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
       {!list.on && (error || result) && (
         <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
           {error && <div class="rc-err" role="alert">{error}</div>}
-          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} fix={{ recipe, inputs: values, installed, edit: (input, was) => setFixing({ input, was, at: Date.now() }) }} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />}
+          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} fix={{ recipe, inputs: values, installed, edit: (input, was) => setFixing({ input, was, at: Date.now() }) }} next={result.retry && kept.again.has(result.id) ? <Retry key={result.id} run={result} recipe={recipe} disabled={busy !== null || review !== null || inputComposing} onBusy={(on) => { running.current = on; }} onRan={(out) => { if (visible.current) setResult(out); return onRunsChanged?.(); }} /> : rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />}
             after={(r) => <KeepOne key={r.id} run={r} routines={routines} actions={actions} onKept={() => { setTidied((n) => n + 1); return onRunsChanged?.(); }} />} />)}
         </section>
       )}
       {!list.on && boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
-      <EarlierRuns key={`${place} ${tidied}`} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} share={share} />
+      {!list.on && <RunsLine list={kept} onOpen={() => setHistory(true)} />}
     </Sheet>
+    {history && <HistorySheet recipe={recipe} routines={routines} list={kept} actions={actions} share={share} onRan={onRunsChanged} onClose={() => setHistory(false)} />}
     {file.dialog}
     {sharing.dialog}
     {asking.dialog}

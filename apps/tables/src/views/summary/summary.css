@@ -1,0 +1,74 @@
+/* The summary: a line of choices, then a table whose headings, first column and totals stay in sight. The figures always stand there in
+   full; the shading under them only helps the eye. */
+.sum { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; color: var(--ink); }
+.sum-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: var(--sp-2) var(--sp-35); }
+.sum-pill { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: min(100%, 320px); min-height: var(--hit); padding: 0 var(--sp-2) 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--wash); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.sum-pill:hover { background: var(--hover); }
+.sum-pill[aria-expanded="true"] { background: var(--sel); }
+.sum-pill > svg { flex: none; color: var(--muted); }
+.sum-pill-k { flex: none; color: var(--muted); }
+.sum-pill-v { overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.sum-pop { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-25); }
+.sum-pop > .btn { align-self: flex-start; }
+.sum-pop > .hint { margin: 0; }
+.sum-fig { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0 0 var(--sp-25); border: 0; border-bottom: 1px solid var(--hair); }
+.sum-fig-top { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.sum-fig-top > :first-child { flex: 1 1 0; min-width: 0; }
+.sum-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: 0 var(--sp-35) var(--sp-2); padding: var(--sp-1) var(--sp-25); border-radius: var(--r-md); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); }
+.sum-note > svg { flex: none; color: var(--muted); }
+.sum-link { min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: var(--fw-medium); white-space: nowrap; }
+.sum-link:hover { background: var(--hover); }
+
+/* ---- the table ---- */
+.sum-scroll { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--hair); }
+.sum-table { width: max-content; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.sum-c0 { width: min(calc(var(--name) + var(--sp-6)), var(--name-most)); }
+.sum-table :is(th, td) { box-sizing: border-box; height: calc(30px * var(--text-scale)); padding: 0; border-bottom: 1px solid var(--hair-0, var(--hair)); font-weight: var(--fw-regular); text-align: end; }
+.sum-table .sum-gap > td, .sum-table .sum-gap:hover > td { border: 0; background: none; }
+.sum-table button { box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); width: 100%; min-width: 0; height: calc(29px * var(--text-scale)); padding: 0 var(--sp-3); border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-variant-numeric: inherit; text-align: inherit; white-space: nowrap; }
+.sum-table :is(button, td):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -2px; }
+.sum-n:hover { background: var(--hover); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.sum-table thead { position: sticky; top: 0; z-index: 2; /* style-ok: over the lines that scroll under it */ }
+.sum-table thead th { background: var(--ground-solid, var(--ground)); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.sum-table thead tr:last-child th { border-bottom-color: var(--hair2, var(--hair)); }
+.sum-h > span, .sum-over > span, .sum-lt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sum-h > svg { flex: none; color: var(--accent-text, var(--accent)); }
+.sum-h:hover { color: var(--ink); background: var(--hover); }
+.sum-over { text-align: center; }
+.sum-over > span { display: block; padding: 0 var(--sp-2); color: var(--ink); font-weight: var(--fw-semibold); }
+.sum-table .sum-name { position: sticky; inset-inline-start: 0; z-index: 1; /* style-ok: over the figures that scroll under it */ background: var(--ground-solid, var(--ground)); box-shadow: inset -1px 0 0 var(--hair); text-align: start; }
+.sum-name > button { justify-content: flex-start; padding-inline-start: var(--sp-35); }
+.sum-name[data-in] > button { padding-inline-start: calc(var(--sp-35) + var(--sp-5)); color: var(--ink2); }
+.sum-name[data-apart] { color: var(--muted); font-style: italic; }
+.sum-l:hover { background: var(--hover); }
+.sum-turn { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
+.sum-turn[data-open] { transform: rotate(90deg); }
+.sum-table tr[data-first] > :is(th, td) { font-weight: var(--fw-semibold); }
+.sum-table td[data-side] { background: color-mix(in srgb, var(--ink) 2.5%, transparent); font-weight: var(--fw-medium); }
+.sum-table [data-side]:not(td) { color: var(--ink); }
+.sum-table [data-new] { box-shadow: inset 1px 0 0 var(--hair); }
+.sum-table tfoot { position: sticky; bottom: 0; z-index: 2; /* style-ok: over the lines that scroll under it */ }
+.sum-table .sum-all > :is(th, td) { border-top: 1px solid var(--hair2, var(--hair)); border-bottom: 0; background: color-mix(in srgb, var(--ink) 4%, var(--ground-solid, var(--ground))); font-weight: var(--fw-semibold); }
+.sum-table tbody tr:hover > :is(th, td:not([data-heat])) { background: color-mix(in srgb, var(--ink) 3.5%, var(--ground-solid, var(--ground))); }
+
+/* The deeper, the bigger: at most a third of the way, so that the figure reads as well as on the bare ground. */
+.sum-table td[data-heat="1"] { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.sum-table td[data-heat="2"] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.sum-table td[data-heat="3"] { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.sum-table td[data-heat="4"] { background: color-mix(in srgb, var(--accent) 21%, transparent); }
+.sum-table td[data-heat="5"] { background: color-mix(in srgb, var(--accent) 27%, transparent); }
+.sum-table td[data-heat="6"] { background: color-mix(in srgb, var(--accent) 33%, transparent); }
+.sum-table td[data-under][data-heat="1"] { background: color-mix(in srgb, var(--danger) 5%, transparent); }
+.sum-table td[data-under][data-heat="2"] { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.sum-table td[data-under][data-heat="3"] { background: color-mix(in srgb, var(--danger) 15%, transparent); }
+.sum-table td[data-under][data-heat="4"] { background: color-mix(in srgb, var(--danger) 21%, transparent); }
+.sum-table td[data-under][data-heat="5"] { background: color-mix(in srgb, var(--danger) 27%, transparent); }
+.sum-table td[data-under][data-heat="6"] { background: color-mix(in srgb, var(--danger) 33%, transparent); }
+
+.sum-say, .sum-left { flex: none; margin: 0; padding: var(--sp-15) var(--sp-35); border-top: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.sum-left { padding-top: 0; border-top: 0; color: var(--muted); }
+
+@media (max-width: 559px) { .sum-bar { padding: var(--sp-2); } .sum-table button { padding: 0 var(--sp-2); } .sum-name > button { padding-inline-start: var(--sp-25); } .sum-name[data-in] > button { padding-inline-start: var(--sp-6); } }
+@media (prefers-reduced-motion: reduce) { .sum-turn { transition: none; } }
+:root:is([data-motion="reduced"], [data-motion="off"]) .sum-turn { transition: none; }
+@media (forced-colors: active) { .sum-pill { border: 1px solid ButtonBorder; } .sum-table .sum-name { box-shadow: none; border-inline-end: 1px solid CanvasText; } .sum-table tfoot :is(th, td) { border-top: 1px solid CanvasText; } }
