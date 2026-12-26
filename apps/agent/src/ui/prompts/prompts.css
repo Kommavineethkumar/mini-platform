@@ -36,7 +36,7 @@
 .pl-cards h3 { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .pl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--sp-3); }
 .pl-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-2xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
-.pl-card:hover { box-shadow: var(--hover-shadow); }
+.pl-card:hover { box-shadow: var(--c-card-sh, var(--hover-shadow)); }
 .pl-card > header { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
 .pl-card .mini-kind { width: 30px; height: 30px; border-radius: var(--c-tile-r, var(--r-md)); }
 .pl-card .mini-kind svg { width: 16px; height: 16px; }
@@ -49,7 +49,7 @@
 .pl-acts .ib { opacity: 0; }
 .pl-card:is(:hover, :focus-within) .pl-acts .ib, .pl-acts .ib:is([aria-pressed="true"], [aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .pl-acts .ib { opacity: 1; } }
-:is(.pl-acts, .pl-form) .ib[aria-pressed="true"] { color: var(--warn); background: none; box-shadow: none; }
+:is(.pl-acts, .pl-form) .ib[aria-pressed="true"] { color: var(--warn-ink); background: none; box-shadow: none; }
 :is(.pl-acts, .pl-form) .ib[aria-pressed="true"] svg { fill: currentColor; }
 .pl-snip { display: -webkit-box; margin: 0; overflow: hidden; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.6; /* style-ok: room between lines for the edge of a blank */ overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .pl-card > footer { display: flex; flex-wrap: wrap; gap: 0 var(--sp-15); margin-top: auto; color: var(--muted); font-size: var(--fs-meta); }

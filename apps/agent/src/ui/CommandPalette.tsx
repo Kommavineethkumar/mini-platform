@@ -251,10 +251,13 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   return out.map((cmd) => ({ ...cmd, run: () => { try { const r = cmd.run(); if (r instanceof Promise) r.catch(fail); } catch (e) { fail(e); } } }));
 }
 
+/** What is listed before anything is typed. */
+export const listedAtFirst = (cmds: PaletteCommand[]): PaletteCommand[] => cmds.filter((x) => !x.searched);
+
 /** Commands whose label, group or extra words hold every word typed. */
 export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCommand[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return cmds.filter((x) => !x.searched);
+  if (!words.length) return cmds;
   const hay = (x: PaletteCommand) => `${x.label} ${x.group} ${x.words ?? ""} ${x.sub ?? ""}`.toLowerCase();
   const hits = cmds.filter((x) => words.every((w) => hay(x).includes(w)));
   const first = words[0];
@@ -278,7 +281,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   };
   useFocusScope(ref, { onEscape: close, trap: true, first: "input" });
   const all = useMemo(() => paletteCommands(c, s, { onTasks }), [s]);
-  const list = filterCommands(all, q).slice(0, 60);
+  const list = filterCommands(q.trim() ? all : listedAtFirst(all), q).slice(0, 60);
   const indexOf = (id?: string) => id === undefined ? 0 : list.findIndex((cmd) => cmd.id === id);
   const active = indexOf(sel);
   const currentQuery = () => input.current?.value === q;
