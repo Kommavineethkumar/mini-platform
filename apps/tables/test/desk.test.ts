@@ -576,6 +576,7 @@ describe("the question before this one", () => {
     await desk.open("a.csv");
     desk.ask(sum, { words: "total cost" });
     expect(desk.view()?.past).toEqual([]);
+    desk.say({ words: "how many" }); // typed into the field before it is asked
     desk.ask(rows, { words: "how many" });
     desk.change({ ...rows, by: { column: 0 } });
     desk.back();

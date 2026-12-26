@@ -46,6 +46,8 @@ export interface SheetView extends SheetPlace, AskPlace {
   talk: Talk;
   /** The questions before this one, the last one at the end: "Back to the last question". */
   past: Passed[];
+  /** The words the question on screen was typed in. The field may say other ones by now. */
+  spoken: string;
   /** What the last press on the sentence changed. Ticking six values of one condition is one change to go back over. */
   turn: string;
   /** What `shown` was made with, to know when rows or columns came or went. */
@@ -276,7 +278,7 @@ export class Desk {
     if (again) return again;
     const v: SheetView = {
       base, shown: base, rows: [], sort: null, words: "", top: 0, left: 0, only: [], asked: null, chosen: null, was: [], hand: [], answer: null,
-      starters: null, talk: { words: "" }, shape: undefined, lastRow: () => (v.shape?.rows ? f.edits.placeOf(i, base.rows - 1) : base.rows - 1), widths: [], at: { top: 0, left: 0 }, before: {}, past: [], turn: "",
+      starters: null, talk: { words: "" }, shape: undefined, lastRow: () => (v.shape?.rows ? f.edits.placeOf(i, base.rows - 1) : base.rows - 1), widths: [], at: { top: 0, left: 0 }, before: {}, past: [], turn: "", spoken: "",
     };
     f.sheets.set(i, v);
     this.settle(v, at, `reckon:${f.id}:${i}`);
@@ -489,7 +491,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   /** Keeps the question on screen to come back to, before another takes its place. */
   private pass(v: SheetView, next: Question, turn = ""): void {
     const now = questionOf(v);
-    if (v.asked && now && JSON.stringify(now) !== JSON.stringify(next) && !(turn && turn === v.turn)) v.past = [...v.past, { asked: v.asked, only: v.only, hand: v.hand, byModel: v.byModel, words: v.talk.words }].slice(-MOST_PAST);
+    if (v.asked && now && JSON.stringify(now) !== JSON.stringify(next) && !(turn && turn === v.turn)) v.past = [...v.past, { asked: v.asked, only: v.only, hand: v.hand, byModel: v.byModel, words: v.spoken }].slice(-MOST_PAST);
     v.turn = turn;
   }
   /** The question before this one, with its conditions. */
@@ -499,7 +501,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     v.past = v.past.slice(0, -1); v.turn = "";
     this.inOrder(v, last.asked);
     v.before.group = undefined;
-    Object.assign(v, { asked: last.asked, only: last.only, hand: last.hand, byModel: last.byModel, chosen: null, talk: { words: last.words } });
+    Object.assign(v, { asked: last.asked, only: last.only, hand: last.hand, byModel: last.byModel, chosen: null, spoken: last.words, talk: { words: last.words } });
     this.counted(f, v);
   }
   private counted(f: OpenFile, v: SheetView): void { this.reckon(v); this.arrange(v); this.note(f); this.tell(); }
@@ -512,7 +514,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     if (!v.asked) { v.was = v.only; v.before.answer = { top: v.top, left: v.left }; }
     v.before.group = undefined;
     this.inOrder(v, asked);
-    Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
+    Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, spoken: how.words?.trim() ?? "", talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
     this.counted(f, v);
   }
   /**
@@ -545,7 +547,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     if (!f || !v) return;
     this.pass(v, q, turnOf(questionOf(v), q));
     this.inOrder(v, asked);
-    Object.assign(v, { hand: handAfter(v.hand, v.only, only), asked, only, byModel: undefined, talk: { words: "" } });
+    Object.assign(v, { hand: handAfter(v.hand, v.only, only), asked, only, byModel: undefined, spoken: "", talk: { words: "" } });
     this.counted(f, v);
   }
   /** The conditions on the rows, set on the table itself. They are the question's too. */
