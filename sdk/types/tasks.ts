@@ -27,9 +27,10 @@ export type OrgNotification = OrgNotificationBase & (
   | { kind: "task"; taskId: string; commentId: string }
   /**
    * Mentioned in a message; with `why`, told without being named: it answers a message of the reader's (`reply`), or it is the
-   * latest one of a direct message to them (`direct`, one row for each conversation). `question`: it has answers to pick, and `body` holds them all (itemQuestion.ts).
+   * latest one of a direct message to them (`direct`, one row for each conversation). Two are about the reader's own list: a reminder
+   * of a message they saved (`saved`), and one of theirs that could not go at its time (`unsent`; `messageId` is the id it waited under). `question`: it has answers to pick, and `body` holds them all (itemQuestion.ts).
    */
-  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct"; question?: true }
+  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct" | "saved" | "unsent"; question?: true }
   /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). `via`: the agent, or the team's rule, that did it for `sender`. */
   | { kind: "task_assigned"; taskId: string; assignee: Address; via?: string }
   /**
@@ -111,6 +112,9 @@ export function appNotificationWords(n: AppNotification): { who: string; action:
   return { who: n.sender, action: n.kind === "app_shared" ? "shared an app with you" : n.kind === "app_review" ? "asks to share an app" : n.status === "approved" ? "said yes to sharing" : "said no to sharing" };
 }
 
+/** One about the reader's own list, not from anybody: a reminder of a message they saved, or one of theirs that could not go at its time. */
+export const isOwnNotice = (n: { kind?: unknown; why?: unknown }): boolean => n.kind === "message" && (n.why === "saved" || n.why === "unsent");
+
 /**
  * How an inbox words a row: who did it (`who`, a person's name, or for bot work "<owner>'s bot") and what (`action`), shown
  * before the task's or the conversation's title. Bot work names the bot and what came of it, never "your task": it also
@@ -135,6 +139,9 @@ export function notificationWords(n: OrgNotification): { who: string; action: st
     case "assigned_plan_successor_decided":
       return { who: n.sender, action: "reviewed version 3 of the Agent plan for" };
     case "message":
+      // About the reader's own list, not from anybody: a reminder of a message they saved, and one of theirs that could not go at its time.
+      if (n.why === "saved") return { who: "You", action: n.sender ? `asked to come back to ${n.sender}'s message in` : "asked to come back to a message in" };
+      if (n.why === "unsent") return { who: "Portal", action: "could not send your message to" };
       return { who: n.sender, action: n.why === "reply" ? "replied to you in" : n.why === "direct" ? "sent you" : "mentioned you in" };
     default:
       return { who: n.sender, action: "mentioned you in" };

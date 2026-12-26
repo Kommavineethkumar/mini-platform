@@ -35,6 +35,8 @@ export function usePlaceFilter({ on, scope, actions, setScope, setQ }: {
     /** The place whose apps are asked; one with a tab of its own is that tab. */
     only: place?.kinds ? place : null,
     places: place || scope !== "all" ? NONE : places,
+    /** Every place that can be looked in now, whatever is on. */
+    here: places,
     known,
     take,
     /** Look everywhere again, for `left`: what is still in the field. */

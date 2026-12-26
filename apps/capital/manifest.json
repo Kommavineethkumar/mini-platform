@@ -38,7 +38,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
+      "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, keep the time of the hour you work on with Focus, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
     },
     {
       "id": "shell.views",
@@ -220,6 +220,31 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "steps": {
+                "type": "array",
+                "description": "Small steps to tick off while it is worked on",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "spentMinutes": {
+                "type": "integer",
+                "description": "Minutes really spent on it, when they were counted"
               }
             },
             "required": [
@@ -263,7 +288,7 @@
     {
       "id": "capital.hour.update.v1",
       "title": "Change a planned hour",
-      "description": "Renames a planned hour, moves it to another day or time, or changes its category, who does it or what should come of it. What you leave out stays as it is. Use this when the person wants a planned hour to be different. Refused once the hour is done.",
+      "description": "Renames a planned hour, moves it to another day or time, or changes its category, who does it or what should come of it, or writes its steps and notes. What you leave out stays as it is. Use this when the person wants a planned hour to be different. Refused once the hour is done.",
       "input": {
         "type": "object",
         "properties": {
@@ -315,6 +340,31 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes on the hour, up to 4000 characters. They replace the ones it has."
+          },
+          "steps": {
+            "type": "array",
+            "description": "Small steps to tick off while they work on it, up to 30. All of them as they should be, with the ids of the ones that stay.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "done": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
           }
         },
         "required": [
@@ -396,6 +446,31 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "steps": {
+                "type": "array",
+                "description": "Small steps to tick off while it is worked on",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "spentMinutes": {
+                "type": "integer",
+                "description": "Minutes really spent on it, when they were counted"
               }
             },
             "required": [
@@ -484,6 +559,10 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          },
+          "spentMinutes": {
+            "type": "integer",
+            "description": "The minutes really spent, if they are known."
           }
         },
         "required": [
@@ -570,6 +649,31 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "steps": {
+                "type": "array",
+                "description": "Small steps to tick off while it is worked on",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "spentMinutes": {
+                "type": "integer",
+                "description": "Minutes really spent on it, when they were counted"
               }
             },
             "required": [
@@ -701,6 +805,31 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "steps": {
+                "type": "array",
+                "description": "Small steps to tick off while it is worked on",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "spentMinutes": {
+                "type": "integer",
+                "description": "Minutes really spent on it, when they were counted"
               }
             },
             "required": [
@@ -828,6 +957,31 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "steps": {
+                "type": "array",
+                "description": "Small steps to tick off while it is worked on",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "spentMinutes": {
+                "type": "integer",
+                "description": "Minutes really spent on it, when they were counted"
               }
             },
             "required": [
@@ -963,6 +1117,31 @@
                 "projectId": {
                   "type": "string",
                   "description": "The id of the project it is in, when it is in one"
+                },
+                "steps": {
+                  "type": "array",
+                  "description": "Small steps to tick off while it is worked on",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "done": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                },
+                "spentMinutes": {
+                  "type": "integer",
+                  "description": "Minutes really spent on it, when they were counted"
                 }
               },
               "required": [
@@ -3793,6 +3972,31 @@
               "projectId": {
                 "type": "string",
                 "description": "The id of the project it is in, when it is in one"
+              },
+              "steps": {
+                "type": "array",
+                "description": "Small steps to tick off while it is worked on",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "spentMinutes": {
+                "type": "integer",
+                "description": "Minutes really spent on it, when they were counted"
               }
             },
             "required": [
@@ -4544,6 +4748,31 @@
                 "projectId": {
                   "type": "string",
                   "description": "The id of the project it is in, when it is in one"
+                },
+                "steps": {
+                  "type": "array",
+                  "description": "Small steps to tick off while it is worked on",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "done": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                },
+                "spentMinutes": {
+                  "type": "integer",
+                  "description": "Minutes really spent on it, when they were counted"
                 }
               },
               "required": [

@@ -5,7 +5,7 @@ import { useEffect, useRef } from "preact/hooks";
 import type { RefObject } from "preact";
 import { listenForPinch } from "@mini/kit";
 import { pressOf, swipeOf, swipeStart, swipeTouch, swipeWheel, type SwipeGesture } from "../state/gesturesModel";
-import { gesturePrefs, runPress, runSwipe } from "../state/gestures";
+import { gesturePrefs, runPress, runSwipe, swipeHold } from "../state/gestures";
 
 /** Does `target`, or something around it inside `root`, scroll sideways itself? Then a sideways swipe is its own. */
 export function scrollsSideways(target: EventTarget | null, root: Element | null): boolean {
@@ -37,7 +37,7 @@ export function useSwipe(root: RefObject<HTMLElement>, id: SwipeGesture) {
       touch.current = null;
       const t = from && Array.from(ev.changedTouches).find((x) => x.identifier === from.id);
       const step = from && t ? swipeTouch(t.clientX - from.x, t.clientY - from.y) : 0;
-      if (step) runSwipe(id, step);
+      if (step && Date.now() >= swipeHold.until) runSwipe(id, step);
     },
     onTouchCancel: () => { touch.current = null; },
   };

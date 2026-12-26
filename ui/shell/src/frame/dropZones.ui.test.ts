@@ -144,21 +144,21 @@ it("Escape and a cancelled pointer put the pane back", () => {
 
 it("moves the first pane into the empty second slot of a 2-split view and back without snapping back", () => {
   act(() => { layout.value = { mode: 2, items: [item("a")] } as ShellLayout; });
-  expect(root.querySelector<HTMLElement>('[data-pane="a1"]')!.style.gridColumn).toBe("1");
-  expect(root.querySelector<HTMLElement>('[aria-label="Empty pane 2"]')!.style.gridColumn).toBe("3");
+  expect(root.querySelector<HTMLElement>('[data-pane="a1"]')!.style.gridColumn).toBe("1 / 2");
+  expect(root.querySelector<HTMLElement>('[aria-label="Empty pane 2"]')!.style.gridColumn).toBe("3 / 4");
 
   const hd = dragTo("a1", "swap:1");
   expect(root.querySelector('[data-pane="a1"]')!.classList.contains("lifting")).toBe(true);
   ptr(hd, "pointerup", 300);
 
   expect(columnSlots(layout.value).map((c) => c?.id ?? null)).toEqual([null, "a1"]);
-  expect(root.querySelector<HTMLElement>('[data-pane="a1"]')!.style.gridColumn).toBe("3");
-  expect(root.querySelector<HTMLElement>('[aria-label="Empty pane 1"]')!.style.gridColumn).toBe("1");
+  expect(root.querySelector<HTMLElement>('[data-pane="a1"]')!.style.gridColumn).toBe("3 / 4");
+  expect(root.querySelector<HTMLElement>('[aria-label="Empty pane 1"]')!.style.gridColumn).toBe("1 / 2");
 
   const hdBack = dragTo("a1", "swap:0");
   ptr(hdBack, "pointerup", 100);
   expect(columnSlots(layout.value).map((c) => c?.id ?? null)).toEqual(["a1", null]);
-  expect(root.querySelector<HTMLElement>('[data-pane="a1"]')!.style.gridColumn).toBe("1");
+  expect(root.querySelector<HTMLElement>('[data-pane="a1"]')!.style.gridColumn).toBe("1 / 2");
 });
 
 it("swaps the first pane into the second pane in a 2-split view and preserves .lifting mid-drag", () => {

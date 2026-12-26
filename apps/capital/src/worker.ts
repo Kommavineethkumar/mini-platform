@@ -12,6 +12,7 @@ import { deleteReview, listReviews, lookBack, restoreReview, type ReviewStore, s
 import { IMPORTANCE } from "./planweek/planWeekModel";
 import { addProject, deleteProject, listProjects, projectPatch, type ProjectStore, putIn, readOne, restoreProject, updateProject } from "./projects/projectWorker";
 import { firstWeekday } from "./weekPlan";
+import { spentPatch, workPatch } from "./work/workModel";
 import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, undoDeleted, undoMade } from "./undo";
 
 type Input = Record<string, unknown>;
@@ -257,7 +258,7 @@ export default defineWorker<Actions>({
     if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw Object.assign(new Error("Invalid expectedOutput"), { code: "invalid_input" }); patch.expectedOutput = i.expectedOutput; }
     if (i.date !== undefined) { patch.date = required(i, "date"); checkWhen(String(patch.date), "00:00"); }
     if (i.startTime !== undefined) { patch.startTime = required(i, "startTime"); checkWhen("2000-01-01", String(patch.startTime)); }
-    Object.assign(patch, await projectPatch(i, {all: list => all(c, list)}));
+    Object.assign(patch, workPatch(i), await projectPatch(i, {all: list => all(c, list)}));
     if (!Object.keys(patch).length) throw Object.assign(new Error("Say what to change about the hour."), { code: "invalid_input" });
     const {before, next} = await change(c, "hours", i, patch);
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
@@ -265,7 +266,7 @@ export default defineWorker<Actions>({
   async "capital.hour.close.v1"(i, c) {
     for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw Object.assign(new Error(`Invalid ${field}`), { code: "invalid_input" });
     if (!Number.isInteger(i.interruptions) || Number(i.interruptions) < 0) throw Object.assign(new Error("Invalid interruptions"), { code: "invalid_input" });
-    const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", status: "completed"});
+    const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", ...spentPatch(i.spentMinutes), status: "completed"});
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
   },
   /** Tick an hour off without the close-out form: what was planned is what was done, and no ratings are made up. */

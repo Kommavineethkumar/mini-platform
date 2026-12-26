@@ -127,6 +127,12 @@ export async function updates(client: Client, c: Context, most?: number): Promis
   }
   return savedHistory((await client.get(key(c, "updates"))) ?? []);
 }
+/** The page of a project's check-ins that comes before this one, newest first. Null from a portal that cannot look back that far yet: it sends the newest ones again. */
+export async function earlierThan(client: Client, c: Context, u: Pick<Update, "id" | "createdAt">): Promise<Update[] | null> {
+  const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates?limit=${FEED_MOST}&before=${u.createdAt}&beforeId=${encodeURIComponent(u.id)}`);
+  const list = savedHistory(reply?.updates, "Portal returned an incomplete check-in list.");
+  return list.some(x => x.id === u.id || x.createdAt > u.createdAt) ? null : list;
+}
 export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health; answers?: readonly Answered[] }): Promise<Update> {
   if (!healthValues.includes(d.health)) throw new Error("Choose a health status.");
   const body = markdown(d);

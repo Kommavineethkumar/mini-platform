@@ -183,19 +183,19 @@ describe("the colour bar on the board", () => {
     const size = () => el.querySelector<HTMLButtonElement>(".colour-bar .size-chip");
     await press("pointerdown", 150, 250);
     await press("pointerup", 150, 250);
-    expect(bar()?.getAttribute("aria-label")).toBe("Text size");
+    expect(bar()?.getAttribute("aria-label")).toBe("Text");
     expect(bar()?.querySelectorAll("button")).toHaveLength(1);
-    expect(size()?.getAttribute("aria-label")).toBe("Text size: Normal");
+    expect(size()?.getAttribute("aria-label")).toBe("Text style, size Normal");
     await press("pointerdown", 60, 150);
     await press("pointermove", 700, 400);
     await press("pointerup", 700, 400);
-    expect(size()?.getAttribute("aria-label")).toBe("Text size: mixed");
+    expect(size()?.getAttribute("aria-label")).toBe("Text style, size mixed");
     await act(async () => { size()?.click(); });
-    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Text size"] [role="menuitem"]')];
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="Text style"] [role="group"][aria-label="Size"] button')];
     await vi.waitFor(() => expect(rows().map((r) => r.textContent)).toEqual(["Small", "Normal", "Large"]));
     await act(async () => { rows()[2]?.click(); });
     const sizes = () => (active?.entries() ?? []).map((e) => (e.value as BoxShape).textSize);
-    await vi.waitFor(() => { expect(sizes()).toEqual(["large", "large"]); expect(size()?.getAttribute("aria-label")).toBe("Text size: Large"); });
+    await vi.waitFor(() => { expect(sizes()).toEqual(["large", "large"]); expect(size()?.getAttribute("aria-label")).toBe("Text style, size Large"); });
     const undo = await vi.waitFor(() => {
       const b = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((x) => x.getAttribute("aria-label") === "Undo");
       expect(b?.disabled).toBe(false);

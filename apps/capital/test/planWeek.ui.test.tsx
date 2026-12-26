@@ -52,7 +52,7 @@ const drag = async (from: Element | null | undefined, to: Element | null | undef
   const ev = (type: string) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { clientY: (atHour - 8) * 48 + 5, dataTransfer: { setData() {}, effectAllowed: "", dropEffect: "" } }); return e; };
   await act(async () => { from.dispatchEvent(ev("DragStart")); }); await act(async () => { to.dispatchEvent(ev("DragOver")); }); await act(async () => { to.dispatchEvent(ev("Drop")); from.dispatchEvent(ev("DragEnd")); }); await settle();
 };
-const open = async () => { await act(async () => { render(<App/>, root); }); await settle(); await key("w", { code: "KeyW", altKey: true }); };
+const open = async () => { await act(async () => { render(<App/>, root); }); await settle(); await key("b", { code: "KeyB", altKey: true }); };
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 22, 8, 0) }); host.store.clear(); host.events = []; host.fail = ""; });
 afterEach(() => { render(null, root); vi.useRealTimers(); });
 
