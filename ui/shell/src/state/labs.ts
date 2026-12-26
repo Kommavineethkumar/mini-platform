@@ -267,6 +267,7 @@ export type LabId =
   | "filesgit"
   | "filespace"
   | "filestable"
+  | "filestart"
   | "filestory"
   | "filetables"
   | "filetree"
@@ -393,6 +394,7 @@ export type LabId =
   | "notecomments"
   | "noteconnections"
   | "noteformat"
+  | "notelook"
   | "noteparts"
   | "notepictures"
   | "notereads"
@@ -472,6 +474,7 @@ export type LabId =
   | "projects"
   | "pulledaway"
   | "quickinsert"
+  | "quicklook"
   | "quiet"
   | "quietcards"
   | "quietdial"
@@ -3254,6 +3257,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep the layout of a folder, its subfolders and the files you always start with. Next time, make a new one in a press, with the name, date and client filled in where you want them.",
     where: "Files: the folder's More or the + button, \"New from a layout…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsFolderSetup" },
+  },
+  {
+    id: "filestart",
+    name: "A start page for Files",
+    sentence: "Files opens on one page with your last files, your bookmarks, what changed lately and how much each kind of file takes. Go back and forward between folders, and type part of a path to go to a folder. You choose which parts show.",
+    where: "Files: the house button in the bar",
+    switch: { kind: "app", app: FILES_APP, key: "labsStart" },
   },
   {
     id: "newhere",
