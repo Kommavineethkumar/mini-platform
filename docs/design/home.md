@@ -24,7 +24,7 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, with what one came to when its app says so ("Creative · 3 decided, 5 actions · 2 hr ago"), then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
 | Coming up | In a project only. The next events that were made from its notes, canvases, sessions, files and chats: the day as a leaf of a calendar, the title, when it is and which thing it is for. Three, then "Show 2 more" | Schedule's own answer about each thing, read as the person | No event that is on or still to come was made from a thing of the project, or Schedule is not here |
 | Work on these | In a project only. The open Board tasks its notes, canvases and sessions are on, and how many of all are done | Board's own answer about each thing, read as the person | No thing of the project is on a task, or Board is not here |
-| Apps | The first eight apps and Library, opened in this pane. In a project, the project's own apps first | The installed apps | Never |
+| Apps | The first eight apps and Library, opened in this pane, or as many as the person chose ("Make it yours"). In a project, the project's own apps first | The installed apps | The person hid them |
 | In a project | The page is the project's while the window is in one (Projects, a Labs switch): see "Inside a project" below | The project and the sidebar's rows | The lab is off, the window is in no project or in "Not in a project", or someone else may be looking |
 
 The cards other labs put on the start page (Seasons, Mise en place, The next thing) sit under the question. A suggestion (Mise en
@@ -35,6 +35,36 @@ suggestion waits for it; in a place that has been going for a while it offers th
 until they are done or put away. The others are told that somebody joined, with a way to give them a first task and a hello; that one goes before
 the other suggestions. After them comes "You invited …", for a person who has not joined yet. While a teammate is away, whoever covers
 for them has a card for it above all of these, and no suggestion waits for that one, as it is up for days.
+
+## Make it yours
+
+"Arrange Home" opens a panel beside the page (under it in a narrow pane), so every change is seen on the page at once. The ways to it are the
+quiet pencil at the end of the greeting, the "…" beside a section's title (with the pointer or the focus there, and on a right-click), a
+right-click on an app, the command bar, and Settings › General, where search finds it. A page nobody arranged is the page above, with the pencil.
+
+* **Parts.** Each part has a drawing, its name, a line on what it shows, and a switch. It is moved by its grip, with Alt and the up and down
+  arrows, or with two buttons. A part that has nothing to show now says so. What this person can't have here (a team's parts in a personal
+  workspace, a lab that is off) is not listed and keeps its place. While the pointer is on a row, its part is marked on the page.
+* **Right now moves and can't be hidden,** because it holds what waits for an answer. The panel says so in place of a switch.
+* **What stays put:** the greeting, the question under it, and the cards about people and handed over work, which come from teammates and go
+  once they are read. They come right after the question, or after the ideas when those are first.
+* **Two columns in a wide pane** turn at "Pick up where you left off": the lists before it are on the left, it and what follows on the right.
+  When it is the first list, it is the left column. A part that takes the page's width (Apps, Today across your workspaces) starts a new pair.
+* **Hiding a part takes nothing from another:** what "With your team" named is in "Pick up" again, and news that was not shown is not seen.
+  "Keep on Home" brings its section back when it was hidden. Hiding from a section's own menu has an Undo.
+* **Cover.** None, or one of eight drawings in the theme's own tokens, so each has a light and a dark face; small or tall. The greeting stands
+  on it, over a wash of the page's ground. The least contrast measured behind the words is 4.9 to 1 (a star at night, in the dark), and over 10 to 1 in light. A picture of the person's own is not offered: the shell has no safe
+  place to keep one yet (a photo for a theme is read for its colours and dropped).
+* **Apps.** The first eight, one row, two rows or all, always with Library at the end, and which apps come first, in the person's order.
+* **Undo** goes back step by step while the window is open (Mod+Z in the panel). "Put back as it was" is Home as Mini sets it up, and one step.
+* **One arrangement a workspace,** in the core setting `home.arrange`, beside `home.widgets`, so every window has the same at once. It holds
+  only what was changed. What this Mini does not know (a part, a cover, a field) is kept as it is; a record of a newer format is shown and not
+  changed. The last one read is also kept on the device (`mini.homeArrange.v1`), so the page comes up arranged. An account that is
+  signed out or gone takes its record along.
+* **A project's page keeps its own order,** because it is about the project and the same for everybody in it. The command goes to Home itself.
+
+To add a part: a line in `state/homeParts.ts` where it belongs by default, and its drawing under the same id in `parts` in `frame/Home.tsx`.
+Whoever arranged Home before finds it after the part that stands before it there. `frame/HomePartMini.tsx` can have a small picture of it.
 
 ## Inside a project
 
@@ -218,7 +248,9 @@ and stand together in `frame/HomeAhead.tsx`; how they and the next one ask an ap
 `state/acrossDayStore.ts` (reading, opening) and `frame/HomeAcross.tsx`; Kept on Home is `state/homeKept.ts` (pure),
 `state/homeKeptStore.ts` (saving, opening), `frame/HomeKept.tsx` and `frame/homeKeptCommands.ts`, and its drop is in `frame/sidebar/dnd.ts`; its widgets are
 `state/homeWidgets.ts` (pure), `state/homeWidgetsStore.ts` (keeping, saving) and `frame/HomeWidgets.tsx`; the pane itself is
-`EmptySlot` in `frame/Panes.tsx`. Tests: `state/home.test.ts`, `frame/home.ui.test.ts`,
+`EmptySlot` in `frame/Panes.tsx`; Arrange Home is `state/homeParts.ts` (the list of parts), `state/homeCovers.ts`, `state/homeArrange.ts` (pure),
+`state/homeArrangeStore.ts` (saving, Undo), `frame/HomeArrange.tsx` with `frame/useReorder.ts` and `frame/HomePartMini.tsx`, `frame/HomePartMenu.tsx`,
+`frame/HomeCover.tsx` and `frame/homeArrangeCommands.ts`. Tests: `state/homeArrange.test.ts`, `frame/homeArrange.ui.test.ts`, `state/home.test.ts`, `frame/home.ui.test.ts`,
 `frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`,
 `state/homeProject.test.ts`, `frame/homeProject.ui.test.ts`, `state/homeWork.test.ts`, `frame/homeWork.ui.test.ts`,
 `state/homeComing.test.ts`, `frame/homeComing.ui.test.ts`,

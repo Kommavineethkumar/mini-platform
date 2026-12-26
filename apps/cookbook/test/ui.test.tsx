@@ -390,6 +390,18 @@ describe("cooking", () => {
     await press("Cook"); expect(text()).toContain("Heat the oven to 180 °C."); await press("Next step"); expect(needs()).toEqual(["450 g butter", "480 g flour"]);
     await press("Show as written"); expect(needs()).toEqual(["1 lb butter", "4 cups flour"]); expect(text()).not.toContain("Turned into"); await press("Next step"); await press("Finish");
   });
+  it("says what to use instead, what is missing first, from the dish and while cooking", async () => {
+    await run("cookbook.pantry.add.v1", { text: "Milk, Lemon juice, Eggs" });
+    const id = await add("Pancakes", ["2 eggs", "250 ml buttermilk", "200 g flour"], { serves: 2, steps: ["Mix.", "Fry."] });
+    await open({ dish: id }); await press("More"); await press("Use something else");
+    const swaps = (): string[] => [...document.querySelectorAll(".swaps > li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
+    expect(swaps()).toHaveLength(2); expect(swaps()[0]).toMatch(/^250 ml buttermilk Not at home250 ml milk and 16 ml lemon juice At homeStir/); expect(swaps()[1]).toMatch(/^2 eggs2 tbsp ground flaxseed/);
+    await press("Done"); expect(document.querySelector(".swaps")).toBeNull();
+    // For more people while cooking, and without what they leave out.
+    await run("cookbook.avoid.change.v1", { add: ["dairy"] });
+    await press("Cook"); await write("People", "4"); await press("Run out of something?"); expect(swaps()).toHaveLength(1); expect(swaps()[0]).toContain("4 tbsp ground flaxseed"); await press("Done");
+    await press("Next step"); await press("Finish");
+  });
   describe("read aloud", () => {
     let said: string[] = [], voices: { lang: string; localService: boolean; default: boolean }[] = [];
     beforeEach(() => {

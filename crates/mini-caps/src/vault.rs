@@ -280,6 +280,9 @@ pub struct VaultItemMeta {
     /// How many earlier passwords are kept with it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub earlier_passwords: usize,
+    /// A login has notes. Their words are a secret like its password.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub has_notes: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub favourite: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -295,7 +298,7 @@ fn is_zero(n: &usize) -> bool {
 }
 
 impl VaultItem {
-    fn meta(&self) -> VaultItemMeta {
+    pub(crate) fn meta(&self) -> VaultItemMeta {
         VaultItemMeta {
             id: self.id.clone(),
             kind: self.data.kind().to_string(),
@@ -310,6 +313,7 @@ impl VaultItem {
             updated_at: self.updated_at,
             password_changed_at: self.password_changed_at,
             earlier_passwords: self.earlier.len(),
+            has_notes: matches!(&self.data, VaultData::Login { notes: Some(n), .. } if !n.trim().is_empty()),
             favourite: self.favourite,
             tags: self.tags.clone(),
         }
@@ -1472,8 +1476,14 @@ impl Vault {
     }
 
     pub fn update(&self, id: &str, patch: VaultItemPatch) -> MiniResult<VaultItemMeta> {
+        self.update_if(id, patch, |_| Ok(()))
+    }
+
+    /// [`Vault::update`] when `may` has nothing against the item as it is now.
+    pub(crate) fn update_if(&self, id: &str, patch: VaultItemPatch, may: impl FnOnce(&VaultItem) -> MiniResult<()>) -> MiniResult<VaultItemMeta> {
         let mut i = self.inner();
         let (idx, mut item) = i.find(id)?;
+        may(&item)?;
         let s = i.sealer()?;
         let mut fields = patch.fields;
         for banned in ["kind", "id", "createdAt", "updatedAt"] {

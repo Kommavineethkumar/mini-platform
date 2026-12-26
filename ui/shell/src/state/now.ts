@@ -21,7 +21,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { activityNow, activityState, routeAct } from "./islandActivities";
 import { nameOf, presented } from "./islandPresented";
 import {
-  GROUP_INFO, NOW_DEFAULT, barItems, comingUp, countsOf, hideApp, keepInBar, moveGroup, nowSections, readPrefs, showGroup, withEnded,
+  GROUP_INFO, NOW_DEFAULT, barItems, comingUp, countsOf, endedFrom, endedKept, hideApp, isDefault, keepInBar, moveGroup, nowSections, readPrefs, showGroup, withEnded,
   type NowEnded, type NowGroup, type NowItem, type NowPrefs,
 } from "./nowModel";
 import { PREVIEW } from "./packPreview";
@@ -31,7 +31,7 @@ import { addDays, startOfDay } from "./quickAdd";
 import { entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { statusView, wireStatus } from "./status";
-import { activeContext, appById, eventTaps, failToast, islandEntries, navigate, openView, pendingRequests, reviewRequestId, toast } from "./store";
+import { activeContext, appById, eventTaps, failToast, islandEntries, navigate, openView, pendingRequests, readSetting, reviewRequestId, toast } from "./store";
 import { buttonAllowed } from "./widgetsModel";
 import { visibleInterval } from "./visibleInterval";
 
@@ -40,12 +40,38 @@ import { visibleInterval } from "./visibleInterval";
 const KEY = "mini.now.v1";
 const kept = (raw: string | null): NowPrefs => { try { return readPrefs(raw ? JSON.parse(raw) : null); } catch { return readPrefs(null); } };
 const stored = (): NowPrefs => { try { return kept(localStorage.getItem(KEY)); } catch { return readPrefs(null); } };
-/** On this device, the same in every window of Mini. */
+/** The host keeps it (`topbar.now`), so every window and every device on this Mini shows the same bar and a backup has it; a copy here is for
+ *  the first draw. What is kept in the bar for as long as it runs (`pins`) stays on this device. */
 export const nowPrefs = signal<NowPrefs>(stored());
-function save(next: NowPrefs): void {
+const SETTING = "topbar.now";
+const shared = ({ pins: _, ...rest }: NowPrefs): Omit<NowPrefs, "pins"> => rest;
+/** Saves on their way: what the host says meanwhile is older than what is on screen. */
+let saving = 0;
+function keep(next: NowPrefs): void {
   nowPrefs.value = next;
   if (PREVIEW) return;
   try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* private mode: until this window closes */ }
+}
+function send(p: NowPrefs): void {
+  if (PREVIEW) return;
+  saving++;
+  void api.saveCoreSettings({ [SETTING]: shared(p) }).catch((e) => console.warn("[mini] could not save topbar.now", e)).finally(() => { saving--; });
+}
+function save(next: NowPrefs): void {
+  const before = JSON.stringify(shared(nowPrefs.peek()));
+  keep(next);
+  if (JSON.stringify(shared(next)) !== before) send(next);
+}
+/** Take what the host has. A choice made before the host kept any goes to it once. */
+async function pullPrefs(): Promise<void> {
+  try {
+    const raw = readSetting<unknown>((await api.coreSettings()) as Record<string, unknown>, SETTING, null);
+    if (saving > 0) return;
+    const here = nowPrefs.peek();
+    if (raw === null || typeof raw !== "object") { if (!isDefault(here)) send(here); return; }
+    const next = { ...readPrefs(raw), pins: here.pins };
+    if (JSON.stringify(next) !== JSON.stringify(here)) keep(next);
+  } catch { /* offline: what this device has stays */ }
 }
 export const setNow = (patch: Partial<Pick<NowPrefs, "most" | "icons" | "soon">>): void => save({ ...nowPrefs.peek(), ...patch });
 export const setGroupShown = (g: NowGroup, on: boolean): void => save(showGroup(nowPrefs.peek(), g, on));
@@ -64,8 +90,16 @@ export const barSummary = (): string => {
 
 /** The next things on the person's day, of the workspace in front. */
 const coming = signal<readonly Thing[]>([]);
-/** What ended while Mini was open, in this window's memory only. */
-const ended = signal<readonly NowEnded[]>([]);
+const ENDED_KEY = "mini.now.ended.v1";
+const readEnded = (): NowEnded[] => { try { return endedFrom(JSON.parse(localStorage.getItem(ENDED_KEY) ?? "null"), Date.now()); } catch { return []; } };
+/** What ended in the last hours, on this device: it is there again after Mini was closed. */
+const ended = signal<readonly NowEnded[]>(readEnded());
+function putEnded(next: readonly NowEnded[]): void {
+  const text = JSON.stringify(next.map(endedKept)), before = JSON.stringify(ended.peek().map(endedKept));
+  ended.value = next;
+  if (PREVIEW || text === before) return;
+  try { if (next.length) localStorage.setItem(ENDED_KEY, text); else localStorage.removeItem(ENDED_KEY); } catch { /* private mode: until this window closes */ }
+}
 /** Moves often enough for "in 8 min"; whatever counts by the second moves with `activityNow`. */
 const minute = signal(Date.now());
 const clock = computed(() => Math.max(minute.value, activityNow.value));
@@ -126,6 +160,12 @@ export const closeNow = (): void => { nowOpen.value = null; };
 const SOURCES: readonly string[] = [EVENTS_LIST, DATES_DAY, REMINDERS_LIST, ROUTINES_LIST];
 const TELLS: ReadonlySet<string> = new Set([MINI.schedule, MINI.platform, MINI.recipes]);
 const FIRST_MS = 4_000, SETTLE_MS = 1_200, AGAIN_MS = 15 * 60_000, FRESH_MS = 20_000;
+/** Something was done in an app that has the day's things, by whoever: an action that is more than a look. What an app does by the clock is none. */
+export function tellsOfDay(ev: MiniEvent): boolean {
+  const e = ev as { type?: unknown; appId?: unknown; activity?: { kind?: unknown; action?: unknown; appId?: unknown; detail?: { sideEffect?: unknown } } }, a = e.activity;
+  if (e.type === "widget.changed") return TELLS.has(String(e.appId));
+  return e.type === "activity.appended" && a?.kind === "action.invoke" && TELLS.has(String(a.appId)) && typeof a.detail?.sideEffect === "string" && a.detail.sideEffect !== "none" && !/\.(?:tick|sync|check|poll)\./.test(String(a.action));
+}
 let asking = 0, readAt = 0, reading = false, again = false;
 
 async function readComing(opened = false): Promise<void> {
@@ -222,7 +262,7 @@ export const joinItem = closes((x: NowItem): void => {
 export const openEnded = closes((e: NowEnded): void => { forgetEnded(e.key); if (e.agent) openAgent(e.appId); else if (e.appId.startsWith("core")) navigate("reminders"); else routeEnv.openApp(e.appId); });
 export function forgetEnded(key?: string): void {
   const gone = ended.peek().filter((e) => key === undefined || e.key === key);
-  ended.value = ended.peek().filter((e) => !gone.includes(e));
+  putEnded(ended.peek().filter((e) => !gone.includes(e)));
   for (const e of gone) if (e.agent) dismissFinished(e.appId);
 }
 
@@ -234,8 +274,18 @@ export function wireNow(): void {
   if (wired) return;
   wired = true;
   wireStatus();
-  if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === KEY) nowPrefs.value = kept(e.newValue); });
-  // What ends keeps a line here for a while: the island lets go of it after a few seconds.
+  if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
+    if (e.key === KEY) nowPrefs.value = kept(e.newValue);
+    // Cleared or added to in another window. This one keeps the names it knows itself.
+    if (e.key === ENDED_KEY) { const mine = ended.peek(); ended.value = readEnded().map((x) => mine.find((y) => y.key === x.key && y.at === x.at) ?? x); }
+  });
+  void pullPrefs();
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => k === SETTING)) void pullPrefs();
+  });
+  // What ends keeps a line here for some hours: the island lets go of it after a few seconds.
   const seen = new Set<string>();
   effect(() => {
     const add: NowEnded[] = Object.values(activityState.value.items).flatMap((a) => {
@@ -244,20 +294,22 @@ export function wireNow(): void {
       const how = a.tint === "danger" ? "failed" as const : "done" as const;
       return [{ key: a.key, appId: a.appId, appName: untracked(() => nameOf(a.appId)), title: a.title, icon: a.icon ?? "check", how, at: a.endedAt }];
     });
-    if (add.length) untracked(() => { ended.value = withEnded(ended.peek(), add, Date.now()); });
+    if (add.length) untracked(() => putEnded(withEnded(ended.peek(), add, Date.now())));
   });
+  let known: ReadonlySet<string> = new Set();
   effect(() => {
     const now = finishedRuns.value;
     untracked(() => {
       const add = now.map((r): NowEnded => { const { name, how } = runEnding(r.text); return { key: `run:${r.appId}`, appId: r.appId, appName: appWords(r.appId), title: name || appWords(r.appId), icon: "agent", how, at: r.at, agent: true }; });
-      // Seen in the inbox, or opened: it is gone here too.
-      const rest = ended.peek().filter((e) => !e.agent || add.some((x) => x.key === e.key));
-      ended.value = withEnded(rest, add, Date.now());
+      // Seen in the inbox, or opened: it is gone here too. One from before Mini was closed was never in that list, and stays.
+      const rest = ended.peek().filter((e) => !e.agent || !known.has(e.key));
+      known = new Set(add.map((e) => e.key));
+      putEnded(withEnded(rest, add, Date.now()));
     });
   });
   let soon: ReturnType<typeof setTimeout> | undefined;
   const look = (ms: number) => { clearTimeout(soon); soon = setTimeout(() => void readComing(), ms); };
-  eventTaps.add((ev: MiniEvent) => { const e = ev as { type?: string; appId?: unknown }; if (e.type === "widget.changed" && typeof e.appId === "string" && TELLS.has(e.appId)) look(SETTLE_MS); });
+  eventTaps.add((ev: MiniEvent) => { if (tellsOfDay(ev)) look(SETTLE_MS); });
   let first = true;
   effect(() => {
     const locked = lockedNow.value;

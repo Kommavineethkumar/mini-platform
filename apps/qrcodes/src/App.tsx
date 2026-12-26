@@ -1,12 +1,13 @@
 import { mini } from "@mini/sdk";
-import { Button, BusyButton, Dialog, encodeQr, ErrorNote, Field, SearchField, IconButton, KindTile, ListRow, type QrCode, type StackToast, ToastStack, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, BusyButton, Dialog, ErrorNote, Field, SearchField, IconButton, KindTile, ListRow, type StackToast, ToastStack, useKeepFocus, useListMotion } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
 import { banknoteGlyph, wifiGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { codes, explain } from "./api";
 import { type CodeRow, countText, fieldsFor, givenText, KIND_ICONS, KIND_TONES, NAME_MAX, nameFor, partToCopy, scanLine, search } from "./core";
+import { styledQr } from "./design";
 import { type Draft, make, Maker } from "./Maker";
-import { Picture, PictureButtons } from "./Picture";
+import { Picture, PictureButtons, type Shown } from "./Picture";
 import { useCodes } from "./useCodes";
 import type { Undo } from "./worker";
 
@@ -16,7 +17,7 @@ const TOAST_MS = 8000;
 const SEARCH_FROM = 8;
 
 /** `saved` is there for a saved code: what was filled in, so that it can be changed. */
-interface Large { name: string; detail: string; qr: QrCode; /** What was filled in. */ of?: Draft; saved?: Editing & { draft: Draft } }
+interface Large { name: string; detail: string; code: Shown; /** What was filled in. */ of?: Draft; saved?: Editing & { draft: Draft } }
 interface Editing { id: string; name: string }
 interface Params { code?: unknown; new?: unknown }
 
@@ -43,8 +44,8 @@ export function App() {
 
   async function open(id: string): Promise<void> {
     try {
-      const { text, name = "", kind, fields } = await codes.call("qrcodes.make.v1", { id });
-      setLarge({ name, detail: rows?.find((r) => r.id === id)?.detail ?? "", qr: encodeQr(text), ...(kind && fields ? { of: { kind, fields }, saved: { id, name, draft: { kind, fields } } } : {}) });
+      const { text, name = "", kind, fields, design } = await codes.call("qrcodes.make.v1", { id });
+      setLarge({ name, detail: rows?.find((r) => r.id === id)?.detail ?? "", code: { ...styledQr(text, design), design }, ...(kind && fields ? { of: { kind, fields }, saved: { id, name, draft: { kind, fields, design } } } : {}) });
     } catch (e) { fail(explain(e)); void reload(); }
   }
   function change({ id, name, draft: held }: NonNullable<Large["saved"]>): void {
@@ -58,10 +59,10 @@ export function App() {
   async function save(name: string): Promise<void> {
     // A change sends the empty fields too: an amount someone cleared is to go.
     const { code, undo } = editing
-      ? await codes.call("qrcodes.change.v1", { ...draft.fields, id: editing.id, kind: draft.kind, name })
-      : await codes.call("qrcodes.save.v1", { ...fieldsFor(draft.kind, draft.fields), kind: draft.kind, name });
+      ? await codes.call("qrcodes.change.v1", { ...draft.fields, id: editing.id, kind: draft.kind, name, design: draft.design ?? {} })
+      : await codes.call("qrcodes.save.v1", { ...fieldsFor(draft.kind, draft.fields), kind: draft.kind, name, ...(draft.design ? { design: draft.design } : {}) });
     setSaving(false);
-    if (editing) stopEditing(); else setDraft({ kind: draft.kind, fields: {} });
+    if (editing) stopEditing(); else setDraft({ kind: draft.kind, fields: {}, design: draft.design }); // the next one of a set looks the same
     await reload();
     say(`Saved: ${code.name}`, undo ?? undefined);
     requestAnimationFrame(focusForm); // after the dialog has given the keyboard back
@@ -74,7 +75,7 @@ export function App() {
   const onParams = (params: unknown) => {
     const p = (params ?? {}) as Params, text = givenText(params);
     if (typeof p.code === "string" && p.code) void open(p.code);
-    else if (text) { setLarge(null); setSaving(false); setEditing(null); setDraft({ kind: "text", fields: { text } }); focusForm(); }
+    else if (text) { setLarge(null); setSaving(false); setEditing(null); setDraft((d) => ({ kind: "text", fields: { text }, design: d.design })); focusForm(); }
     else if (p.new) focusForm();
   };
   const latest = useRef(onParams);
@@ -90,7 +91,7 @@ export function App() {
     if (had.current && !count && document.hasFocus() && (!document.activeElement || document.activeElement === document.body)) focusForm();
     had.current = count;
   }, [count]);
-  const { qr } = make(draft);
+  const { code: made } = make(draft);
   /** Down from the search goes into the list, Up from its first row comes back. */
   const byArrows = (e: KeyboardEvent) => {
     if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -109,7 +110,7 @@ export function App() {
           <h1 class="qr-title mini-home-figure">{editing ? `Change “${editing.name}”` : "Make a QR code"}</h1>
           {editing && <Button onClick={() => { stopEditing(); requestAnimationFrame(focusForm); }}>Cancel</Button>}
         </header>
-        <Maker draft={draft} of={editing?.id ?? ""} onChange={setDraft} onLinked={focusForm} onKind={() => requestAnimationFrame(focusForm)} onSave={() => setSaving(true)} onLarge={() => { if (qr) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", qr, of: { kind: draft.kind, fields: fieldsFor(draft.kind, draft.fields) } }); }} onSay={say} onFail={fail} />
+        <Maker draft={draft} of={editing?.id ?? ""} onChange={setDraft} onLinked={focusForm} onKind={() => requestAnimationFrame(focusForm)} onSave={() => setSaving(true)} onLarge={() => { if (made) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", code: made, of: { kind: draft.kind, fields: fieldsFor(draft.kind, draft.fields) } }); }} onSay={say} onFail={fail} />
         <ErrorNote error={error} />
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
         <section ref={list} onKeyDown={byArrows} aria-labelledby="qr-saved" hidden={!count}>
@@ -126,8 +127,8 @@ export function App() {
         </section>
       </div>
       {saving && <SaveDialog title={editing ? "Save your changes" : "Save this code"} start={editing?.name ?? nameFor(draft.kind, fieldsFor(draft.kind, draft.fields))} secret={draft.kind === "wifi" && draft.fields.security !== "none"} onSave={save} onClose={() => setSaving(false)} />}
-      {large && <Dialog title={large.name || "Your QR code"} width={520} onClose={() => setLarge(null)} footer={<div class="qr-acts">{large.saved && <Button icon="edit" onClick={() => { if (large.saved) change(large.saved); }}>Change</Button>}<PictureButtons qr={large.qr} name={large.name} onSay={say} onFail={fail} /></div>}>
-        <div class="qr-large"><Picture qr={large.qr} label={`QR code: ${large.name}`} /><p>{large.detail ? `${large.detail}. ` : ""}{large.of ? scanLine(large.of.kind, large.of.fields) : "Point a phone's camera at it."}</p>{part && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyPart(part.text)}>{part.label}</Button>}</div>
+      {large && <Dialog title={large.name || "Your QR code"} width={520} onClose={() => setLarge(null)} footer={<div class="qr-acts">{large.saved && <Button icon="edit" onClick={() => { if (large.saved) change(large.saved); }}>Change</Button>}<PictureButtons code={large.code} name={large.name} onSay={say} onFail={fail} /></div>}>
+        <div class="qr-large"><Picture code={large.code} label={`QR code: ${large.name}`} /><p>{large.detail ? `${large.detail}. ` : ""}{large.of ? scanLine(large.of.kind, large.of.fields) : "Point a phone's camera at it."}</p>{part && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyPart(part.text)}>{part.label}</Button>}</div>
       </Dialog>}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>

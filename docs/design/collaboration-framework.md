@@ -483,6 +483,19 @@ The other side of "Waiting on you" is under what is new and above "Earlier", fol
 
 While no Mini window is in front, what arrives is only counted on the bell. When the person comes back after 15 minutes or more, one notice says all of it: "While you were away: 2 things wait on you, and 3 more are new." Its button opens the inbox, or the item when there is only one. Going from one Mini window to another is not being away. Nothing is said when the inbox is open, when nothing came, or in a focus block, whose digest says it. Code: `state/inboxCatchUp.ts`, words in `state/inboxCatchUpLogic.ts`.
 
+### Going through the inbox
+
+`frame/InboxWalk.tsx` draws it, `state/inboxWalk.ts` does what is pressed, `state/inboxWalkLogic.ts` holds the order and the words. Finding is `frame/InboxFind.tsx` with `state/inboxFindLogic.ts`, several at once `frame/InboxSeveral.tsx` with `state/inboxSeveral.ts`.
+
+- **One at a time.** "Go through them" stands in the panel's head from three unread rows on, in the notice on coming back, and in the command bar as "Go through your inbox". Everything unread is a card, what waits on the reader first, then what was asked of everyone, then the news. A card has what was written in full and in its lines, what was said around it, and what a given task says; the answers are the row's own parts, so an answer goes the same way from both.
+- **The card in front never changes.** What arrives meanwhile joins at the end, also when it is about the same conversation. A card that was read elsewhere goes, unless it is in front.
+- **Undo is real.** The Portal has no way to make a notification unread again, so it is told that something is read when the cards close (`holdRead` in `state/inbox.ts`), and at once, with a request that outlives the page, when the window goes or is hidden. After that Undo says that it is too late. A row that was back from a snooze gets that snooze back. An answer that went out is not taken back here.
+- **Agents are not in it.** What an agent asks is answered in its review, and no key allows it. The last card says how many wait there.
+- **While others may be looking** (presenting, a shared screen) the cards wait behind "Show it", and they close when Mini locks.
+- **Finding.** A search box and chips for kinds and places are there from seven rows on, or on "/". A chip shows only when it has something and there is more than one of its sort; five are in sight. What is snoozed or muted is not searched.
+- **Several at once.** The picture of a row is its tick (X, Shift for a range, Ctrl or ⌘ and A for all). Only rows in sight are acted on. "Mark all read" goes the same way, so it has an Undo too.
+- **Known limits.** Undo of a read ends when the window is hidden, not only when it closes. Cards are not swiped: the phone shell has no gesture for a single card.
+
 ### Answering in the inbox
 
 `frame/InboxAnswer.tsx` draws it, `state/inboxAnswer.ts` sends, `state/inboxAnswerLogic.ts` holds the rules.

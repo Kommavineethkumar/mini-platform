@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { orderQuietFirst } from "../core/cadence";
 import { watchedFirst } from "../core/chosen";
 import type { Post } from "../core/types";
+import { type Arranged, keyOfPost, keysIn, type Look } from "./front/arrange";
+import { FrontPage, LookMenu, Masthead } from "./front/FrontPage";
 import { Rhythm, Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
 import { PostRow } from "./PostRow";
@@ -18,6 +20,11 @@ export function inOrder(s: Pick<State, "sites" | "news">): Post[] {
   const { watched, rest } = watchedFirst(s.news);
   return [...watched, ...orderQuietFirst(s.sites, rest).flatMap((g) => [...g.shown, ...g.folded])];
 }
+/** The same for the front page and the cards. */
+export function inFrontOrder(s: Pick<State, "news">, front: Arranged): Post[] {
+  const byKey = new Map(s.news.map((p) => [keyOfPost(p), p]));
+  return keysIn(front).flatMap((k) => byKey.get(k) ?? []);
+}
 /** Posts with a watched word that stand first before the rest of them is one row. */
 const WATCHED_SHOWN = 8;
 export const lastLook = (s: Pick<State, "sites">): number | undefined => {
@@ -30,7 +37,7 @@ export function lookWords(s: Pick<State, "sites" | "offline">): string {
   return at ? `Last looked ${longAgo(at)}.` : "New posts come by themselves.";
 }
 
-export function NewTab({ store, state, reading, onOpen, onSite, onShort }: { store: Store; state: State; reading: Reading | null; onOpen: (p: Post) => void; /** To all the posts of a site. */ onSite: (id: string) => void; /** Opens the short version; absent when there is none to offer. */ onShort?: (() => void) | undefined }) {
+export function NewTab({ store, state, reading, front, look, onLook, onOpen, onSite, onShort }: { store: Store; state: State; reading: Reading | null; /** Where the posts stand on the front page or as cards; null for the list. */ front: Arranged | null; look: Look; onLook: (l: Look) => void; onOpen: (p: Post) => void; /** To all the posts of a site. */ onSite: (id: string) => void; /** Opens the short version; absent when there is none to offer. */ onShort?: (() => void) | undefined }) {
   const { watched, groups } = useMemo(() => { const { watched, rest } = watchedFirst(state.news); return { watched, groups: orderQuietFirst(state.sites, rest) }; }, [state.sites, state.news]);
   const edition = useMemo(() => editionOf(state.news), [state.news]);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -62,9 +69,12 @@ export function NewTab({ store, state, reading, onOpen, onSite, onShort }: { sto
   return (
     <>
       {edition.total > 0 && (
-        <div class="edition">
-          <div class="head-side"><Sun done={1 - edition.left / edition.total} /></div>
-          {onShort ? <div class="edition-more"><p><RollingFigures text={editionWords(edition)} /></p><Button kind="ghost" size="sm" class="to-short" onClick={onShort}>The short version</Button></div> : <p><RollingFigures text={editionWords(edition)} /></p>}
+        <div class="edition-line" data-look={look}>
+          {front ? <Masthead edition={edition}>{onShort && <Button kind="ghost" size="sm" class="to-short" onClick={onShort}>The short version</Button>}</Masthead> : <div class="edition">
+            <div class="head-side"><Sun done={1 - edition.left / edition.total} /></div>
+            {onShort ? <div class="edition-more"><p><RollingFigures text={editionWords(edition)} /></p><Button kind="ghost" size="sm" class="to-short" onClick={onShort}>The short version</Button></div> : <p><RollingFigures text={editionWords(edition)} /></p>}
+          </div>}
+          <LookMenu look={look} onLook={onLook} />
         </div>
       )}
       {waiting > 0 && <div class="arrived"><Button size="sm" onClick={(e) => {
@@ -73,7 +83,7 @@ export function NewTab({ store, state, reading, onOpen, onSite, onShort }: { sto
         // The button is gone with that: the keyboard goes on with the first post.
         requestAnimationFrame(() => page?.querySelector<HTMLElement>("[data-row]")?.focus({ preventScroll: true }));
       }}>{`Show ${plural(waiting, "more new post")}`}</Button></div>}
-      <Rows keys={[...watched, ...groups.flatMap((g) => [...g.shown, ...g.folded])].map((p) => keyOf({ kind: "post", siteId: p.siteId, id: p.id }))}>
+      {front ? <FrontPage key={look} at={front} look={look} posts={state.news} store={store} state={state} current={now} onOpen={onOpen} onSite={onSite} /> : <Rows keys={[...watched, ...groups.flatMap((g) => [...g.shown, ...g.folded])].map((p) => keyOf({ kind: "post", siteId: p.siteId, id: p.id }))}>
         {watched.length > 0 && (
           <section class="group" aria-labelledby="watched">
             <Heading id="watched" title="Watched" end={allRead("the posts you watch for", watched)} />
@@ -86,7 +96,7 @@ export function NewTab({ store, state, reading, onOpen, onSite, onShort }: { sto
             {rows(site.id, shown, folded, `${folded.length} more from ${site.title}`, (p) => row(p))}
           </section>
         ))}
-      </Rows>
+      </Rows>}
       <div class={edition.total ? "end" : "end blank"}>
         <Sun done={1} size={56} />
         <p class="end-title">{edition.total ? "That's everything new." : "Nothing new right now."}</p>
