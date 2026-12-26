@@ -37,6 +37,9 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use zeroize::{Zeroize, Zeroizing};
 
 mod bin;
+mod order;
+pub use order::Organise;
+pub(crate) use order::tag_of;
 pub use bin::{DeletedMeta, EarlierMeta, EarlierPassword, KEEP_DAYS, MAX_EARLIER};
 
 const FILE_NAME: &str = "vault.json.enc";
@@ -217,6 +220,11 @@ pub struct VaultItem {
     /// Set while the item is in Recently deleted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<i64>,
+    /// How the person keeps order among their items (vault/order.rs). No change of the item itself: `updated_at` stays.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub favourite: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     #[serde(flatten)]
     pub data: VaultData,
 }
@@ -272,6 +280,14 @@ pub struct VaultItemMeta {
     /// How many earlier passwords are kept with it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub earlier_passwords: usize,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub favourite: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -294,6 +310,8 @@ impl VaultItem {
             updated_at: self.updated_at,
             password_changed_at: self.password_changed_at,
             earlier_passwords: self.earlier.len(),
+            favourite: self.favourite,
+            tags: self.tags.clone(),
         }
     }
 }
@@ -1431,6 +1449,8 @@ impl Vault {
             password_changed_at: matches!(item.data, VaultData::Login { .. }).then_some(now),
             earlier: vec![],
             deleted_at: None,
+            favourite: false,
+            tags: vec![],
             data: item.data,
         };
         let enc = i.seal_item(&s, &full)?;
@@ -1490,6 +1510,8 @@ impl Vault {
             password_changed_at: item.password_changed_at,
             earlier: std::mem::take(&mut item.earlier),
             deleted_at: None,
+            favourite: item.favourite,
+            tags: std::mem::take(&mut item.tags),
             data,
         };
         bin::keep_earlier(&mut updated, &item);
@@ -1566,6 +1588,7 @@ impl Vault {
             let mut item = item;
             item.deleted_at = None;
             bin::trim(&mut item.earlier);
+            order::tidy(&mut item.tags);
             // It is back: the one in Recently deleted would be the same thing twice.
             file.deleted.retain(|e| e.id != item.id);
             file.items.push(i.seal_item(&s, &item)?);

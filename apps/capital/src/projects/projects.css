@@ -30,7 +30,7 @@ button.pj-card:hover:not(:disabled) { background: linear-gradient(180deg, color-
 .pj-bar > i { position: absolute; inset-block: calc(-1 * var(--sp-05)); width: 2px; margin-inline-start: -1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--raised); } /* style-ok: a mark as wide as its own gap on the bar */
 
 /* One project. */
-.pj-hero { background: linear-gradient(180deg, color-mix(in oklab, var(--home-tone) 8%, transparent), transparent 190px), var(--c-card-c, var(--raised)); }
+.pj-hero { background-image: linear-gradient(180deg, color-mix(in oklab, var(--home-tone) 8%, transparent), transparent 190px); }
 .pj-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .pj-head-n { flex: 1 1 180px; min-width: 0; }
 .pj-head-n > h2 { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }

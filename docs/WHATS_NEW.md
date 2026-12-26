@@ -758,6 +758,7 @@ New app. Add it from the Library.
 - **One list:** Keep the films, series, books, podcasts and games people tell you about, and pick something for tonight.
 - **Under way as covers:** See how far you are with each book, series and podcast, how much is left, and around when you finish.
 - **Goals for the year:** Say how many books, films or titles you want to finish. What you finish counts by itself, also in a widget.
+- **Not out yet:** Write “out 9 Jan” after a title. It waits by itself until that day, and goes to Schedule in one press.
 - **Your year:** Look back month by month, on what you loved and what stood out, and copy it to send to someone.
 
 ### Workouts

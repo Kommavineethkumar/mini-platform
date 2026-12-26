@@ -301,7 +301,7 @@ export function useCollections(needs: CollectNeeds): Collections {
   return {
     on, leave, wire: (more) => { wired.current = more; },
     rows: (path, kind) => path && own && !inTrash(path) ? [row("Add to a collection…", () => [{ path, kind }])] : [],
-    folderRows: own ? [{ key: "collections", label: "Collections", icon: "layers", ...(list.length ? { sub: list.length.toLocaleString("en-US") } : {}), onSelect: () => { needs.makeRoom(); setShown({ at: here }); } }] : [],
+    folderRows: own ? [{ key: "collections", label: "Collections", icon: "layers", onSelect: () => { needs.makeRoom(); setShown({ at: here }); } }] : [],
     many: own ? (items, done) => acts.addTo(items, done) : undefined,
     drag: (item, base) => !own ? base : {
       ...base, draggable: true,
