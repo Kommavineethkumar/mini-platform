@@ -6,9 +6,11 @@
 .tk-wait p { margin: 0; }
 .tk-two { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 384px) minmax(0, 1fr); gap: var(--sp-5); }
 .tk-options { display: flex; flex-direction: column; gap: var(--sp-5); padding-block-end: var(--sp-4); }
-.tk-two > .tk-options { overflow-y: auto; padding: var(--sp-05) var(--sp-2) var(--sp-5) var(--sp-05); margin-inline-start: calc(-1 * var(--sp-05)); scrollbar-gutter: stable; }
+.tk-two > .tk-options { overflow-y: auto; padding: var(--sp-05) var(--sp-2) var(--sp-5) var(--sp-15); margin-inline-start: calc(-1 * var(--sp-15)); scrollbar-gutter: stable; }
 .tk-part { display: flex; flex-direction: column; gap: var(--sp-2); }
 .tk-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.tk-part > .mini-seg { display: flex; }
+.tk-part > .mini-seg > button { flex: 1; justify-content: center; }
 .tk-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
 .tk-head > span { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .tk-says { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
@@ -27,10 +29,10 @@
 .tk-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
 .tk-look { gap: var(--sp-15); padding: 0; }
 .tk-look[aria-checked="true"] { color: var(--ink); font-weight: var(--fw-semibold); }
-.tk-swatch { position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; padding: 11% 10%; border: 1px solid; border-radius: var(--r-md); overflow: hidden; } /* style-ok: a small drawing, in shares of its own size */
+.tk-swatch { position: relative; display: block; box-sizing: border-box; width: 100%; aspect-ratio: 4 / 5; padding: 11% 10%; border: 1px solid; border-radius: var(--r-md); overflow: hidden; } /* style-ok: a small drawing, in shares of its own size */
 .tk-look:hover .tk-swatch { box-shadow: 0 0 0 1px var(--hair2); }
 .tk-look[aria-checked="true"] .tk-swatch { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--agent); } /* style-ok: a ring around a small drawing */
-.tk-swatch i { display: block; }
+.tk-swatch i { display: block; box-sizing: border-box; }
 .tk-swatch .h { width: 62%; height: 4px; border-radius: 2px; } /* style-ok: a small drawing */
 .tk-swatch .y { margin-block-start: 14%; padding: 9% 9%; border-radius: 4px; } /* style-ok: a small drawing */
 .tk-swatch .y > i { width: 74%; height: 3px; border-radius: 2px; opacity: .85; } /* style-ok: a small drawing */
@@ -39,6 +41,7 @@
 .tk-swatch .a > :nth-child(2) { width: 84%; }
 .tk-swatch .a > :nth-child(3) { width: 42%; opacity: 1; }
 .tk-swatch.letter .h, .tk-swatch.bubbles .h { margin-inline: auto; }
+.tk-swatch.letter .y { border-radius: 0; }
 .tk-swatch.bubbles .y { width: 74%; margin-inline-start: auto; border-radius: 7px 7px 2px 7px; } /* style-ok: a small drawing */
 .tk-swatch.bubbles .a { width: 86%; padding: 9%; border-radius: 7px 7px 7px 2px; } /* style-ok: a small drawing */
 
@@ -69,6 +72,8 @@
 
 @media (max-width: 779px) {
   .tk-dialog > .db > .mini-seg { align-self: stretch; flex: none; }
+  .tk-dialog > .db > .mini-seg > button { flex: 1; }
+  .tk-swatch { aspect-ratio: auto; height: 108px; padding: 14px; } /* style-ok: a small drawing, no taller than beside the preview */
   .tk-dialog .tk-preview { flex: 1; }
   .tk-dialog > .df > .tk-said:empty { display: none; }
 }

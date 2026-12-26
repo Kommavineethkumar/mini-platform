@@ -57,10 +57,11 @@ it("keeps today, uses it on other days without what clashes, and takes all of it
   await submit(".ud-edit form");
   expect(text()).toContain("Kept “Workday”");
   await press("Use Workday");
-  // Today has both already, so there is nothing to plan yet.
+  // Today has both already, so it begins on the next day; today can still be looked at.
+  expect(named("Tomorrow")?.getAttribute("aria-pressed")).toBe("true");
+  await press("Today, 2 planned");
   expect(text()).toContain("Planned already");
-  expect(named("Plan")?.hasAttribute("disabled")).toBe(true);
-  await press("Today, 2 planned"); await press("Tomorrow"); await press("Thu, Dec 24");
+  await press("Today, 2 planned"); await press("Thu, Dec 24");
   expect(text()).toContain("Clashes with Standup, 9:15");
   expect(text()).toContain("Clashes with Dentist, 2:30 PM");
   expect(text()).toContain("2 hours on 2 days. 2 clash and are left out.");

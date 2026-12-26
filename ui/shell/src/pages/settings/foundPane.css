@@ -1,0 +1,67 @@
+/* The results of Settings search as a page (FoundPane.tsx): the places beside the field, then a card for each place. Tokens only. */
+.found { display: flex; flex-direction: column; gap: var(--sp-4); }
+.found .t-head { margin: 0; overflow-wrap: anywhere; }
+.found-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.found-head-tx { flex: 1 1 260px; min-width: 0; }
+.found-sum { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.found-keys { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
+.found-keys > span { display: inline-flex; align-items: center; gap: var(--sp-1); }
+:root[data-pointer="coarse"] .found-keys { display: none; }
+@container (max-width: 760px) { .found-keys { display: none; } }
+.found-list { display: flex; flex-direction: column; gap: var(--sp-4); }
+
+.found-card { background: var(--c-group-c, var(--raised)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, var(--card-shadow)); padding: var(--sp-05) var(--sp-2) var(--sp-15); }
+.found-card-t { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-3) var(--sp-2) var(--sp-2); font: inherit; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.found-ic { flex: none; width: 18px; height: 18px; display: inline-grid; place-items: center; color: var(--muted); }
+
+/* A row is one press (its name's button is drawn over all of it), with its control above that. */
+.found-row { position: relative; display: flex; align-items: center; gap: var(--sp-3); min-height: calc(var(--row) + var(--sp-4)); padding: var(--sp-25) var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); transition: background-color var(--dur-fast) var(--ease); scroll-margin: var(--sp-6); }
+.found-row + .found-row::before { content: ""; position: absolute; inset-inline: var(--sp-2); top: 0; border-top: 1px solid var(--hair-0); }
+.found-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.found-row[data-on] { background: var(--c-row-sel-c, var(--sel)); }
+.found-row:is([data-on], :hover)::before, .found-row:is([data-on], :hover) + .found-row::before { opacity: 0; }
+.found-tx { flex: 1 1 200px; min-width: 0; }
+.found-t { display: flex; align-items: center; gap: var(--sp-15); }
+.found-open { min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); text-align: start; overflow-wrap: anywhere; cursor: default; }
+.found-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.found-open:focus-visible { outline: none; }
+.found-open:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--c-row-r, var(--r-md)); }
+.found-s { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.found-m { margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.found-m > span + span::before { content: "\00a0· "; }
+.found-row mark { background: color-mix(in srgb, var(--sys-accent) 18%, transparent); color: inherit; border-radius: var(--r-2xs); box-shadow: 0 0 0 1px color-mix(in srgb, var(--sys-accent) 18%, transparent); }
+.found-ctl { position: relative; z-index: 1; /* style-ok: over the row's own press area, inside the row only */ flex: none; max-width: 50%; display: flex; align-items: center; justify-content: flex-end; }
+.found-ctl:empty { display: none; }
+@container (max-width: 760px) { .found-ctl { max-width: 160px; } }
+.found-v { font-size: var(--fs-sm); color: var(--ink2); pointer-events: none; }
+.found-go { flex: none; display: inline-flex; color: var(--faint); }
+.found-row:is(:hover, [data-on]) .found-go { color: var(--ink2); }
+.found-more { padding: var(--sp-1) 0; }
+
+/* The setting and the value in one press. */
+.found-direct { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border-radius: var(--c-group-r, var(--r-xl)); background: linear-gradient(color-mix(in srgb, var(--sys-accent) 8%, transparent), color-mix(in srgb, var(--sys-accent) 8%, transparent)), var(--c-group-c, var(--raised)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--sys-accent) 30%, transparent), var(--c-group-sh, var(--card-shadow)); }
+.found-direct[data-on] { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--c-group-sh, var(--card-shadow)); }
+.found-direct-i { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: var(--r-lg); background: color-mix(in srgb, var(--sys-accent) 16%, transparent); color: var(--accent-text); }
+.found-direct-tx { flex: 1 1 200px; min-width: 0; }
+.found-direct-t { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.found-direct-s { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--ink2); }
+.found-direct-ok { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink2); }
+
+.found-try { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+/* Over the page a result opened, and still there when its row stands far down. */
+.found-back { flex: none; padding: var(--sp-2) var(--sp-5); border-bottom: 1px solid var(--hair-0); }
+
+/* The places, where the section list stands otherwise. */
+.found-places { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-3); }
+.found-place { width: 100%; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; }
+.found-place > .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.set-layout > nav .found-place[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
+.found-n { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+
+@media (forced-colors: active) {
+  .found-row[data-on], .found-direct[data-on], .found-place[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .found-direct { border: 1px solid ButtonText; }
+  .found-row mark { background: Mark; color: MarkText; }
+}
+.found-pane, .set-under { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.set-under[hidden] { display: none; }

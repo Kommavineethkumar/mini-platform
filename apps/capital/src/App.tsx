@@ -12,12 +12,20 @@ import { planDayOn } from "./planDay";
 import { packTargets, readTargets, suggestion, TARGETS_KEY, targetsOn, weekNow } from "./hourTargets";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
-import { isEmptyField, isReviewKey, isTyping } from "./shortcuts";
+import { isEmptyField, isProjectsKey, isReviewKey, isTyping } from "./shortcuts";
 import { noReviewKeep, ReviewPage } from "./review/ReviewPage";
 import { ReviewList } from "./review/ReviewList";
 import { ReviewOffer } from "./review/ReviewOffer";
 import { earlierOf, reviewFromParams, weekStart, weekToOffer } from "./review/reviewModel";
 import { useReviews } from "./review/useReviews";
+import { AddHours } from "./projects/AddHours";
+import { ChooseProject } from "./projects/ChooseProject";
+import { hoursOf, ProjectFilter } from "./projects/ProjectFilter";
+import { type ProjectFields, ProjectForm, type StartWith } from "./projects/ProjectForm";
+import { type Project, projectFromParams, projectIdOf, projectNamed } from "./projects/projectModel";
+import { ProjectsPage, useFacts } from "./projects/ProjectsPage";
+import { ProjectStrip } from "./projects/ProjectStrip";
+import { ProjectsContext, type ProjectsUse, type Rows, useHeldProjects } from "./projects/useProjects";
 import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
 import type { TakeBack } from "./day/useOnSchedule";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
@@ -27,6 +35,7 @@ import { type TodaySpan, TodayView } from "./TodayView";
 import { useShownRow } from "./showRow";
 import { useStored } from "./useStored";
 import { WantedHours } from "./WantedHours";
+import { addDays } from "./planTimes";
 import { firstWeekday } from "./weekPlan";
 import { homeWeek } from "@mini/types/region";
 
@@ -48,7 +57,7 @@ function setTitle(title: string): void {
 /** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
 const DONE_WORDS: Record<string, string> = {
   "hour.plan": "Hour planned.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.", "backlog.restore": "Open again.", "hour.done": "Hour closed.",
-  "review.save": "Review saved.", "backlog.update": "Changes saved.", "usualday.plan": "Hours planned.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
+  "review.save": "Review saved.", "project.add": "Project made.", "project.update": "Project saved.", "project.put": "Moved.", "backlog.update": "Changes saved.", "usualday.plan": "Hours planned.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
 };
 
 interface Undo { action: string; input: object }
@@ -87,18 +96,24 @@ export function App() {
   const [shownRow, setShownRow] = useState<ShownRow | null>(null);
   // The week being looked back on, by its first day: a page of its own over the section it was opened from.
   const [reviewing, setReviewing] = useState<string | null>(null), reviewKeep = useRef(noReviewKeep());
-  const pickTab = useCallback((t: string) => { setShownRow(null); setReviewing(null); setTab(t); }, []);
+  // Projects, likewise: one of them, or the list for a null id.
+  const [projectsAt, setProjectsAt] = useState<{ id: string | null } | null>(null);
+  const showProjects = useCallback((id: string | null) => { setReviewing(null); setProjectsAt({ id }); }, []);
+  const pickTab = useCallback((t: string) => { setShownRow(null); setReviewing(null); setProjectsAt(null); setTab(t); }, []);
   /** From an empty page to where its first hour is planned. */
   const toToday = () => { pickTab("Today"); focusSoon(() => document.getElementById("intention")); };
   const workspace = useRef(mini.context?.workspace);
   // Today starts afresh in another workspace: an hour being closed or edited, and a day being planned, belong to the one left.
   const [place, setPlace] = useState(workspace.current);
-  const reviews = useReviews(place);
+  const reviews = useReviews(place), held = useHeldProjects(place);
+  // The project the next hour is for, the one the patterns are about, and the question that is open about projects.
+  const [forNext, setForNext] = useState(""), [patternsOf, setPatternsOf] = useState("");
+  const [asking, setAsking] = useState<{ form: true; project?: Project; startWith?: StartWith; rows?: Rows; then?: (id: string) => void } | { choose: Rows } | { addTo: Project } | null>(null);
   /** Open a week's review: the one asked for, or `true` for the week worth looking back on now, else this one. */
   const openReview = (from: string | true) => {
     const now = new Date(), { first, off } = homeWeek(), current = weekStart(today(), first);
     const week = from !== true ? from : weekToOffer({ hours, reviews: reviews.reviews, declined: [], now, firstDay: first, off }) ?? current;
-    setReviewing(earlierOf(week, current));
+    setProjectsAt(null); setReviewing(earlierOf(week, current));
   };
   const openReviewNow = useRef(openReview);
   openReviewNow.current = openReview;
@@ -108,9 +123,12 @@ export function App() {
   const shell = inShell();
   // Another section picked: its page settles into place below the section switcher.
   const page = useRef<HTMLDivElement>(null);
-  useSettle(page, reviewing === null ? tab : "Week review", SETTLE_SM);
+  const over = projectsAt ? `Projects ${projectsAt.id ?? ""}` : reviewing === null ? "" : "Week review";
+  useSettle(page, over || tab, SETTLE_SM);
   useShownRow(page, shownRow?.list === "Today" && tab === "Today" ? shownRow : null, hours, () => {});
-  const weekly = useMemo(() => (tab === "7-day patterns" && loaded ? weeklyAnalytics(hours, today()) : undefined), [hours, loaded, tab]);
+  const patternHours = useMemo(() => hoursOf(hours, held.projects.some(p => p.id === patternsOf) ? patternsOf : ""), [hours, patternsOf, held.projects]);
+  const weekHours = useMemo(() => { const day = today(), from = addDays(day, -6); return hours.filter(h => h.status === "completed" && typeof h.date === "string" && h.date >= from && h.date <= day); }, [hours, tab]);
+  const weekly = useMemo(() => (tab === "7-day patterns" && loaded ? weeklyAnalytics(patternHours, today()) : undefined), [patternHours, loaded, tab]);
   // Capital in plain sentences (Labs): Capital's own `labsCapitalWords` setting, followed live. Worked out here from the hours
   // already loaded; it only reads, and it lives on the Patterns page alone, never in the private widgets.
   const [words, setWords] = useState(() => { try { return capitalWordsOn(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -128,11 +146,12 @@ export function App() {
     const now = new Date(minute);
     return suggestion(weekNow(kept.value, hours, today(), now, firstWeekday()), hours, backlog);
   }, [kept.value, loaded, hours, backlog, minute]);
-  const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(hours, today())) : null), [words, weekly, hours]);
+  const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(patternHours, today())) : null), [words, weekly, patternHours]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
   /** Read the lists again: all three, or only the one a change was made in (`only`: actions such as "backlog.complete"). */
   async function refresh(only: string[] = []) {
     if (loaded && (!only.length || only.some(a => a.startsWith("review.") || a.startsWith("backup.")))) void reviews.read();
+    if (loaded && (!only.length || only.some(a => a.startsWith("project.") || a.startsWith("backup.")))) void held.read();
     const started = generation.current, reads = (list: string) => !loaded || !only.length || only.some(a => !/^(hour|backlog|task)\./.test(a) || a.startsWith(`${list}.`));
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
@@ -206,6 +225,32 @@ export function App() {
   }
   const act: Act = async (action, input, note) => (await run([{ action, input }], () => ({ note, said: DONE_WORDS[action] }))) === 1;
   const actAll: ActAll = (steps, note) => run(steps, saved => ({ note: saved === steps.length ? note : `${saved} of ${steps.length} saved` }));
+  const facts = useFacts(held.projects, hours, backlog, new Date(minute));
+  const lists: ProjectsUse = useMemo(() => {
+    const byId = new Map(held.projects.map(p => [p.id, p]));
+    return { projects: held.projects, of: row => byId.get(projectIdOf(row)), byId: id => byId.get(id), open: showProjects, forNext: byId.has(forNext) ? forNext : "", setForNext, choose: rows => setAsking({ choose: rows }), create: then => setAsking({ form: true, ...(then ? { then } : {}) }) };
+  }, [held.projects, forNext]);
+  /** Keeps what the form says. The words stay in it when that did not work; why is over the page. */
+  async function saveProject(fields: ProjectFields, more: Row[]): Promise<string> {
+    if (!asking || !("form" in asking)) return "";
+    const { project, rows, then } = asking, going = { hours: [...more, ...(rows?.hours ?? [])].map(h => h.id), items: (rows?.items ?? []).map(b => b.id) }, n = going.hours.length + going.items.length;
+    const steps = project ? [{ action: "project.update", input: { project: project.id, ...fields } }] : [{ action: "project.add", input: fields }, ...(n ? [{ action: "project.put", input: { project: fields.name, ...going } }] : [])];
+    const done = await actAll(steps, project ? `Saved “${fields.name}”` : `Made “${fields.name}”${n ? ` with ${n === 1 ? "1 thing" : `${n} things`} in it` : ""}`), made = projectNamed(await held.read(), project?.id ?? fields.name);
+    if (!done) return "This could not be saved. What you wrote is still here, so you can try again.";
+    setAsking(null);
+    if (made && then) then(made.id); else if (made && !project && !rows) showProjects(made.id);
+    return "";
+  }
+  async function putIn(project: Project | null, { hours: h, items }: Rows): Promise<boolean> {
+    const n = h.length + items.length, one = n === 1 ? `“${String(h[0]?.intention ?? items[0]?.title ?? "")}”` : `${n} things`;
+    return act("project.put", { project: project?.id ?? "", hours: h.map(x => x.id), items: items.map(x => x.id) }, project ? `Put ${one} in “${project.name}”` : `Took ${one} out of ${n === 1 ? "its project" : "their projects"}`);
+  }
+  /** On to Today, with the form filled in for this project. */
+  const planFor = (project: Project, item?: Row) => {
+    pickTab("Today"); setForNext(project.id);
+    if (item) { setIntention(String(item.title)); setExpected(String(item.expectedOutput ?? "")); setCategory(String(item.category)); }
+    focusSoon(() => document.getElementById("intention"));
+  };
   // Ctrl or Command Z presses the Undo that is on offer, also from a field with nothing written in it: planning an hour or
   // closing one leaves the keyboard in one.
   const undoNow = useRef<(() => void) | null>(null);
@@ -224,11 +269,13 @@ export function App() {
       else if ((TABS as readonly string[]).includes(section ?? "")) pickTab(String(section));
     };
     const openLookBack = (params: unknown) => { const week = reviewFromParams(params); if (week) openReviewNow.current(week); };
+    const openProject = (params: unknown) => { const at = projectFromParams(params); if (at) showProjects(at.id); };
     openCloseOut(mini.view?.params);
     openLookBack(mini.view?.params);
+    openProject(mini.view?.params);
     openRow(mini.view?.params);
     openPlace(mini.view?.params);
-    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openToday(args); openCloseOut(args); openRow(args); openPlace(args); openLookBack(args); if (rowFromParams(args) || placeFromParams(args).hourId) void refresh(); });
+    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openToday(args); openCloseOut(args); openRow(args); openPlace(args); openLookBack(args); openProject(args); if (rowFromParams(args) || placeFromParams(args).hourId) void refresh(); });
     let offSettings = () => {};
     try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); setFill(fillOn(settings)); setWanting(targetsOn(settings)); }); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {
@@ -236,7 +283,7 @@ export function App() {
       workspace.current = mini.context?.workspace;
       generation.current += 1;
       setPlace(workspace.current);
-      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null); setUndoable(null); setShownRow(null); setReviewing(null); setAhead(0);
+      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null); setUndoable(null); setShownRow(null); setReviewing(null); setProjectsAt(null); setAsking(null); setForNext(""); setPatternsOf(""); setAhead(0);
       void refresh();
     });
     // What the Agent, a widget or another window changed shows here at once. Capital's own changes are read again when they are done.
@@ -260,17 +307,19 @@ export function App() {
     const offLag = mini.on("events.lagged", () => { void refresh(); });
     const handler = (e: KeyboardEvent) => {
       if (isReviewKey(e) && !e.defaultPrevented && !isTyping(e.target) && !document.querySelector("dialog[open]")) { e.preventDefault(); openReviewNow.current(true); }
+      else if (isProjectsKey(e) && !e.defaultPrevented && !isTyping(e.target) && !document.querySelector("dialog[open], [role=dialog]")) { e.preventDefault(); showProjects(null); }
       else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyK") { e.preventDefault(); setTab("Today"); setTimeout(() => document.getElementById("intention")?.focus(), 0); }
       else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && undoNow.current && !(isTyping(e.target) && !isEmptyField(e.target)) && !document.querySelector("dialog[open]")) { e.preventDefault(); undoNow.current(); }
     };
     window.addEventListener("keydown", handler);
     return () => { clearTimeout(timer); offStored(); off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
+  const named = projectsAt ? held.projects.find(p => p.id === projectsAt.id)?.name ?? "Projects" : reviewing === null ? tab : "Week review";
   useEffect(() => {
-    setTitle(reviewing === null ? tab : "Week review");
+    setTitle(named);
     // Leaving Today ends a hand-off: coming back must not open that close-out again.
     if (tab !== "Today") setCloseHourId(null);
-  }, [tab, reviewing === null]);
+  }, [tab, named]);
   // In a narrow pane the sections scroll sideways: the open one is always whole in view, however it was opened.
   const sections = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -304,19 +353,22 @@ export function App() {
   // More brings the other sections in where they stand, and Backlog makes room for them.
   useListMotion(sections, tabs, { ready: loaded });
 
-  return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
+  return <ProjectsContext.Provider value={lists}><main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
-      ? <h1 class="sr-only">{reviewing === null ? tab : "Week review"}</h1>
+      ? <h1 class="sr-only">{named}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
     <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" data-flip-key={t} aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {reviewing !== null ? <ReviewPage from={reviewing} onWeek={setReviewing} loaded={loaded} hours={hours} held={reviews} keep={reviewKeep.current} workspace={place} now={new Date(minute)} backTo={tab} onBack={closeReview} act={act} actAll={actAll}/> : <>
+    {projectsAt ? <ProjectsPage id={projectsAt.id} backTo={tab} onBack={() => { setProjectsAt(null); focusSoon(() => document.querySelector<HTMLElement>(".sections [aria-current]")); }} held={held} loaded={loaded} hours={hours} backlog={backlog} now={new Date(minute)} act={act}
+      onOpen={showProjects} onNew={startWith => setAsking({ form: true, ...(startWith ? { startWith } : {}) })} onEdit={project => setAsking({ form: true, project })} onAdd={addTo => setAsking({ addTo })} onPlan={planFor}/>
+    : reviewing !== null ? <ReviewPage from={reviewing} onWeek={setReviewing} loaded={loaded} hours={hours} held={reviews} keep={reviewKeep.current} workspace={place} now={new Date(minute)} backTo={tab} onBack={closeReview} act={act} actAll={actAll}/> : <>
     {tab === "Today" && loaded && <ReviewOffer key={`offer ${place}`} hours={hours} held={reviews} now={new Date(minute)} workspace={place} onOpen={openReview} setError={setError}/>}
     {tab === "Today" && <TodayView onReview={openReview} key={place} page={page} loaded={loaded} span={span} setSpan={setSpan} ahead={ahead} setAhead={setAhead} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} want={want} firstDay={loaded && !planDay && !fill && !hours.length} drafts={drafts.current} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && loaded && kept.value && <WantedHours key={place} targets={kept.value} hours={hours} today={today()} now={new Date(minute)} onEditing={setSettingHours} onSave={next => kept.change(() => next)} />}
-    {tab === "7-day patterns" && weekly && <PatternsView onReview={() => openReview(true)} quiet={settingHours} weekly={want && namesFrequent(weekly.recommendation) ? { ...weekly, recommendation: "" } : weekly} sentences={sentences} hours={hours} onToday={toToday} />}
+    {tab === "7-day patterns" && weekly && <PatternsView onReview={() => openReview(true)} quiet={settingHours} weekly={want && namesFrequent(weekly.recommendation) ? { ...weekly, recommendation: "" } : weekly} sentences={sentences} hours={patternHours} onToday={toToday} filter={<ProjectFilter hours={weekHours} value={patternsOf} onChange={setPatternsOf}/>} byProject={!patternsOf} />}
+    {tab === "Backlog" && loaded && <ProjectStrip held={held} hours={hours} backlog={backlog} now={new Date(minute)} onOpen={showProjects} onNew={() => setAsking({ form: true })}/>}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & backup" && loaded && hours.length > 0 && <ReviewList title="Week reviews" reviews={reviews.reviews} today={today()} onOpen={openReview} onNew={() => openReview(true)}/>}
@@ -328,5 +380,8 @@ export function App() {
       ...(undoIt ? { actions: [{ label: "Undo", run: undoIt }] } : {}) }]} onDismiss={() => setUndoable(null)} pauseOnHover/>}
     {shortcuts.open && <ShortcutsSheet onClose={shortcuts.close} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
-  </main>;
+    {asking && "form" in asking && <ProjectForm key={asking.project?.id ?? ""} projects={held.projects} {...(asking.project ? { project: asking.project } : {})} {...(asking.startWith ? { startWith: asking.startWith } : {})} onSave={saveProject} onClose={() => setAsking(null)}/>}
+    {asking && "choose" in asking && <ChooseProject rows={asking.choose} projects={held.projects} facts={facts} onPut={project => { const rows = asking.choose; setAsking(null); void putIn(project, rows); }} onNew={() => setAsking({ form: true, rows: asking.choose })} onClose={() => setAsking(null)}/>}
+    {asking && "addTo" in asking && <AddHours project={asking.addTo} projects={held.projects} hours={hours} backlog={backlog} today={today()} onAdd={async rows => { const done = await putIn(asking.addTo, rows); if (done) setAsking(null); return done; }} onClose={() => setAsking(null)}/>}
+  </main></ProjectsContext.Provider>;
 }
