@@ -26,7 +26,13 @@ export function DayStrip({ days, nights, today, over, onDay, onNights }: { days:
     if (el && chip) el.scrollLeft = chip.offsetLeft - chip.offsetWidth;
   }, [today, first]);
   // The row goes along with what is dragged, so that a day out of sight can be reached.
-  useEffect(() => { if (over) box.current?.querySelector(`[data-chip="${over}"]`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [over]);
+  useEffect(() => {
+    const el = box.current, chip = over ? el?.querySelector<HTMLElement>(`[data-chip="${over}"]`) : null;
+    if (!el || !chip) return;
+    // Only this row moves, never the page under the pointer.
+    const start = chip.offsetLeft - chip.offsetWidth, end = chip.offsetLeft + chip.offsetWidth * 2 - el.clientWidth;
+    if (el.scrollLeft > start) el.scrollLeft = start; else if (el.scrollLeft < end) el.scrollLeft = end;
+  }, [over]);
   const onKey = (e: KeyboardEvent) => {
     const i = days.findIndex((d) => d.day === (e.target as HTMLElement).dataset.chip), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: days.length - 1 }[e.key];
     if (i < 0 || to === undefined || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
