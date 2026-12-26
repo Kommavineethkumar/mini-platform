@@ -18,7 +18,7 @@
 .gallery-group h3 { margin: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .gallery-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3) var(--sp-2); }
 .gallery-card { display: grid; grid-template-rows: auto auto 1fr; gap: var(--sp-05); min-width: 0; padding: var(--sp-1); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
-.gallery-thumb { display: grid; place-items: center; height: 96px; margin-bottom: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); overflow: hidden; transition: border-color var(--dur-fast, 120ms); }
+.gallery-thumb { display: grid; place-items: center; height: 96px; margin-bottom: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); overflow: hidden; transition: border-color var(--dur-fast); }
 .gallery-card:hover .gallery-thumb { border-color: var(--hair3); }
 .gallery-card[aria-pressed="true"] .gallery-thumb { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .gallery-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

@@ -188,7 +188,8 @@ describe("first-run number keys", () => {
 
 it("focus mode and peek are palette commands with shortcuts, and do not collide", () => {
   for (const c of RESUME_FOCUS_PALETTE_COMMANDS) { expect(COMMANDS[c.name]).toBeTypeOf("function"); expect(PALETTE_COMMANDS).toContain(c); }
-  const chords = SHORTCUTS.flatMap(([, rows]) => rows.map(([, k]) => (typeof k === "object" && "sc" in k ? k.sc : null))).filter((k) => k && k !== "Esc");
+  // Inside the open command bar a key may mean something else: Mod+K shows what can be done with the row.
+  const chords = SHORTCUTS.filter(([group]) => group !== "Palette").flatMap(([, rows]) => rows.map(([, k]) => (typeof k === "object" && "sc" in k ? k.sc : null))).filter((k) => k && k !== "Esc");
   expect(new Set(chords).size).toBe(chords.length);
   expect(chords).toContain("Mod+Shift+\\");
   expect(Object.keys(RESUME_FOCUS_COMMANDS)).toEqual(["focusMode", "peekSidebar", "toggleResumeStrip"]);
