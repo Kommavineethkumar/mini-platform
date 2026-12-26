@@ -88,6 +88,7 @@ async function measure(url: string): Promise<{ w: number; h: number }> {
 const sized = (size: { w: number; h: number }, bytes: Uint8Array, data: string): { w: number; h: number; drawing?: string; data?: string } => { const held = drawingIn(bytes); return held ? { ...held, data } : size; };
 /** The drawings that are here now, as `data:` addresses by path: the clipboard takes only what is ready as the person presses. */
 export function drawingsHere(): Map<string, string> {
+  if (!entries.size) return new Map();
   const at = `${mini.context?.workspace ?? ""}\n`;
   return new Map([...entries.values()].flatMap((e) => (e.key.startsWith(at) && e.now.kind === "ready" && e.now.data ? [[e.path, `data:image/png;base64,${e.now.data}`] as const] : [])));
 }

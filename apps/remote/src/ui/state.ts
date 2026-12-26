@@ -100,11 +100,14 @@ export interface SheetRequest {
   key: string;
   /** What was typed when it did not run, to go on from, and what went wrong. */
   again?: { values: FormValues; say: string };
-  /** Called once the action ran and it went well, never while it waits for a yes. */
-  onDone?: () => void;
+  /** Called once the action ran and it went well, with what it gave back; never while it waits for a yes. */
+  onDone?: (output?: unknown) => void;
 }
 
 export interface Notice { text: string; kind: "ok" | "err" | "info" }
+
+/** How long a notice stays: long enough to be read, and longer when something went wrong, which nobody was looking out for. */
+export const noticeMs = (text: string, kind: Notice["kind"]): number => Math.min(10_000, Math.max(kind === "err" ? 6000 : 3500, text.length * 70));
 
 export interface RemoteCtl {
   via: RemoteSource["via"];
@@ -244,7 +247,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     setNotice({ text, kind });
     const t = timers.current.get("notice");
     if (t) clearTimeout(t);
-    timers.current.set("notice", setTimeout(() => setNotice(null), 3500));
+    timers.current.set("notice", setTimeout(() => setNotice(null), noticeMs(text, kind)));
   }, []);
 
   useEffect(() => {

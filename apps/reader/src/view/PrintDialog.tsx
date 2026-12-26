@@ -112,7 +112,12 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
     </>;
   } else {
     content = <>
-      <div role="radiogroup" aria-label="Pages" class="print-choices">
+      {/* The dialog opens with the keyboard on the choice: Enter prints it, as in the field beside it. */}
+      <div role="radiogroup" aria-label="Pages" class="print-choices" onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.repeat || e.isComposing || !(e.target instanceof HTMLInputElement) || e.target.type !== "radio") return;
+        e.preventDefault();
+        print();
+      }}>
         <Radio name={RADIO_NAME} checked={kind === "all"} onChange={() => setKind("all")} label="All pages" sub={pages === 1 ? "1 page" : `${pages} pages`} />
         <Radio name={RADIO_NAME} checked={kind === "current"} onChange={() => setKind("current")} label="Current page" sub={`Page ${page}`} />
         <div class="print-range">

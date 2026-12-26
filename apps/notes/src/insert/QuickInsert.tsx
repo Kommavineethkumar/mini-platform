@@ -7,9 +7,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Avatar, Icon, Portal } from "@mini/kit";
 import { titleOf, type Note } from "../core";
 import { caretBox } from "../placeView";
+import { KindMark } from "../rich/RichViews";
 import type { Ref } from "../ui/types";
 import type { Mate } from "../who/model";
-import { ADD_CHOICES, asked, askedWho, editFor, linkNote, matchChoices, matchPeople, matchTitles, pasteFor, type AddChoice, type Asked } from "./rules";
+import { ADD_CHOICES, MORE_CHOICES, asked, askedWho, editFor, linkNote, matchChoices, matchPeople, matchTitles, pasteFor, type AddChoice, type Asked } from "./rules";
 import { applyEdit } from "./textEdit";
 import "./insert.css";
 
@@ -63,7 +64,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, a
     // The person who writes comes last: Enter right after "@" gives the to-do to a teammate.
     if (open.kind === "who") return matchPeople(open.query, [...(mates ?? [])].sort((a, b) => Number(a.me) - Number(b.me))).map((who) => ({ key: who.id, label: who.name, who }));
     if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
-    return matchChoices(open.query, ADD_CHOICES.filter((c) => (c.id === "note" ? notes?.some((n) => n.id !== noteId) : c.id === "source" ? onSource : c.id !== "drawing" || onDraw))).map((c) => ({ key: c.id, label: c.label, choice: c }));
+    return matchChoices(open.query, [...ADD_CHOICES, ...(open.query ? MORE_CHOICES : [])].filter((c) => (c.id === "note" ? notes?.some((n) => n.id !== noteId) : c.id === "source" ? onSource : c.id !== "drawing" || onDraw))).map((c) => ({ key: c.id, label: c.label, choice: c }));
   }, [open, titles, notes, noteId, !!onSource, !!onDraw, mates]);
   const shown = open !== null && rows.length > 0 && !blocked;
   const active = Math.min(index, rows.length - 1);
@@ -232,7 +233,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, a
                 // biome-ignore lint/a11y/useKeyWithClickEvents: the text box's Enter picks the row it is on
                 <div key={row.key} id={`${LIST}-${i}`} class="mi" role="option" aria-selected={i === active} data-add={row.choice?.id}
                   onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onMouseMove={(e) => point(e, i)} onClick={() => live.current.pick(row)}>
-                  <span class="mi-ic" aria-hidden="true">{row.who ? <Avatar name={row.label} size={16} /> : row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : <Icon name={row.choice?.icon ?? "note"} size={14} />}</span>
+                  <span class="mi-ic" aria-hidden="true">{row.choice && /^box(-|$)/.test(row.choice.id) ? <KindMark look={row.choice.id.slice(4) || "note"} size={14} /> : row.who ? <Avatar name={row.label} size={16} /> : row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : <Icon name={row.choice?.icon ?? "note"} size={14} />}</span>
                   <span class="t" title={row.choice ? undefined : row.label}>{row.label}</span>
                   {row.who?.me && <span class="mi-sub">You</span>}
                   {row.choice?.id === "date" ? <span class="mi-sub">{todayWords("short")}</span> : row.choice?.hint && <span class="mi-k" aria-hidden="true">{row.choice.hint}</span>}

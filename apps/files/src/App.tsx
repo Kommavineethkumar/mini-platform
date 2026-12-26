@@ -71,6 +71,9 @@ import { wayBack } from "./handle/wayBack";
 import { labSwitchOn, useLabSwitch } from "./labSwitch";
 import { useMake } from "./make/useMake";
 import { tickLine } from "./previews/markdown";
+import { listEnter, typeInto } from "./write/list";
+import { readingLine, showReadingLine, writeAtLine, writingLine } from "./write/place";
+import { WriteOutline } from "./write/WriteOutline";
 import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
@@ -86,6 +89,7 @@ import { useFilesTable } from "./filestable/useFilesTable";
 import { usePdfPages } from "./pdfpages/usePdfPages";
 import { useSmallPdf } from "./smallpdf/useSmallPdf";
 import { useKeepFolder } from "./keepfolder/useKeepFolder";
+import { useLook } from "./look/useLook";
 import { useReadFolder } from "./readfolder/useReadFolder";
 import { useSpace } from "./space/useSpace";
 import { tidyAsked } from "./tidy/link";
@@ -310,7 +314,11 @@ export function App() {
   const openedWorkspace = useRef<string>();
   const draftRevision = useRef(0);
   const editOpening = useRef<{ startRevision: number }>();
+  /** The lines on top of the page when Edit was pressed, and of the text box when it closed: each view opens where the other was left. */
+  const readAt = useRef<number>(), wroteAt = useRef<{ file: string | null; line: number }>();
   const setEdit = useCallback((next: boolean) => {
+    const line = next ? undefined : writingLine(editText.current);
+    wroteAt.current = line === undefined ? undefined : { file: selectionRef.current, line };
     editOpening.current = next ? { startRevision: draftRevision.current } : undefined;
     if (!next) { composingFile.current = null; setComposingInEditor(false); }
     paintEdit(next);
@@ -1064,8 +1072,16 @@ export function App() {
     wasEditing.current = edit;
     const pressed = editPressed.current;
     editPressed.current = false;
-    if (edit) { if (pressed) editText.current?.focus({ preventScroll: true }); }
-    else if (focusFell()) previewPane.current?.querySelector<HTMLElement>(".preview-head > .btn")?.focus({ preventScroll: true });
+    const from = readAt.current, to = wroteAt.current;
+    readAt.current = undefined; wroteAt.current = undefined;
+    if (edit) {
+      if (!pressed || !editText.current) return;
+      editText.current.focus({ preventScroll: true });
+      if (from !== undefined) writeAtLine(editText.current, from);
+      return;
+    }
+    if (to && to.file === selection) showReadingLine(previewBody.current, to.line);
+    if (focusFell()) previewPane.current?.querySelector<HTMLElement>(".preview-head > .btn")?.focus({ preventScroll: true });
   }, [edit]);
   // The open file went away (Trash), and its actions with it: back to the list, unless a sheet that keeps focus itself is over it.
   const hadSelection = useRef(selection);
@@ -1174,7 +1190,7 @@ export function App() {
     setSaveFail(null);
     dirtyRef.current = false;
   };
-  const startEdit = () => { setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); };
+  const startEdit = () => { readAt.current = readingLine(previewBody.current); setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); };
   /** A file just made is there to be written in: it opens with the keyboard in its text. */
   const writeIn = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -1194,6 +1210,16 @@ export function App() {
     if (deferWhileComposing()) return;
     if (dirtyRef.current) setPendingNav(() => {});
     else { editActionEpoch.current++; discardEditor(); }
+  };
+  /** What the person was about to do, once the edits are on disk. A save that did not work leaves them where they were, with what went wrong. */
+  const saveAndGo = async () => {
+    const nav = pendingNav;
+    if (!nav || currentPendingNav.current !== nav) return;
+    setPendingNav(null);
+    if (nav.workspace !== mini.context?.workspace || deferWhileComposing() || !await saveEdit(editActionEpoch.current)) return;
+    if (!mounted.current || nav.workspace !== mini.context?.workspace || nav.preview !== previewRequest.current || nav.file !== selectionRef.current || editOpening.current) return;
+    dirtyRef.current = false;
+    nav.run();
   };
   const discardAndGo = () => {
     if (!pendingNav || currentPendingNav.current !== pendingNav) return;
@@ -1765,18 +1791,19 @@ export function App() {
     dirtyRef.current = draftIsDirty(text);
     setDraft(text);
   };
-  const saveEdit = async () => {
-    if (!selection || !edit || fileTextComposing() || writingFile.current || renamingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
+  /** True once everything that was typed is on disk and the editor is closed. */
+  const saveEdit = async (epoch = renderedEditEpoch): Promise<boolean> => {
+    if (!selection || !edit || fileTextComposing() || writingFile.current || renamingFile.current || currentPendingNav.current || epoch !== editActionEpoch.current) return false;
     const workspace = openedWorkspace.current;
     const scopeChanged = "The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.";
     if (workspace !== mini.context?.workspace) {
       setSaveError(scopeChanged);
-      return;
+      return false;
     }
     if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
       if (premendedOn()) setSaveFail({ path: selection, text: UNVERIFIED_SAVE, card: filesSaveFailureCard({ name: basename(selection), error: new Error(UNVERIFIED_SAVE), checkpoint: false }) });
       setSaveError(UNVERIFIED_SAVE);
-      return;
+      return false;
     }
     const revision = draftRevision.current, submittedOpening = editOpening.current;
     // A text box holds plain line feeds only: on Windows a file with CRLF line endings gets them back, so one edit changes one line.
@@ -1787,7 +1814,7 @@ export function App() {
         !saveError && !restoreFlight.current && closedRestoreNotice?.view !== view &&
         rawText(preview) === text && contentHash(text) === openedRevision) {
       setEdit(false);
-      return;
+      return true;
     }
     const sameView = () => mounted.current && view === previewRequest.current;
     const canReport = () => {
@@ -1806,9 +1833,9 @@ export function App() {
         if (editOpening.current === submittedOpening && canReport()) {
           setSaveError("Files could not confirm this save. Your draft is still open. Compare with disk before trying again.");
         }
-        return;
+        return false;
       }
-      if (!canReport()) return;
+      if (!canReport()) return false;
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const composing = fileTextComposing();
@@ -1823,9 +1850,10 @@ export function App() {
       setError("");
       mini.ui.toast(composing ? "Earlier edit saved. Finish composing in the editor."
         : newerTyping ? "Earlier edit saved. Newer typing is still unsaved." : saved.checkpointId ? "Saved with a checkpoint" : "File saved");
+      return !composing && !newerTyping && originalEditor;
     } catch (e) {
       // A later edit of the same preview is not the draft whose save failed.
-      if (editOpening.current !== submittedOpening || !canReport()) return;
+      if (editOpening.current !== submittedOpening || !canReport()) return false;
       const text = explain(e);
       setSaveError(text);
       // The same refusal is given for a file that changed and for one that is not there: only the first can be compared.
@@ -1859,6 +1887,7 @@ export function App() {
       }
     }
     finally { writingFile.current = undefined; setSavingFile(false); }
+    return false;
   };
   /** A task's box pressed on the page: the file with that one line changed, by the same guarded write as Save. Pressing again puts it back, so no checkpoint is kept. */
   const tickTask = async (line: number, done: boolean) => {
@@ -2082,7 +2111,7 @@ export function App() {
     follow: (from, to) => { story.follow(from, to); followItem(from, to, true); },
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { story.settled(); void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: (items) => [...toProject(items), ...across(items)], pages: pdfPages.fromPicks, table: filesTable.fromPicks, smaller: smallPdf.fromPicks, mark: flags.many, runOn: (rows) => runOnPicked(rows, runOnHost),
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: (items) => [...look.pickRows(items), ...toProject(items), ...across(items)], pages: pdfPages.fromPicks, table: filesTable.fromPicks, smaller: smallPdf.fromPicks, mark: flags.many, runOn: (rows) => runOnPicked(rows, runOnHost),
   });
   const carry = useCarry({ shown, picked: picking.active ? picking.has : undefined, open: preview && openedWorkspace.current === mini.context?.workspace ? selection : null, workspace: itemWorkspace }); // Drag a file into another app (Labs: drag/)
   const across = useAcross({ workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable }); // Copy to another workspace (Labs: across/)
@@ -2095,6 +2124,11 @@ export function App() {
     folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, show: (to) => guard(() => showItem(to, "dir")),
     newFile: () => openFolderName("create"), newFolder: () => openFolderName("folder"),
   });
+  const look = useLook({ // Quick look and details (Labs: look/)
+    workspace: itemWorkspace, folder: path, shown, picked: picking.active ? picking.has : undefined, cursor: selectedRow, file: (preview && openedWorkspace.current !== mini.context?.workspace) || changed.gone ? null : selection,
+    open: (target, kind) => { const row = shown.find((item) => item.path === target); if (row) { pointAtRow(); selectEntry(row, narrow); } else guard(() => showItem(target, kind)); },
+    point: (target) => { rowCursor(target); showRow(shownPaths.indexOf(target)); }, list: () => listRef.current, about: (file) => story.rows(file)[0],
+  });
   const rowMenu = useRowMenu<(typeof shown)[number]>({
     workspace: itemWorkspace, shown, point: rowCursor,
     rows: (entry) => {
@@ -2103,7 +2137,7 @@ export function App() {
       const busyNow = savingFile || renamingFile.current || itemPending;
       if ("gone" in entry) return [[{ key: "open", label: "Show what was in it", icon: "file", onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, copyRow, ...changed.history(entry.path)]];
       return make.into([
-        [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : [...tablesRow(entry.path), ...editorRow(entry.path)]), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current))],
+        [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...look.rows(entry.path, entry.kind), ...(entry.kind === "dir" ? [] : [...tablesRow(entry.path), ...editorRow(entry.path)]), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current))],
         [{ key: "rename", label: "Rename", icon: "edit", shortcut: "F2", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } }, ...flags.rows(entry.path, entry.kind),
           ...(entry.kind === "dir" ? [] : [...sendReady.rows(entry.path, entry.kind), ...papers.fileRows(entry.path), ...pdfPages.fileRows(entry.path), ...smallPdf.rows(entry.path, entry.kind), ...shelf.rows(entry.path)]), ...zips.rows(entry), ...layouts.rowsFor(entry), ...toProject([entry]), ...across([entry]),
           { key: "trash", label: "Move to Trash", icon: "trash", shortcut: isApplePlatform() ? formatShortcut("Mod+Backspace") : "Delete", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
@@ -2121,6 +2155,7 @@ export function App() {
   const names = useNames({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable }); // Names from what is inside (Labs: inside/)
   const toName = useToName();
   const onListKey = (event: KeyboardEvent) => {
+    if (look.key(event, listKeyRow(event), event.target === filterRef.current)) return;
     if (picking.key(event, listKeyRow(event))) return;
     // The row menu's own Rename and Move to Trash, on the row the keys are on. Not from the filter, and not while several are picked.
     const doing = event.key === "F2" ? "rename" : event.key === "Delete" || (event.metaKey && event.key === "Backspace") ? "trash" : "";
@@ -2327,10 +2362,18 @@ export function App() {
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="group" aria-label="JSON preview">{memoJsonTree}</div>;
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
-    return <div class="text-preview" {...(edit ? {} : { role: "region", "aria-label": "File text", tabIndex: 0 })}>{(preview.outline?.length ?? 0) > 1 ? <nav aria-label="Markdown outline" class="outline">{preview.outline?.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? editText.current?.value : draft}
-        aria-keyshortcuts="Control+S Meta+S"
+    return <div class="text-preview" {...(edit ? {} : { role: "region", "aria-label": "File text", tabIndex: 0 })}>{edit && preview.kind === "markdown" ? <WriteOutline text={draft} go={(line) => { const field = editText.current; if (field) { field.focus({ preventScroll: true }); writeAtLine(field, line); } }} /> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? editText.current?.value : draft}
+        aria-keyshortcuts="Control+S Meta+S Escape"
         onKeyDown={e => {
-          if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s" || e.isComposing) return;
+          if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+          // Out of the text as Cancel is: at once while nothing changed, and never past edits that are not saved.
+          if (e.key === "Escape") { e.preventDefault(); if (!e.repeat) cancelEdit(); return; }
+          if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (preview.kind === "markdown" || preview.kind === "text")) {
+            const field = e.currentTarget, at = field.selectionStart, next = at === field.selectionEnd ? listEnter(field.value, at, preview.kind === "markdown") : null;
+            if (next) { e.preventDefault(); typeInto(field, next.from, at, next.insert); }
+            return;
+          }
+          if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s") return;
           e.preventDefault();
           if (!e.repeat) void saveEdit();
         }}
@@ -2382,7 +2425,7 @@ export function App() {
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   // The Changed view has its own order, the last to change first, and is no tree.
   const inChanged = filter === "changed" && !searching;
-  const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
+  const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
   const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
@@ -2403,7 +2446,7 @@ export function App() {
   const bookmarksShown = bookmarkRows.length > BOOKMARKS_SHOWN && fixedRows + BOOKMARKS_SHOWN + 1 > MENU_ROWS ? 1 : BOOKMARKS_SHOWN;
   const folderGroups = [changedRows, folderRows, treeRows, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
   // Tidying is for every folder, so it waits behind "More…" and takes no room from what is used every day.
-  const folderExtra = [...(inChanged ? [] : changed.rows), ...tidy.rows, ...belongs.rows, ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...make.rows(path, "dir", toTaskRows("folder", path, runOnHost)), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
+  const folderExtra = [...(inChanged ? [] : changed.rows), ...look.folderRows, ...tidy.rows, ...belongs.rows, ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...make.rows(path, "dir", toTaskRows("folder", path, runOnHost)), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
   folderExtra.push({ key: "keys", label: "Keyboard shortcuts", icon: "keyboard", onSelect: () => setKeysOpen(true) });
   // The terminal is for few people: it comes last.
   if (folderConfirmed) folderExtra.push(terminalRow(path, "dir"));
@@ -2578,7 +2621,7 @@ export function App() {
         </div>}
       </section>
       <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} title={`Save (${formatShortcut("Mod+S")})`} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={startEdit}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{!foreign && !changed.gone && look.buttons(selection)}{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} title={`Save (${formatShortcut("Mod+S")})`} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={startEdit}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}</div>
         {!foreign && !changed.gone && flags.line(selection)}
         {!checkpointOpen && restoreNotice}
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
@@ -2600,7 +2643,7 @@ export function App() {
               : undefined} />
         </div>
           : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}{!editsLeft && <Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>}{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
-        {preview?.size !== undefined && !rich && !changed.pane && !["pdf", "binary", "oversize"].includes(preview.kind) && <div class="preview-meta">{previewFacts(preview)}</div>}
+        {preview?.size !== undefined && !rich && !changed.pane && !["pdf", "binary", "oversize"].includes(preview.kind) && <div class="preview-meta">{previewFacts(preview)}{dirty && <span class="unsaved"> · Edits not saved yet</span>}</div>}
         {make.line}
         {changed.pane}
         {find.bar}
@@ -2608,8 +2651,10 @@ export function App() {
         {narrow && showPreview && !edit && !changed.pane && <Through rows={shown as readonly (typeof shown)[number][]} open={selection} go={(row) => { pointAtRow(); selectEntry(row); }} />}
         {story.panel}
       </section>
+      {look.panel}
     </div>
     {story.line}
+    {look.layer}
     {adding.layer}
     {dragging.layer}
     {picking.layers}
@@ -2634,7 +2679,7 @@ export function App() {
         <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}><DiffLines text={diskShown} /></pre></div>
       </>}
     </Dialog>}
-    {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
+    {pendingNav && <Dialog title="Save your changes?" sub={`${selection ? `The edits to ${basename(selection)}` : "Your edits"} are lost if you leave without saving.`} onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button><Button kind="primary" disabled={savingFile} onClick={() => void saveAndGo()}>Save</Button></>} />}
     {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : nameDialog.mode === "folder" ? "New folder" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? editsLeft ? "Your edits go into a new file in the same folder." : "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" || nameDialog.mode === "folder" ? nameDialog.target ? `In ${nameDialog.target}.` : "In your workspace folder." : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : nameDialog.mode === "folder" ? "Create folder" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" placeholder={nameDialog.mode === "create" ? "Name, like list.txt" : nameDialog.mode === "folder" ? "Folder name" : undefined} value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} /><div role="status">{endingLost && !namePending && <p class="name-ending">Without “{endingLost}”, Mini may not know how to open it.<Button size="sm" onClick={() => { setNameValue(withEnding(nameValue, endingLost)); nameRef.current?.focus(); }}>Keep {endingLost}</Button></p>}</div>{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints" sub={selection ? basename(selection) : "All files"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => {
       if (reviewedCheckpointList === checkpointListRequest.current) void createCheckpoint();
@@ -2664,7 +2709,7 @@ export function App() {
         <pre tabIndex={0}><DiffLines text={diffShown} /></pre>
       </section>}
     </Sheet>}
-    {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
+    {keysOpen && <KeysDialog look={look.on} picks={picking.on} onClose={() => setKeysOpen(false)} />}
     {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} onRestored={refreshShownFolder} />}
     {picker && <FolderPicker verb={picker.verb} target={picker.target} start={parent(picker.target)} pending={itemPending} error={pickerError} onPick={pickFolder} onClose={() => setPicker(null)} />}
     {dryRun && <BarDryRunView run={dryRun} />}

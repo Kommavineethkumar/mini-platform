@@ -829,11 +829,11 @@ function withPrimary(offers: Offer[]): Offer[] {
 }
 
 /**
- * One own-network address, or one saved key sent to one server (`net.fetch`, crates/mini-host/src/net_ask.rs). The request names
+ * One own-network address, one saved key sent to one server, or one source of website data (crates/mini-host/src/net_ask.rs). The request names
  * everything a yes covers, so the host offers Always at any risk, with no end and no place to pick: its own card decides.
  */
 export const isNetAsk = (r: Pick<ApprovalRequest, "capability" | "action">): boolean =>
-  (r.capability === "net.fetch.local" || r.capability === "vault.send") && r.action === `cap:${r.capability}`;
+  (r.capability === "net.fetch.local" || r.capability === "vault.send" || r.capability === "web.data.source") && r.action === `cap:${r.capability}`;
 
 /**
  * The card to show. A host card is used as the host built it, except that offers are never wider than the matrix allows
@@ -1270,6 +1270,10 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
   if (l.action === "cap:vault.send") {
     const named = /^(\S+) \((“.+”)\)$/u.exec(at);
     return `${lead} ${l.who} ${can}send ${named ? `your saved ${named[2]} to ${named[1]}` : `a saved key or password${at && ` to ${at}`}`}`;
+  }
+  if (l.action === "cap:web.data.source") {
+    const named = /^(\S+) \((“.+”)\)$/u.exec(at);
+    return `${lead} ${l.who} ${can}read ${named ? `${named[2]} from ${named[1]}` : `data from websites${at && ` such as ${at}`}`}`;
   }
   if (l.action === "cap:net.fetch.local") return `${lead} ${l.who} ${can}reach ${at || "addresses"} on your own network`;
   const obj = objectOf(l.action);

@@ -261,7 +261,7 @@ async fn only_what_read_may_reach() {
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
-    // Mini's own, where it works with them.
+    // Mini's own folder is closed, also when it is the workspace's.
     let env = FakeEnv::new(f.ws.clone(), Some(f.ws.clone()));
     let e = call_cap(
         &env,
@@ -274,7 +274,7 @@ async fn only_what_read_may_reach() {
     )
     .await
     .unwrap_err();
-    assert_eq!(reason(&e), "in_use_by_mini");
+    assert_eq!(reason(&e), "mini_profile");
 }
 
 #[tokio::test]

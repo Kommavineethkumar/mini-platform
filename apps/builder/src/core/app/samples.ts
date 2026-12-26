@@ -15,14 +15,15 @@ export const SAMPLE_ATTR = "data-mini-sample";
 export const SAMPLE_LIMITS = { max: 8, chars: 20_000 } as const;
 
 export interface AppSample {
-  /** The address without its query, or the id of another app's action. */
+  /** The address without its query, or the id of another app's action or of website data. */
   of: string;
   /** The answer, as JSON text. */
   body: string;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const ACTION_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\.v\d+$/;
+/** An action's id, or the id of website data (webData.ts), for which the preview has rows of its own when the app brings none. */
+const ID_RE = /^(?:[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\.v\d+|d_[a-z0-9]{6,40})$/;
 
 /** The sample answers of an app's page, and what is wrong with the rest, written for the model. */
 export function readSamples(html: string): { samples: AppSample[]; problems: Array<{ at: number; message: string }> } {
@@ -34,7 +35,7 @@ export function readSamples(html: string): { samples: AppSample[]; problems: Arr
     if (given === undefined) continue;
     const of = given.replace(/[?#].*$/, "");
     const bad = (message: string) => problems.push({ at: m.index ?? 0, message: `The sample answer for "${of.slice(0, 80)}" ${message}` });
-    if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/|$)/i.test(of) && !ACTION_RE.test(of)) {
+    if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/|$)/i.test(of) && !ID_RE.test(of)) {
       bad('needs the https address the app reads (without its query) or the id of an action it reads with mini.use.');
       continue;
     }

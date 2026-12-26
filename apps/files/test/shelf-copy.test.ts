@@ -46,6 +46,20 @@ describe("sharing", () => {
     await shareFile(b, text("two"), "");
     expect(listed(a).map((f) => f.by.name).sort()).toEqual(["Amy", "Ben"]);
   });
+  it("lists a file once when this person shares it from two windows, and still a second time when they mean to", async () => {
+    const a = await deskOf(amy), other = { ...await deskOf(amy), device: a.device }, again = "You share this file already";
+    // The other window is done while this one still sends.
+    const both = await Promise.allSettled([shareFile(a, long("a"), "One"), shareFile(other, text("a"), "Two")]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(String((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason)).toContain(again);
+    await expect(shareFile(other, text("a"), "Three")).rejects.toThrow(again);
+    expect(listed(a)).toHaveLength(1);
+    await calm();
+    // The copy that was not listed is cleared.
+    expect(server.names().sort()).toEqual([SHELF_ROOM, copyRoom((listed(a)[0] as SharedFile).copy)].sort());
+    await shareFile(a, text("b"), "Meant", undefined, true);
+    expect(listed(a)).toHaveLength(2);
+  });
   it("shares nothing offline, and nothing goes out by itself later", async () => {
     const a = await deskOf(amy);
     amy.online = false;

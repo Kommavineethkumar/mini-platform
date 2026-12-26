@@ -41,7 +41,7 @@ describe("exporting a note", () => {
     expect(html).toContain('<a href="https://example.com/?a=1&amp;b=2" rel="noopener noreferrer">link</a>');
     expect(html).toContain("<code>&lt;code&gt;</code>");
     expect(html).toContain("&lt;img src=x onerror=alert(2)&gt;");
-    expect(html).toContain("<pre><code>&lt;script&gt;bad()&lt;/script&gt;</code></pre>");
+    expect(html).toMatch(/<pre><code( class="language-\w+")?>&lt;script&gt;bad\(\)&lt;\/script&gt;<\/code><\/pre>/);
     // Nothing the note says becomes markup, and the page runs nothing and loads nothing.
     expect(html).not.toMatch(/<script|<img|<b>|onerror=alert\(2\)>|<link|<iframe/i);
     expect(html).not.toMatch(/(src|href)="(?!https:\/\/example\.com)/);

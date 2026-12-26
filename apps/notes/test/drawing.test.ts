@@ -77,7 +77,7 @@ describe("kept in its picture", () => {
     const made = new Map([["Pictures/Drawing.png", data]]), text = "# A\n\n![Plan](Pictures/Drawing.png)\n\n- in a list ![Plan](Pictures/Drawing.png)";
     expect(drawnWidth(data)).toBe(300);
     expect(drawnWidth(`data:image/png;base64,${Buffer.from(png).toString("base64")}`)).toBeNull();
-    expect(clipboardHtml(text, made).match(/<img src="data:image\/png;base64,[^"]+" alt="Plan" width="300">/g)).toHaveLength(2);
+    expect(clipboardHtml(text, undefined, made).match(/<img src="data:image\/png;base64,[^"]+" alt="Plan" width="300">/g)).toHaveLength(2);
     expect(markdownHtml(text, made)).toContain('alt="Plan" width="300"');
     expect(clipboardHtml(text)).toContain("[Picture: Plan]");
   });

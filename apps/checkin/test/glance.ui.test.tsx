@@ -13,7 +13,9 @@ const list = [
   post("2", local(2026, 12, 8), body("- <img src=x onerror=boom()>", "- Next one", "")), post("1", local(2026, 12, 7), body("", "", "")),
 ];
 /** As it was written, with the form's own headings drawn as headings, and without the box that was left empty. */
-const written = long.split("\n\n## ").filter(p => !p.endsWith("\nNone")).map(p => { const [head = "", ...lines] = p.replace(/^## /, "").split("\n"); return `<h3>${head}</h3><p>${lines.join("\n")}</p>`; }).join("");
+const written = long.split("\n\n## ").filter(p => !p.endsWith("\nNone")).map(p => { const [head = "", ...lines] = p.replace(/^## /, "").split("\n"); return [head, ...lines].join("\n"); }).join("\n");
+/** Its headings and lines as they read; a finished line has its star beside it. */
+const reads = (i: number) => [...must(entry(i).querySelector(".body"), "body").querySelectorAll("h3, p, .hl-words")].map(e => e.textContent).join("\n");
 const entry = (i: number) => must(root.querySelectorAll(".entry")[i], `entry ${i}`);
 const items = (i: number) => [...entry(i).querySelectorAll("li")].map(l => l.textContent);
 const search = async (text: string) => { await act(() => { const el = must(root.querySelector<HTMLInputElement>('input[placeholder="Search check-ins"]'), "search"); el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
@@ -25,7 +27,7 @@ it("off: the text shows as it was written, and on it reads nothing more", async 
   expect(root.querySelector(".glance")).toBeNull();
   expect(root.querySelectorAll(".entry .body")).toHaveLength(3);
   expect(entry(3).textContent).toContain("Nothing listed.");
-  expect(entry(0).querySelector(".body")?.innerHTML).toBe(written);
+  expect(reads(0)).toBe(written);
   expect(entry(1).querySelector(".body")?.textContent).toBe("Free <b>text</b>\n## as is");
   const calls = cap.mock.calls.length;
   await reset();
@@ -87,7 +89,7 @@ it("copies the text, and goes back to it at once when turned off", async () => {
   expect(write).toHaveBeenCalledWith(plainCheckin({ body: long, health: "on_track" }));
   await send("settings", {});
   expect(root.querySelector(".glance")).toBeNull();
-  expect(entry(0).querySelector(".body")?.innerHTML).toBe(written);
+  expect(reads(0)).toBe(written);
 });
 
 it("sits beside the other experiments", async () => {
