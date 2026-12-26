@@ -1,0 +1,73 @@
+/* A board's automatic steps (AutoSteps.tsx): the list, the sentence a step is written as, what it would do and what ran. */
+.as { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.as p, .as ul, .as h3 { margin: 0; }
+.as ul, .as-ready { list-style: none; margin: 0; padding: 0; }
+.as-foot, .as-note, .as-sub { font-size: var(--fs-sm); text-wrap: pretty; }
+.as-line { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-sm); }
+.as-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.as-main > p { overflow-wrap: anywhere; }
+.as-words { padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: var(--fw-medium); line-height: var(--lh-tight); text-align: left; text-wrap: pretty; overflow-wrap: anywhere; }
+button.as-words { cursor: pointer; border-radius: var(--r-xs); }
+button.as-words:hover { text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+button.as-words:focus-visible, .as-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.as-warn { display: flex; align-items: baseline; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--warn-ink); }
+.as-warn > svg { flex: none; align-self: center; }
+
+/* ---- the list */
+.as > .mini-seg { align-self: flex-start; }
+.as-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.as-step { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); } /* style-ok: a hairline ring, as the ready-made ones have */
+.as-step[data-off] { background: transparent; }
+.as-step > .mini-switch { flex: none; margin-top: var(--sp-05); }
+.as-step > .ib { flex: none; margin-block: calc(-1 * var(--sp-05)); }
+.as-step[data-off] .as-words { color: var(--muted); font-weight: var(--fw-regular); }
+
+/* ---- ready-made */
+.as-ready { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2); }
+.as-ready > li { display: flex; }
+.as-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background var(--dur-fast) var(--ease); }
+.as-pick:hover { background: var(--hover); }
+.as-pick:active { background: var(--press); }
+.as-pick > b { font-weight: var(--fw-semibold); }
+.as-pick > span { font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh-tight); text-wrap: pretty; overflow-wrap: anywhere; }
+
+/* ---- a step as a sentence: its word at the side, what is chosen beside it */
+.as-form { gap: var(--sp-35); }
+.as-part { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); align-items: start; }
+.as-part > h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--hit); }
+.as-side { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.as-side > select.inp { align-self: flex-start; width: auto; max-width: 100%; }
+.as-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.as-row > .inp { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; }
+.as-row > input.inp { flex: 1 1 140px; max-width: 220px; }
+.as-row > input.as-wide { flex: 1 1 220px; max-width: none; }
+
+/* ---- what it would do */
+.as-try { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-lg); background: var(--fill2); }
+.as-says { font-weight: var(--fw-medium); text-wrap: pretty; overflow-wrap: anywhere; }
+.as-like { font-size: var(--fs-sm); color: var(--ink2); }
+.as-like > b { font-weight: var(--fw-semibold); color: var(--ink); }
+.as-tasks { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.as-tasks > li { display: flex; gap: var(--sp-3); min-width: 0; }
+.as-tasks > li > .ell { flex: 0 1 45%; min-width: 0; }
+.as-did { flex: 1; min-width: 0; color: var(--ink2); overflow-wrap: anywhere; }
+
+/* ---- what ran */
+.as-ran { display: flex; flex-direction: column; }
+.as-ran > li { display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-25) 0; font-size: var(--fs-body); }
+.as-ran > li + li { border-top: 1px solid var(--hair); }
+.as-ran > li > svg { flex: none; margin-top: var(--sp-05); color: var(--ok-ink); }
+.as-ran > li:is([data-end="not"], [data-end="part"]) > svg { color: var(--warn-ink); }
+.as-ran > li[data-end="back"] > svg { color: var(--muted); }
+.as-ran > li > .btn { flex: none; }
+.as-ran-t { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.as-why { color: var(--ink2); }
+
+@media (max-width: 520px) {
+  .as-part { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
+  .as-part > h3 { line-height: var(--lh-tight); }
+    .as-tasks > li { flex-direction: column; gap: 0; }
+  .as-tasks > li > .ell { flex: none; max-width: 100%; }
+}
+@media (pointer: coarse) { .as-row > .inp, .as-side > select.inp { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .as-pick { transition: none; } }

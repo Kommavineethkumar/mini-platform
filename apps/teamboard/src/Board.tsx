@@ -89,6 +89,8 @@ import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./As
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { useSavedViews } from "./SavedViewsControl";
 import { tableShowing } from "./savedViews";
+import { noticing, useAutoSteps, type Marks } from "./useAutoSteps";
+import { factsOf, type Happened } from "./autoStep";
 import { useTableEdits } from "./useTableEdits";
 import { patchFor, withSet, type CellSet } from "./tableCells";
 import { tidy, type GroupGives, type TableSetup } from "./tableSetup";
@@ -97,6 +99,8 @@ import { askedWith, formOfKey, type RequestForm } from "./forms";
 import type { RequestFormsProps } from "./RequestForms";
 import { CameInButton, RequestBy, RequestChip, RequestMark, useRequestMarks } from "./requestMarks";
 import { useForms } from "./useForms";
+import { CardCover, CardCoverWords, CoverBy } from "./CardCover";
+import { useCoverUi } from "./CoverPicker";
 import { FollowBy, FollowChip, FollowMark, FollowTask, useFollows } from "./useFollows";
 import { hearing, type Heard } from "./follows";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
@@ -174,6 +178,7 @@ const BoardSettings = lazyPanel(() => import("./BoardSettings").then((m) => m.Bo
 const ChooseTemplateCard = lazyPanel(() => import("./Templates").then((m) => m.ChooseTemplateCard));
 const TableView = lazyPanel(() => import("./TableView").then((m) => m.TableView));
 const TimelineView = lazyPanel(() => import("./TimelineView").then((m) => m.TimelineView));
+const AutoStepsPanel = lazyPanel(() => import("./AutoSteps").then((m) => m.AutoStepsPanel));
 const MilestoneManager = lazyPanel(() => import("./Milestones").then((m) => m.MilestoneManager));
 const WalkBoard = lazyPanel(() => import("./WalkBoard").then((m) => m.WalkBoard)); // Labs
 const WhoHasRoom = lazyPanel(() => import("./WhoHasRoom").then((m) => m.WhoHasRoom)); // Labs
@@ -263,7 +268,7 @@ const WHERE_MS = 4_000; // the shell waits 5 s for the answer to a pressed row
 const SEARCH_DEBOUNCE_THRESHOLD = 100;
 const SEARCH_DEBOUNCE_MS = 120;
 
-const NO_TASKS: Task[] = [];
+const NO_TASKS: Task[] = [], NOBODY_YET = { id: "", name: "" };
 /** A task that is not there yet, as far as rows go: it has nothing. */
 const NEW_IN_ROW = { assignee: null, assigneeLabel: null, labels: [], fields: {}, due: null, milestoneId: null, column: "" } as unknown as Task;
 /** Turned down here, before anything was sent. */
@@ -276,7 +281,7 @@ type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null
 
 /** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
 /** The most rows the board's menu shows before some of them go under a name. */
-const MORE_ROWS = 10;
+const MORE_ROWS = 11;
 const VIEW_ROW = ["view"];
 const NO_COLUMNS: { id: string; cards: string[] }[] = [];
 const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline", calendar: "Calendar", week: "Week", insights: "Insights" };
@@ -335,12 +340,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
   /** A saved change goes to the task's followers (useFollows.tsx). */
   const hear = useRef<(h: Heard) => void>(() => {});
+  /** A change made here starts the board's automatic steps; `stepMarks` are the ones a step made itself. */
+  const stepStarts = useRef<(h: Happened) => void>(() => {}), [stepMarks] = useState<Marks>(() => new Set());
   /** What waited here is sent. */
   const wentOut = useRef<() => void>(() => {});
   /** A team's board also works without a connection (offlineBoard.ts). Around the rest, so that followers and Recipes hear of what was sent, not of what waits. */
   const kept = useMemo(() => {
     if (local) return null;
-    const board = offlineBoard(hearing(telling(apiFor(ctx), tellRecipes), (id) => board.known(id) ?? latestBoard.current?.tasks.find((t) => t.id === id), (h) => hear.current(h)), {
+    const knownTask = (id: string) => board.known(id) ?? latestBoard.current?.tasks.find((t) => t.id === id);
+    const board = offlineBoard(noticing(hearing(telling(apiFor(ctx), tellRecipes), (id) => knownTask(id), (h) => hear.current(h)), (id) => knownTask(id), stepMarks, (h) => stepStarts.current(h)), {
       store: viewStore(ctx.workspace), key: `teamboard.offline.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, me: () => whoAmI(ctx.account ?? ""),
       hold: () => { const d = openTaskDraft.current; return d && d.taskId === openIdNow.current && d.read() ? d.taskId : undefined; },
       onSent: (n) => { mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`); wentOut.current(); },
@@ -350,7 +358,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [local, ctx.account, ctx.workspace, ctx.project]);
   useEffect(() => () => kept?.close(), [kept]);
   const loadNow = useRef<() => void>();
-  const api = useMemo(() => kept?.api ?? telling(local!.api, tellRecipes), [local, kept]);
+  const api = useMemo(() => kept?.api ?? noticing(telling(local!.api, tellRecipes), (id) => latestBoard.current?.tasks.find((t) => t.id === id), stepMarks, (h) => stepStarts.current(h)), [local, kept]);
   const without = useOfflineNow(kept);
   const talk = useMemo<TaskTalk | null>(() => (kept ? { comments: kept.comments, say: kept.say, unsay: kept.unsay, offline: without.offline, says: without.says } : null), [kept, without]);
   // One surface (labs): a linked card's words come from a note or a sticky, so they are written as One surface's, not the owner's
@@ -1153,6 +1161,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const isGone = (id: string) => api.task(id).then(() => false, async (e: { code?: unknown; status?: unknown }) =>
     (e?.code === "not_found" || e?.status === 404) && !(can.restore && (await api.goneTasks?.())?.some((t) => t.id === id)));
   const follows = useFollows({ on: !personal && !!data, ctx, meId, tasks, people, board: data?.board, isGone, canWrite: can.write });
+  const covers = useCoverUi({ on: !!data, ctx, personal, canWrite: can.write, tasks, isGone, look });
   hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests, columns, doneColumn);
   const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id), ready: forms.mayAsk && follows.open,
@@ -1556,6 +1565,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
       void doneTime.after(made);
     },
   });
+  // Automatic steps of the board (autoStep.ts): what somebody changes here may start one.
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const auto = useAutoSteps({ on: !!data, ctx, personal, canWrite: can.write, me, today, doneColumn, tasks, marks: stepMarks, ports: {
+    board: () => latestBoard.current, read: readAgain, save: saveCells, move: changeOne, comment: async (id, body) => { await api.addComment(id, body); afterStepComment(id); }, offline: () => !!kept?.now().offline, say: (words) => say(words),
+    free: (id) => !completing.current.has(id) && !movingSharedCards.has(id) && !reschedulingSharedCards.has(id) && !quickAddFlight.current,
+    onEnd: (changed, failed, counts) => { if (changed) void sync(true); if (failed) void load(true); else flush(); finishedNow.current = []; if (counts) void reloadMilestones(); },
+  } });
+  stepStarts.current = auto.happened;
+  const afterStepComment = (id: string) => setData((d) => (d ? { ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, commentCount: t.commentCount + 1 } : t)) } : d));
   // Time still to come on the person's Schedule for what they mark done
   const doneTime = useDoneTime({ active: activeUndo, show: setUndo, today, say, done: (ids) => ids.every((id) => { const now = latestBoard.current; return !!now && now.tasks.some((t) => t.id === id && t.column === boardDoneColumn(now.board)); }) });
   const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, reviewColumn: reviewColumnOf(data?.board, doneColumn), reviewer: (t) => whoReviews(t, data?.board, people, meId), say, onTold: () => void load(true) });
@@ -1720,6 +1738,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         return;
       }
       addCard(made);
+      covers.copy(t.id, made.id);
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
       mini.ui.toast(copyNote(t, copy));
@@ -1825,7 +1844,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void sync(true);
     say(`${work.title} added to ${t.title}`);
     if (shown) setArrival(null);
-    const covered = settingsOpen || shareOpen || helpOpen || !!msManager || !!held || !!completion || !!recoveredTaskDraft;
+    const covered = settingsOpen || stepsOpen || shareOpen || helpOpen || !!msManager || !!held || !!completion || !!recoveredTaskDraft;
     if (!shown || covered || (sheetHeld() && openIdNow.current !== t.id)) { mini.ui.toast(`Added to “${t.title}”`); return; }
     setFreshWork(keyOf(t.id, work));
     setOpenId(t.id);
@@ -2103,6 +2122,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!now || quickAddFlight.current) return;
     const copy = copyOf(t, copyFrom(now, today)), made = await write(() => makeOne(copy));
     if (!made || liveBoardApi.current !== api) return;
+    covers.copy(t.id, made.id);
     madeNow.current.push(made);
     listAdded(1, made.column);
     if (made.milestoneId) void reloadMilestones();
@@ -2138,6 +2158,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!u || activeUndo.current !== u) return;
     setUndo(null);
     if (!undoLive(u, Date.now()) || !takesBack(u)) return;
+    for (const id of u.kind === "cells" ? u.made.map((m) => m.id) : [u.id]) auto.hush(id);
     if (u.kind === "freed") { void doneTime.putBack(u); return; }
     if (u.kind === "delete") { void undoDelete(u); return; }
     if (u.kind === "added") { void undoAdded(u); return; }
@@ -2409,7 +2430,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && !noPicks, canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!cardMenu.at || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && !noPicks, canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || stepsOpen || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!cardMenu.at || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -2592,7 +2613,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
   // A menu this long keeps what brings tasks in and out under one name.
-  const moreRows = [data, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
+  const moreRows = [data, data, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
@@ -2724,6 +2745,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
           {data && !personal && <MenuItem icon="hand" onClick={() => { closeMore(); setFormsOpen({ start: null }); }}>Request forms</MenuItem>}
+          {data && <MenuItem icon="wand" onClick={() => { closeMore(); setStepsOpen(true); }}>Automatic steps</MenuItem>}
           {data && !personal && <MenuItem icon="zap" onClick={() => { closeMore(); openTeamRules(); }}>Team rules</MenuItem>}
           {data && <MenuSep />}
           {several.on && tasks.length > 0 && !noPicks && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
@@ -2811,7 +2833,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {/* Nothing matches: say so once, above the columns. */}
       {(view === "board" || view === "week") && nothingMatches && noMatches}
       {view === "board" && lanes && rowBy && (!nothingMatches || adding !== null) && (
-        <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}>
+        <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}><CoverBy.Provider value={covers.by}>
           <div class="ln-look" data-size={look.size}>
           <LaneBoard root={colsRef} onScroll={colsCue} by={rowBy} lanes={lanes} columns={columns} doneColumn={doneColumn} today={today} view={shownBy} filtered={filtering} nothingMatches={nothingMatches} bring={openId ?? bring.current}
             folded={foldedLanes} onFold={(l) => { if (addLane === l.key && adding !== null && keepsDraft()) return; keepFolded(toggleFold(folded, foldKey(rowBy.id, l.key))); }}
@@ -2825,11 +2847,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
             canWrite={can.write} mayAdd={(c) => c !== reviewWorkflow?.doneColumn} adding={addingTo !== null ? { column: addingTo, lane: addLane } : null} onAdd={(c, l) => startAdding(c, l)}
             form={(c, l) => <QuickAdd already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={l ? `${c.name}, ${l.label}` : c.name} defs={requiredDefs.filter((d) => !l || d.id !== rowBy.id)} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(c.id, t, v, d, said)} onLines={(ls, v) => quickAddLines(c.id, ls, v)} onClose={() => { setAdding(null); setAddLane(null); }} />} />
           </div>
-        </LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
+        </CoverBy.Provider></LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
       )}
       {view === "board" && !lanes && (
         <div ref={colsRef} class="tb-cols" data-size={look.size} role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue} onDragOver={overBoard} onDragEnter={overBoard} onDrop={(e) => { const at = dragRef.current ? columnAt(e.clientX, e.clientY) : null; if (at) dropOn(e, at.id); }}>
-          <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}>
+          <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}><CoverBy.Provider value={covers.by}>
           {columns.map((c) => (
             <ColumnView key={c.id} already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={c} completed={c.id === doneColumn} bring={openId ?? bring.current} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} linkedCount={linkedCount} cameFrom={cameFrom} quietDays={quiet.days} since={sinceOnly} several={several}
               onTalk={canTalk && c.id !== doneColumn && groups[c.id]?.length ? () => void talkInSession(c.name, groups[c.id] ?? [], say) : undefined}
@@ -2839,7 +2861,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={addingTo === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v, d, said) => quickAdd(c.id, t, v, d, said)} onQuickLines={(l, v) => quickAddLines(c.id, l, v)}
               onOpen={(t) => setOpenId(t.id)} onMenu={cardMenu.openAt} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
-          </LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
+          </CoverBy.Provider></LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
         </div>
       )}
       {view === "insights" && (
@@ -2916,7 +2938,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onOpen={(id) => { labs.show(null); setOpenId(id); }} onClose={closeLab} />
       )}
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} reads={reads} following={onlyHere(open.id) ? null : <FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} reads={reads} cover={covers.band(open)} following={onlyHere(open.id) ? null : <><FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />{covers.button(open)}</>} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
@@ -2968,6 +2990,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !personal && goneOpen && <DeletedTasks api={api} meId={meId} there={(id) => tasks.some((t) => t.id === id)} onBack={(t) => { since.own(undefined, t); if (undo?.id === t.id) setUndo(null); tookOn(t); void load(true); }} onForgotten={forms.forget} onClose={closeGone} />}
       {data && personal && projectOpen && <ProjectSetup today={today} samples={tasks.filter(untouchedSample).length} onAdd={setUpProject} onClose={() => setProjectOpen(false)} />}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
+      {stepsOpen && data && <AutoStepsPanel auto={auto} facts={factsOf(data, today, doneColumn)} me={me ?? NOBODY_YET} reviewColumn={reviewColumnOf(data.board, doneColumn)}
+        onOpenTask={(id) => { setStepsOpen(false); setOpenId(id); }} onClose={() => setStepsOpen(false)} />}
       {msManager && data && (
         <MilestoneManager milestones={milestones} readError={milestoneError} retrying={retryingMilestones} onRetry={() => void retryMilestones()} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={can.write} focus={msManager.focus}
           onClose={() => setMsManager(null)} onChanged={() => void load(true)} onOpenTask={(t) => { setMsManager(null); setOpenId(t.id); }} />
@@ -3153,8 +3177,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
       <FinishedBar finished={finished} />
       <CardMenu menu={cardMenu} tasks={tasks} columns={columns} done={doneColumn} today={today}
         first={view === "board" ? (t) => groups[t.column]?.[0]?.id === t.id : undefined} onTop={(t) => void doMove(t.id, t.column, 0)}
-        onRename={view === "board" || view === "table" ? (t) => setRenameId(t.id) : undefined} onDuplicate={(t) => void duplicateHere(t)} onDelete={personal ? (t) => void deleteHere(t) : undefined}
+        onRename={view === "board" || view === "table" ? (t) => setRenameId(t.id) : undefined} onCover={view === "board" && covers.mayWrite ? (t) => { if (onlyHere(t.id)) say("This task is not sent yet. Give it a cover once you are online."); else covers.open(t); } : undefined} onDuplicate={(t) => void duplicateHere(t)} onDelete={personal ? (t) => void deleteHere(t) : undefined}
         onMove={(id, c) => void doMove(id, c)} onDue={(t, d) => void reschedule(t, d)} onTake={!personal && meId ? (t) => void takeTask(t) : undefined} />
+      {covers.picker}
       {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>
@@ -3436,6 +3461,7 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
       aria-keyshortcuts={!canWrite ? undefined : week ? "Alt+ArrowLeft Alt+ArrowRight" : `Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown${rows ? " Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : ""}`}
       aria-pressed={several.picking ? several.has(task.id) : undefined}
       onClick={(e) => { if (!several.took(task, e)) onOpen(task); }} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
+      {!week && !off("cover") && <CardCover taskId={task.id} />}
       {tint && <span class="t-color" title={tint.words}><span class="sr-only">{tint.words}. </span></span>}
       <span class="t-title" id={titleId}>{task.title}</span>
       {/* The sender's own icon in the corner, which takes no line of the card; opening the task leads back there. */}
@@ -3476,6 +3502,7 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
         </span>}
       </span>}
       <CardFaces taskId={task.id} />
+      {!week && !off("cover") && <CardCoverWords taskId={task.id} />}
     </button>
     <PickBox several={several} task={task} />
     {isBotTask(task) && <BotRun taskId={task.id} />}

@@ -28,6 +28,33 @@ their pictures, without a connection.
 * The article is set in a serif face at a comfortable measure, drawn from typed blocks.
 * A post whose site sends only its first lines says so and offers **Get the whole post**.
 
+## Front page, cards and list
+
+New can be laid out in three ways, chosen under **Layout** beside the line that counts the posts, and remembered on this device (`ui/front/`).
+
+* **List** is the page as described above, and what a person starts with. It asks a site for nothing but its posts.
+* **Front page** has one lead, up to three stories beside it, and the rest in columns by day. Five posts or fewer all stand at the top. A post
+  without a picture is set larger, with more of its first lines. Only the top has pictures, so a page asks for four of them, or five.
+* **Cards** gives every post the same room, with its picture, by day. Posts with a watched word come first in both.
+* **What leads** (`ui/front/arrange.ts`) is worked out on this device, with no model, and the page says it: "On top: new today, from a site you often
+  open". A watched word wins. Then a post from today counts 3 (from the last two days 1), a site that is often opened 3, one long enough
+  to sit down with 2, a site that posts once a week or less 1, and a picture 1. A few words with no more behind them lose 3. The stories beside it are the next
+  ones, of other sites and about other things while there are such.
+* **Often opened** (`ui/front/opened.ts`) is a count for each site, of posts opened from a list, halved every 30 days: three make it often. It
+  stays on this device, with no titles and no addresses.
+* **It keeps its place.** The page is arranged when posts come or go and when a day ends, not when one is read. What was read is dimmed where
+  it stands, and leads no more the next time.
+* It is as calm as the list: a day shows three posts of a site and twelve in all, and the rest behind one row; the same last line ends it. The
+  front page and the cards take the whole window, and an article opens over them. Rows, menus and keys are those of the list, and the left and
+  right arrows go to the post before and after.
+* **Pictures** (`core/face.ts`, `ui/front/Shot.tsx`). A post keeps the address of the picture its site names for it, or of the first real one in its
+  text; posts kept by older versions get theirs when their site next sends something. The picture is fetched through the host
+  (`articles.picture.fetch.v1`: 5 MB at most, four at a time) once it stays near the view for a moment, and drawn at 720 px on its long side, 1400 for
+  the lead. That is a request to the site, or to where it keeps its pictures, for a post nobody has opened yet, which is why the list is what
+  a person starts with. A copy that is kept on the device is used first.
+* **Without a connection** nothing is asked for, and the page is set in type. A picture that does not come leaves the first letter of its site.
+* The layout knows nothing about which posts there are: `arrange` gets a list and says where each one goes.
+
 ## Sites that offer nothing to follow
 
 Many sites have no feed. Add then looks at the page itself, finds the list of headlines on it, and shows the same preview, with one
@@ -147,7 +174,7 @@ Saved, so there is one way to search; the field under Sites only finds a site by
   press gives. A press on a mark offers the colours, Copy, a note, and Remove with Undo. Each mark is also a button for the keyboard.
 * **One article, one record** (`marks:<id>`), under the id its saved copy has, which comes from the address. So a post, its copy in Saved, the
   copy saved again and the whole text fetched from the page show the same highlights.
-* **Found by its words** (`core/anchor.ts`), with 40 letters from each side to tell two equal passages apart. White space, paragraph ends, case
+* **Found by its words** (`@mini/sdk/passage`, which the Agent's highlights use too), with 40 letters from each side to tell two equal passages apart. White space, paragraph ends, case
   and accents do not count. When up to three letters in ten changed, the closest passage is marked; a short one must be there as it was.
   When it is gone, nothing is marked, and the words stay in the list.
 * **What is kept when the article is not:** the words, the note, the title, the site and the address, until the person removes the highlight.
@@ -257,7 +284,7 @@ search keywords and under "Technical details", and ".opml" in small print where 
   plain words and checked http(s) addresses come out. A headline that reads like an instruction is a headline.
 * Only http and https links are kept. A link opens in the Browser and shows where it goes.
 * The host makes every request, with no cookies, to public addresses only (`publicOnly`).
-* Pictures are fetched by the host when a person opens or saves something, checked by their first bytes, and kept as pictures (never
+* Pictures are fetched by the host when a person opens or saves something, or scrolls to them on the front page or the cards, checked by their first bytes, and kept as pictures (never
   SVG). What the view keeps is redrawn on this device first. One- and two-pixel pictures are left out: they exist to count readers.
 * The Agent and outside agents cannot use these actions yet. Whether they may read what a person follows is the person's
   decision, not ours.

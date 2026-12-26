@@ -4,9 +4,12 @@ import { Button, Checkbox, Chip, ChipGroup, Disclosure, ErrorNote, IconButton, L
 import type { RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
+import { say, stepAloud, useAloud } from "./aloud";
 import { call, words } from "./api";
 import { LIMITS } from "./dish";
 import { NewAmounts } from "./DishPage";
+import { MeasuresLine, useMeasures } from "./MeasuresLine";
+import { inMeasures } from "./measures";
 import { useSettled } from "./motion";
 import { useTimers } from "./neighbours";
 import { StepNeeds } from "./StepNeeds";
@@ -14,7 +17,7 @@ import { StepTimers } from "./StepTimers";
 import { Top, useEscape, Words } from "./parts";
 import { useAwake, useFullScreen } from "./screen";
 import { servedTo } from "./servedTo";
-import { needsOf } from "./stepAmounts";
+import { needsOf, needText } from "./stepAmounts";
 import { TimerBar } from "./TimerBar";
 import { begun, type Place, placeOf, setPlaceOf, usePlaces } from "./unfinished";
 
@@ -25,7 +28,7 @@ const MARKS = 24;
 
 /** `given`: a dish that is not in the person's cookbook, as it was when they began. It stays, also when a teammate takes it off meanwhile.
  *  `isMine`: a dish of theirs that can be gone to from here; `onOther`: go to it. */
-export function CookView({ id, name, servings, given, today: now, onBack, onFinish = onBack, isMine, onOther }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void; /** The last step is done. */ onFinish?: () => void; isMine?: (id: string) => boolean; onOther?: (id: string) => void }) {
+export function CookView({ id, name, servings, given, today: now, onBack, onFinish = onBack, isMine, onOther }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void; /** The last step is done, for so many people. */ onFinish?: (people: number) => void; isMine?: (id: string) => boolean; onOther?: (id: string) => void }) {
   // Who cooks past midnight is still in the middle of it.
   const today = useRef(now).current;
   const [read, setRead] = useState<DishOut | null>(null), [error, setError] = useState("");
@@ -36,7 +39,8 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
   const [asked, setAsked] = useState<number | null | undefined>(undefined);
   const people = asked === undefined ? (kept && begun(kept) ? kept.servings ?? servings : servings) : asked ?? undefined;
   const valid = people !== undefined && Number.isInteger(people) && people >= 1 && people <= LIMITS.serves ? people : undefined;
-  const dish = useMemo(() => (given ? servedTo(given, valid ?? given.servings) : read), [given, valid, read]);
+  const [measures, setMeasures] = useMeasures(), written = useMemo(() => (given ? servedTo(given, valid ?? given.servings) : read), [given, valid, read]);
+  const dish = useMemo(() => written && inMeasures(written, measures), [written, measures]);
   const title = name || dish?.name || "Cook";
   const set = (patch: Partial<Place>): void => setPlaceOf(id, { ...(placeOf(id, today) ?? place), name: title, steps: dish?.steps.length ?? 0, ...(valid ? { servings: valid } : {}), ...patch }, today);
   // Above the steps the list is for getting things ready: who comes back in the middle of it finds the step first.
@@ -55,6 +59,9 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
   const steps = dish?.steps ?? [], step = Math.min(place.step, Math.max(0, steps.length - 1));
   // The words of the dish, not its amounts: another number of people names the same things.
   const needs = useMemo(() => needsOf(dish?.steps ?? [], dish?.ingredients ?? []), [dish]);
+  // What the step in front says and needs, for the ear.
+  const spoken = useMemo(() => (dish && steps.length ? stepAloud(step + 1, steps.length, steps[step] ?? "", (needs[step] ?? []).map((n) => { const t = needText(n, dish.ingredients[n.n]?.text ?? ""); return n.half ? `${t.amount} ${t.item}` : n.part && t.note ? `${t.note} ${t.item}` : `${t.amount} ${t.item}`.trim(); })) : ""), [dish, step, needs]);
+  const aloud = useAloud(place.all ? "" : spoken);
   useSettled(text, place.all ? "all" : step);
   // In a narrow pane the ingredients stand above the steps: the step the person went to comes into sight.
   const went = useRef(step);
@@ -77,6 +84,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
   const slow = useDelayed(!dish);
   const top = (
     <Top title={title} back={{ label: "Stop cooking", go: onBack }}>
+      {aloud.can && steps.length > 1 && !place.all && <IconButton icon={aloud.on ? "speaker" : "mute"} label="Read the steps aloud" pressed={aloud.on} onClick={aloud.toggle} />}
       {screen.can && <IconButton icon="fit" label={screen.on ? "Leave full screen" : "Fill the screen"} pressed={screen.on} onClick={screen.toggle} />}
     </Top>
   );
@@ -88,7 +96,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
   const last = step === steps.length - 1, nowNeeds = place.all ? [] : needs[step] ?? [], inNow = new Set(nowNeeds.map((n) => n.n));
   const others = onOther ? places.filter((p) => p.id !== id && begun(p) && isMine?.(p.id)) : [];
   /** Done with it: the ticks and the step are not kept for the next time. */
-  const finish = (): void => { setPlaceOf(id, null, today); onFinish(); };
+  const finish = (): void => { setPlaceOf(id, null, today); onFinish(dish.servings); };
   const goTo = (to: string, at: number): void => {
     if (to === id) { set({ step: at, all: false }); return; }
     const p = placeOf(to, today);
@@ -96,7 +104,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
     setPlaceOf(to, { ...p, step: at, all: false }, today);
     onOther(to);
   };
-  const bar = <TimerBar here={id} today={today} can={canTime} onStep={goTo} />;
+  const bar = <TimerBar here={id} today={today} can={canTime} onStep={goTo} onUp={aloud.on ? (which) => void say(`Time is up for ${which}.`, true) : undefined} />;
   return (
     <>
       {top}
@@ -122,6 +130,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
                 : <li key={`${n}`} data-ticked={place.ticked.has(n) || undefined} data-now={inNow.has(n) || undefined}><Checkbox checked={place.ticked.has(n)} onChange={(on) => tick(n, on)} label={<Words>{i.text}</Words>} /></li>))}
             </ul>
             {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
+            {written && <MeasuresLine was={written} now={dish} to={measures} onBack={() => setMeasures(null)} />}
             {ticked > 0 && <LinkButton onClick={() => set({ ticked: new Set() })}>Clear the ticks</LinkButton>}
           </Disclosure>
         )}
@@ -144,10 +153,12 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
                       <p class="muted num">{`Step ${step + 1} of ${steps.length}`}</p>
                       <span class="marks" aria-hidden="true">{steps.length <= MARKS ? steps.map((_, i) => <i key={`${i}`} data-on={i <= step || undefined} />) : <i data-on="" style={{ flex: `0 0 ${((step + 1) / steps.length) * 100}%` }} />}</span>
                     </div>
-                    <div class="cook-one" ref={text as RefObject<HTMLDivElement>} aria-live="polite">
+                    <div class="cook-one" ref={text as RefObject<HTMLDivElement>} aria-live={aloud.on ? "off" : "polite"}>
                       <p class="sr-only">{`Step ${step + 1}`}</p>
                       <p class="cook-text"><Words>{steps[step] ?? ""}</Words></p>
                     </div>
+                    {aloud.on && <div class="cook-again"><Button size="sm" kind="ghost" icon="speaker" onClick={aloud.again}>Read it again</Button></div>}
+                    {aloud.problem && <p role="status" class="muted small">{aloud.problem}</p>}
                     <StepNeeds needs={nowNeeds} dish={dish} ticked={place.ticked} />
                     {timers(step, true)}
                     {!last && <p class="cook-next muted"><span>Next: </span><Words>{steps[step + 1] ?? ""}</Words></p>}

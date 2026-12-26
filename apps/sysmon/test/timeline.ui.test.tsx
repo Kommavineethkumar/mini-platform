@@ -89,6 +89,31 @@ describe("Over time", () => {
     await press("Week");
     expect(q(".tl-strip")).toBeNull();
   });
+  it("says what time is on screen after Earlier and Later, and never drops the keyboard on a button that ended", async () => {
+    await mount({ kept: days() });
+    const go = async (t: string) => { button(t).focus(); await press(t); await act(() => new Promise((r) => requestAnimationFrame(() => r()))); };
+    const heard = () => q("span[role=status]")?.textContent;
+    await go("Earlier");
+    expect(heard()).toMatch(/ to .*\.$/);
+    await go("Later");
+    expect(heard()).toBe("Showing up to now.");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Earlier");
+    await go("Earlier"); await go("Earlier");
+    expect(button("Earlier").matches(":disabled")).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Later");
+  });
+  it("does not read the latest moment out again each time it moves on, only when a key was pressed", async () => {
+    const { feed } = await mount({ kept: days() });
+    await act(async () => { chart().focus(); await settle(); });
+    const before = chart().getAttribute("aria-valuetext");
+    const r = must(feed.record), last = must(r.slots.at(-1));
+    await act(async () => { feed.record = { ...r, slots: [...r.slots.slice(0, -1), { ...last, mem: last.mem * 2 }] }; (feed as unknown as { notify(): void }).notify(); await settle(); });
+    const now = must(q(".tl-v")?.textContent);
+    expect(before).not.toContain(now);
+    expect(chart().getAttribute("aria-valuetext")).toBe(before);
+    await key("ArrowLeft"); await key("ArrowRight");
+    expect(chart().getAttribute("aria-valuetext")).toContain(now);
+  });
   it("stops, starts and clears, and asks before it clears", async () => {
     const { feed, kv, s } = await mount({ kept: days() });
     expect(s.schedules).toHaveLength(1);

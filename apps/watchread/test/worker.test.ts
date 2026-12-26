@@ -6,6 +6,8 @@ import { launcherActionAllowed, launcherCommandsOf, type LauncherAction, type La
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker, { type Actions, type Undo } from "../src/worker";
+import { listCsv, readList } from "../src/listFile";
+import { listText } from "../src/rows";
 import { misfit, type Schema } from "./schema";
 
 const NOW = new Date(2026, 11, 24, 20, 0), TODAY = "2026-12-24";
@@ -246,5 +248,56 @@ describe("the year and its goals", () => {
     const next = await run("watchread.next.v1", { id }); expect(next.title.left).toBe("Last episode"); await expect(run("watchread.next.v1", { id })).rejects.toThrow("Go on to the next season");
     expect((await run("watchread.widget.underway.v1", {})).items?.[0]).toMatchObject({ action: { label: "Finished" } });
     const season = await run("watchread.next.v1", { id, season: true }); expect(season.title.line).toBe("Season 2, episode 1"); await undo(season.undo); expect((await all())[0]?.line).toBe("Season 1, episode 2 of 2");
+  });
+});
+
+describe("the day it comes out", () => {
+  it("is kept with its year, given back by a file and by text, listed by itself, and no idea for tonight", async () => {
+    const t = await add("Hamnet film, out 9 Jan 2027"); expect(t).toMatchObject({ out: "2027-01-09", year: 2027, soon: true, line: "Film · out 9 Jan 2027" });
+    expect((await run("watchread.pick.v1", {})).title).toBeNull(); expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ kind: "empty" }); expect((await run("watchread.list.v1", {})).summary).toBe("1 not out yet");
+    await add("Heat film"); expect(await names({ soon: true })).toEqual(["Hamnet"]); expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ items: [{ title: "Heat" }] });
+    const r = await run("watchread.update.v1", { id: t.id, out: "" }); expect(r.title.soon).toBeUndefined(); await undo(r.undo); expect(await names({ soon: true })).toEqual(["Hamnet"]);
+    await expect(run("watchread.update.v1", { id: t.id, out: "soon" })).rejects.toThrow("as a date");
+    const rows = await all(), back = readList(listCsv(rows), "Watch and read.csv", {}, TODAY); expect("items" in back && back.items.find((x) => x.name === "Hamnet")).toMatchObject({ out: "2027-01-09", state: "waiting" });
+    expect(listText(rows, TODAY)).toContain("Hamnet, film, out 9 Jan 2027");
+  });
+});
+
+describe("lists of their own", () => {
+  const lists = async () => (await run("watchread.list.v1", {})).lists;
+  it("are written as they are there already, filtered by, renamed, taken away and brought back", async () => {
+    await run("watchread.add.v1", { name: "Dune", kind: "book", lists: ["Book club", "Sci-fi"] }); await run("watchread.add.v1", { name: "Emma", kind: "book", lists: ["book CLUB", "Book club"] }); await add("Heat film");
+    await run("watchread.move.v1", { name: "emma", to: "finished" }); expect(await lists()).toEqual([{ name: "Book club", count: 2, finished: 1 }, { name: "Sci-fi", count: 1, finished: 0 }]);
+    expect(await names({ list: "book club" })).toEqual(["Dune", "Emma"]); expect((await run("watchread.pick.v1", { list: "Book club" })).title?.name).toBe("Dune");
+    const before = store(), renamed = await run("watchread.lists.change.v1", { list: "book club", to: "Tuesday" }); expect(renamed).toMatchObject({ list: "Tuesday", count: 2 }); await undo(renamed.undo); expect(store()).toBe(before);
+    const gone = await run("watchread.lists.change.v1", { list: "Book club", to: "" }); expect(gone).toMatchObject({ list: null, count: 2 }); expect((await lists()).map((l) => l.name)).toEqual(["Sci-fi"]); await undo(gone.undo); expect((await lists()).map((l) => l.count)).toEqual([2, 1]);
+    await expect(run("watchread.lists.change.v1", { list: "Sci-fi", to: "book club" })).rejects.toThrow("already"); await expect(run("watchread.lists.change.v1", { list: "Nope", to: "x" })).rejects.toThrow("There is “Book club”, “Sci-fi”"); await expect(run("watchread.lists.change.v1", { list: "Sci-fi" })).rejects.toThrow("new name");
+    await expect(run("watchread.add.v1", { name: "X", lists: ["x".repeat(41)] })).rejects.toThrow("at most 40");
+  });
+  it("change hundreds at once", async () => {
+    for (let i = 0; i < 700; i++) host.kv.set(`w:t${i}`, { v: 1, id: `t${i}`, name: `Film ${i}`, kind: "film", added: "2025-01-01", lists: ["Old"] });
+    const r = await run("watchread.lists.change.v1", { list: "Old", to: "" }); expect(r.count).toBe(700); await undo(r.undo); expect(await lists()).toEqual([{ name: "Old", count: 700, finished: 0 }]);
+  });
+  it("come out of a file and go in again, and from the shelves of Goodreads", async () => {
+    await run("watchread.add.v1", { name: "Dune", kind: "book", lists: ["Book club", "Sci-fi"] }); const back = readList(listCsv(await all()), "x.csv", {}, TODAY); expect("items" in back && back.items[0]?.lists).toEqual(["Book club", "Sci-fi"]);
+    const g = readList("Title,Author,Exclusive Shelf,Bookshelves\nCirce,Madeline Miller,to-read,\"to-read, book-club, greek_myths\"", "goodreads.csv", {}, TODAY); expect("items" in g && g.items[0]?.lists).toEqual(["Book club", "Greek myths"]);
+  });
+});
+
+describe("thoughts and lines", () => {
+  it("are kept beside the title, found by words, changed and taken back only while they are as they were left", async () => {
+    const { id } = await add("Dune book"); await add("Emma book"); const one = await run("watchread.thoughts.add.v1", { name: "dune", text: "“Fear is the mind-killer.”", at: "Page 12" });
+    expect(one.thought).toMatchObject({ text: "Fear is the mind-killer.", quote: true, at: "Page 12", on: TODAY, name: "Dune" }); await run("watchread.thoughts.add.v1", { name: "emma", text: "Handsome, clever, and rich" });
+    expect((await run("watchread.thoughts.list.v1", {})).count).toBe(2); expect((await run("watchread.thoughts.list.v1", { query: "MIND page" })).thoughts.map((t) => t.name)).toEqual(["Dune"]); expect((await run("watchread.thoughts.list.v1", { name: "emma" })).count).toBe(1);
+    const changed = await run("watchread.thoughts.change.v1", { id, thought: one.thought.id, text: "Fear" }); await run("watchread.thoughts.change.v1", { id, thought: one.thought.id, text: "Fear!" }); await expect(undo(changed.undo)).rejects.toThrow("changed again since");
+    const gone = await run("watchread.thoughts.delete.v1", { id, thought: one.thought.id }); expect((await run("watchread.thoughts.list.v1", { id })).count).toBe(0); await undo(gone.undo); expect((await run("watchread.thoughts.list.v1", { id })).thoughts[0]).toMatchObject({ id: one.thought.id, text: "Fear!", quote: true });
+    await undo(one.undo); expect(host.kv.has(`said:${id}`)).toBe(false); await expect(run("watchread.thoughts.add.v1", { id, text: "  " })).rejects.toThrow("Write down"); await expect(run("watchread.thoughts.add.v1", { id, text: "x".repeat(2001) })).rejects.toThrow("at most 2000");
+  });
+  it("come back with a deleted title, and go for good with it", async () => {
+    const { id } = await add("Dune book"); await run("watchread.thoughts.add.v1", { id, text: "Sand" }); const gone = await run("watchread.delete.v1", { id }); expect((await run("watchread.thoughts.list.v1", {})).count).toBe(0); await undo(gone.undo); expect((await run("watchread.thoughts.list.v1", { id })).count).toBe(1);
+    await run("watchread.delete.v1", { id }); host.clock.advance(40 * 86_400_000); const other = await add("Heat film"); await run("watchread.delete.v1", { id: other.id }); expect(host.kv.has(`said:${id}`)).toBe(false);
+  });
+  it("give an undo that Mini can offer, also for the longest", async () => {
+    const { id } = await add("Dune book"), t = await run("watchread.thoughts.add.v1", { id, text: "अ".repeat(2000) }), gone = await run("watchread.thoughts.delete.v1", { id, thought: t.thought.id }); expect(new TextEncoder().encode(JSON.stringify(gone.undo.input)).length).toBeLessThan(8192);
   });
 });

@@ -820,7 +820,7 @@ describe("What next, at the foot of the recap", () => {
   it("keeps one primary button and the jobs in one menu", async () => {
     await foot();
     expect([...root.querySelectorAll(".recap-foot button")].map((b) => b.textContent?.trim())).toEqual(["Copy summary", "Send or save", "What next"]);
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan a follow-up", "Put on a board", "Make an app from this", "Add to a task…"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan on a timeline", "Plan a follow-up", "Put on a board", "Make an app from this", "Add to a task…"]);
     // The words themselves, out of here: beside Copy summary, and not in What next as well.
     await whatNext();
     await whatNext("Send or save");

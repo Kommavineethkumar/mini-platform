@@ -48,7 +48,7 @@ const called = (): string[] =>
 const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && !c.startsWith("hopKey(") && !c.startsWith("focusKey(") && !c.startsWith("openThing(") && c !== "place()");
 
 beforeEach(() => {
-  acts = {
+  acts = { makePart: vi.fn(),
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
     setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), dateStep: vi.fn(() => true), duplicateSelection: vi.fn(), frame: vi.fn(), textStep: vi.fn(() => false), words: vi.fn(() => false), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), putToolDown: vi.fn(() => false), mindKey: vi.fn(() => false), stays: vi.fn(), flag: vi.fn(), focusKey: vi.fn(() => false),
   };
@@ -365,7 +365,7 @@ describe("the board's keys", () => {
   });
 
   it("the tool keys are the ones the toolbar shows, and C is not one of them", () => {
-    expect(TOOL_ENTRIES.map((t) => t.key).join(" ")).toBe("v r o t f d p h y s g l");
+    expect(TOOL_ENTRIES.map((t) => t.key).join(" ")).toBe("v r o t f d p h y s g l b m x");
   });
 
   it("a tool key picks nothing on a read-only board, or with Mod or Alt held", () => {
