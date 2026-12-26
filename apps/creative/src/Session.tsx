@@ -196,7 +196,8 @@ import { LanePicture } from "./EmptyPicture";
 import { FindCards } from "./FindCards";
 import { useBoardBack } from "./BoardBack";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
-import { isOwnLane, layoutOf, shownLane as laneShownIn } from "./laneItems";
+import { layoutOf, shownLane as laneShownIn } from "./laneItems";
+import { shapeOf } from "./laneShape";
 import { EDIT_LANES, LaneMenu, LaneNameField, LanesSheet, NewLane, useLaneDrag } from "./LaneEdit";
 import { useLaneTools, type LaneTools } from "./useLaneTools";
 import { LanesHere } from "./lanesHere";
@@ -2884,8 +2885,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const guide = useMemo(() => (templatesOn ? guideOf(rs.entries) : null), [templatesOn, rs.entries]);
   // Saving the session as a template (Session templates, Labs): its cards as they stand when the sheet opens.
   const [saveOpen, setSaveOpen] = useState(false);
-  // A template has the lanes of its kind: a card in one of the session's own starts in the first.
-  const saveCards = useMemo(() => (saveOpen ? rs.entries.flatMap((e) => (e.value.t === "card" ? [{ lane: isOwnLane(e.value.lane) ? LANES[opening.kind][0]?.id ?? "" : e.value.lane, text: e.value.text }] : [])) : []), [saveOpen, rs.entries, opening.kind]);
+  // It keeps the lanes on the board, and each card starts in the lane that shows it.
+  const saveLanes = useMemo(() => (saveOpen ? shapeOf(rs.entries, opening.kind) : undefined), [saveOpen, rs.entries, opening.kind]);
+  const saveCards = useMemo(() => (saveOpen ? rs.entries.flatMap((e) => (e.value.t === "card" ? [{ lane: laneShownIn(layoutOf(rs.entries, opening.kind), e.value.lane), text: e.value.text }] : [])) : []), [saveOpen, rs.entries, opening.kind]);
   // Warm-ups (Labs, warmup.ts): Creative's own `labsWarmups` setting, followed live. One warm-up at a time, live for
   // everyone, its answers one entry per person; when it is over its result goes on the board as a card.
   const warmLabOn = useWarmupLab();
@@ -4413,7 +4415,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     else await sendNext(followUpShare(sessionBack(), readBoard(), veiled, start), false, { what: "followUp", start });
   };
   // Take to another project, Use this shape in another project (Labs, carry.ts): the cards selected on this person's screen, so never
-  // one that is face down for them, or the session's kind and voting rules. The place is chosen in Mini's own dialog.
+  // one that is face down for them, or the session's kind, voting rules and lanes. The place is chosen in Mini's own dialog.
   const carryOn = useCarryLab();
   const taking = useRef(false);
   const takeAway = async (cards: readonly CardView[] | null) => {
@@ -4423,7 +4425,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     taking.current = true;
     const from = { title: opening.title, kind, place: placeName(r.scope) };
     try {
-      const told = await (cards ? takeCarry(carryWords(from, cards, byVotes)) : takeCarry(carryShape(kind, rules), opening.title));
+      const told = await (cards ? takeCarry(carryWords(from, cards, byVotes)) : takeCarry(carryShape(kind, rules, undefined, undefined, shapeOf(r.entries(), kind)), opening.title));
       if (told && ctxRef.current.room === r) setNotice({ text: told.text, tone: told.problem ? "error" : "ok" });
     } finally { taking.current = false; }
   };
@@ -5833,7 +5835,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <BringSheet scope={room.scope} kind={kind} me={me.id} isLocked={(l) => { const at = calm.lockFor(l); return !!at && !at.free; }} onAdd={bringIn} onClose={() => setBringing(false)} />
       )}
       {saveOpen && room && (
-        <SaveTemplate title={opening.title} kind={kind} cards={saveCards} guide={guide} me={me}
+        <SaveTemplate title={opening.title} kind={kind} lanes={saveLanes} cards={saveCards} guide={guide} me={me}
           onClose={() => setSaveOpen(false)} onSaved={() => setSaid(SAVED_SAID)} />
       )}
       {hostNotes && <HostNotesDialog title={opening.title} kind={kind} notes={hostNotes} hues={hues} onClose={() => setNotesOpen(false)} />}

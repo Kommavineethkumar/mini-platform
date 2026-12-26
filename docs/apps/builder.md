@@ -47,7 +47,7 @@ made there, until you turn them off in one of yours. What people do to these app
 ## The working screen
 
 The app fills the window, on a ground tinted with its icon's colour. The header has `Apps` (back to Start, where the other apps and a new
-one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
+one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit`, `Map` and `Data`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
 to use them on.
 
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
@@ -68,6 +68,11 @@ or both. Beside it is what is wrong in plain words: errors, parts that run off t
 without a name, blank screens. Press one to see where it is, `Fix` to have it put right and tested again, or `Fix all`. Each fix is
 a version, so Undo takes it back. Some fixes need no AI model. The button has a number only when there is something to fix
 ([how it works](../design/builder-test.md)).
+
+**Data** shows what the app has saved, a list at a time: search, sort, change a value where it stands, open one record, tick several
+to change or delete them, import a spreadsheet and export one. `Undo` follows each, and `Changes` lists the ones before. It starts
+with what you put in while trying the app; when the app is in your Mini, switch to `In your Mini` for its own records
+([more](../design/builder-saved-data.md)).
 
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say

@@ -633,8 +633,11 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => {
     if (!docked) return;
     const away = () => { if (document.activeElement instanceof HTMLIFrameElement) { setFresh(false); setInside(false); } };
+    // Saved data stands where the app does (DataView.tsx) and says when the person is in it.
+    const data = () => { setFresh(false); setInside(false); };
     window.addEventListener("blur", away);
-    return () => window.removeEventListener("blur", away);
+    window.addEventListener("bd:in-data", data);
+    return () => { window.removeEventListener("blur", away); window.removeEventListener("bd:in-data", data); };
   }, [docked]);
   // Read in the chat, it need not be said again over the app.
   useEffect(() => { if (!apart && !docked) setFresh(false); }, [apart, docked]);

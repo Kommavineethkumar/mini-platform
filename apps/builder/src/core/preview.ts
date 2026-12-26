@@ -214,7 +214,7 @@ const SHOT_SETTLE_MS = 350;
 const SHOT_WAIT_MS = 120;
 
 /** The most of what was put in while trying an app that Builder carries over to the next version, as JSON. */
-const TRIED_CHARS = 900_000;
+export const TRIED_CHARS = 5_000_000;
 
 /** How long an app that is tried together waits for the records before it starts without. */
 const TOGETHER_WAIT_MS = 4000;
