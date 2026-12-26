@@ -660,7 +660,9 @@
     "permissions": {
       "host.metrics": {
         "manage": true
-      }
+      },
+      "schedule": {},
+      "storage.kv": {}
     }
   },
   "dev.mini.tables": {
