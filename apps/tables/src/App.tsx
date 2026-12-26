@@ -33,6 +33,7 @@ import { TidyPanel } from "./Tidy";
 import { told } from "./told";
 import { roomWords, useTeam } from "./useTeamRoom";
 import { useTeamTables } from "./useTeamTables";
+import { BackToCharts } from "./views/charts/back";
 import { TABLE } from "./views/look";
 import { viewOf } from "./views/registry";
 import { AddMenu, WorkDialog } from "./Working";
@@ -376,7 +377,7 @@ export function App() {
               : view && <>
                 {view.shown.columns.length > 0 && view.shown.rows > 0 && (!file.made || unsaved > 0) && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} onTidy={desk.canType(file) ? (at) => setTidying({ at }) : undefined} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
                 <div ref={side} class="table-side">
-                  <div ref={gathered} class="rows-room"><RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} /></div>
+                  <div ref={gathered} class="rows-room"><BackToCharts desk={desk} file={file} view={view} /><RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} /></div>
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>
                     {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
                       : seen ? <seen.View key={seen.id} desk={desk} file={file} view={view} set={view.look.sets[seen.id] ?? {}} onSet={(change) => desk.setChoices(seen.id, change)} canType={desk.canType(file)} onRow={goRow} onOpen={goRow} />

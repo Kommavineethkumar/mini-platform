@@ -16,3 +16,4 @@ export { answerNote, answerWords, isAnswerLine, type NoteFrom } from "./noteWord
 export { answerTable, answerTitle, figureTitle } from "./words";
 export { foundWords, matchNotes } from "./matchWords";
 export { CompareSentence, MatchSentence, type OtherTable } from "./Pressed";
+export { axisMarks, type Mark, type Scale, scaleOf, share, shortNumber } from "./chartMath";

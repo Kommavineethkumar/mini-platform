@@ -486,6 +486,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     this.note(f);
     this.tell();
   }
+  /** A line about something a view did, with a button: "Undo", "Open". */
+  said(words: string, label?: string, act?: () => void): void { this.d.toast(words, label, act); }
   setWords(words: string): void {
     const f = this.front, v = this.view();
     if (!f || !v || v.words === words) return;
@@ -611,12 +613,13 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     const sheets = f.table?.sheets ?? [], name = answerName(f.name, sheets.length > 1 ? sheets[f.sheet]?.name ?? "" : "", v.shown, v.answer);
     return this.saveBeside(f, name, answerCsv(v.shown, v.answer), "answers");
   }
-  /** A CSV file of its own beside a table. */
-  async saveBeside(f: OpenFile, name: string, csv: string, what: string): Promise<boolean> {
+  /** A CSV file of its own beside a table, or a picture. */
+  async saveBeside(f: OpenFile, name: string, csv: string | Uint8Array, what: string): Promise<boolean> {
     if (this.folderTaken) return false;
-    const folder = folderOf(f.path), bytes = new TextEncoder().encode(csv);
+    const folder = folderOf(f.path), bytes = typeof csv === "string" ? new TextEncoder().encode(csv) : csv;
     for (let n = 1; n <= 50; n++) {
       const as = another(name, n), r = await writeNew(this.d.disk, joinPath(folder, as), bytes);
+      if (r.ok && typeof csv !== "string") { this.d.toast(`Saved as ${as}`); return true; }
       if (r.ok) { this.d.toast(`Saved as ${as}`, "Open it", () => { void this.open(joinPath(folder, as)); }); return true; }
       if (r.why !== "exists") { this.d.toastError(copyFailure(as, r)); return false; }
     }
