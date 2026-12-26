@@ -154,7 +154,7 @@ import { alike, moreAlike, type Alike } from "./alike";
 import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
 import { isArtKind } from "./art";
 import { pictureOps } from "./library";
-import { useLibrary, type Library } from "./LibraryPanel";
+import { seenMiddle, useLibrary, type Library } from "./LibraryPanel";
 import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { pasteOps, pastePoint, type CopiedShapes } from "./boardClipboard";
@@ -2299,8 +2299,8 @@ export function App() {
     can: (use) => selection.length > 0 && selection.some((id) => { const s = store.current.doc.get(id); return use === "shape" ? reshapable(s) : !!s && isArtKind(s.kind) && !isLocked(s); }),
     add: (item, at) => {
       if (mode.current.kind !== "idle") dispatch({ type: "cancel" });
-      const size = DEFAULT_SIZE[item.kind], r = stageRef.current?.getBoundingClientRect(), v = vpRef.current;
-      const rect = at && r ? { x: v.x + (at.x - r.left) / v.zoom - size.w / 2, y: v.y + (at.y - r.top) / v.zoom - size.h / 2, ...size } : placedRect(viewMiddle(), size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? []));
+      const size = DEFAULT_SIZE[item.kind], r = stageRef.current?.getBoundingClientRect(), v = vpRef.current, seen = stageRef.current && seenMiddle(stageRef.current);
+      const rect = at && r ? { x: v.x + (at.x - r.left) / v.zoom - size.w / 2, y: v.y + (at.y - r.top) / v.zoom - size.h / 2, ...size } : placedRect(seen ? { x: v.x + seen.x / v.zoom, y: v.y + seen.y / v.zoom } : viewMiddle(), size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? []));
       return create(item.kind, rect, undefined, item.art) !== null;
     },
     change: (item) => {
