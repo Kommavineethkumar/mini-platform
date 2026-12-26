@@ -139,6 +139,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filestory: "See where a file came from and what still uses it, before you move or delete it.",
   filetables: "Sort and filter a CSV file, and see the total of each column.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  fileviews: "Show a folder as icons or columns, and group its files.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
   fillhours: "Offers the hours your meetings and focus blocks took, ready to add with one press.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
