@@ -17,6 +17,8 @@ export interface Place {
   lists?: readonly FoundList[];
   /** Puts a step before this one that writes a list as text, and says where its text is. None: there is no room for one. */
   asText?: ((list: string) => string) | undefined;
+  /** Puts a question to the person in "What it asks you", and says where its answer is. None: there is no room for one. */
+  ask?: ((question: string, type: "text" | "day" | "url") => string) | undefined;
 }
 
 const MOST_ROWS = 10;
@@ -147,12 +149,12 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
         {trailing}
       </div>
       {error ? <div id={`${id}-d`} class="hint rc-err">{error}</div> : hint && <div id={`${id}-d`} class="hint">{hint}</div>}
-      {menu && offers && <InsertMenu {...menu} label={said} offers={offers()} onPick={insert} onClose={() => setMenu(null)} />}
+      {menu && offers && <InsertMenu {...menu} label={said} offers={offers()} onPick={insert} onAsk={place.ask && (() => insert({ path: place.ask?.(label ?? name, /\b(url|link|web address)\b/i.test(label ?? name) ? "url" : "text") ?? "", label: "" }))} onClose={() => setMenu(null)} />}
     </div>
   );
 }
 
-export function InsertMenu({ x, y, label, offers, onPick, onClose }: { x: number; y: number; label: string; offers: Offers; onPick: (o: Offer) => void; onClose: () => void }) {
+export function InsertMenu({ x, y, label, offers, onPick, onAsk, onClose }: { x: number; y: number; label: string; offers: Offers; onPick: (o: Offer) => void; /** Ask the person for this at each run. */ onAsk?: (() => void) | undefined; onClose: () => void }) {
   const [all, setAll] = useState(false);
   // "More…" makes way for the rows it was hiding, so focus goes to the first of them.
   const rest = useRef<HTMLDivElement>(null);
@@ -166,8 +168,9 @@ export function InsertMenu({ x, y, label, offers, onPick, onClose }: { x: number
     <Popover x={x} y={y} width={300} label={label} onClose={onClose}>
       {item.slice(0, 5).map((o) => row(o, "tag"))}
       {item.length > 0 && <MenuSep />}
+      {onAsk && <MenuItem icon="hand" onClick={onAsk}>Ask me each time</MenuItem>}
       {inputs.map((o) => row(o, "edit"))}
-      {inputs.length > 0 && <MenuSep />}
+      {(inputs.length > 0 || onAsk) && <MenuSep />}
       {near.map((o) => row(o, "history"))}
       {row(date, "cal")}
       {!all ? <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem> : <div ref={rest} role="none"><MenuSep />{[...item.slice(5), ...older, ...more].map((o) => row(o, o.path.startsWith("item") ? "tag" : o.path.startsWith("steps.") ? "history" : "cal"))}</div>}

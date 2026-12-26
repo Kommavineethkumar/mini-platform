@@ -10,7 +10,7 @@ import { wholePath } from "../stepEach";
 import { pathWords } from "../stepWords";
 import { type Place, TokenField } from "./TokenField";
 
-const NONE = "", KEPT = "=";
+const NONE = "", KEPT = "=", ASK = "?";
 
 export function StepFields({ n, input, fields, place, offers, problem, onInput, rest }: {
   /** What follows the fields, with the exact text in it. `open`: that text is what has to be seen. */
@@ -105,7 +105,7 @@ function OneField({ f, value, place, offers, error, onChange }: { f: StepField; 
     case "text": case "long":
       return wrap(<TokenField {...common} value={(value as string | undefined) ?? ""} offers={offers} long={f.kind === "long" || String(value ?? "").includes("\n")} onInput={(v) => onChange(v === "" ? undefined : v)} />);
     case "date": return wrap(<DayField f={f} value={value as string | undefined} place={place} offers={offers} hint={hint} error={error} onChange={onChange} />);
-    case "number": return wrap(<NumberField {...common} value={value as number | string | undefined} onChange={onChange} />);
+    case "number": return wrap(<NumberField {...common} {...(place.ask ? { offers } : {})} value={value as number | string | undefined} onChange={onChange} />);
     case "list": return wrap(<ListField f={f} value={value as string[] | string | undefined} place={place} offers={offers} hint={hint} error={error} onChange={onChange} />);
     case "moment": return wrap(<MomentField {...common} value={value as number | string | undefined} offers={offers} onChange={onChange} />);
     case "found": return wrap(<FoundField {...common} value={value as string | undefined} onChange={onChange} />);
@@ -115,7 +115,7 @@ function OneField({ f, value, place, offers, error, onChange }: { f: StepField; 
 }
 
 /** What is typed stays as typed ("1." on the way to "1.5"), as long as it still means the number that is kept. */
-function NumberField({ value, onChange, ...rest }: { name: string; label: string; place: Place; required: boolean; hint?: string | undefined; error?: string | undefined; value: number | string | undefined; onChange: (v: number | string | undefined) => void }) {
+function NumberField({ value, onChange, ...rest }: { offers?: () => Offers; name: string; label: string; place: Place; required: boolean; hint?: string | undefined; error?: string | undefined; value: number | string | undefined; onChange: (v: number | string | undefined) => void }) {
   const [typed, setTyped] = useState("");
   return <TokenField {...rest} numeric value={numberOf(typed) === value ? typed : String(value ?? "")} onInput={(t) => { setTyped(t); onChange(numberOf(t)); }} />;
 }
@@ -128,13 +128,14 @@ function DayField({ f, value, place, offers, hint, error, onChange }: { f: StepF
   const options = [
     { value: NONE, label: f.required ? "Choose…" : "Leave it to the app" },
     ...paths.map((p) => ({ value: p, label: p === "today" ? "The day it runs" : p === "tomorrow" ? "The day after it runs" : `Use “${pathWords(p, place.words)}”` })),
+    ...(place.ask ? [{ value: ASK, label: "Ask me each time" }] : []),
     { value: KEPT, label: "A day I pick" },
     ...(value !== undefined && !day && (text === undefined || !paths.includes(text)) ? [{ value: "+", label: text ? `Use “${pathWords(text, place.words)}”` : "As written under Technical details" }] : []),
   ];
   return (
     <>
       <Select label={f.required ? `${f.label} (required)` : f.label} value={day ? KEPT : value === undefined ? NONE : text && paths.includes(text) ? text : "+"} options={options} hint={hint && /YYYY-MM-DD/.test(hint) ? undefined : hint} invalid={!!error}
-        onChange={(v) => { if (v === "+") return; setOwn(v === KEPT); onChange(v === NONE || v === KEPT ? undefined : `{{${v}}}`); }} />
+        onChange={(v) => { if (v === "+") return; if (v === ASK) { const path = place.ask?.(f.label, "day"); setOwn(false); if (path) onChange(`{{${path}}}`); return; } setOwn(v === KEPT); onChange(v === NONE || v === KEPT ? undefined : `{{${v}}}`); }} />
       {day && <DateField ariaLabel={`${f.label}, the day`} value={value && !value.includes("{{") ? value : ""} onInput={(v) => onChange(v || undefined)} />}
       {error && <div class="hint rc-err">{error}</div>}
     </>

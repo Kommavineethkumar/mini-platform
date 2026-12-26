@@ -29,16 +29,21 @@ import type { RunNote } from "../fromRun";
 import { RunIntro } from "./RunIntro";
 import { useFocusBack } from "./focus";
 import { runsWords } from "../routineWords";
+import { ButtonLook } from "./ButtonLook";
 import { AskInputs } from "./AskInputs";
-import { usesInput } from "../inputNames";
+import { nameFrom, usesInput } from "../inputNames";
+import type { ButtonTone } from "../button";
 import type { KeptWhen } from "./routineForm";
 import { type EditorWhen, WhenRow, useEditorWhen } from "./WhenRow";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
+/** A button is told from the others by its picture, so it has more to choose from. */
+const BUTTON_ICONS = [...ICONS, "clock", "check", "sun", "moon", "flag", "users", "folder", "bag", "send", "play"];
 /** The plain name each icon choice reads out, instead of its kit id. */
 const ICON_NAMES: Record<string, string> = {
   wand: "Magic wand", note: "Note", globe: "Globe", term: "Terminal", code: "Code", reader: "Reader", bookmark: "Bookmark",
   kanban: "Board", mail: "Mail", cal: "Calendar", chart: "Chart", zap: "Lightning", star: "Star", search: "Search",
+  clock: "Clock", check: "Tick", sun: "Sun", moon: "Moon", flag: "Flag", users: "People", folder: "Folder", bag: "Bag", send: "Paper plane", play: "Play",
 };
 /** What an action does, in words, for its checkbox. */
 const SIDE_EFFECT_WORDS: Record<ActionInfo["sideEffect"], string> = { none: "Reads only", local: "Changes things", external: "Sends data out", destructive: "Deletes" };
@@ -65,10 +70,11 @@ function botDraft(input: Record<string, unknown> | undefined): BotDraft {
 /** Everything the person can change here, as it is edited. A draft is kept in this form (drafts.ts), so it is plain JSON. */
 export interface RecipeForm {
   title: string; description: string; icon: string; category: Category; mode: Mode; prompt: string; picked: string[];
-  inputs: (RecipeInput & { optionsText?: string })[]; steps: StepDraft[]; /** When it runs by itself, chosen here and not saved yet. */ runs?: KeptWhen;
+  inputs: (RecipeInput & { optionsText?: string })[]; steps: StepDraft[]; /** When it runs by itself, chosen here and not saved yet. */ runs?: KeptWhen; /** It is a button, of this colour (../button.ts). */ tone?: ButtonTone;
 }
 const formOf = (r: Recipe): RecipeForm => ({
   title: r.title, description: r.description, icon: r.icon, category: r.category, mode: r.mode, prompt: r.prompt, picked: r.actions,
+  ...(r.button ? { tone: r.button.tone } : {}),
   inputs: r.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })),
   steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
 });
@@ -77,7 +83,7 @@ const formOf = (r: Recipe): RecipeForm => ({
 const ASK_HINT = "Changes inside Mini go ahead. The agent asks you before it sends something out or deletes it. A step that would do that is skipped.";
 /** An input as it is edited, as the recipe keeps it. */
 const asInput = ({ optionsText, ...i }: RecipeForm["inputs"][number]): RecipeInput => ({ ...i, options: i.type === "choice" ? (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) : undefined });
-const TITLE_MAX = 80;
+const TITLE_MAX = 80, MAX_INPUTS = 8;
 /** "Make it my own": a recipe to start from, with a name of its own. It is a new one until it is saved. */
 export function ownCopy(r: Recipe): Recipe {
   const { id: _id, builtin: _builtin, createdAt: _made, updatedAt: _changed, ...rest } = r, mark = " (my copy)";
@@ -113,6 +119,8 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   const [title, setTitle] = useState(start.title);
   const [description, setDescription] = useState(start.description);
   const [icon, setIcon] = useState(start.icon);
+  // A button is edited here too: what it looks like is on top, and what few buttons need waits under "More options".
+  const [tone, setTone] = useState(start.tone);
   const [category, setCategory] = useState<Category>(start.category);
   const [mode, setMode] = useState<Mode>(start.mode);
   const currentMode = useRef(mode);
@@ -128,15 +136,15 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   const steps = list.steps;
   // Simple first: a new recipe is a title, its steps and what the agent should do. Inputs, actions,
   // category and icon wait under "More options", open from the start when this recipe already uses them.
-  const [moreOpen, setMoreOpen] = useState(() => start.inputs.length > 0 || start.picked.some((p) => !start.steps.some((s) => s.action === p))
-    || (!copyOf && (start.category !== BLANK.category || start.icon !== BLANK.icon)));
+  const [moreOpen, setMoreOpen] = useState(() => (start.inputs.length > 0 && !start.tone) || start.picked.some((p) => !start.steps.some((s) => s.action === p))
+    || (!copyOf && !start.tone && (start.category !== BLANK.category || start.icon !== BLANK.icon)));
   // The recipe as it is written now, as far as when it runs depends on it.
   const actionsNamed = (id: string) => { const a = actions.find((x) => x.id === id); return a ? sayOf(a) : ""; };
   const nowWritten = JSON.stringify([title, icon, inputs, picked, steps.map((s) => [s.action, s.label, s.ask])]);
   const written = useMemo((): Recipe => ({ ...BLANK, id: base.id, title, icon, mode, actions: picked, inputs: inputs.map(asInput), steps: steps.map((s) => ({ action: s.action, label: s.label || actionsNamed(s.action), ...(s.ask ? { ask: true } : {}) })), ...(base.suggested ? { suggested: base.suggested } : {}) }), [nowWritten]);
   const itsRoutines = useMemo(() => (recipe ? routines.filter((r) => r.recipeId === recipe.id && !r.note) : []), [recipe, routines]);
   const runs = useEditorWhen({ recipe: written, kept: start.runs, rows: itsRoutines, recipes, routines, installed, actions });
-  const form: RecipeForm = { title, description, icon, category, mode, prompt, picked, inputs, steps, ...(runs.kept ? { runs: runs.kept } : {}) };
+  const form: RecipeForm = { title, description, icon, category, mode, prompt, picked, inputs, steps, ...(runs.kept ? { runs: runs.kept } : {}), ...(tone ? { tone } : {}) };
   const words = JSON.stringify(form);
   const changed = words !== asSaved;
   useHeld(changed, onHeld);
@@ -190,7 +198,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     currentText.current = { title: f.title, description: f.description, prompt: f.prompt };
     currentMode.current = f.mode;
     setTitle(f.title); setDescription(f.description); setPrompt(f.prompt); setIcon(f.icon); setCategory(f.category); setMode(f.mode);
-    setInputs(f.inputs); list.replace(f.steps); setPicked(f.picked); setError(null);
+    setInputs(f.inputs); list.replace(f.steps); setPicked(f.picked); setTone(f.tone ?? tone); setError(null);
   };
   const applyVersion = (r: Recipe, name: string) => {
     if (pending.current || retired.current || composingText.current.size) return;
@@ -300,7 +308,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     });
     const made = validateRecipe({
       ...base,
-      ...currentText.current, icon, category, mode: currentMode.current,
+      ...currentText.current, icon, category, mode: currentMode.current, button: tone ? { tone, at: base.button?.at ?? Date.now() } : undefined,
       inputs: inputs.map(asInput),
       steps: parsedSteps,
       // The Bot trigger is allowed because a step uses it (the person does not pick it as an action).
@@ -349,18 +357,33 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     runs.f.setError(null);
     begin();
     try {
-      if (!runs.on) { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); return; }
+      if (!runs.on) { const saved = await api.save(r); mini.ui.toast(tone ? (recipe ? "Button saved" : `“${saved.title}” is ready. It is in the command bar too`) : recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); return; }
       const { made, more, said } = await saveBoth(r, recipe, runs);
       if (said) mini.ui.toast(`${recipe ? "Recipe saved" : "Recipe created"}. It runs ${said}`, UNDO);
       onSaved(made, more);
     } catch (e) { setError(explain(e)); } finally { end(); }
   };
 
+  /** "Ask me each time" in a step's field: a question to the person, named as the field is, whose answer goes there. */
+  const askMe = (question: string, type: "text" | "day" | "url"): string => {
+    const name = nameFrom(question, inputs.map((i) => i.name));
+    setInputs((now) => (now.length >= MAX_INPUTS || now.some((i) => i.name === name) ? now : [...now, { name, label: question, type, required: true }]));
+    return name;
+  };
   const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
   const stepWords = useWords(inputs, steps, actionSays);
+  const asks = <AskInputs inputs={inputs} setInputs={setInputs} keeps={(name) => saved.inputs.some((i) => i.name === name && !!recipe) || usesInput(name, [prompt, ...steps.map((s) => [s.input, s.each, s.when?.value, s.bot?.extra, s.bot?.send.map((x) => `{{${x}}}`)])])} />;
+  const agentPart = <>
+      <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={() => finishComposition("prompt", currentText.current.prompt)}>
+        <TokenField label="What should the agent do?" name="the text for the agent" long value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} place={{ at: steps.length, words: stepWords }}
+          offers={inputs.length > 0 || steps.length > 0 ? () => offersFor("text", steps.length, stepWords, steps.map((s) => outputOf(s.action))) : undefined} placeholder="Read the page that is open and save a short summary as a note."
+          hint={steps.length ? "Optional. The agent gets what the steps found, and starts after them." : "For what no step does: say it in your own words, and Mini’s agent does it at each run."} />
+      </div>
+      <PromptRefs prompt={prompt} words={stepWords} />
+  </>;
   // The questions are beside the sheet, not in it: inside, WebKit cuts them off at the sheet's edge.
   return (<>
-    <Sheet title={recipe ? `Edit “${recipe.title}”` : copyOf ? "Make it your own" : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : copyOf ? `A copy of “${copyOf.title}”, which stays as it is. Change what you like.` : "Something Mini does for you, step by step, whenever you want it."} width={540} onClose={close} label="Recipe editor"
+    <Sheet title={recipe ? `Edit “${recipe.title}”` : copyOf ? "Make it your own" : tone ? "New button" : "New recipe"} sub={tone && !recipe?.builtin && !copyOf ? "One press does all of its steps, one after the other. Each step can use what the ones before it made." : recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : copyOf ? `A copy of “${copyOf.title}”, which stays as it is. Change what you like.` : "Something Mini does for you, step by step, whenever you want it."} width={540} onClose={close} label={tone ? "Button editor" : "Recipe editor"}
       footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
       {idea && <IdeaIntro note={idea} />}
       {did && <RunIntro note={did} />}
@@ -370,14 +393,15 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
           <Button size="sm" disabled={busy} onClick={() => { fill(older.before); setUsing(null); noteRef.current?.parentElement?.querySelector("input")?.focus(); }}>Go back to what you had</Button>
         </div>
       )}
-      <div ref={top}><Field label="Title" value={title} error={missing === "title" ? "Give the recipe a title." : undefined} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="My finished to-dos, every Friday" /></div>
+      {tone && <ButtonLook title={title} icon={icon} tone={tone} disabled={busy} onTone={setTone} icons={<IconChoice icons={BUTTON_ICONS} value={icon} onChange={setIcon} />} />}
+      <div ref={top}><Field label={tone ? "Name" : "Title"} value={title} error={missing === "title" ? `Give the ${tone ? "button a name" : "recipe a title"}.` : undefined} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder={tone ? "Start my day" : "My finished to-dos, every Friday"} /></div>
       {recipe && title.trim() && title.trim() !== recipe.title && followers.length > 0 && <div class="rc-sub" role="status">{renamedWords(followers)}</div>}
       <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does (optional)" />
       <div class="rc-group" ref={list.box}>
         <div class="rc-steps-head"><span class="cap">Steps, in order</span>{!live && steps.length > 0 && previews && canShow(steps, known) && <ShowFinds finds={finds} />}</div>
         {steps.length === 0 && <div class="rc-sub">Choose what it should do, one step at a time. Each step can use what the ones before it found.</div>}
         {steps.length > 0 && <div class="rc-steps-list">{steps.map((s, n) => (
-          <StepCard key={list.keys[n]} list={list} at={n} words={stepWords} actions={known} choices={stepActions} title={actionSays} inputs={inputs} error={stepError?.at === n ? stepError : undefined}
+          <StepCard key={list.keys[n]} list={list} at={n} words={stepWords} actions={known} choices={stepActions} title={actionSays} inputs={inputs} ask={inputs.length < MAX_INPUTS ? askMe : undefined} error={stepError?.at === n ? stepError : undefined}
             stands={standsOut(s)} found={foundWords(finds, n)} onElse={(change) => setPicking({ change })} onAllow={allow} finds={<StepFinds n={n + 1} at={n} finds={finds} needsAnswer={!!tried && n >= shown} />}>
             {failLab && <StepFail n={n + 1} action={s.action} actions={known} value={s.onFail} onChange={(onFail) => list.patch(list.keys[n] ?? "", { onFail })} />}
           </StepCard>
@@ -390,28 +414,23 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
         {steps.length >= MAX_STEPS && <div class="rc-sub">A recipe can have at most {MAX_STEPS} steps.</div>}
         <div class="sr-only" role="status">{list.said}</div>
       </div>
-      <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={() => finishComposition("prompt", currentText.current.prompt)}>
-        <TokenField label="What should the agent do?" name="the text for the agent" long value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} place={{ at: steps.length, words: stepWords }}
-          offers={inputs.length > 0 || steps.length > 0 ? () => offersFor("text", steps.length, stepWords, steps.map((s) => outputOf(s.action))) : undefined} placeholder="Read the page that is open and save a short summary as a note."
-          hint={steps.length ? "Optional. The agent gets what the steps found, and starts after them." : "For what no step does: say it in your own words, and Mini’s agent does it at each run."} />
-      </div>
-      <PromptRefs prompt={prompt} words={stepWords} />
+      {tone ? asks : agentPart}
       <div>
         <div class="lbl">What it may do</div>
         <Segmented<Mode> kind="choice" label="What it may do" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>More options · what it asks you, actions, category and icon</summary>
+        <summary>{tone ? "More options · the agent, actions, category" : "More options · what it asks you, actions, category and icon"}</summary>
         <div class="rc-more-body">
         <div class="rc-two">
           <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
-          <div>
+          <div hidden={!!tone}>
             <div class="lbl">Icon</div>
-            <IconChoice value={icon} onChange={setIcon} />
+            <IconChoice icons={ICONS} value={icon} onChange={setIcon} />
           </div>
         </div>
-        <AskInputs inputs={inputs} setInputs={setInputs} keeps={(name) => saved.inputs.some((i) => i.name === name && !!recipe) || usesInput(name, [prompt, ...steps.map((s) => [s.input, s.each, s.when?.value, s.bot?.extra, s.bot?.send.map((x) => `{{${x}}}`)])])} />
+        {tone ? agentPart : asks}
 
         <div class="rc-group">
           <span class="cap">Actions it may use</span>
@@ -460,10 +479,10 @@ async function saveBoth(r: Recipe, was: Recipe | undefined, runs: EditorWhen): P
 }
 
 /** The icon of a recipe: one choice among a few, so one Tab stop whose arrow keys choose, as the kit's Segmented does. */
-function IconChoice({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
+function IconChoice({ icons: ICONS, value, onChange }: { icons: readonly string[]; value: string; onChange: (icon: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const items = ICONS.map((n) => ({ value: n }));
-  const stop = ICONS.includes(value) ? value : ICONS[0];
+  const stop = ICONS.includes(value) ? value : ICONS[0] ?? "";
   const key = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
     const flat = ({ ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft" } as Record<string, string>)[e.key];

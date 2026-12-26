@@ -320,6 +320,70 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.buttons.list.v1",
+      "title": "List buttons",
+      "description": "The recipes the person made into buttons, each with its name, colour, what it asks and its steps. Use this when the person asks which buttons they have. Press one with recipes.run.v1 and its id.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "buttons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "tone": {
+                  "type": "string"
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "agent": {
+                  "type": "boolean"
+                },
+                "needs": {
+                  "type": "array",
+                  "description": "Apps it needs that are not in Mini, by name",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "buttons"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.run.v1",
       "title": "Run a recipe",
       "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background). A recipe with a question to the person comes back with status waiting: only the person can answer it, in Recipes, and the run goes on from there.",
@@ -337,6 +401,10 @@
           "since": {
             "type": "integer",
             "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
+          },
+          "runKey": {
+            "type": "string",
+            "description": "Only from Mini's own window, for a run it shows as it goes: made by the caller (8 to 64 letters, digits, _ or -), it stops the run with recipes.run.stop.v1"
           },
           "alone": {
             "type": "boolean",

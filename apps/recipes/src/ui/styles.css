@@ -935,3 +935,50 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
 @media (prefers-contrast: more) { :root :is(.rc-steps li, .rc-group, .rc-result, .rc-fail, .rc-paused, .wk-clash, .wt-days, .wt-warn, .rc-older, .ri-intro, .rd-diff, .rc-step-refs) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
 :root[data-contrast="more"] :is(.rc-steps li, .rc-group, .rc-result, .rc-fail, .rc-paused, .wk-clash, .wt-days, .wt-warn, .rc-older, .ri-intro, .rd-diff, .rc-step-refs) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+
+/* Buttons (ButtonsTab.tsx): each one is a real button in its own colour (kit homeApp.css, `mini-tone`). */
+.rb { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+.rb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--sp-3); }
+.rb-tile {
+  --rb-top: color-mix(in oklab, var(--home-tone) 24%, var(--raised)); --rb-end: color-mix(in oklab, var(--home-tone) 9%, var(--raised));
+  position: relative; min-width: 0; min-height: 148px; padding: var(--sp-3);
+  display: grid; grid-template: auto auto 1fr auto / 1fr auto; gap: var(--sp-05) var(--sp-2); align-items: start;
+  border-radius: var(--r-xl); background: linear-gradient(155deg, var(--rb-top), var(--rb-end) 70%);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--home-tone) 26%, transparent);
+  transition: transform var(--dur-1, 120ms) ease, box-shadow var(--dur-1, 120ms) ease;
+}
+.dark .rb-tile { --rb-top: color-mix(in oklab, var(--home-tone) 34%, var(--raised)); --rb-end: color-mix(in oklab, var(--home-tone) 12%, var(--raised)); }
+.rb-press { position: absolute; inset: 0; margin: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+.rb-press:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.rb-tile:has(.rb-press:hover) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--home-tone) 46%, transparent), var(--card-lift); transform: translateY(-1px); }
+.rb-tile:has(.rb-press:active) { transform: scale(.985); }
+@media (prefers-reduced-motion: reduce) { .rb-tile, .rb-tile:has(.rb-press:is(:hover, :active)) { transform: none; transition: none; } }
+.rb-tile .mini-ib { position: relative; margin: calc(-1 * var(--sp-1)); }
+.rb-mark { display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: var(--r-lg); background: var(--home-tone); color: var(--ground); box-shadow: 0 4px 12px color-mix(in oklab, var(--home-tone) 34%, transparent); pointer-events: none; }
+.rb-name, .rb-line, .rb-foot { grid-column: 1 / -1; min-width: 0; pointer-events: none; }
+.rb-name { margin-top: var(--sp-25); font-size: var(--fs-lg, var(--fs-body)); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight, 1.25); color: var(--ink); overflow-wrap: anywhere; }
+.rb-line { font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rb-foot { align-self: end; margin-top: var(--sp-2); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--ink2); }
+.rb-tile[data-off] .rb-mark { background: color-mix(in oklab, var(--home-tone) 40%, var(--raised)); box-shadow: none; }
+.rb-hint { margin: var(--sp-3) 0 0; }
+.rb-ready { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rb-ready h2 { margin: 0; }
+.rb-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--sp-2); }
+.rb-row { min-width: 0; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-sh, none)); }
+.rb-row .rb-mark { width: 34px; height: 34px; background: color-mix(in oklab, var(--home-tone) 16%, var(--raised)); color: color-mix(in oklab, var(--home-tone) 86%, var(--ink)); box-shadow: none; }
+.rb-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rb-row-t b { font-weight: var(--fw-semibold); }
+.rb-row-a { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
+.rc.compact .rb-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-2); }
+.rc.compact .rb-row { flex-wrap: wrap; }
+.rc.compact .rb-row-a { flex: 1 1 100%; justify-content: space-between; }
+/* Its look, on top of the editor. */
+.rb-look { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--sp-4); }
+.rb-still { flex: 0 0 168px; min-height: 116px; grid-template-rows: auto 1fr; }
+.rb-still .rb-name { align-self: end; }
+.rb-look-pick { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.rb-tones { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rb-tone { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--home-tone); color: var(--ground); cursor: pointer; }
+.rb-tone[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--home-tone); }
+.rb-tone:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+@media (forced-colors: active) { .rb-tile, .rb-row { border: 1px solid CanvasText; } }

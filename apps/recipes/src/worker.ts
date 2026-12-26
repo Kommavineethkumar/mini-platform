@@ -152,6 +152,9 @@ import { type ListedSide, typedAnswer } from "./typedRows";
 import { namesHere } from "./typedNames";
 import { ONLY_YOU, checkUndoCaller, claim, undoRun, undoTarget } from "./runUndo";
 import { ONE_WIDGET, oneRecipeWidget, recipeChoices } from "./oneRecipe";
+import { followRun } from "./followRun";
+import { buttonInfo, buttonsOf } from "./button";
+import { missingApps } from "./gallery";
 import { type RunningMark, DRAFT_ROW, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, NOT_YOURS_TO_STOP, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { type EventFacts, FLOOD_REASON, eventOf, fits, waitsOn, whyWords } from "./when";
@@ -1489,6 +1492,8 @@ interface ExecOpts {
   from?: RunState;
   /** A routine's own message in the island says when it is done, so its run's entry there leaves without a word. */
   saysDone?: boolean;
+  /** Whoever started it watches it from outside Recipes, by this key: it stops it, and each step is said (followRun.ts). */
+  follow?: string;
   /** Told of each step as it begins; the agent part counts as the one after the last (runActivity.ts). */
   onStep?: (index: number) => void;
 }
@@ -1500,11 +1505,12 @@ async function shown(ctx: WorkerCtx, recipe: Recipe, o: ExecOpts, run: (o: ExecO
     key: o.stopKey ?? newId("run"), canStop: o.stopKey !== undefined, parts: recipe.steps.length + (o.headless && recipe.prompt.trim() ? 1 : 0), routine: o.routineId !== undefined,
     ...(o.saysDone ? { saysDone: true } : {}), ...(o.via === "schedule" ? { saysFailed: true } : {}),
   });
+  const follow = o.follow ? followRun(recipe, Date.now(), (entry) => ctx.cap("shell.sidebar", "upsert", { entries: [entry] })) : null;
   let out: RunOutput | null = null;
   try {
-    out = await run({ ...o, onStep: show.at });
+    out = await run({ ...o, onStep: follow ? (n) => { show.at(n); follow.at(n); } : show.at });
     return out;
-  } finally { await show.end(out); }
+  } finally { await Promise.all([show.end(out), follow?.done()]); }
 }
 
 /** The person's Stop, written by `recipes.note.stop.v1`: read before each step of the run it names. A read that fails goes on. */
@@ -1557,7 +1563,7 @@ const STOPPED = "you stopped the run";
  * Neither the mark nor the sidebar can fail the run.
  */
 async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
-  const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now(), via: o.via, ...(o.routineId ? { routineId: o.routineId } : {}), ...(o.again ? { again: true } : {}), ...(ctx.deadlineAt ? { until: ctx.deadlineAt } : {}) };
+  const mark: RunningMark = { runId: o.follow ?? newId("run"), recipeId: recipe.id, at: Date.now(), via: o.via, ...(o.routineId ? { routineId: o.routineId } : {}), ...(o.again ? { again: true } : {}), ...(ctx.deadlineAt ? { until: ctx.deadlineAt } : {}) };
   let marked = false;
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
   if (marked) await Promise.all([publishSidebar(ctx), tellCard(ctx, recipe, mark)]);
@@ -2029,6 +2035,14 @@ export default withWholeText(defineWorker<RecipesActions>({
     return offerRecipe(recipe, input);
   },
 
+  /** The recipes the person made a button (button.ts), with what a press needs: what to ask, the steps by name, and the apps that are not here. */
+  async "recipes.buttons.list.v1"(_input, ctx) {
+    const buttons = buttonsOf(await allRecipes(ctx));
+    if (!buttons.length) return { buttons: [] };
+    const host = await hostActions(ctx), here = appsIn(host), appOf = new Map(host.flatMap((a) => (typeof a.appId === "string" ? [[a.id, a.appId] as const] : [])));
+    return { buttons: buttons.map((r) => buttonInfo(r, stepName, (id) => appOf.get(id) ?? (OWN[id] ? RECIPES_ID : undefined), missingApps(r, here))) };
+  },
+
   async "recipes.save.v1"(input, ctx) {
     const raw = input?.recipe as unknown as Record<string, unknown>;
     const r = await checked(ctx, raw);
@@ -2131,6 +2145,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const recipe = await findRecipe(ctx, String(input?.id ?? ""));
     if (!recipe) throw Object.assign(new Error(`There is no recipe "${input?.id}".`), { code: "not_found" });
     const values = resolveInputs(recipe, input?.inputs ?? {});
+    const follow = ctx.actor.kind === "user" && !ctx.task ? runKeyOf(input?.runKey) : undefined;
     // An agent calling this gets the prompt back to follow itself (never a nested agent run).
     const agentic = ctx.actor.kind === "agent" || ctx.actor.kind === "external";
     // A yes to a step that asks first counts only from the person, or from Recipes' own view, which asked them.
@@ -2154,7 +2169,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (part) await beginsInList(ctx, recipe.id, part, input?.list?.again === true);
     try {
       if (press) checkSince(input?.since, await kv.get<RunRecord[]>(ctx, KEY.recent), recipe.id);
-      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), ...(part ? { inList: true } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", mine: personStarted(ctx, input?.alone), own, ...(forAnotherApp(callerOf(ctx), input) ? { forApp: true } : {}), ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
+      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), ...(part ? { inList: true } : {}), ...(follow ? { follow } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", mine: personStarted(ctx, input?.alone), own, ...(forAnotherApp(callerOf(ctx), input) ? { forApp: true } : {}), ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
       const started = then ? await startNext(nextDeps(ctx), out, recipe, values, then) : [];
       if (started.length) out.started = started;
       if (part) out.list = part;

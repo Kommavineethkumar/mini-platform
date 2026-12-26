@@ -16,6 +16,7 @@ import type { BotDraft, StepDraft } from "./Editor";
 import { QuestionStep } from "./QuestionStep";
 import { StepFields } from "./StepFields";
 import { StepMore } from "./StepMore";
+import type { Place } from "./TokenField";
 import type { ActionInfo } from "./api";
 
 export const MAX_STEPS = 10;
@@ -165,10 +166,10 @@ export function PromptRefs({ prompt, words }: { prompt: string; words: WordsFor 
   return why.length ? <ul class="rc-step-refs">{why.map((t) => <li key={t}>The text for the agent {t}. Nothing would be put in there.</li>)}</ul> : null;
 }
 
-export function StepCard({ list, at, words, actions, choices, title, inputs, error, stands, finds, found, onElse, onAllow, children }: {
+export function StepCard({ list, at, words, actions, choices, title, inputs, ask, error, stands, finds, found, onElse, onAllow, children }: {
   list: Steps; at: number; words: WordsFor & { inputs: RecipeInput[] }; actions: ActionInfo[];
   /** The actions a step can do: the ones ticked for this recipe. */
-  choices: string[]; title: (action: string) => string; inputs: RecipeInput[]; error?: StepError | undefined;
+  choices: string[]; title: (action: string) => string; inputs: RecipeInput[]; /** "Ask me each time" (TokenField.tsx `Place`). */ ask?: Place["ask"]; error?: StepError | undefined;
   /** Why a run would leave this step out as the recipe is now, in words, and whether allowing its action is what it takes. */
   stands?: { why: string; allow?: boolean } | undefined;
   /** What it finds or would write now (StepFinds.tsx). */
@@ -278,7 +279,7 @@ export function StepCard({ list, at, words, actions, choices, title, inputs, err
       <Select ariaLabel={`Step ${n}`} value={s.action} onChange={(a) => { if (a === ELSE) { list.patch(key, {}); onElse(pick); } else pick(a); }}
         options={[...[...new Set([...choices, s.action])].filter(Boolean).map((a) => ({ value: a, label: title(a) })), { value: ELSE, label: "Something else…" }]} />
       {stands && <div class="rc-step-refs rc-stands"><span class="rc-stands-w">{stands.why}</span>{stands.allow && <Button size="sm" onClick={() => onAllow(s.action)}>Allow it</Button>}</div>}
-      <StepFields key={s.action} n={n} input={s.input} fields={fields} place={{ at, words, lists, asText }} problem={error?.field} offers={(k) => offersFor(k, at, words, outputs, asText ? lists : [], eachFor(k))} onInput={(input) => list.patch(key, { input })} rest={rest} />
+      <StepFields key={s.action} n={n} input={s.input} fields={fields} place={{ at, words, lists, asText, ask }} problem={error?.field} offers={(k) => offersFor(k, at, words, outputs, asText ? lists : [], eachFor(k))} onInput={(input) => list.patch(key, { input })} rest={rest} />
     </>
   ));
 }

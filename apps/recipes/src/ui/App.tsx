@@ -16,6 +16,8 @@ import { type ForThing, inputsWith, readForThing, starterFor, starterFromWords }
 import { PickRecipe } from "./PickRecipe";
 import { PickForSeveral } from "./PickForSeveral";
 import { type Picked, readForThings, starterForAll, wayFor } from "../forThings";
+import { asButton, nextTone } from "../button";
+import { ButtonsTab } from "./ButtonsTab";
 import { ChooseRecipe } from "./ChooseRecipe";
 import { PagePicks } from "./PagePicks";
 import { HeartbeatSheet } from "./Heartbeat";
@@ -82,8 +84,8 @@ import { withIntentThing } from "./intentThing";
 import { useOnlyOne } from "./onlyOne";
 import { type RunNote, fromRun, isFromRun } from "../fromRun";
 
-type Tab = "recipes" | "routines" | "shared";
-const TAB_TITLE: Record<Tab, string> = { recipes: "Recipes", routines: "Routines", shared: "Shared recipes" };
+type Tab = "recipes" | "buttons" | "routines" | "shared";
+const TAB_TITLE: Record<Tab, string> = { recipes: "Recipes", buttons: "Buttons", routines: "Routines", shared: "Shared recipes" };
 export { UNDO };
 type Panel =
   | { kind: "none" }
@@ -132,7 +134,7 @@ export function App() {
   refresh.current = d.refresh;
   const params = withIntentThing((mini.view.params ?? {}) as Params);
   const team = useTeam(d.recipes);
-  const [picked, setTab] = useState<Tab>(params.tab === "routines" || params.tab === "shared" ? params.tab : "recipes");
+  const [picked, setTab] = useState<Tab>(params.tab === "routines" || params.tab === "buttons" || params.tab === "shared" ? params.tab : "recipes");
   const tab: Tab = picked === "shared" && !team ? "recipes" : picked;
   // Another tab picked: its panel settles into place below the tabs.
   const tabPanel = useRef<HTMLDivElement>(null);
@@ -182,6 +184,21 @@ export function App() {
     else if (!d.error && !d.routineError) mini.ui.toastError("That recipe or routine is not there any more.");
   }, [linked, d.recipes, d.routines]);
   const newRecipe = () => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey() }); };
+  /** "New button" (ButtonsTab.tsx): the same editor, with what it looks like on top. */
+  const createButton = () => {
+    setAsking(false); setTab("buttons");
+    setPanel({ kind: "edit", key: newDraftKey(), draft: { ...starterFromWords(""), icon: "zap", tone: nextTone(d.recipes ?? []) }, starter: true });
+  };
+  /** A recipe that is there already, as a button too. */
+  const makeButton = async (r: Recipe) => {
+    try {
+      await api.save(asButton(r, nextTone(d.recipes ?? []), Date.now()));
+      undo.current = () => undoSaid(async () => { await api.save(r); return `“${r.title}” is no longer a button`; });
+      mini.ui.toast(`“${r.title}” is a button now. It is in the command bar too`, UNDO);
+      setPanel((now) => (now.kind === "detail" && now.id === r.id ? { kind: "none" } : now)); setTab("buttons");
+    } catch (e) { mini.ui.toastError(explain(e)); }
+    await refresh.current();
+  };
   const drafts = useDrafts({
     held: () => held.current(),
     open: (key, draft) => { setAsking(false); setTab("recipes"); setPanel({ kind: "edit", key, id: draft.recipeId, draft: draft.form, copyOf: draft.copyOf }); },
@@ -429,7 +446,8 @@ export function App() {
 
   const embedded = inShell();
   // Under Routines, New makes a routine: first what runs, then when.
-  const newButton = tab === "routines" ? <Button kind="primary" icon="plus" onClick={() => setPanel({ kind: "choose" })}>New routine</Button>
+  const newButton = tab === "buttons" ? <Button kind="primary" icon="plus" onClick={createButton}>New button</Button>
+    : tab === "routines" ? <Button kind="primary" icon="plus" onClick={() => setPanel({ kind: "choose" })}>New routine</Button>
     : <Button kind="primary" icon="plus" onClick={newRecipe}>New</Button>;
   // The one overflow menu of the header: anything that is not the primary action lives here.
   const moreButton = <IconButton icon="more" label="More" haspopup="menu" expanded={headMenu !== null}
@@ -437,7 +455,7 @@ export function App() {
       const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
       setHeadMenu(headMenu ? null : { x: b.right - HEAD_MENU_WIDTH, y: b.bottom + 4 });
     }} />;
-  const tabs = <Tabs<Tab> label="Recipes and routines" value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> },
+  const tabs = <Tabs<Tab> label="Recipes and routines" value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "buttons", label: "Buttons" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> },
     ...(team ? [{ value: "shared" as const, label: <>Shared{team.items.length + team.results.length + team.asks.length ? <span class="rc-sub"> {team.items.length + team.results.length + team.asks.length}</span> : null}</> }] : [])]} />;
 
   // The search, and the way to a group, stay in sight while the recipes scroll.
@@ -501,6 +519,10 @@ export function App() {
           <div ref={tabPanel} class="rc-tab">
           {tab === "shared" && team ? (
             <SharedTab team={team} ready={ready} onShareRun={shareResult} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={openShared} onAsk={(key, answer) => setPanel({ kind: "ask", key, answer })} onMine={() => { setQ(""); setTab("recipes"); }} />
+          ) : tab === "buttons" ? (
+            d.recipes === null ? <>{d.error && <ErrorNote error={d.error} />}<Waiting class="rb-grid" aria-busy="true" aria-label="Loading buttons">{[0, 1, 2].map((i) => <Card key={i}><Skeleton width="28px" height={28} /><div style={{ height: 14 }} /><Skeleton width="70%" height={12} /></Card>)}</Waiting></>
+              : <ButtonsTab recipes={d.recipes} routines={d.routines ?? []} installed={d.installed} catalogue={d.catalogue} onNew={createButton} onOpen={(id) => setPanel({ kind: "detail", id })} onEdit={editRecipe}
+                onCopy={(r) => setPanel({ kind: "edit", key: newDraftKey(), copyOf: r.id })} onChanged={d.refresh} onUndo={(back) => { undo.current = () => undoSaid(back); }} />
           ) : tab === "recipes" ? (
             <>
               {d.error && <ErrorNote error={d.error} />}
@@ -548,7 +570,7 @@ export function App() {
       {panel.kind === "detail" && find(panel.id) && (
         <Detail key={`${panel.id}${panel.picked ? " several" : ""}`} recipe={find(panel.id)!} presetInputs={panel.inputs} note={panel.note} picked={panel.picked} onOther={panel.picked && (() => { if (panel.picked) setPanel({ kind: "several", picked: panel.picked }); })} names={panel.names} routines={routinesByRecipe.get(panel.id)} allRoutines={d.routines ?? undefined} onThen={() => setPanel({ kind: "choose", after: panel.id })} onOpenRoutine={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} actions={d.actions} model={model} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           team={team} onShared={(key, suggest) => setPanel({ kind: "shared", key, suggest })}
-          onShareResult={shareResult} onEdit={() => editRecipe(panel.id)} onOwn={() => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey(), copyOf: panel.id }); }}
+          onShareResult={shareResult} onButton={(r) => void makeButton(r)} onEdit={() => editRecipe(panel.id)} onOwn={() => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey(), copyOf: panel.id }); }}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
       {panel.kind === "choose" && (
@@ -598,6 +620,7 @@ export function App() {
             if (back) undo.current = () => undoSaid(async () => { const said = await back(); if (isNew) setPanel((now) => (now.kind === "detail" && now.id === r.id ? { kind: "none" } : now)); return said; });
             const note = failed && `The recipe is saved, but it does not run by itself yet. ${failed}`;
             if (note && panelNow.current !== panel) mini.ui.toastError(note);
+            if (r.button && isNew && !failed) { setTab("buttons"); setPanel((current) => (current === panel ? { kind: "none" } : current)); return; }
             setPanel(current => current === panel ? { ...(panel.thing ? onThing(r, panel.thing) : panel.picked ? onSeveral(r, panel.picked) : { kind: "detail", id: r.id }), ...(note ? { note } : {}) } as Panel : current);
           }} />
       )}
@@ -970,7 +993,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
     case "choose": return panel.after ? `Then, after ${recipeTitle(panel.after) ?? "a recipe"}` : "New routine";
     case "pick": return `Run a recipe on ${panel.thing.title}`;
     case "answer": return routineLabel(panel.routineId) ?? "A question for you";
-    case "edit": return panel.id ? recipeTitle(panel.id) ?? "Edit recipe" : "New recipe";
+    case "edit": return panel.id ? recipeTitle(panel.id) ?? "Edit recipe" : panel.draft?.tone ? "New button" : "New recipe";
     case "start": return panel.start.title;
     case "week": return SET_UP_TITLE;
     case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";

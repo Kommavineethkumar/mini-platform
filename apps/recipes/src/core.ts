@@ -35,6 +35,7 @@ import type { RecordStart } from "./recordStart";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 import type { Asked } from "./asking";
 import { didWithout, plainWhy } from "./whyFailed";
+import { type RecipeButton, readButton } from "./button";
 import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./question";
 import type { RunAnswerInput } from "./waitingRuns";
 import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readMonthOn, writeMonthOn } from "./calendar";
@@ -125,6 +126,8 @@ export interface Recipe {
   savedBy?: `app:${string}`;
   /** A schedule that suits it, offered when making it a routine. */
   suggested?: ScheduleForm;
+  /** The person made it a button: its colour, and since when (button.ts). */
+  button?: RecipeButton;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -690,6 +693,8 @@ export function validateRecipe(raw: unknown, side?: (action: string) => SideEffe
     mode,
   };
   if (isRecord(raw.suggested)) r.suggested = raw.suggested as unknown as ScheduleForm;
+  const button = readButton(raw.button);
+  if (button) r.button = button;
   if (raw.builtin === true) r.builtin = true;
   if (typeof raw.createdAt === "number") r.createdAt = raw.createdAt;
   if (typeof raw.updatedAt === "number") r.updatedAt = raw.updatedAt;
@@ -1334,6 +1339,8 @@ export function newId(prefix: string, now = Date.now()): string {
 export interface RunInput {
   id: string;
   inputs?: Record<string, string>;
+  /** Whoever pressed it in Mini’s own window shows it as it goes (followRun.ts), and stops it by this. */
+  runKey?: string;
   /** Also run the agent part headless (agent.ask.v1) instead of returning a hand-off. */
   headless?: boolean;
   tzOffsetMinutes?: number;
@@ -1488,6 +1495,7 @@ export interface RoutineCreateInput {
 
 export type RecipesActions = {
   "recipes.list.v1": { input: { category?: string; q?: string }; output: { recipes: Recipe[] } };
+  "recipes.buttons.list.v1": { input: Record<string, never>; output: { buttons: import("./button").ButtonInfo[] } };
   "recipes.find.v1": { input: { want: string; limit?: number }; output: import("./find").FindOutput };
   "recipes.offer.v1": { input: import("./offer").OfferInput; output: import("./offer").OfferOutput };
   "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe; undo?: RecipesUndo } };
