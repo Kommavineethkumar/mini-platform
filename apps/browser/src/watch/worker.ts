@@ -232,8 +232,9 @@ const SITES_MAX = 2000;
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
 export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): Blocked {
   const policy = parsePolicy({ policy: ctx.policy });
-  const agent = who.kind === "agent", hosts = (list: readonly string[]) => list.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }).slice(0, SITES_MAX);
-  const sites = hosts(policy.blockedDomains), only = agent ? hosts(policy.agentDomains) : [];
+  const agent = who.kind === "agent", sites = policy.blockedDomains.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }).slice(0, SITES_MAX);
+  // An engine takes no `only` to mean anywhere, so a list where nothing is understood names a site that is none.
+  const only = !agent ? [] : policy.agentDomains.length ? policy.agentDomains.slice(0, SITES_MAX) : policy.agentUnread ? ["none.invalid"] : [];
   return Object.assign((url: string) => !!blockedBy(url, { agent }, policy), { held: { ...(sites.length ? { sites } : {}), ...(only.length ? { only } : {}), ...(policy.httpsOnly ? { httpsOnly: true as const } : {}) } });
 }
 
