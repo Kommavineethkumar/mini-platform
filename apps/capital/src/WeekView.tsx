@@ -50,7 +50,7 @@ export function WeekNav({ days, today, ahead, turn, onBack, latest = false }: { 
   </div>;
 }
 
-export function WeekView({ loaded = true, days, today, open, taken, onOpen, edit, items, canMove, onMove, onPlan }: {
+export function WeekView({ loaded = true, days, today, open, taken, onOpen, edit, items, repeats = () => false, canMove, onMove, onPlan }: {
   /** Whether the hours have been read. */
   loaded?: boolean;
   days: WeekDay[]; today: string;
@@ -61,6 +61,8 @@ export function WeekView({ loaded = true, days, today, open, taken, onOpen, edit
   /** A planned hour as a form, where it can be changed. */
   edit: (hour: Row) => ComponentChildren;
   items: (hour: Row) => MoreItem[];
+  /** Whether an hour is one of a repeating hour. */
+  repeats?: (hour: Row) => boolean;
   canMove: (hour: Row, date: string) => boolean;
   onMove: (hour: Row, date: string) => void;
   onPlan: (date: string) => void;
@@ -89,7 +91,7 @@ export function WeekView({ loaded = true, days, today, open, taken, onOpen, edit
               onDragStart={e => { if (!movable) return; e.dataTransfer?.setData("text/plain", name); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; setDragged(h); }}
               onDragEnd={() => { setDragged(null); setOver(""); }}>
               <button type="button" class="week-open" aria-expanded={open === h.id} onClick={() => onOpen(open === h.id ? "" : h.id)}>
-                <span class="time">{clockWord(h.startTime)}{closed && <><Icon name="check" size={12}/><span class="sr-only"> Closed</span></>}</span>
+                <span class="time">{clockWord(h.startTime)}{closed && <><Icon name="check" size={12}/><span class="sr-only"> Closed</span></>}{!closed && repeats(h) && <><Icon name="refresh" size={10}/><span class="sr-only"> Repeats</span></>}</span>
                 <span class="week-name">{name}</span>
                 {missed && <span class="week-missed">Still open</span>}
               </button>
