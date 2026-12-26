@@ -34,7 +34,10 @@ export function SheetStep({ file, book, first, words, handed, onMake, onAsk, onC
   useLayoutEffect(() => {
     if (!root.current) return;
     settle(root.current, SETTLE_SM);
-    root.current.querySelector<HTMLElement>(".bd-sheet-acts .btn")?.focus({ preventScroll: true });
+    // Pasted rows come without a name, and "My list" is nobody's: what is typed first is the name, and Enter makes the app.
+    const name = file || handed ? null : root.current.querySelector<HTMLInputElement>(".bd-sheet-names input");
+    (name ?? root.current.querySelector<HTMLElement>(".bd-sheet-acts .btn"))?.focus({ preventScroll: true });
+    name?.select();
     root.current.scrollIntoView?.({ block: "nearest" });
   }, []);
 
@@ -69,6 +72,7 @@ export function SheetStep({ file, book, first, words, handed, onMake, onAsk, onC
     catch (e) { setProblem(`This app could not be made. ${e instanceof Error ? e.message : String(e)}`); setBusy(false); }
   };
 
+  const ready = !busy && used > 0 && Boolean(plan.name.trim() && plan.one.trim());
   const shown = all ? columns : columns.slice(0, SHOWN);
   const odd = rows.odd[0];
   const none = used === 0 ? "Choose at least one column." : rows.records.length === 0 ? "There are no rows under the names of the columns. The app starts empty." : "";
@@ -82,7 +86,10 @@ export function SheetStep({ file, book, first, words, handed, onMake, onAsk, onC
   ].filter(Boolean);
   return (
     <section ref={root} class="bd-ready bd-sheet" aria-labelledby="bd-sheet-h"
-      onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); onClose(); }
+        if (e.key === "Enter" && !e.isComposing && ready && (e.target as HTMLElement).matches(".bd-sheet-names input")) { e.preventDefault(); void make(); }
+      }}>
       <div class="bd-ready-head">
         <Icon name="columns" size={16} />
         <h3 id="bd-sheet-h" class="ell">{file ? `Make an app from ${file}` : "Make an app from these rows"}</h3>
@@ -122,7 +129,7 @@ export function SheetStep({ file, book, first, words, handed, onMake, onAsk, onC
       {notes.length > 0 && <ul class="bd-sheet-notes" role="status">{notes.map((t) => <li key={t}><Icon name="info" size={14} /><span>{t}</span></li>)}</ul>}
       {problem && <p class="bd-sheet-wrong" role="alert">{problem}</p>}
       <div class="bd-ready-acts bd-sheet-acts">
-        <Button kind="primary" busy={busy} disabled={busy || used === 0 || !plan.name.trim() || !plan.one.trim()} onClick={() => { void make(); }}>{busy ? "Making it" : "Make the app"}</Button>
+        <Button kind="primary" busy={busy} disabled={!ready} onClick={() => { void make(); }}>{busy ? "Making it" : "Make the app"}</Button>
         {words && onAsk && <Button disabled={busy || used === 0} title="The model gets your words and the names and kinds of these columns, never the rows." onClick={() => onAsk(askWith(words, plan))}>Make it from my words</Button>}
         {handed?.onDescribe && <Button kind="ghost" disabled={busy} title="Your AI model writes the app from your words. It starts without your rows." onClick={handed.onDescribe}>Describe it in words instead</Button>}
         <span class="muted small">{words && onAsk

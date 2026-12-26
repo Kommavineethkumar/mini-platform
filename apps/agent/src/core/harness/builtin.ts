@@ -38,6 +38,19 @@ const PERFORMANCE: WorkSpec = {
   ],
   shows: ["targets", "fill", "indicators", "choices"],
   improves: true,
+  stages: [
+    { id: "measure", label: "Measure", about: "take the first readings of each target" },
+    { id: "find", label: "Find the cost", about: "see where the time or space goes" },
+    { id: "change", label: "Change one thing", about: "make a single change" },
+    { id: "again", label: "Measure again", about: "same way as before; keep the change or take it back" },
+    { id: "report", label: "Hand over", about: "what changed, what was left out" },
+  ],
+  controls: [
+    { id: "bold", label: "How far it may go", about: "how large a change may be to gain speed", shape: "steps", options: ["Small fixes", "Usual", "Rework it"], start: "Usual" },
+    { id: "runs", label: "Runs for each number", about: "how often each reading is taken", shape: "number", min: 1, max: 15, step: 1, start: 5 },
+    { id: "tries", label: "Tries without a gain", about: "stop after this many changes in a row that bring nothing", shape: "number", min: 1, max: 10, step: 1, start: 3 },
+    { id: "readable", label: "Keep the code easy to read", about: "leave out a gain that makes it much harder to maintain", shape: "switch", start: true },
+  ],
 };
 
 const FIX: WorkSpec = {
@@ -60,6 +73,15 @@ const FIX: WorkSpec = {
   indicators: [{ id: "request", label: "request", values: [], rule: "request" }, { id: "proof", label: "proof", values: [], rule: "proof" }, { id: "known", label: "known", values: [], rule: "known" }, { id: "security", label: "security", values: [], rule: "security" }, { id: "guesses", label: "guesses", values: [], rule: "guesses" }],
   shows: ["fill", "saw", "indicators", "choices"],
   improves: true,
+  stages: [
+    { id: "repeat", label: "Make it happen", about: "see it go wrong once" }, { id: "cause", label: "Find the cause", about: "follow it to where it starts" },
+    { id: "mend", label: "Mend it", about: "the smallest change that mends the cause" }, { id: "prove", label: "Show it works", about: "the same steps again, and the places like it" },
+  ],
+  controls: [
+    { id: "wide", label: "How wide to look", about: "whether to look for the same mistake elsewhere", shape: "steps", options: ["Only this", "Nearby", "Everywhere"], start: "Nearby" },
+    { id: "ideas", label: "Causes to weigh", about: "how many possible causes to hold against each other before settling on one", shape: "number", min: 1, max: 6, step: 1, start: 3 },
+    { id: "check", label: "Add a check for next time", about: "a test that would have caught it", shape: "switch", start: true },
+  ],
 };
 
 const RESEARCH: WorkSpec = {
@@ -87,6 +109,15 @@ const RESEARCH: WorkSpec = {
   ],
   shows: ["fill", "saw", "indicators", "choices"],
   improves: true,
+  stages: [
+    { id: "look", label: "Look", about: "gather from places that do not copy each other" }, { id: "weigh", label: "Weigh", about: "hold the options against what matters" },
+    { id: "doubt", label: "Doubt", about: "look for what speaks against the answer" }, { id: "advise", label: "Recommend", about: "one answer, the reason, what would change it" },
+  ],
+  controls: [
+    { id: "deep", label: "How deep", about: "how much to read before answering", shape: "steps", options: ["Quick look", "Usual", "Thorough"], start: "Usual" },
+    { id: "sources", label: "Sources for each fact", about: "how many places have to say it", shape: "number", min: 1, max: 5, step: 1, start: 2 },
+    { id: "fresh", label: "Only recent sources", about: "leave out what is older than about a year", shape: "switch", start: false },
+  ],
 };
 
 const WRITING: WorkSpec = {
@@ -113,6 +144,15 @@ const WRITING: WorkSpec = {
   ],
   shows: ["fill", "choices", "indicators"],
   improves: true,
+  stages: [
+    { id: "plan", label: "Plan", about: "who reads it and what has to be in it" }, { id: "draft", label: "Draft", about: "write it once in full" },
+    { id: "trim", label: "Trim", about: "take out what the reader would not miss" }, { id: "hand", label: "Hand over", about: "the text, and the choices made" },
+  ],
+  controls: [
+    { id: "tone", label: "Tone", about: "how it speaks to the reader", shape: "steps", options: ["Formal", "Neutral", "Warm", "Playful"], start: "Neutral" },
+    { id: "long", label: "Length", about: "how long the text is", shape: "number", min: 50, max: 1500, step: 50, unit: "words", start: 300 },
+    { id: "versions", label: "Two versions to pick from", about: "write it two ways that differ in more than words", shape: "switch", start: false },
+  ],
 };
 
 const BUILT_IN: Readonly<Record<string, { name: string; spec: WorkSpec }>> = {
