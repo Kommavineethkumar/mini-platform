@@ -20,6 +20,7 @@ import { docOf, timelineDates } from "./timelineDates";
 import type { KeptActions } from "@mini/sdk/kept";
 import { keptBoards, usedInBoards } from "./usedIn";
 import { boardPageLinks } from "./pageLinks";
+import { addBoardNotes, letInBoard, listAgentBoards, summarizeAgentBoard, undoBoardNotes } from "./agentBoards";
 import { READ_CAP, boardPrefixes, boardsFound, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, teamBoards, teamListKey, type Board, type BoardKind, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = KeptActions<"canvas"> & {
@@ -35,6 +36,10 @@ export type CanvasActions = KeptActions<"canvas"> & {
   "canvas.kit.list.v1": { input: { inUse?: boolean } | undefined; output: { kits: BoardKit[]; using: string | null; broken?: BrokenKit[] } };
   "canvas.kit.use.v1": { input: { id?: string | null } | undefined; output: { using: string | null } };
   "canvas.kit.remove.v1": { input: { id: string }; output: { removed: boolean } };
+  "canvas.boards.list.v1": { input: unknown; output: Awaited<ReturnType<typeof listAgentBoards>> };
+  "canvas.board.summary.v1": { input: unknown; output: Awaited<ReturnType<typeof summarizeAgentBoard>> };
+  "canvas.notes.add.v1": { input: unknown; output: Awaited<ReturnType<typeof addBoardNotes>> };
+  "canvas.notes.undo.v1": { input: unknown; output: Awaited<ReturnType<typeof undoBoardNotes>> };
 };
 
 const kitStore = (ctx: WorkerCtx): KitStore => ({
@@ -167,6 +172,10 @@ export default defineWorker<CanvasActions & OffersData>({
   async "canvas.kit.list.v1"(input, ctx) { return listKits(kitStore(ctx), input?.inUse === true); },
   async "canvas.kit.use.v1"(input, ctx) { return useKit(kitStore(ctx), input?.id); },
   async "canvas.kit.remove.v1"(input, ctx) { return removeKit(kitStore(ctx), input?.id); },
+  async "canvas.boards.list.v1"(input, ctx) { letInBoard(ctx, ctx.task); return listAgentBoards(ctx, input); },
+  async "canvas.board.summary.v1"(input, ctx) { letInBoard(ctx, ctx.task); return summarizeAgentBoard(ctx, input); },
+  async "canvas.notes.add.v1"(input, ctx) { letInBoard(ctx, ctx.task); return addBoardNotes(ctx, input, Date.now(), Math.random); },
+  async "canvas.notes.undo.v1"(input, ctx) { letInBoard(ctx, ctx.task); return undoBoardNotes(ctx, input, Date.now()); },
   ...offerData({
     async boards(ctx) {
       // Only personal boards on this device are offered; team boards and board content stay private.

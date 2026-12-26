@@ -15,10 +15,11 @@ const APPS: Record<string, Step[]> = {
   Belongings: [["belongings.add.v1", { name: "Lamp", notes: long(2000) }], ["belongings.update.v1", { id: "$id", notes: long(2000, "b") }], ["belongings.delete.v1", { id: "$id" }]],
   Bills: [["bills.add.v1", { name: "Net", amount: 20, howOften: "monthly", next: "2026-03-20", note: long(1000) }], ["bills.update.v1", { id: "$id", note: long(1000, "b") }], ["bills.delete.v1", { id: "$id" }]],
   Board: [["teamboard.task.create.v1", { title: "Van", notes: long(7000) }], ["teamboard.task.update.v1", { id: "$id", notes: long(7000, "b") }]],
+  Canvas: [["canvas.notes.add.v1", { frame: long(80), notes: Array.from({ length: 20 }, () => long(500)) }]],
   Chores: [["chores.add.v1", { name: "Sweep", rhythm: "every week", notes: long(500) }], ["chores.update.v1", { id: "$id", notes: long(500, "b") }]],
   "Chores, a whole list": [["chores.addmany.v1", { chores: Array.from({ length: 50 }, (_, i) => ({ name: `Sweep ${i}`, rhythm: "every week" })) }]],
   Cookbook: [["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: Array.from({ length: 60 }, (_, i) => `${i + 1} thing number ${i}`), notes: long(2000) }], ["cookbook.dish.update.v1", { id: "$id", notes: long(2000, "b") }], ["cookbook.shopping.add.v1", { dish: "Stew" }], ["cookbook.dish.delete.v1", { id: "$id" }]],
-  Creative: [["creative.session.start.v1", { title: long(120), cards: Array.from({ length: 20 }, () => ({ text: long(500) })) }], ["creative.cards.add.v1", { session: "$id", cards: Array.from({ length: 20 }, () => ({ text: long(500, "b"), lane: "Decided", label: "action" })) }]],
+  Creative: [["creative.session.start.v1", { title: long(120), cards: Array.from({ length: 20 }, () => ({ text: long(500) })) }], ["creative.cards.add.v1", { session: "$id", cards: Array.from({ length: 20 }, () => ({ text: long(500, "b"), lane: "Decided", label: "action" })) }], ["creative.card.edit.v1", { session: "$id", card: "$0.cards.0.id", text: long(500, "c") }]],
   Flashcards: [["flashcards.cards.add.v1", { deck: "Verbs", cards: Array.from({ length: 200 }, (_, i) => ({ front: `Front ${i}`, back: long(300) })) }], ["flashcards.deck.delete.v1", { deck: "Verbs" }]],
   Invoices: [["invoices.create.v1", { client: "Acorn", lines: Array.from({ length: 40 }, () => ({ what: long(200), price: 50 })) }], ["invoices.update.v1", { id: "$id", set: { lines: Array.from({ length: 40 }, () => ({ what: long(200, "b"), price: 50 })) } }]],
   "Keep in touch": [["keepintouch.person.add.v1", { name: "Mia", address: long(300) }], ["keepintouch.note.add.v1", { id: "$id", text: long(1000) }], ["keepintouch.person.delete.v1", { id: "$id" }]],
@@ -51,7 +52,7 @@ function filled(v: unknown, answers: readonly unknown[]): unknown {
 }
 
 it.each(Object.entries(APPS))("a large change can be taken back too: %s", async (_app, steps) => {
-  const w = new WholeMini({ settings: { creative: { agentSessions: true } } }), close = await w.open(), answers: unknown[] = [];
+  const w = new WholeMini({ settings: { creative: { agentSessions: true }, canvas: { agentBoards: true } } }), close = await w.open(), answers: unknown[] = [];
   try {
     for (const [action, input] of steps) answers.push(await w.asAgent(action, filled(input, answers) as Record<string, unknown>));
     const left = answers.flatMap((a, i) => (undoHintOf(a) ? [] : [`${steps[i]?.[0]}: ${JSON.stringify((a as { undo?: unknown }).undo ?? null).slice(0, 160)}`]));

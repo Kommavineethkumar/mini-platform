@@ -83,7 +83,18 @@ const MAKERS: readonly (readonly [app: string, icon: string, untitled: string, a
   ["dev.mini.schedule", "cal", "An event", /^schedule\.event\.create\.v\d+$/, event],
   ["dev.mini.builder", "box", "An app", /^builder\.(draft\.create|starter\.use|app\.(?:change|fix|build|rename)|setup\.create|addon\.create)\.v\d+$/, (_input, output) => (output.built === false ? [] : things([{ id: output.draftId, name: output.name }], "project", "name"))],
   ["dev.mini.builder", "sunmoon", "A theme", /^builder\.theme\.create\.v\d+$/, (_input, output) => { const id = idOf(output.themeId); return id ? [{ ref: id, title: output.name, params: { start: "theme", theme: id } }] : []; }],
-  ["dev.mini.creative", "users", "A session", /^creative\.(session\.start|cards\.add|card\.change)\.v\d+$/, holds("session", "session", "title")],
+  ["dev.mini.canvas", "lay1", "Board notes", /^canvas\.notes\.add\.v\d+$/, (_input, output) => {
+    const board = rec(output.board), frame = rec(output.frame), openParams = rec(rec(output.open).params);
+    const go = typeof openParams.go === "string" && /^[a-z0-9]{1,16}:\d{1,9}(,[a-z0-9]{1,16}:\d{1,9}){0,23}$/.test(openParams.go) ? openParams.go : undefined;
+    const bId = idOf(board.id);
+    const ref = idOf(frame.id) ?? go?.split(",")[0] ?? bId;
+    if (!ref) return [];
+    const params: Record<string, string> = {};
+    if (bId && bId !== "main") params.board = bId;
+    if (go) params.go = go;
+    return [{ ref, title: frame.title ?? board.title ?? "Board notes", params }];
+  }],
+  ["dev.mini.creative", "users", "A session", /^creative\.(session\.start|cards\.add|card\.(?:change|edit))\.v\d+$/, holds("session", "session", "title")],
   ["dev.mini.recipes", "wand", "A recipe", /^recipes\.save\.v\d+$/, holds("recipe", "recipeId", "title")],
   ["dev.mini.recipes", "clock", "A routine", /^recipes\.routine\.create\.v\d+$/, (_input, output) => things([output.routine], "routineId", "label").map((t) => ({ ...t, params: { tab: "routines", ...t.params } }))],
   [FILES, "file", "A file", /^files\.(write|create|picture\.keep)\.v\d+$/, (_input, output) => file(output.path)],

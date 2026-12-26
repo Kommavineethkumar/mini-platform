@@ -17,6 +17,7 @@ const CHAINS: Record<string, Step[]> = {
   Belongings: [["belongings.add.v1", { name: "Lamp", price: 30 }], ["belongings.update.v1", { id: ID, price: 35 }], ["belongings.update.v1", { id: ID, place: "Hall" }], ["belongings.lend.v1", { id: ID, to: "Sam" }], ["belongings.returned.v1", { id: ID }], ["belongings.delete.v1", { id: ID }]],
   Bills: [["bills.add.v1", { name: "Net", amount: 20, howOften: "monthly", next: "2026-03-20", payMyself: true }], ["bills.update.v1", { id: ID, amount: 25 }], ["bills.update.v1", { id: ID, name: "Internet", note: "Ask Sam" }], ["bills.paid.v1", { id: ID }], ["bills.cancel.v1", { id: ID }], ["bills.delete.v1", { id: ID }]],
   Board: [["teamboard.task.create.v1", { title: "Van" }], ["teamboard.task.update.v1", { id: ID, title: "The van" }], ["teamboard.task.update.v1", { id: ID, column: "Done", due: "2026-04-01" }], ["teamboard.task.update.v1", { id: ID, title: "Our van", labels: ["Trip"] }]],
+  Canvas: [["canvas.notes.add.v1", { frame: "Trip plan", notes: ["Book trains", "Pack adapter"] }], ["canvas.notes.add.v1", { notes: ["Check weather"] }]],
   Capital: [
     ["capital.hour.plan.v1", { intention: "Read", category: "Learning", workMode: "human", date: "2026-03-13", startTime: "09:00" }], ["capital.backlog.add.v1", { title: "Blog", category: "Learning", energy: "Low", minutes: 30 }],
     ["capital.hour.update.v1", { id: ID, startTime: "10:00" }], ["capital.hour.update.v1", { id: ID, intention: "Read more" }], ["capital.hour.update.v1", { id: ID, steps: [{ text: "Chapter one", done: true }], notes: "Slow start" }], ["capital.hour.done.v1", { id: ID }], ["capital.hour.reopen.v1", { id: ID }], ["capital.hour.delete.v1", { id: ID }],
@@ -27,7 +28,7 @@ const CHAINS: Record<string, Step[]> = {
   Chores: [["chores.add.v1", { name: "Sweep", rhythm: "every week" }], ["chores.update.v1", { id: ID, name: "Sweep it" }], ["chores.update.v1", { id: ID, notes: "Under the bed", place: "Hall" }], ["chores.done.v1", { id: ID }], ["chores.delete.v1", { id: ID }]],
   Cookbook: [["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: ["2 carrots"] }], ["cookbook.dish.update.v1", { id: ID, serves: 4 }], ["cookbook.dish.update.v1", { id: ID, notes: "Slow" }], ["cookbook.week.plan.v1", { dish: ID, date: "2026-03-14" }], ["cookbook.shopping.add.v1", { text: "Salt" }], ["cookbook.shopping.add.v1", { text: "Pepper" }], ["cookbook.dish.delete.v1", { id: ID }]],
   Countdowns: [["countdowns.add.v1", { name: "Goa", date: "2026-04-10" }], ["countdowns.update.v1", { id: ID, note: "Pack" }], ["countdowns.update.v1", { id: ID, name: "Goa trip" }], ["countdowns.update.v1", { id: ID, date: "2026-04-11" }], ["countdowns.delete.v1", { id: ID }]],
-  Creative: [["creative.session.start.v1", { title: "Trip ideas" }], ["creative.cards.add.v1", { session: ID, cards: [{ text: "Oslo" }, { text: "Goa", lane: "Decided" }] }], ["creative.card.change.v1", { session: ID, card: LAST, lane: "Decided" }], ["creative.card.change.v1", { session: ID, card: LAST, lane: "Shortlist", label: "action" }], ["creative.card.change.v1", { session: "Trip ideas", card: LAST, lane: "Ideas", label: "none" }]],
+  Creative: [["creative.session.start.v1", { title: "Trip ideas" }], ["creative.cards.add.v1", { session: ID, cards: [{ text: "Oslo" }, { text: "Goa", lane: "Decided" }] }], ["creative.card.change.v1", { session: ID, card: LAST, lane: "Decided" }], ["creative.card.edit.v1", { session: ID, card: LAST, text: "Oslo in May" }], ["creative.card.change.v1", { session: ID, card: LAST, lane: "Shortlist", label: "action" }], ["creative.card.change.v1", { session: "Trip ideas", card: LAST, lane: "Ideas", label: "none" }]],
   Files: [["files.write.v1", { path: "a.md", content: "1" }], ["files.write.v1", { path: "a.md", content: "2" }], ["files.rename.v1", { path: "a.md", name: "b.md" }], ["files.write.v1", { path: "b.md", content: "3" }], ["files.trash.v1", { path: "b.md" }]],
   Flashcards: [["flashcards.cards.add.v1", { deck: "Verbs", cards: [{ front: "a", back: "b" }] }], ["flashcards.cards.add.v1", { deck: "Verbs", cards: [{ front: "c", back: "d" }] }]],
   Habits: [["habits.add.v1", { name: "Swim" }], ["habits.update.v1", { id: ID, times: 3 }], ["habits.tick.v1", { id: ID }], ["habits.update.v1", { id: ID, paused: true }], ["habits.update.v1", { id: ID, name: "Swim more" }], ["habits.delete.v1", { id: ID }]],
@@ -116,7 +117,7 @@ function idIn(v: unknown): string | undefined {
 
 describe("several changes to one thing are taken back one after the other", () => {
   it.each([...Object.entries(CHAINS), ...Object.entries(OTHERS).map(([app, steps]): [string, Step[]] => [`${app}, other changes`, steps])])("in %s", async (_app, steps) => {
-    const w = new WholeMini({ settings: { creative: { agentSessions: true } } }), close = await w.open();
+    const w = new WholeMini({ settings: { creative: { agentSessions: true }, canvas: { agentBoards: true } } }), close = await w.open();
     try {
       const was = [await lookOver(w)];
       const ids: string[] = [], answers: unknown[] = [];

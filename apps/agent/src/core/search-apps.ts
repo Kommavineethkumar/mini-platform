@@ -267,6 +267,12 @@ export const APP_SOURCES: readonly AppSource[] = [
     rows: (o) => list(o, "apps").map((a) => ({ title: str(a.name), text: said("An app you made", str(a.about)), read: { app: str(a.draftId) } })) },
   { app: "dev.mini.creative", action: "creative.sessions.find.v1", every: true, calls: (query) => [{ query, limit: 20 }], read: "creative.session.read.v1",
     rows: (o) => list(o, "sessions").map((s) => ({ title: str(s.title), text: said(str(s.kind), str(s.group), str(s.cameTo)), ...at(s.starts ?? s.date), read: { session: str(s.id) } })) },
+  { app: "dev.mini.canvas", action: "canvas.boards.list.v1", every: true, calls: (query) => [{ query, limit: 15 }], read: "canvas.board.summary.v1",
+    rows: (o) => list(o, "boards").map((b) => {
+      const base = str(b.title) || "Personal canvas", preview = str(b.preview), lead = preview.split(" · ")[0] ?? "";
+      const title = base === "Personal canvas" && lead ? `${base} — ${lead}` : base;
+      return { title, text: said(preview, typeof b.shapes === "number" ? `${b.shapes} shapes` : ""), ...at(b.updatedAt), read: { board: str(b.id) || "main" } };
+    }) },
 ];
 
 /** What an app holds that this search does not reach, and what does. Said only when the app is there. */
@@ -275,7 +281,6 @@ const NOT_REACHED: Readonly<Record<string, string>> = {
   "dev.mini.browser": "pages they visited (browser.history.search.v1 asks them first)",
   "dev.mini.people": "contacts in People (people.lookup.v1, when they ask about somebody)",
   "dev.mini.articles": "saved pages in Articles",
-  "dev.mini.canvas": "what is on boards in Canvas",
   "dev.mini.portal": "documents in the Portal",
   "dev.mini.voice": "what they said to Voice",
   "dev.mini.vault": "the Vault (never searched)",

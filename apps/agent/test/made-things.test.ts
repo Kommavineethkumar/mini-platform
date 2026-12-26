@@ -4,7 +4,7 @@ import { madeByStep, madeThings, placeToName, unreadRuns } from "../src/core/mad
 import type { Run, Step } from "../src/core/types";
 
 const APPS: Record<string, [string, string]> = {
-  notes: ["dev.mini.notes", "Notes"], teamboard: ["dev.mini.teamboard", "Board"], schedule: ["dev.mini.schedule", "Schedule"], builder: ["dev.mini.builder", "Builder"], creative: ["dev.mini.creative", "Creative"],
+  notes: ["dev.mini.notes", "Notes"], teamboard: ["dev.mini.teamboard", "Board"], schedule: ["dev.mini.schedule", "Schedule"], builder: ["dev.mini.builder", "Builder"], canvas: ["dev.mini.canvas", "Canvas"], creative: ["dev.mini.creative", "Creative"],
   recipes: ["dev.mini.recipes", "Recipes"], files: ["dev.mini.files", "Files"], tables: ["dev.mini.tables", "Tables"], editor: ["dev.mini.editor", "Editor"], flashcards: ["dev.mini.flashcards", "Flashcards"],
   trips: ["dev.mini.trips", "Trips"], cookbook: ["dev.mini.cookbook", "Cookbook"], bills: ["dev.mini.bills", "Bills"], habits: ["dev.mini.habits", "Habits"], chores: ["dev.mini.chores", "Chores"],
   belongings: ["dev.mini.belongings", "Belongings"], spending: ["dev.mini.spending", "Spending"], people: ["dev.mini.people", "People"], keepintouch: ["dev.mini.keepintouch", "Keep in touch"],
@@ -41,9 +41,11 @@ describe("each app's thing, and the params its view takes", () => {
     ["builder.setup.create.v1", { preset: "release" }, { draftId: "prj_3", name: "Release check" }, "Release check", { project: "prj_3" }],
     ["builder.addon.create.v1", { preset: "sort-lines" }, { draftId: "prj_4", name: "Line tools" }, "Line tools", { project: "prj_4" }],
     ["builder.theme.create.v1", { name: "Forest Paper" }, { themeId: "thm_1", name: "Forest Paper" }, "Forest Paper", { start: "theme", theme: "thm_1" }],
+    ["canvas.notes.add.v1", { frame: "Launch risks", notes: ["Check billing"] }, { board: { id: "main", title: "Personal canvas" }, frame: { id: "ag123456:1", title: "Launch risks" }, open: { params: { go: "ag123456:1" } } }, "Launch risks", { go: "ag123456:1" }],
     ["creative.session.start.v1", { title: "Launch brainstorm" }, { session: { id: "s_1", title: "Launch brainstorm", kind: "brainstorm" } }, "Launch brainstorm", { session: "s_1" }],
     ["creative.cards.add.v1", { session: "s_1", cards: [{ text: "Landing page" }] }, { session: { id: "s_1", title: "Launch brainstorm", kind: "brainstorm" } }, "Launch brainstorm", { session: "s_1" }],
     ["creative.card.change.v1", { session: "s_1", card: "c_1", lane: "decided" }, { session: { id: "s_1", title: "Launch brainstorm", kind: "brainstorm" } }, "Launch brainstorm", { session: "s_1" }],
+    ["creative.card.edit.v1", { session: "s_1", card: "c_1", text: "Polished" }, { session: { id: "s_1", title: "Launch brainstorm", kind: "brainstorm" } }, "Launch brainstorm", { session: "s_1" }],
     ["recipes.save.v1", {}, { recipe: { id: "weekly-notes", title: "Weekly notes" } }, "Weekly notes", { recipeId: "weekly-notes" }],
     ["recipes.routine.create.v1", {}, { routine: { id: "rt_1", label: "Every morning" } }, "Every morning", { tab: "routines", routineId: "rt_1" }],
     ["files.write.v1", { path: "docs/plan.md" }, { path: "docs/plan.md", bytes: 3 }, "plan.md", { path: "docs/plan.md" }],

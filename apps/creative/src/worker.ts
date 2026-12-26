@@ -4,7 +4,7 @@ import type { WidgetData } from "@mini/types";
 import { collabScopeKey } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { offerData, type OffersData } from "@mini/sdk/offerData";
-import { addCards, cameOut, changeCard, findSessions, letIn, readOne, startSession, takeBack } from "./agentSessions";
+import { addCards, cameOut, changeCard, editCard, findSessions, letIn, readOne, startSession, synthesizeSession, takeBack } from "./agentSessions";
 import { addIdea, type Idea, roomPrefix, takeIdeaBack } from "./box";
 import { KEPT_PREFIX } from "./keptPrefix";
 import { NO_SHELF, readShelf, SHELF_ROOM } from "./shelf";
@@ -17,10 +17,12 @@ export type CreativeActions = {
   "creative.idea.undo.v1": { input: Idea; output: { removed: boolean } };
   "creative.sessions.find.v1": { input: unknown; output: Awaited<ReturnType<typeof findSessions>> };
   "creative.session.read.v1": { input: unknown; output: Awaited<ReturnType<typeof readOne>> };
+  "creative.session.synthesize.v1": { input: unknown; output: Awaited<ReturnType<typeof synthesizeSession>> };
   "creative.outcomes.list.v1": { input: unknown; output: Awaited<ReturnType<typeof cameOut>> };
   "creative.session.start.v1": { input: unknown; output: Awaited<ReturnType<typeof startSession>> };
   "creative.cards.add.v1": { input: unknown; output: Awaited<ReturnType<typeof addCards>> };
   "creative.card.change.v1": { input: unknown; output: Awaited<ReturnType<typeof changeCard>> };
+  "creative.card.edit.v1": { input: unknown; output: Awaited<ReturnType<typeof editCard>> };
   "creative.cards.undo.v1": { input: unknown; output: Awaited<ReturnType<typeof takeBack>> };
 };
 
@@ -83,10 +85,12 @@ export default defineWorker<CreativeActions & OffersData>({
   async "creative.idea.undo.v1"(input, ctx) { personOnly(ctx); return takeIdeaBack(ctx, input, Date.now()); },
   async "creative.sessions.find.v1"(input, ctx) { letIn(ctx, ctx.task); return findSessions(ctx, input, Date.now()); },
   async "creative.session.read.v1"(input, ctx) { letIn(ctx, ctx.task); return readOne(ctx, input, Date.now()); },
+  async "creative.session.synthesize.v1"(input, ctx) { letIn(ctx, ctx.task); return synthesizeSession(ctx, input, Date.now()); },
   async "creative.outcomes.list.v1"(input, ctx) { letIn(ctx, ctx.task); return cameOut(ctx, input, Date.now()); },
   async "creative.session.start.v1"(input, ctx) { letIn(ctx, ctx.task); return startSession(ctx, input, Date.now(), Math.random); },
   async "creative.cards.add.v1"(input, ctx) { letIn(ctx, ctx.task); return addCards(ctx, input, Date.now(), Math.random); },
   async "creative.card.change.v1"(input, ctx) { letIn(ctx, ctx.task); return changeCard(ctx, input, Date.now()); },
+  async "creative.card.edit.v1"(input, ctx) { letIn(ctx, ctx.task); return editCard(ctx, input, Date.now()); },
   async "creative.cards.undo.v1"(input, ctx) { letIn(ctx, ctx.task); return takeBack(ctx, input, Date.now()); },
   ...offerData({
     async sessions(ctx) {

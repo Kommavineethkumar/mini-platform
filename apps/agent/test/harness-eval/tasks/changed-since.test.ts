@@ -11,8 +11,8 @@ type Obj = Record<string, unknown>;
 type Step = [action: string, input: Obj];
 interface Case { made: Step[]; agent: Step; person: Step; /** Where the person sees it, when the usual look over the apps does not show it. */ see?: Step }
 
-/** Creative lets the Agent in only once the person allows it (`agentSessions`). */
-const ALLOWED = { settings: { creative: { agentSessions: true } } };
+/** Creative and Canvas let the Agent in only once the person allows it (`agentSessions`, `agentBoards`). */
+const ALLOWED = { settings: { creative: { agentSessions: true }, canvas: { agentBoards: true } } };
 /** What the person writes, looked for at the end. */
 const MINE = "Mine to keep";
 /** The id of the first thing made. */
@@ -33,6 +33,7 @@ const CASES: Record<string, Case> = Object.fromEntries<Case>([
   ["Belongings, a new loan", { made: [LAMP], agent: ["belongings.lend.v1", { ...id, to: "Ben" }], person: ["belongings.lend.v1", { ...id, to: MINE, change: true }] }],
   ...both("Bills", [["bills.add.v1", { name: "Net", amount: 20, howOften: "monthly", next: "2026-03-20" }]], "bills.update.v1", id, { name: "Internet" }, { note: MINE }, { name: MINE }),
   ...both("Board", [["teamboard.task.create.v1", { title: "Van" }]], "teamboard.task.update.v1", id, { title: "The van" }, { notes: MINE }, { title: MINE }),
+  ["Canvas", { made: [], agent: ["canvas.notes.add.v1", { frame: "Plan", notes: ["One"] }], person: ["canvas.notes.add.v1", { notes: [MINE] }] }],
   ...both("Capital, an hour", [HOUR], "capital.hour.update.v1", id, { startTime: "10:00" }, { intention: MINE }, { startTime: "11:00", intention: MINE }),
   ...both("Capital, the backlog", [["capital.backlog.add.v1", { title: "Blog", category: "Learning", energy: "Low", minutes: 30 }]], "capital.backlog.update.v1", id, { minutes: 60 }, { title: MINE }, { minutes: 90, title: MINE }),
   ...both("Capital, a project", [["capital.project.add.v1", { name: "Book" }]], "capital.project.update.v1", { project: "Book" }, { goal: "Printed" }, { name: MINE }, { goal: MINE }),
@@ -42,6 +43,7 @@ const CASES: Record<string, Case> = Object.fromEntries<Case>([
   ...both("Countdowns", [["countdowns.add.v1", { name: "Goa", date: "2026-04-10" }]], "countdowns.update.v1", id, { name: "Goa trip" }, { note: MINE }, { name: MINE }),
   ["Creative", { made: [["creative.session.start.v1", { title: "Trip ideas" }]], agent: ["creative.cards.add.v1", { session: ID, cards: [{ text: "Oslo", lane: "Decided" }] }], person: ["creative.cards.add.v1", { session: ID, cards: [{ text: MINE, lane: "Decided" }] }] }],
   ["Creative, a session it started", { made: [], agent: ["creative.session.start.v1", { title: "Trip ideas" }], person: ["creative.cards.add.v1", { session: "Trip ideas", cards: [{ text: MINE, lane: "Decided" }] }] }],
+  ["Creative, reworded card", { made: [["creative.session.start.v1", { title: "Trip ideas", cards: [{ text: "Draft idea", lane: "Decided" }] }]], agent: ["creative.card.edit.v1", { session: ID, card: "$0.cards.0.id", text: "Agent wording" }], person: ["creative.card.edit.v1", { session: ID, card: "$0.cards.0.id", text: MINE }], see: ["creative.session.read.v1", { session: ID }] }],
   ["Files", { made: [["files.write.v1", { path: "a.md", content: "1" }]], agent: ["files.write.v1", { path: "a.md", content: "2" }], person: ["files.write.v1", { path: "a.md", content: MINE }] }],
   ["Files, a new file", { made: [], agent: ["files.write.v1", { path: "a.md", content: "2" }], person: ["files.write.v1", { path: "a.md", content: MINE }] }],
   ...both("Flashcards", [CARDS, ["flashcards.cards.search.v1", { deck: "Verbs" }]], "flashcards.cards.update.v1", { deck: "Verbs", card: "$1.cards.0.id" }, { front: "A" }, { back: MINE }, { front: MINE }, ["flashcards.cards.search.v1", { deck: "Verbs" }]),

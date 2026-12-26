@@ -800,6 +800,127 @@
         "template": "Takes the added cards off the session again, if nothing happened to them since"
       },
       "handler": "worker"
+    },
+    {
+      "id": "creative.session.synthesize.v1",
+      "title": "Synthesize a session",
+      "description": "Use this when the person wants the key themes, top-voted ideas, decisions, open actions, open questions, and next step from one Creative session. Runs locally without naming anyone, skips face-down cards, and respects hidden votes. Needs sessions shared with the Agent in Creative's settings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "description": "The session's id from creative.sessions.find.v1, or its title"
+          }
+        },
+        "required": ["session"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "kind": { "type": "string" },
+              "state": { "type": "string" },
+              "date": { "type": "string" },
+              "cameTo": { "type": "string" }
+            },
+            "required": ["id", "title", "kind", "state", "date"]
+          },
+          "summary": { "type": "string" },
+          "clusters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "count": { "type": "integer" },
+                "cards": { "type": "array", "items": { "type": "string" } }
+              },
+              "required": ["name", "count", "cards"]
+            }
+          },
+          "topVoted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "text": { "type": "string" },
+                "lane": { "type": "string" },
+                "votes": { "type": "integer" }
+              },
+              "required": ["id", "text", "lane", "votes"]
+            }
+          },
+          "decisions": { "type": "array", "items": { "type": "string" } },
+          "openActions": { "type": "array", "items": { "type": "string" } },
+          "openQuestions": { "type": "array", "items": { "type": "string" } },
+          "nextStep": { "type": "string" },
+          "faceDown": { "type": "integer" },
+          "votesHidden": { "type": "boolean" },
+          "incomplete": { "type": "boolean" },
+          "open": {
+            "type": "object",
+            "properties": { "app": { "type": "string" }, "view": { "type": "string" }, "params": { "type": "object" } },
+            "required": ["app", "view"]
+          },
+          "private": { "type": "boolean" }
+        },
+        "required": ["session", "summary", "clusters", "decisions", "openActions", "openQuestions", "nextStep", "open", "private"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "creative.card.edit.v1",
+      "title": "Reword a session card",
+      "description": "Use this when the person wants to reword or clarify one card in a personal Creative session. Refuses face-down cards or cards that already have votes, answers, or linked tasks, and returns a conflict-safe undo. Needs sessions shared with the Agent in Creative's settings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session": { "type": "string", "description": "The session's id or title" },
+          "card": { "type": "string", "description": "The card's id from creative.session.read.v1" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 500, "description": "The card's updated wording" },
+          "expected": { "type": "object", "description": "Filled in by Undo so a card edited since stays untouched." }
+        },
+        "required": ["session", "card", "text"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": { "id": { "type": "string" }, "title": { "type": "string" } },
+            "required": ["id", "title"]
+          },
+          "card": {
+            "type": "object",
+            "properties": { "id": { "type": "string" }, "text": { "type": "string" }, "lane": { "type": "string" } },
+            "required": ["id", "text", "lane"]
+          },
+          "open": {
+            "type": "object",
+            "properties": { "app": { "type": "string" }, "view": { "type": "string" }, "params": { "type": "object" } },
+            "required": ["app", "view"]
+          },
+          "undo": {
+            "type": "object",
+            "properties": { "action": { "type": "string" }, "input": { "type": "object" }, "title": { "type": "string" } },
+            "required": ["action", "input", "title"]
+          }
+        },
+        "required": ["session", "card", "open", "undo"]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Updates the wording of a card in the session “{session}”; Undo puts the old wording back"
+      },
+      "handler": "worker"
     }
   ],
   "widgets": [

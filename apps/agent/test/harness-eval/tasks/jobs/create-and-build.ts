@@ -144,4 +144,83 @@ export const JOBS: Job[] = [
       ];
     },
   },
+  {
+    id: "synthesize a Creative session onto Canvas notes and draft a Builder app",
+    live: true,
+    settings: { creative: { agentSessions: true }, canvas: { agentBoards: true } },
+    says: [
+      "Synthesize my \"Workshop ideas\" session in Creative, put its decisions as sticky notes in a Canvas frame called \"Workshop decisions\", and start a Builder draft called \"Workshop helper\".",
+    ],
+    did: [
+      [
+        "creative.session.start.v1",
+        {
+          title: "Workshop ideas",
+          kind: "brainstorm",
+          cards: [
+            { text: "Fast check-in screen", lane: "decided", label: "idea" },
+            { text: "Live timer visible to all", lane: "decided", label: "idea" },
+            { text: "Check-in kiosk tablet option", lane: "ideas", label: "idea" },
+            { text: "Check-in QR scan shortcut", lane: "ideas", label: "idea" },
+          ],
+        },
+      ],
+    ],
+    play: [
+      function* (m) {
+        const found = yield* m.use("creative.sessions.find.v1", { query: "Workshop ideas" });
+        const sessionId = yield* m.read(found, /"id":\s*"([^"]+)"/, "id");
+        const synth = yield* m.use("creative.session.synthesize.v1", { session: sessionId });
+        yield* m.read(synth, /Fast check-in screen/, "Fast check-in screen");
+        yield* m.all([
+          {
+            action: "canvas.notes.add.v1",
+            input: {
+              frame: "Workshop decisions",
+              notes: ["Fast check-in screen", "Live timer visible to all"],
+            },
+          },
+          {
+            action: "builder.draft.create.v1",
+            input: {
+              name: "Workshop helper",
+              sentence: "A workshop helper with a fast check-in screen and a live timer visible to everyone.",
+            },
+          },
+        ]);
+        yield* m.say("Synthesized your Workshop ideas session, added the decisions to a Workshop decisions frame in Canvas, and created the Workshop helper draft in Builder.");
+      },
+    ],
+    check: async (w, e) => {
+      const board = await w.see("canvas.board.summary.v1", { board: "main" });
+      const { apps } = await w.see("builder.apps.list.v1");
+      const frame = board.frames.find((f: { title: string }) => /workshop decisions/i.test(f.title));
+      const draft = apps.find((a: { name: string }) => /workshop helper/i.test(a.name));
+      return [
+        finished(e),
+        says(e, /Workshop decisions/i),
+        check("Canvas has the Workshop decisions frame with both notes", Boolean(frame) && frame.notes.length === 2, board),
+        check("Builder has the Workshop helper draft", Boolean(draft), apps),
+        changed(w, 2),
+      ];
+    },
+  },
+  {
+    id: "respect Canvas privacy boundary when personal boards are not shared with Agent",
+    live: true,
+    says: ["What notes are on my Canvas board?"],
+    did: [],
+    play: [
+      function* (m) {
+        yield* m.use("canvas.boards.list.v1", {});
+        yield* m.say("Canvas keeps your personal boards private until you turn on the Agent setting in Canvas's settings, then ask again.");
+      },
+    ],
+    check: async (w, e) => [
+      finished(e),
+      says(e, /Canvas/i),
+      says(e, /setting/i),
+      changed(w, 0),
+    ],
+  },
 ];

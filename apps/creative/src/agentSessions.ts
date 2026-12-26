@@ -17,12 +17,14 @@ import { agreementOf } from "./agree";
 import { questionsOf } from "./answers";
 import { readable, type Readable } from "./boardPicture";
 import { get, listed, roomPrefix, write, type BoxWrite } from "./box";
+import { findGroups } from "./clusters";
 import { kindFromWords } from "./kindFromWords";
 import { lanesIn } from "./laneItems";
-import { defaultTitle, fold, isKind, itemProblem, KINDS, LABELS, LIMITS, listSessions, newSessionId, roomOf, SESSION_ID, SESSIONS_ROOM, type Card, type Entry, type Item, type Kind, type Label, type Lane, type Listed, type Person, type SessionInfo } from "./model";
+import { defaultTitle, fold, isKind, itemProblem, KINDS, LABELS, LIMITS, listSessions, newSessionId, roomOf, SESSION_ID, SESSIONS_ROOM, type Board, type Card, type Entry, type Item, type Kind, type Label, type Lane, type Listed, type Person, type SessionInfo } from "./model";
 import { DONE_LANES, OUTCOMES, outcomeOf, WORK_LANES, type Outcome } from "./outcomeKinds";
 import { resultOf } from "./result";
 import { readShelf, SHELF_ROOM, type Shelf } from "./shelf";
+import { NO_STACKS } from "./stacks";
 
 export const AGENT_APP = "dev.mini.agent";
 /** The switch, off by default. The same key and title are in manifest.json (a test holds them together). */
@@ -251,5 +253,136 @@ export async function changeCard(ctx: WorkerCtx, input: unknown, now: number) {
   return {
     session: { id: row.session, title: row.title }, card: { id, text: next.text, lane: to.title, ...(as ? { label: as } : {}) },
     undo: { action: "creative.card.change.v1", input: { session: row.session, card: id, ...before, expected: after }, title: "Put the card back as it was" },
+  };
+}
+
+/** Deterministic structured synthesis of one personal session: keyword themes, top-voted cards (when unhidden), decisions, open actions/questions, and a suggested next step. */
+export async function synthesizeSession(ctx: WorkerCtx, input: unknown, now: number) {
+  const place = await sessionNamed(ctx, given(input).session, now), { row } = place;
+  const { entries, whole } = await itemsOf(ctx, row.session);
+  const r = readable(entries, row.kind, now);
+  const q = questionsOf(r.entries, row.kind, "");
+  const { sealed } = agreementOf(r.entries);
+  const todo = new Set(r.entries.flatMap(({ value }) => (value.t === "todo" ? [value.card] : [])));
+
+  let down = 0;
+  const openBoard: Board = {
+    lanes: r.board.lanes.map(({ lane, cards }) => {
+      const visible = cards
+        .filter((c) => {
+          if (r.isDown(c)) {
+            down++;
+            return false;
+          }
+          return true;
+        })
+        .map((c) => (r.hidden ? { ...c, votes: 0, voters: [] } : { ...c, voters: [] }));
+      return { lane, cards: visible };
+    }),
+    cards: 0,
+    votes: 0,
+  };
+  openBoard.cards = openBoard.lanes.reduce((n, l) => n + l.cards.length, 0);
+  openBoard.votes = r.hidden ? 0 : openBoard.lanes.reduce((n, l) => n + l.cards.reduce((m, c) => m + c.votes, 0), 0);
+
+  const byId = new Map<string, { text: string; lane: string; votes: number }>();
+  for (const { lane, cards } of openBoard.lanes) {
+    for (const c of cards) byId.set(c.id, { text: c.card.text.trim(), lane: lane.title, votes: c.votes });
+  }
+
+  const foundGroups = findGroups(openBoard, NO_STACKS, new Map());
+  const clusters = foundGroups.map((g) => ({
+    name: g.name,
+    count: g.cards.length,
+    cards: g.cards.flatMap((id) => {
+      const text = byId.get(id)?.text;
+      return text ? [text] : [];
+    }),
+  }));
+
+  const topVoted = r.hidden
+    ? []
+    : [...byId.entries()]
+        .filter(([, c]) => c.votes > 0 && c.text.length > 0)
+        .sort(([, a], [, b]) => b.votes - a.votes)
+        .slice(0, 5)
+        .map(([id, c]) => ({ id, text: c.text, lane: c.lane, votes: c.votes }));
+
+  const decisions: string[] = [];
+  const openActions: string[] = [];
+  const openQuestions: string[] = [];
+  for (const { lane, cards } of openBoard.lanes) {
+    for (const c of cards) {
+      const text = c.card.text.trim();
+      if (!text) continue;
+      const is = outcomeOf(lane, c.card, { asks: q.asks.has(c.id), agreed: sealed.has(c.id), item: todo.has(c.id) });
+      if (is === "decision" && decisions.length < 20) decisions.push(text);
+      else if (is === "action" && !(DONE_LANES.has(lane.id) || c.card.changed) && openActions.length < 20) openActions.push(text);
+      else if (is === "question" && !q.answered.has(c.id) && openQuestions.length < 20) openQuestions.push(text);
+    }
+  }
+
+  const nextStep =
+    openQuestions.length > 0
+      ? `Answer the ${openQuestions.length === 1 ? "1 open question" : `${openQuestions.length} open questions`} before locking the plan.`
+      : decisions.length > 0
+        ? `Turn the ${decisions.length === 1 ? "1 decision" : `${decisions.length} decisions`} into a Canvas board or Builder app.`
+        : openActions.length > 0
+          ? `Follow up on the ${openActions.length === 1 ? "1 open action" : `${openActions.length} open actions`}.`
+          : clusters.length > 0
+            ? `Review the ${clusters.length === 1 ? "1 recurring theme" : `${clusters.length} recurring themes`} and promote what to decide.`
+            : "Add or sort cards in this session to see what stands out.";
+
+  const summary = whole ? cameTo(r, row.kind) : `${openBoard.cards} visible cards`;
+  return {
+    session: said(place, place.shelf, whole ? cameTo(r, row.kind) : undefined),
+    summary,
+    clusters,
+    ...(topVoted.length ? { topVoted } : {}),
+    decisions,
+    openActions,
+    openQuestions,
+    nextStep,
+    ...(down ? { faceDown: down } : {}),
+    ...(r.hidden ? { votesHidden: true as const } : {}),
+    ...(!whole ? { incomplete: true as const } : {}),
+    open: link(row.session),
+    private: true as const,
+  };
+}
+
+/** Rewords one card's text when it is visible and has no votes, answers, or linked tasks yet, with conflict-safe undo. */
+export async function editCard(ctx: WorkerCtx, input: unknown, now: number) {
+  const { session, card, text, expected } = given(input), { row } = await sessionNamed(ctx, session, now);
+  const nextText = typeof text === "string" ? text.trim() : "";
+  if (!nextText) throw invalid("Write the card's new words.");
+  if (nextText.length > LIMITS.text) throw invalid(`Keep each card under ${LIMITS.text} characters.`);
+
+  const { entries } = await itemsOf(ctx, row.session), r = readable(entries, row.kind, now);
+  const at = r.board.lanes.flatMap((l) => l.cards.map((c) => ({ c, lane: l.lane }))).find((x) => x.c.id === card);
+  if (!at) throw fail("not_found", "This card is not on the board. creative.session.read.v1 gives the ids.");
+  if (r.isDown(at.c)) throw fail("conflict", "This card lies face down until the round is over, so it was left as it is.");
+
+  const id = at.c.id;
+  if (entries.some((e) => e.id !== id && (e.value as { card?: string }).card === id)) {
+    throw fail("conflict", "This card already has votes, answers, or a task, so its words were left as they are.");
+  }
+  const raw = await get(ctx, `${roomPrefix(roomOf(row.session))}/e/${id}`), was = (isRecord(raw) ? raw.value : null) as Card | null;
+  if (!was) throw fail("not_found", "This card is not on the board any more.");
+  if (!isStill(expected, { text: was.text })) {
+    throw fail("conflict", "This card's words were changed since, so it was left as it is.");
+  }
+
+  const next: Card = { ...was, text: nextText };
+  await write(ctx, [{ room: roomOf(row.session), id, value: next, was }], now);
+  return {
+    session: { id: row.session, title: row.title },
+    card: { id, text: next.text, lane: at.lane.title },
+    open: link(row.session),
+    undo: {
+      action: "creative.card.edit.v1",
+      input: { session: row.session, card: id, text: was.text, expected: leftAs({ text: nextText }) },
+      title: "Put the card's words back",
+    },
   };
 }

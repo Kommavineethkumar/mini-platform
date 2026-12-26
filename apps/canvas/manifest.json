@@ -274,6 +274,204 @@
       "handler": "worker"
     },
     {
+      "id": "canvas.boards.list.v1",
+      "title": "List personal boards",
+      "description": "Use this when the person asks which boards they have or wants to find notes on a Canvas board. Lists personal boards on this device with shape counts and short previews. Only runs once the person allows it in Canvas's settings; team boards and hidden shapes stay private.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "maxLength": 200, "description": "Optional words to match board titles and visible notes." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 30, "description": "Most boards to list. Defaults to 15." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "boards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "title": { "type": "string" },
+                "shapes": { "type": "integer" },
+                "frames": { "type": "integer" },
+                "updatedAt": { "type": "number" },
+                "preview": { "type": "string" }
+              },
+              "required": ["id", "title", "shapes", "frames"]
+            }
+          },
+          "more": { "type": "integer" },
+          "private": { "type": "boolean" }
+        },
+        "required": ["boards", "private"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.board.summary.v1",
+      "title": "Read a board as notes",
+      "description": "Use this when the person asks what is on one of their Canvas boards or wants to summarize its frames, sticky notes, or flowchart links. Reads one personal board on this device as plain text without hidden shapes. Needs the Agent setting enabled in Canvas.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "board": { "type": "string", "maxLength": 120, "description": "The board's id or title from canvas.boards.list.v1. Defaults to the main personal board." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "board": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "shapes": { "type": "integer" },
+              "frames": { "type": "integer" },
+              "updatedAt": { "type": "number" }
+            },
+            "required": ["id", "title", "shapes", "frames"]
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "title": { "type": "string" },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": { "id": { "type": "string" }, "kind": { "type": "string" }, "text": { "type": "string" } },
+                    "required": ["id", "kind", "text"]
+                  }
+                }
+              },
+              "required": ["id", "title", "notes"]
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "id": { "type": "string" }, "kind": { "type": "string" }, "text": { "type": "string" } },
+              "required": ["id", "kind", "text"]
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "from": { "type": "string" }, "to": { "type": "string" }, "label": { "type": "string" } },
+              "required": ["from", "to"]
+            }
+          },
+          "incomplete": { "type": "boolean" },
+          "open": {
+            "type": "object",
+            "properties": { "app": { "type": "string" }, "view": { "type": "string" }, "params": { "type": "object" } },
+            "required": ["app", "view"]
+          },
+          "private": { "type": "boolean" }
+        },
+        "required": ["board", "frames", "notes", "links", "open", "private"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.notes.add.v1",
+      "title": "Add sticky notes to a board",
+      "description": "Use this when the person asks to put notes, ideas, or a summary frame onto one of their personal Canvas boards. Places up to 20 sticky notes beside existing shapes without covering anything, with full undo. Needs the Agent setting enabled in Canvas.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "board": { "type": "string", "maxLength": 120, "description": "Optional board id or title. Defaults to the main personal board." },
+          "frame": { "type": "string", "maxLength": 80, "description": "Optional frame title to group the new sticky notes." },
+          "notes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 500 },
+                {
+                  "type": "object",
+                  "properties": {
+                    "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+                    "color": { "type": "string", "enum": ["neutral", "accent", "ok", "progress", "danger", "private"] }
+                  },
+                  "required": ["text"]
+                }
+              ]
+            }
+          }
+        },
+        "required": ["notes"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "board": {
+            "type": "object",
+            "properties": { "id": { "type": "string" }, "title": { "type": "string" } },
+            "required": ["id", "title"]
+          },
+          "frame": {
+            "type": "object",
+            "properties": { "id": { "type": "string" }, "title": { "type": "string" } },
+            "required": ["id", "title"]
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "id": { "type": "string" }, "text": { "type": "string" } },
+              "required": ["id", "text"]
+            }
+          },
+          "open": {
+            "type": "object",
+            "properties": { "app": { "type": "string" }, "view": { "type": "string" }, "params": { "type": "object" } },
+            "required": ["app", "view"]
+          },
+          "undo": {
+            "type": "object",
+            "properties": { "action": { "type": "string" }, "input": { "type": "object" }, "title": { "type": "string" } },
+            "required": ["action", "input", "title"]
+          }
+        },
+        "required": ["board", "notes", "open", "undo"]
+      },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Adds sticky notes to your personal Canvas board; Undo takes them off again" },
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.notes.undo.v1",
+      "title": "Take sticky notes off a board again",
+      "description": "Takes back canvas.notes.add.v1 on a personal board when nothing in those notes or frame was changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "board": { "type": "string", "maxLength": 120 },
+          "shapes": { "type": "object" }
+        },
+        "required": ["board", "shapes"]
+      },
+      "output": {
+        "type": "object",
+        "properties": { "removed": { "type": "boolean" } },
+        "required": ["removed"]
+      },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Takes the Agent's sticky notes off the board again, if nothing changed since" },
+      "handler": "worker"
+    },
+    {
       "id": "canvas.liveboard.read.v1",
       "title": "Read the tasks on the board",
       "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",
@@ -1110,6 +1308,13 @@
       "type": "boolean",
       "title": "Labs: Where work has been",
       "description": "What another app puts on a board keeps the path it came by: the notice shows every app it passed through as a line of chips, each opening that stop again, and Make an app from this or Start a session about this from those shapes carries the path on. The path is kept on this device. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "agentBoards",
+      "type": "boolean",
+      "title": "Let Mini's Agent read and add notes to my own boards",
+      "description": "Lets Mini's own Agent list your personal boards on this device, read their headings, notes and flowchart links as plain text, and add sticky notes to a board with undo. Team boards and hidden shapes stay private. Off by default.",
       "default": false
     }
   ],
