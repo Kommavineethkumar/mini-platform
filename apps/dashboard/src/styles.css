@@ -1207,3 +1207,7 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .stk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stk-row .ib { width: 24px; height: 24px; border-radius: var(--r-sm); }
 .stk-hint { margin: 0; font-size: var(--fs-sm); }
+/* Shift held while dragging over another widget: a drop here makes the two share this spot. */
+.w[data-stack-target] > .wg { outline: 2px solid var(--accent); outline-offset: 3px; }
+.w[data-stack-target] { transform-origin: center; }
+.w[data-stack-target] > .wg { transition: outline-offset var(--dash-hover) ease; }

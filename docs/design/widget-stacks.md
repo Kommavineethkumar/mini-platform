@@ -37,12 +37,9 @@ a look at the others while Mini is open; the pin is what the stack opens on.
 * Flip: the dots, the arrows, the arrow keys on the dots (Home and End too), a sideways scroll or a swipe.
 * Pin and unpin: the pin on the strip (P on the dots), the tile's "More" menu, or "Keep in front" in Edit widget.
 * Make a stack: Edit widget › Stack › "Share a spot with". Add another there, change the order, take one out, or unstack all.
+* Make a stack by dragging, while editing: hold Shift and drop a widget on another (`beginDrag` in `ui/gridctl.ts`). With Shift
+  held the tiles do not move out of the way, and the one under the pointer shows a ring. Without Shift a drag reorders, as before.
 * Move or resize a stack while editing: it moves as one, and a new size is the size of every widget in it.
 
 The new tile slides in from the side it was flipped from, or fades in when the stack chose it. With reduced motion it is
 swapped without movement.
-
-## Left for later
-
-Dropping one widget on another to stack them. Dragging a tile already reorders the grid as it passes over others, so a drop
-target on a tile needs its own gesture.
