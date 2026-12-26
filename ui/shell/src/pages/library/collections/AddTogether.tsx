@@ -203,7 +203,7 @@ function PickRow({ plan: p, on, by, onToggle, onAlone }: { plan: Plan; on: boole
       {p.kind === "in" && <p class="col-sm col-ok"><Icon name="check" size={14} />It asks for nothing that needs a yes, so it is in.</p>}
       {p.kind === "failed" && <ErrorNote error={`${e.name} can’t be added now. ${p.why}`} />}
       {p.kind === "alone" && <div class="col-alone"><span class="col-sm">{p.why}</span><Button size="sm" onClick={onAlone}>Add {e.name} by itself</Button></div>}
-      {p.kind !== "failed" && on && <NeedsNote names={programsOf(e)} />}
+      {p.kind !== "failed" && on && programsOf(e).length > 0 && <div><NeedsNote names={programsOf(e)} /></div>}
     </div>
   );
 }

@@ -50,11 +50,17 @@ function LookForm({ c, apps, around, onClose, onOpen }: { c?: MyCollection; apps
       <Field label="Name" value={name} onInput={(v) => setName([...v].slice(0, COLLECTION_NAME_MAX).join(""))} placeholder="Sunday planning" error={wrong} onEnter={() => void save()} autoFocus required />
       <div><span class="lbl" id="col-icon-l">Picture</span>
         <RadioGroup labelledBy="col-icon-l" class="col-choices">
-          {ICON_CHOICES.map((o) => <button key={o.value} type="button" role="radio" class="col-choice" aria-checked={icon === o.value} aria-label={o.label} title={o.label} onClick={() => setIcon(o.value)}><KindTile {...pictureOfIcon(o.value)} tone={tone} /></button>)}
+          {ICON_CHOICES.map((o) => (
+            // biome-ignore lint/a11y/useSemanticElements: a picture to press; RadioGroup gives it the keys of a radio
+            <button key={o.value} type="button" role="radio" class="col-choice" aria-checked={icon === o.value} aria-label={o.label} title={o.label} onClick={() => setIcon(o.value)}><KindTile {...pictureOfIcon(o.value)} tone={tone} /></button>
+          ))}
         </RadioGroup></div>
       <div><span class="lbl" id="col-tone-l">Colour</span>
         <RadioGroup labelledBy="col-tone-l" class="col-choices">
-          {TONE_CHOICES.map((o) => <button key={o.value} type="button" role="radio" class="col-choice col-swatch mini-tone" data-tone={o.value} aria-checked={tone === o.value} aria-label={o.label} title={o.label} onClick={() => setTone(o.value)}><span>{tone === o.value && <Icon name="check" size={14} />}</span></button>)}
+          {TONE_CHOICES.map((o) => (
+            // biome-ignore lint/a11y/useSemanticElements: a colour to press; RadioGroup gives it the keys of a radio
+            <button key={o.value} type="button" role="radio" class="col-choice col-swatch mini-tone" data-tone={o.value} aria-checked={tone === o.value} aria-label={o.label} title={o.label} onClick={() => setTone(o.value)}><span>{tone === o.value && <Icon name="check" size={14} />}</span></button>
+          ))}
         </RadioGroup></div>
     </Dialog>
   );
