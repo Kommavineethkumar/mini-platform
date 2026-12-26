@@ -119,6 +119,7 @@ import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { ideaUntouched } from "@mini/types";
+import { MarkActions } from "./controllerMarks";
 import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
@@ -580,6 +581,8 @@ export class Controller {
   readonly skillKeep: SkillKeepActions;
   /** What the Agent can do, and what fits today (controllerIdeas.ts). */
   readonly ideas: IdeaActions;
+  /** Highlights in answers and the messages pinned to a chat (controllerMarks.ts). */
+  readonly marks: MarkActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
   /** The work panel of a setup that says how to work (core/harness/): what is filled in, the time given, choices, lessons. */
@@ -892,6 +895,7 @@ export class Controller {
     };
     this.skillEdit = new SkillEditActions(skillHost);
     this.skillKeep = new SkillKeepActions(skillHost);
+    this.marks = new MarkActions(this);
     this.ideas = new IdeaActions(this, { store: platform.store, isDisposed: () => this.disposed });
     this.skillAdd = new SkillAddActions({ ...skillHost, openSkills: () => this.openSkills(), inOrg: () => !!this.mini.context?.org });
   }
@@ -1359,6 +1363,7 @@ export class Controller {
     const bgBoot = Promise.allSettled([
       this.loadTemplates(),
       this.loadKeptAnswers(),
+      this.marks.load(),
       this.setups.load(),
       this.startSchedules(),
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
@@ -3748,6 +3753,7 @@ export class Controller {
     this.set({ stainKept: this.stainKeptStore.list });
     // Its kept answers go too: their first words must not outlast it.
     void this.changeKeptAnswers((l) => dropChatAnswers(l, id)).catch((e: unknown) => console.warn("[agent] a deleted chat's kept answers could not be removed", e));
+    void this.marks.forget(id).catch((e: unknown) => console.warn("[agent] a deleted chat's highlights could not be removed", e));
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -9471,7 +9477,7 @@ export class Controller {
   // ---------------------------------------------------------------- kept answers (core/kept-answers.ts)
 
   private undoCount = 0;
-  private offerUndo(text: string, undo: () => Promise<void>) {
+  offerUndo(text: string, undo: () => Promise<void>) {
     this.set({ undoNote: { id: ++this.undoCount, text, undo } });
   }
 

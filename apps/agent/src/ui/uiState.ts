@@ -27,6 +27,7 @@ import type { SkillDraft } from "../core/skillDraft";
 import type { SkillInput } from "../core/skillSteps";
 import type { UsageAdvice } from "../core/usage-advice";
 import type { BotRoutine, BotStatus } from "./bot";
+import type { MarksState } from "./controllerMarks";
 import { OWNER_TIMEOUT_MS } from "../core/resume";
 
 export type { FollowUp, Queued, SessionState };
@@ -745,6 +746,10 @@ export interface UiState {
   keptAnswers?: KeptAnswer[];
   /** A kept answer the thread is to scroll to once its chat is on screen. */
   keptOpen?: { chat: string; item: string };
+  /** Highlights in answers and pinned messages (controllerMarks.ts). Absent until they are read. */
+  marks?: MarksState;
+  /** Another page of the view was asked for from outside it: the palette, a highlight's menu, the chat list. */
+  goPage?: "highlights";
   /** What was just removed, with the way to put it back (UndoNote.tsx). */
   undoNote?: { id: number; text: string; /** May answer with what to say after it. */ undo: () => Promise<string | void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */

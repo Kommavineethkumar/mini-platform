@@ -39,6 +39,10 @@
       "types": "./src/picture.ts",
       "default": "./src/picture.ts"
     },
+    "./passage": {
+      "types": "./src/passage.ts",
+      "default": "./src/passage.ts"
+    },
     "./sendTo": {
       "types": "./src/sendTo.ts",
       "default": "./src/sendTo.ts"

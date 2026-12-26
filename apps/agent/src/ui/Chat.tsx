@@ -122,6 +122,9 @@ const LazyGuideLine = lazyModule(() => import("./team/GuideLine").then((m) => m.
 const LazyTeamPrompts = lazyModule(() => import("./team/TeamPrompts").then((m) => m.TeamPrompts));
 const LazyTeamChats = lazyModule(() => import("./team/TeamChats").then((m) => m.TeamChats));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
+const LazyAnswerMarks = lazyModule(() => import("./marks/AnswerMarks").then((m) => m.AnswerMarks));
+const LazyPinStrip = lazyModule(() => import("./marks/PinStrip").then((m) => m.PinStrip));
+const LazyHighlights = lazyModule(() => import("./marks/HighlightsPage").then((m) => m.HighlightsPage));
 const LazyExportChat = lazyModule(() => import("./takeout/ExportChat").then((m) => m.ExportChatDialog));
 const LazyImportChats = lazyModule(() => import("./ImportChats").then((m) => m.ImportChatsDialog));
 const LazyWorktreeDialog = lazyModule(() => import("./WorktreeDialog").then((m) => m.WorktreeDialog));
@@ -331,7 +334,7 @@ export interface BarItem { icon: string; label: string; onPick: () => void; on?:
 
 const MORE_WIDTH = 260;
 /** What the top band calls each page, in the words of the row of More that opens it. */
-const PAGE_TITLE = { tasks: "Tasks", mail: "Bot mail", playbooks: "Playbooks", bots: "Bots", work: "Bot work", shared: "Shared chats" } as const;
+const PAGE_TITLE = { tasks: "Tasks", mail: "Bot mail", playbooks: "Playbooks", bots: "Bots", work: "Bot work", shared: "Shared chats", highlights: "Highlights" } as const;
 /**
  * The header's More button, at every width: the daily pages and tools as a menu (the kit's Popover), each under its own
  * name, and the rarer ones behind a "More…" row that shows them in place. `attention`: a quiet dot on the button, and its
@@ -613,7 +616,7 @@ export function Chat({ c }: { c: Controller }) {
   const railRoom = useWide(960);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
-  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots" | "shared">("chat");
+  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots" | "shared" | "highlights">("chat");
   // Shared chats (team/): its rows, page and dialog are there in a team workspace or project only.
   const team = useTeamDoor(c, () => setPage("shared"));
   // Details asked for by a shortcut or the command bar on another page come back with the chat they belong to.
@@ -665,6 +668,7 @@ export function Chat({ c }: { c: Controller }) {
   const underAnswer = useLiveCards(c, conv); // Labs: an app's own widget under an answer about it
   // Kept answers are in the chat list: asking for them from ⌘K opens it.
   useEffect(() => { if (s.chatFilter === "kept") setShowList(true); }, [s.chatFilter]);
+  useEffect(() => { if (s.goPage) { setPage(s.goPage); c.set({ goPage: undefined }); } }, [s.goPage]);
   // A kept answer that was opened: its chat is on screen now, so the thread goes to it, after the thread has gone to its end.
   useEffect(() => {
     const to = s.keptOpen;
@@ -822,7 +826,7 @@ export function Chat({ c }: { c: Controller }) {
   // its "More…". A narrow column (a phone, a third-width pane) only crops the title and squares Stop: it never wraps.
   const mainRef = useRef<HTMLElement>(null);
   const compact = useCompactBar(mainRef);
-  const togglePage = (p: "tasks" | "playbooks" | "bots" | "mail" | "work" | "shared") => setPage(page === p ? "chat" : p);
+  const togglePage = (p: "tasks" | "playbooks" | "bots" | "mail" | "work" | "shared" | "highlights") => setPage(page === p ? "chat" : p);
   // The chat list has rows for Tasks (with the count), Bots and Shared chats; while it is closed they are rows of More, and More carries the count.
   const goTo = (p: "tasks" | "bots" | "shared") => { togglePage(p); closeDrawer(); };
   const runningChats = Object.values(s.sessions).filter((x) => x.running).length;
@@ -837,6 +841,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     ...(team.door?.scope.capabilities.canWrite && page === "chat" && conv?.items.length && !kindRefusal(conv) ? [{ icon: "share", label: `Share with ${team.door.team}…`, onPick: () => team.door?.share(conv.id) }] : []),
     ...(page === "chat" && conv?.items.length ? [{ icon: "download", label: "Export this chat…", extra: !!team.door || !listOpen, onPick: () => c.set({ exportChat: { id: conv.id } }) }] : []),
+    ...(s.convs.length ? [{ icon: "edit", label: "Highlights", on: page === "highlights", extra: true, onPick: () => togglePage("highlights") }] : []),
     ...(team.door && !listOpen ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }] : []),
     ...(inProject ? [playbooks] : []),
     ...(!listOpen ? [{ icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") }] : []),
@@ -928,6 +933,7 @@ export function Chat({ c }: { c: Controller }) {
         {team.door && team.prompting && <LazyTeamPrompts key={team.door.scope.key} c={c} scope={team.door.scope} start={team.prompting.words} onClose={team.closePrompts} onUse={(text) => { team.closePrompts(); setPage("chat"); c.usePrompt(text); }} />}
         {(page === "shared" || team.sharing) && <LazyTeamChats c={c} door={team} page={page === "shared"} onOpenChat={(id) => { setPage("chat"); if (id && id !== convId) void c.open(id).catch(fail); }} />}
         {page === "shared" ? null : page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
+          : page === "highlights" ? <LazyHighlights c={c} s={s} onOpenChat={() => setPage("chat")} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} />
           : conv && compare && compare.convId === conv.id ? <LazyBranchCompare c={c} conv={conv} choices={compareChoices(conv, s.convs)} {...(compare.initial ? { initial: compare.initial } : {})} onBack={closeCompare} /> : <>
         {checkpoints && s.checkpointsOpen && conv && <CheckpointPicker key={conv.id} c={c} s={s} conv={conv} locked={replayLocked(s)} onClose={() => c.toggleCheckpoints(false)} />}
@@ -944,6 +950,7 @@ export function Chat({ c }: { c: Controller }) {
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
         {onCanvas ? <LazyDeck key={worksBy.id} c={c} s={s} setup={worksBy} onSay={(text: string) => c.usePrompt(text)} /> : <div class="ag-thread-pane">
         {conv && page === "chat" && railRoom && paneRoom && longEnoughForRail(conv.items) && <TurnRail key={conv.id} items={conv.items} />}
+        {conv && !!s.marks?.all[conv.id]?.pins.length && <LazyPinStrip key={`pins-${conv.id}`} c={c} s={s} chat={conv.id} />}
         <div class="ag-scroll mini-scroll-fade-top" ref={attachScroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <Waiting class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></Waiting>
@@ -1014,6 +1021,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} count={conv.items.length} />}
+        {conv && page === "chat" && v2 && !conv.mailOf && !scrubbing && <LazyAnswerMarks key={`marks-${conv.id}`} c={c} s={s} conv={conv} target={scroller} onAll={() => setPage("highlights")} />}
         {conv && page === "chat" && <FindInChat target={scroller} chatId={conv.id} rest={mounted.first > 0 || mounted.gap ? { key: mountKey, ids: () => conv.items.map((it) => it.id), texts: () => threadTexts(conv.items.filter((_, i) => !mounted.has(i)), s.runs) } : undefined} />}
         </div>}
         {conv?.bot && <LazyQuietChecks conv={conv} />}
