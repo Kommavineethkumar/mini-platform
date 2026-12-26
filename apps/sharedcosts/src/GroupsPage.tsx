@@ -11,7 +11,7 @@ import { capital, checkWords, confirmWords, countWord, mineWords, settleWords, s
 /** "3 payments to settle. You owe ₹250. 1 payment to confirm. Shared by Asha". */
 function rowWords(g: GroupRow, today: string): string {
   const mine = minorOf(g.myBalance, g.currency);
-  return [g.state, mine ? capital(`you ${stateWords(mine, true, g.currency, moneyIn(g.currency))}`) : "", g.archived ? "" : settleWords(g.settleBy, today), !g.archived && g.budget && g.budget.left < 0 ? budgetIn(g, moneyIn(g.currency)) : "", confirmWords(g.toConfirm), checkWords(g.toCheck), g.shared ? `Shared by ${sharedBy(g.shared)}` : ""].filter(Boolean).join(". ");
+  return [g.state, mine ? capital(`you ${stateWords(mine, true, g.currency, moneyIn(g.currency))}`) : "", g.archived ? "" : settleWords(g.settleBy, today), !g.archived && g.budget && g.budget.left < 0 ? budgetIn(g, moneyIn(g.currency), today) : "", confirmWords(g.toConfirm), checkWords(g.toCheck), g.shared ? `Shared by ${sharedBy(g.shared)}` : ""].filter(Boolean).join(". ");
 }
 
 function Rows({ groups, today, onOpen }: { groups: GroupRow[]; today: string; onOpen: (id: string) => void }) {

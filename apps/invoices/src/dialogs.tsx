@@ -1,11 +1,12 @@
 // The small windows: a payment, a sent invoice that is about to change, the person's details, the clients that are kept, and a year.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, ListRow, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf, type RowOut } from "./answers";
 import { CURRENCIES, currencyOf } from "@mini/types/currencies";
 import { dayOf, shortDay } from "./days";
 import { inField, readAmount, toDecimal } from "./money";
 import { LOGO_ACCEPT, readLogo } from "./logo";
+import { moveRows } from "./InvoiceList";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
 import { invoicesWord } from "./words";
 import type { SetupInput, SetupOut, YearOut } from "./worker";
@@ -114,17 +115,17 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
 
 // ------------------------------------------------------------------ clients
 
-export function ClientsDialog({ setup, desk, onClose }: { setup: SetupOut; desk: Desk; onClose: () => void }) {
+export function ClientsDialog({ setup, desk, onOpen, onClose }: { setup: SetupOut; desk: Desk; /** To the page of one. */ onOpen: (name: string) => void; onClose: () => void }) {
   const list = useRef<HTMLUListElement>(null), { error, run } = useWork();
   useKeepFocus(list);
   return (
-    <Dialog title="Clients" sub="Everyone you wrote an invoice or a quote for. A client's address is changed on their next one." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title="Clients" sub="Everyone you wrote an invoice or a quote for. Choose one to see what they owe, or to change their details." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <ErrorNote error={error} />
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul ref={list} class="people" role="list">
+      <ul ref={list} class="people" role="list" onKeyDown={moveRows}>
         {setup.clients.map((c) => (
-          <li key={c.id} class="person"><div><b>{c.name}</b>{(c.address || c.taxNumber) && <p class="muted">{[c.address.replace(/\n/g, ", "), c.taxNumber].filter(Boolean).join(" · ")}</p>}</div>
-            <IconButton icon="trash" label={`Remove ${c.name}`} onClick={() => run(async () => { desk.did(await api.call("invoices.client.forget.v1", { client: c.id })); await desk.reload(); })} /></li>
+          <li key={c.id} class="person"><ListRow title={c.name} data-col="open" onClick={() => onOpen(c.name)} sub={[c.address.replace(/\n/g, ", "), c.taxNumber].filter(Boolean).join(" · ") || undefined}
+            actions={<IconButton icon="trash" label={`Remove ${c.name}`} onClick={() => run(async () => { desk.did(await api.call("invoices.client.forget.v1", { client: c.id })); await desk.reload(); })} />} /></li>
         ))}
       </ul>
       {!setup.clients.length && <p class="muted plain">No clients are kept.</p>}

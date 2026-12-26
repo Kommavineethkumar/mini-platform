@@ -8,7 +8,8 @@ import { isPin } from "../core/pins";
 import { tileSend, type TileSend } from "../core/tileText";
 import type { Instance } from "../core/types";
 import type { Store } from "../store";
-import { editing as editSignal, modal } from "./ctx";
+import { editing as editSignal, modal, openSending } from "./ctx";
+import { canSend } from "./SendTile";
 import { pinShown } from "./PinTiles";
 import { ProjectItems } from "./ProjectTiles";
 import { audience, redact } from "./Redacted";
@@ -87,6 +88,7 @@ export function TileMenu({ store }: { store: Store }) {
       {canChooseTile(store, inst) && <MenuItem icon="sliders" onClick={() => { close(); modal.value = { t: "choices", id: inst.id }; }}>Choose what it shows…</MenuItem>}
       {canEdit && <MenuItem icon="edit" onClick={() => { close(); editSignal.value = { id: inst.id, x: left, y: m.y }; }}>Edit widget…</MenuItem>}
       {canEdit && toTop(store.doc.value?.items ?? [], inst.id) && <MenuItem icon="up" onClick={() => { close(); store.moveToTop(inst.id, nameOf(store, inst)); }}>Move to top</MenuItem>}
+      {canSend(store) && <MenuItem icon="move" onClick={() => { close(); openSending(inst.id, left, m.y); }}>Move or copy to…</MenuItem>}
       {choices.length > 0 && <MenuItem icon="plus" onClick={() => { menu.value = { ...m, pick: true }; }}>Share a spot with…</MenuItem>}
       {stacked && <MenuItem icon="pin" onClick={() => { close(); const on = !inst.stackPin; store.pinInStack(inst.id, on); store.did(on ? `${name} stays in front.` : "The stack chooses again."); }}>{inst.stackPin ? "Unpin from the front" : "Pin in front"}</MenuItem>}
       {stacked && <MenuItem icon="popout" onClick={() => { close(); store.unstack(inst.id); store.did(`${name} has its own spot.`); }}>Take out of the stack</MenuItem>}

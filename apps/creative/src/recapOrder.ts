@@ -36,6 +36,8 @@ export interface Says {
   open?: StillOpen;
   /** Cards something else in the same recap already tells of (action items with their owner), so they are left out here. */
   told?: ReadonlySet<string>;
+  /** What the sized cards come to together (sizes.ts), beside the count of cards in the head. */
+  sized?: string;
   /** When the follow-up is (plans.ts), said once in the head. */
   next?: string;
   /** Asks to look that are still open (recapLooks.ts), after the open questions. */
@@ -120,7 +122,7 @@ export function partText(part: RecapPart, { answers = NO_ANSWERS, tasks = NO_TAS
 export function outlineText(kind: Kind, board: Board, veiled: boolean, day: string, says: Says = {}): string {
   const parts = recapParts(kind, board, says);
   const of = (...stages: RecapPart["stage"][]) => parts.filter((p) => stages.includes(p.stage)).map((p) => partText(p, says));
-  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", veiled ? "Votes hidden" : "", says.next ?? ""].filter(Boolean).join(" · ");
+  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", says.sized ?? "", veiled ? "Votes hidden" : "", says.next ?? ""].filter(Boolean).join(" · ");
   return `${[head, ...of("agreed"), says.more?.agreed ?? "", ...of("open"), says.looking ?? "", ...of("rest"), says.more?.rest ?? ""].map((s) => s.trim()).filter(Boolean).join("\n\n")}\n`;
 }
 

@@ -402,6 +402,21 @@ describe("cooking", () => {
     await press("Cook"); await write("People", "4"); await press("Run out of something?"); expect(swaps()).toHaveLength(1); expect(swaps()[0]).toContain("4 tbsp ground flaxseed"); await press("Done");
     await press("Next step"); await press("Finish");
   });
+  it("says when to start each dish of today to eat at a chosen time, and reminds them", async () => {
+    Object.assign(h, { timers: [], apps: [{ id: "dev.mini.platform", enabled: true }] });
+    const dal = await add("Slow dal", ["1 cup dal"], { minutes: 90 }), rice = await add("Plain rice", ["1 cup rice"], { minutes: 25 });
+    await run("cookbook.week.plan.v1", { date: "2026-12-24", dish: rice });
+    await open({ dish: dal }); await press("More"); await press("When to start");
+    const starts = (): string[] => [...document.querySelectorAll(".starts li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
+    expect(starts()).toHaveLength(2); expect(starts()[0]).toMatch(/^(5:30 PM|17:30)Slow dal/); expect(starts()[1]).toMatch(/^(6:35 PM|18:35)Plain rice/);
+    await press("Remind me"); expect(h.timers).toEqual([{ name: "Start cooking Slow dal", minutes: 450 }, { name: "Start cooking Plain rice", minutes: 515 }]); expect(text()).toContain("Mini tells you when to start Slow dal at"); expect(document.querySelector(".starts")).toBeNull();
+    // Mini did not answer: they can try again.
+    h.timers = []; h.refuse = "timer.start"; await press("More"); await press("When to start"); await press("Remind me"); expect(text()).toContain("Mini is not answering."); expect(h.timers).toEqual([]);
+    h.refuse = null; await press("Remind me"); expect(h.timers).toHaveLength(2);
+    // Too soon: it says when they can eat. What is left out is not counted.
+    await press("More"); await press("When to start"); await write("Eat at", "11:00"); expect(starts()[0]).toMatch(/^NowSlow dal/); expect(text()).toContain("That is too soon for Slow dal. If you start now, you can eat at");
+    await press("Use that"); expect(text()).not.toContain("too soon"); await press("Plain rice"); expect(starts()).toHaveLength(1);
+  });
   describe("read aloud", () => {
     let said: string[] = [], voices: { lang: string; localService: boolean; default: boolean }[] = [];
     beforeEach(() => {
