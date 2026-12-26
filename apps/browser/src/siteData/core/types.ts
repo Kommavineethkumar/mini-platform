@@ -149,3 +149,8 @@ export const DATA_LIMITS = {
 /** The least minutes between two reads, by how much one costs the site and the computer. */
 export const LEAST_EVERY: Record<WayKind | "drawn", number> = { json: 1, inside: 2, feed: 5, table: 5, list: 5, part: 5, drawn: 15 };
 export const leastEvery = (w: Way): number => ("drawn" in w && w.drawn ? LEAST_EVERY.drawn : LEAST_EVERY[w.from]);
+
+/** Where the sources are kept. */
+export const DATA_LIST = "browser.data.list";
+/** Where it stands which source a widget shows until another is chosen on it: the one it was added from (../../websiteData.ts). */
+export const WIDGET_SHOWS = "browser.data.widget";

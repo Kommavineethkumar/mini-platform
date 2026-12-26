@@ -1,0 +1,14 @@
+/* Website data: the panel (DataDialog.tsx) and the page (WebsiteData.tsx). Its tables are those of PageTablesDialog.css. Tokens only. */
+.sd-form { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-4); }
+.sd-form .pt-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.sd-line { max-width: 100%; color: var(--warn-ink); font-size: var(--fs-sm); white-space: normal; }
+.sd-back { margin-inline-start: calc(-1 * var(--sp-2)); margin-bottom: calc(-1 * var(--sp-2)); }
+.sd-inputs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); }
+.sd-inputs > * { max-width: 100%; }
+.sd-rows { max-height: 420px; overflow: auto; }
+.sd-rows thead th { position: sticky; top: 0; background: var(--fill); }
+.sd-link { padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
+.sd-link:hover { text-decoration: underline; }
+.sd-uses { display: flex; flex-direction: column; }
+.sd-uses .sec-title { margin: var(--sp-4) 0 0; }
+.sd-live { display: flex; flex-wrap: wrap; gap: var(--sp-3); padding-bottom: var(--sp-3); }

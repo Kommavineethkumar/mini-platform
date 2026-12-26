@@ -115,7 +115,7 @@ describe("saving data from a page and reading it again", () => {
 describe("who may do what", () => {
   it("lets no other app in here: it has to ask the host", async () => {
     const w = world({ [PAGE]: books() }), s = await save(w);
-    for (const p of [read(w, s.id, {}, w.app), dataActionsForAll["browser.sitedata.list.v1"](undefined, w.app), dataActionsForAll["browser.sitedata.look.v1"]({ url: PAGE }, w.app)]) expect(await refused(p)).toBe("use_web_data");
+    for (const ask of [() => read(w, s.id, {}, w.app), () => dataActionsForAll["browser.sitedata.list.v1"](undefined, w.app), () => dataActionsForAll["browser.sitedata.look.v1"]({ url: PAGE }, w.app)]) expect(await refused(ask())).toBe("use_web_data");
     for (const ctx of [w.app, w.person, w.agent]) expect(await refused(hostCall[HOST_CALL]({ op: "list" }, ctx))).toBe("forbidden");
   });
 

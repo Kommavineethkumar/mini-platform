@@ -1,12 +1,12 @@
 // Where website data is kept, on this device (`storage.kv`, for one workspace): the list of sources, and beside each what was read last,
 // one entry for each set of inputs. What is read is a copy of a public page and can always be read again.
 import { readSource } from "./core/source";
-import { DATA_LIMITS, type Kept, type Row, type Source } from "./core/types";
+import { DATA_LIMITS, DATA_LIST, type Kept, type Row, type Source } from "./core/types";
 import type { DataSet } from "./core/find";
 import { get, type StoreCtx } from "../watch/stored";
 
 export const DATA_KV = {
-  list: "browser.data.list",
+  list: DATA_LIST,
   kept: "browser.data.kept.",
   /** Which sets of inputs of a source are kept, the newest last. */
   sets: (id: string) => `browser.data.sets.${id}`,

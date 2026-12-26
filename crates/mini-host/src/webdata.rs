@@ -208,6 +208,11 @@ fn may_read(state: &S, app: &InstalledApp, f: &Found) -> MiniResult<bool> {
     Ok(app.id == BROWSER && apps::is_first_party(app) || net_ask::said_yes(state, app, SOURCE, &|c| covers(f, c))?.is_some())
 }
 
+/// The lasting yeses to one source, of every app.
+fn yeses(state: &S, id: &str) -> MiniResult<Vec<mini_contract::Grant>> {
+    Ok(state.store.grant_list(None)?.into_iter().filter(|g| g.capability == SOURCE && g.decision == mini_contract::RuleDecision::Allow && !id.is_empty() && g.constraints["source"] == json!(id)).collect())
+}
+
 /// Allowed before, or the person is asked now.
 async fn allowed(state: &S, call: &CapCall, app: &InstalledApp, f: &Found) -> MiniResult<()> {
     if may_read(state, app, f)? {
@@ -369,6 +374,32 @@ pub(crate) async fn call(state: &S, app: &InstalledApp, call: CapCall) -> MiniRe
             all.found.retain(|_, (_, f)| f.id != id);
             all.rows.retain(|k, _| k.id != id || k.place != place);
             json!({ "ok": true })
+        }
+        // Who else may read one, for the Browser's page about it, and taking that back there. The same yes stands in Settings.
+        "readers" if own => {
+            let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
+            let mut readers: Vec<Value> = Vec::new();
+            for g in yeses(state, id)? {
+                if readers.iter().any(|r| r["appId"] == json!(g.app_id)) {
+                    continue;
+                }
+                if let Some(a) = apps::visible_app_arc(state, &call.context, &g.app_id)? {
+                    readers.push(json!({ "appId": g.app_id, "name": a.manifest.name }));
+                }
+            }
+            json!({ "readers": readers })
+        }
+        "stop" if own => {
+            if call.actor.is_agentic() {
+                return Err(MiniError::forbidden("Only the person takes this back."));
+            }
+            let (id, from) = (args.get("id").and_then(Value::as_str).unwrap_or_default(), args.get("appId").and_then(Value::as_str).unwrap_or_default());
+            let mut stopped = false;
+            for g in yeses(state, id)?.into_iter().filter(|g| g.app_id == from) {
+                crate::trust::revoke(state, &format!("grant:{}", g.id))?;
+                stopped = true;
+            }
+            json!({ "stopped": stopped })
         }
         op => return Err(MiniError::not_found(format!("{CAPABILITY} has no operation {op}."))),
     };

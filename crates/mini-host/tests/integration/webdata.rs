@@ -317,11 +317,15 @@ async fn what_the_person_refreshes_reaches_an_app_that_watches_and_only_that_one
     let (st, r) = t.data(&app, "read", json!({ "source": id, "fresh": true })).await;
     assert_eq!((st, r["rows"].as_array().map(Vec::len)), (200, Some(6)), "{r}");
 
-    // Taken back: the watch ends, and the app is told so once.
-    let (_, grants) = t.go("GET", "/api/v1/grants", &t.shell, Value::Null).await;
-    let g = grants.as_array().or(grants["grants"].as_array()).unwrap().iter().find(|g| g["capability"] == "web.data.source" && g["appId"] == "dev.test.one").unwrap()["id"].as_str().unwrap().to_string();
-    let (st, r) = t.go("DELETE", &format!("/api/v1/grants/{g}"), &t.shell, Value::Null).await;
-    assert!(st < 300, "{r}");
+    // How it is read can be carried to another Mini: no row is in it, and it is still asked about.
+    let (st, r) = t.data(&app, "describe", json!({ "source": id })).await;
+    assert_eq!((st, r["recipe"]["ways"][0]["from"].as_str(), r["recipe"].get("rows")), (200, Some("table"), None), "{r}");
+    assert_eq!(why(&t.data(&t.app("dev.test.three", &["web.data"]).await, "readers", json!({ "id": id })).await.1), "not_found", "who reads what is the Browser's page only");
+
+    // Taken back in the Browser: the watch ends, and the app is told so once.
+    assert_eq!(t.data(&browser, "readers", json!({ "id": id })).await.1["readers"], json!([{ "appId": "dev.test.one", "name": "one" }]));
+    assert_eq!(t.data(&browser, "stop", json!({ "id": id, "appId": "dev.test.one" })).await.1["stopped"], true);
+    assert_eq!(t.data(&browser, "readers", json!({ "id": id })).await.1["readers"], json!([]));
     assert_eq!(t.data(&browser, "changed", json!({ "id": id })).await.0, 200);
     let e = event(&mut mine, |e| e["type"] == "app.event" && e["data"]["ended"] == true).await;
     assert_eq!(e["data"]["watchId"], watch);

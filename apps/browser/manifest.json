@@ -3559,6 +3559,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.data.v1",
+      "title": "Use data from this page",
+      "description": "Opens the panel with the lists, tables and single things Mini finds on the page in front, where the person saves one so that widgets, the top bar, the Agent and other apps can read it later. Nothing is saved until they press Save. Only a person can run this, from the command bar.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"message": { "type": "string", "maxLength": 0 }, "ok": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Opens Use data from this page"},
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.sitedata.open.v1",
+      "title": "Website data",
+      "description": "Opens the list of the data the person saved from websites, to see its rows, where each is used and who may read it. Only a person can run this, from the command bar.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"message": { "type": "string", "maxLength": 0 }, "ok": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Opens Website data"},
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.page.readLater.v1",
       "title": "Read page later",
       "description": "Saves the page in the front tab to the person's Read later list. It reads nothing back. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",

@@ -157,8 +157,8 @@ export function parseUrl(raw: string): ParsedUrl | null {
 }
 
 export const INTERNAL_SCHEME = "mini://";
-export type InternalPage = "newtab" | "history" | "bookmarks" | "readlater" | "collections" | "answers" | "watched" | "extensions" | "compare" | "updates";
-const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "readlater", "collections", "answers", "watched", "extensions", "compare", "updates"];
+export type InternalPage = "newtab" | "history" | "bookmarks" | "readlater" | "collections" | "answers" | "watched" | "extensions" | "compare" | "updates" | "data";
+const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "readlater", "collections", "answers", "watched", "extensions", "compare", "updates", "data"];
 
 export const SEARCH_URLS: Record<SearchEngine, string> = {
   duckduckgo: "https://duckduckgo.com/?q=",
@@ -476,7 +476,7 @@ export function pageTitle(t: { title: string; url: string; name?: string }): str
     const p = t.url.slice(INTERNAL_SCHEME.length);
     // A comparison (Labs) says how many of what it holds, so two of them can be told apart.
     if (/^compare(?:\/|$)/.test(p)) return t.title || "Compare pages";
-    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "readlater" ? "Read later" : p === "collections" ? "Collections" : p === "answers" ? "Answers" : p === "watched" ? "Watched pages" : p === "extensions" ? "Extensions" : p === "updates" ? "Page updates" : "New tab";
+    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "readlater" ? "Read later" : p === "collections" ? "Collections" : p === "answers" ? "Answers" : p === "watched" ? "Watched pages" : p === "extensions" ? "Extensions" : p === "updates" ? "Page updates" : p === "data" ? "Website data" : "New tab";
   }
   // The whole address, not just the site: several unopened pages of one site must not all read the same.
   return t.title || (isWebUrl(t.url) && displayUrl(t.url)) || hostOf(t.url) || t.url;

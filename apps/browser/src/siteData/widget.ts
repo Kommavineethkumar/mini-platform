@@ -1,6 +1,7 @@
 // The "Website data" widget: one saved source, as a list, or as a figure when it is one thing. It asks the host like any other app does
 // (`web.data`), with `kept: "first"`: the rows that are there are drawn at once, and the site is asked meanwhile when they are old.
-import type { StoreCtx } from "../watch/stored";
+import { get, type StoreCtx } from "../watch/stored";
+import { WIDGET_SHOWS } from "./core/types";
 import { cellWords, liveField, nameField, restFields } from "./core/show";
 import type { ShownSource } from "./worker";
 import type { DataAnswer } from "./service";
@@ -10,7 +11,7 @@ const open = (params: Record<string, unknown>) => ({ app: "dev.mini.browser", vi
 const none = (text: string, chosen?: { ask?: string; gone?: string }) => ({ kind: "empty" as const, title: "Website data", empty: { text, icon: "globe" }, footer: { text: "Open the Browser", open: open({ open: "data" }) }, ...(chosen ? { chosen } : {}) });
 
 export async function dataWidget(ctx: StoreCtx, input: { source?: unknown } | undefined) {
-  const id = typeof input?.source === "string" ? input.source : "";
+  const added = typeof input?.source === "string" && input.source ? input.source : await get<string>(ctx, WIDGET_SHOWS), id = typeof added === "string" ? added : "";
   if (!id) return none("Choose which website data to show here.", { ask: "source" });
   let a: DataAnswer;
   try { a = (await ctx.cap("web.data", "read", { source: id, kept: "first" })) as DataAnswer; } catch (e) {
