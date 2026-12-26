@@ -214,7 +214,7 @@ describe("the currency, limits and categories", () => {
     expect(m.limitNote).toBe("₹700 left of ₹1,000, about ₹58 a day");
     expect(m.byCategory[0]).toMatchObject({ name: "Food", limit: 200 });
     // Each says how to go back to the limit there was.
-    expect((await run("spending.limit.set.v1", { limit: 50, category: "Food" })).undo).toEqual({ action: "spending.limit.set.v1", input: { limit: 200, category: "Food" }, title: "Put back the limit for Food" });
+    expect((await run("spending.limit.set.v1", { limit: 50, category: "Food" })).undo).toEqual({ action: "spending.limit.set.v1", input: { limit: 200, category: "Food", expected: { limit: 50 } }, title: "Put back the limit for Food" });
     expect((await run("spending.limit.set.v1", { limit: null })).undo).toMatchObject({ input: { limit: 1000 } });
     await run("spending.limit.set.v1", { limit: null, category: "Food" });
     expect(await run("spending.month.v1", {})).toMatchObject({ limit: null, byCategory: [{ limit: null }] });
@@ -549,6 +549,21 @@ describe("the launcher and the widget", () => {
 
 it("uses the computer's own day", () => {
   expect(dayOf(new Date(Date.now()))).toBe("2026-12-20");
+});
+
+describe("spending.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["spending.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["spending.linked.items.v1"]["output"]>(worker, "spending.linked.items.v1", input, { actor: actor as never });
+  it("names one of any month by its key or by words, with its day and category, and never how much", async () => {
+    const { entry } = await run("spending.add.v1", { amount: 499, what: "Shoes", category: "Shopping", date: "2025-03-04" });
+    const { entry: plain } = await run("spending.add.v1", { amount: 50, category: "Food", moneyBack: true });
+    const shoes = { key: `mine:${entry.id}`, title: "Shoes", kind: "Payment", detail: "Tuesday 4 March 2025, Shopping" };
+    expect(await ask({ keys: [`mine:${entry.id}`, entry.id, "mine:gone", `mine:${plain.id}`] })).toEqual({ items: [{ key: `mine:${plain.id}`, title: "Food", kind: "Refund", detail: "Today, Food" }, shoes] });
+    expect(await ask({ query: "shoes" }, AGENT)).toEqual({ items: [shoes] });
+    await run("spending.delete.v1", { id: entry.id });
+    expect(await ask({ keys: [`mine:${entry.id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "shoes" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
 
 describe("putting several entries in another category", () => {

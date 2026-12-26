@@ -112,6 +112,19 @@ describe("when it does not go", () => {
     net.connect(true);
     expect([task(sam).taken?.mine, b.tasks.length]).toEqual([true, 0]);
   });
+  it("goes offline in the middle: a teammate's word on the task stays, and so does this person's own", async () => {
+    const { net, sam, kim, key, task, put } = await shared(), b = theBoard(), board = b.for("Sam");
+    // The connection goes between reading the Board and the place on it.
+    const cut: Board = { ...board, read: async () => { const r = await board.read(); net.connect(false); return r; } };
+    expect(await put(sam, cut)).toMatchObject({ why: expect.stringContaining("You are offline") });
+    net.write("usr_kim", takeKey(key, "t1"), { v: 1, by: "Kim", board: "tsk_9" });
+    net.connect(true);
+    expect(task(kim).taken?.onBoard).toEqual({ id: "tsk_9" });
+    await sam.take(key, "t2");
+    expect(await put(sam, cut, "t2")).toMatchObject({ why: expect.stringContaining("You are offline") });
+    net.connect(true);
+    expect([task(sam, "t2").taken?.mine, task(kim, "t2").taken?.by, b.made]).toEqual([true, "Sam", 0]);
+  });
   it("does not say it is not there when nobody knows, and keeps others from making a second one", async () => {
     const { sam, kim, put } = await shared(), b = theBoard(); b.fail = { code: "timeout" };
     expect(await put(sam, b.for("Sam"))).toMatchObject({ why: expect.stringContaining("Look there before you try again") });

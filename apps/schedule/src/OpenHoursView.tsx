@@ -396,7 +396,7 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
             <button type="submit" hidden disabled={hours.offline || hours.readOnly} />
           </form>
         ) : <>
-          <p class="which-say">Everyone in {place} can take these.</p>
+          <p class="which-say" data-tells>Everyone in {place} can take these.</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           {hours.mine.length > 0 ? <ul role="list" class="team-list away-own">
             {hours.mine.map(({ offer: o, times, taken }, i) => {

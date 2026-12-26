@@ -344,6 +344,26 @@ fn duration_words(ms: u64) -> String {
 
 // ---------------------------------------------------------------- what the host can see in a request
 
+/// "'bins', put off, 2026-12-28, with a note" or "'Pizza', 30" or "15, me to Ben": which of several things (`do`) or how much
+/// (`amount`), for the one line that a small surface shows with Allow once on it. A line that does not fit there is only reviewed, so
+/// what else goes with it is named too. `None` when the call says neither.
+fn what_and_how(input: &Value) -> Option<String> {
+    let which = text_of(&input["do"]).map(|d| d.replace('-', " "));
+    let amount = text_of(&input["amount"]).or_else(|| input["amount"].as_number().map(|n| n.to_string()));
+    if which.is_none() && amount.is_none() {
+        return None;
+    }
+    let name = [&input["title"], &input["name"], &input["what"]].into_iter().find_map(text_of).map(|n| format!("'{}'", middle_ellipsis(&n, SUBJECT_MAX)));
+    let who = match (text_of(&input["from"]), text_of(&input["to"])) {
+        (Some(from), Some(to)) => Some(format!("{from} to {to}")),
+        (None, Some(to)) => Some(format!("to {to}")),
+        (Some(from), None) => Some(format!("from {from}")),
+        _ => None,
+    };
+    let note = ["note", "text"].iter().any(|k| text_of(&input[*k]).is_some()).then(|| "with a note".to_string());
+    Some([name, which, amount, who, text_of(&input["date"]), note].into_iter().flatten().collect::<Vec<_>>().join(", "))
+}
+
 /// "Mon, Dec 28, 2026 at 14:00, for 30 minutes", when the input is a `start` on this computer's clock and `minutes`; with an `answer`
 /// instead, the time of the meeting that is answered and what is said to it. One that moves says when it `was`, and one that is called off
 /// has only its time.
@@ -544,8 +564,21 @@ fn value_words(v: &Value, names: Option<&Known>) -> Option<String> {
             Some(format!("{}{more}", cut(words.join(", "))))
         }
         Value::Object(o) if o.is_empty() => None,
-        Value::Object(o) => Some(format!("{} {}", o.len(), if o.len() == 1 { "detail" } else { "details" })),
+        Value::Object(o) => Some(parts_words(o, names).map(cut).unwrap_or_else(|| format!("{} {}", o.len(), if o.len() == 1 { "detail" } else { "details" }))),
     }
+}
+
+/// A few plain parts of one value, such as a switch and its end: "on, minutes 60". `None` when there are many, or one of them is not
+/// plain, so that nothing is left out without a word.
+fn parts_words(o: &serde_json::Map<String, Value>, names: Option<&Known>) -> Option<String> {
+    let plain = |v: &Value| matches!(v, Value::Bool(_) | Value::Number(_) | Value::String(_));
+    if o.len() > 4 || !o.values().all(plain) {
+        return None;
+    }
+    let label = |k: &str| label_of(None, k).to_lowercase();
+    let mut words: Vec<String> = o.iter().filter_map(|(k, v)| v.as_bool().map(|yes| if yes { label(k) } else { format!("not {}", label(k)) })).collect();
+    words.extend(o.iter().filter(|(_, v)| !v.is_boolean()).filter_map(|(k, v)| value_words(v, names).map(|w| format!("{} {w}", label(k)))));
+    (!words.is_empty()).then(|| words.join(", "))
 }
 
 /// What a change on the person's own things would write, for the lines under the card: each field by a plain label, then the
@@ -998,6 +1031,14 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     title = Some(format!("Run {c}"));
                     preview = Some(CardPreview { kind: "command".into(), text: visible_controls(&safe_text(c)), more: None });
                 }
+                // Keys typed into a shell can be a command, or the yes to a question in it: the card shows them as they are.
+                None if crate::dispatch::types_into_a_shell(&action) && input["data"].as_str().is_some_and(|d| !d.is_empty()) => {
+                    let keys = visible_controls(&safe_text(input["data"].as_str().unwrap_or_default()));
+                    what = known(&format!("Type: {keys}"));
+                    title = Some("Type into your terminal".into());
+                    preview = Some(CardPreview { kind: "command".into(), text: keys, more: None });
+                    narrow = true;
+                }
                 None => {
                     what = cell("Run a command", None, true, 40);
                     narrow = true;
@@ -1184,7 +1225,28 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 // How long it stands goes with the words: "Out today" until tomorrow is not the same as until March.
                 // Words that take the place of others show what goes, and words that are only taken away show too.
                 let was = text_of(&input["was"]);
-                preview = s.text.as_deref().or(was.as_deref()).map(|t| match (text_of(&input["until"]), answers_of(input).as_str()) {
+                // An amount, or which of several things is done, is said yes to before the words that go with it.
+                if let Some(short) = what_and_how(input) {
+                    let whole = format!("{}: {short}", title_word.as_deref().unwrap_or("Use"));
+                    what = cell(&whole, None, false, 100);
+                    // The title has less room: when and the note are in the lines, so that the name stays whole in it.
+                    let mut said = input.clone();
+                    ["date", "note", "text"].iter().for_each(|k| said[*k] = Value::Null);
+                    title = what_and_how(&said).map(|short| format!("{}: {short}", title_word.as_deref().unwrap_or("Use")));
+                    let mut said = input.clone();
+                    if let Some(which) = text_of(&input["do"]) {
+                        said["do"] = Value::String(which.replace('-', " "));
+                    }
+                    // Who gets an amount stands beside it, and a name cut short in the title is whole here.
+                    let cut = whole.chars().count() > 100 || ["title", "name"].iter().any(|k| text_of(&input[*k]).is_some_and(|n| n.chars().count() > SUBJECT_MAX));
+                    let shown: &[&str] = match (cut, input["amount"].is_null()) {
+                        (true, _) => &[],
+                        (_, true) => &["title", "name", "to"],
+                        _ => &["title", "name"],
+                    };
+                    preview = written(def, &said, shown, inp.known);
+                }
+                preview = preview.or_else(|| s.text.as_deref().or(was.as_deref()).map(|t| match (text_of(&input["until"]), answers_of(input).as_str()) {
                     _ if s.text.is_some() && was.is_some() => {
                         let old = was.as_deref().unwrap_or_default();
                         words_preview(&format!("Instead of “{}”:\n{t}", middle_ellipsis(old, 100)))
@@ -1202,7 +1264,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     (None, "") => words_preview(t),
                     // The answers are what is said yes to: a question and five of them fit whole.
                     (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
-                });
+                }));
                 // A time others are asked to keep is said yes to first of all: when, how long, and that somebody is busy then.
                 if let Some(when) = meeting_time(input) {
                     let busy = if input["anyway"] == true { "\nAlso if somebody is busy then" } else { "" };
@@ -1922,6 +1984,27 @@ mod tests {
     }
 
     #[test]
+    fn typing_into_a_shell_shows_the_keys_and_is_allowed_one_time_only() {
+        let run = def("terminal.input.v1", SideEffect::Local, json!({ "sessionId": { "type": "string" }, "data": { "type": "string" } }), json!(null));
+        let card = |data: &str| card_for(&app("Terminal", vec![run.clone()]), &run, json!({ "sessionId": "pty_1", "data": data }), Some("run_1"), None, &Own::default());
+        let c = card("rm -rf build\u{3}");
+        assert_eq!((c.kind, c.risk, c.title.as_str()), (ActionKind::Run, Risk::High, "Type into your terminal"));
+        assert!(c.what.text.starts_with("Type: rm -rf build"), "{}", c.what.text);
+        assert!(!c.preview.as_ref().is_some_and(|p| p.text.contains('\u{3}')), "a key that does not print is shown, not sent to the screen");
+        assert!(c.offers.iter().all(|o| matches!(o.id, OfferId::Once | OfferId::Deny)), "{:?}", c.offers);
+    }
+
+    #[test]
+    fn a_value_of_a_few_plain_parts_is_said_whole() {
+        let words = |v: Value| value_words(&v, None);
+        assert_eq!(words(json!({ "on": true, "minutes": 60 })).as_deref(), Some("on, minutes 60"));
+        assert_eq!(words(json!({ "on": false })).as_deref(), Some("not on"));
+        // More than a few, or one that is not plain: how many there are, so nothing is left out without a word.
+        assert_eq!(words(json!({ "a": 1, "b": 2, "c": 3, "d": 4, "e": 5 })).as_deref(), Some("5 details"));
+        assert_eq!(words(json!({ "a": { "b": 1 } })).as_deref(), Some("1 detail"));
+    }
+
+    #[test]
     fn an_action_with_no_kind_of_its_own_shows_what_others_will_see() {
         let props = json!({ "title": { "type": "string" }, "to": { "type": "string" }, "note": { "type": "string" } });
         let hint = json!({ "kind": "other", "undo": { "state": "partly", "note": "They have been told" }, "cost": { "free": true } });
@@ -1954,6 +2037,20 @@ mod tests {
         assert_eq!(words(json!({ "text": "See you Thursday", "was": "See you Tursday" })).as_deref(), Some("Instead of “See you Tursday”:\nSee you Thursday"));
         assert_eq!(words(json!({ "was": "See you Thursday" })).as_deref(), Some("See you Thursday"));
         assert_eq!(words(json!({ "text": "Yes", "replyTo": 3, "answering": "Can you\ncome at one?" })).as_deref(), Some("Answers “Can you come at one?”:\nYes"));
+        // Which of several things is done, or how much it is, is not left out for the note that goes with it.
+        assert_eq!(words(json!({ "do": "done", "name": "Bins", "note": "Used the last bag" })).as_deref(), Some("Do: done\nNote: Used the last bag"));
+        assert_eq!(words(json!({ "what": "Pizza", "amount": 30, "to": "Ben", "note": "With olives" })).as_deref(), Some("Amount: 30\nNote: With olives\nTo: Ben\nWhat: Pizza"));
+        assert_eq!(words(json!({ "do": "put-off", "name": "Bins" })).as_deref(), Some("Do: put off"));
+        // A small surface has only the first line beside its Allow once, so that says it as well.
+        let line = |input: Value| card_for(&team, &hand, input, Some("run_1"), None, &Own::default()).what.text;
+        assert_eq!(line(json!({ "do": "done", "name": "Bins" })), "Hand over: 'Bins', done");
+        assert_eq!(line(json!({ "do": "put-off", "name": "Bins", "date": "2026-12-28", "note": "Wet" })), "Hand over: 'Bins', put off, 2026-12-28, with a note");
+        assert_eq!(line(json!({ "what": "Pizza", "amount": 30 })), "Hand over: 'Pizza', 30");
+        let put_off = json!({ "do": "put-off", "name": "Bins", "date": "2026-12-28", "note": "Wet" });
+        assert_eq!(card_for(&team, &hand, put_off, Some("run_1"), None, &Own::default()).title, "Hand over: 'Bins', put off");
+        assert_eq!(line(json!({ "amount": 12.5, "from": "me", "to": "Ben" })), "Hand over: 12.5, me to Ben");
+        let long = "Take the bins out to the far end of the lane";
+        assert!(words(json!({ "do": "done", "name": long })).is_some_and(|w| w.contains(long)), "a name cut short above is whole below");
         // A meeting others are asked to: when and how long stand above the note, and everybody it goes to is named.
         let meet = json!({ "to": ["Ben", "Vic"], "title": "Launch check", "start": "2026-12-28T14:00", "minutes": 90, "note": "Bring the list" });
         assert_eq!(words(meet.clone()).as_deref(), Some("Mon, Dec 28, 2026 at 14:00, for 1 hour 30 minutes\nBring the list"));

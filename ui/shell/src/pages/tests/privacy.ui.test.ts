@@ -151,6 +151,77 @@ describe("Settings: Privacy and data", () => {
     expect(save).toHaveBeenCalledWith({ transcripts: 0 });
   });
 
+  it("keeps a time that was picked and not saved while another page is looked at, says so, and lets it go with Cancel", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ recovery: { acknowledged: true }, recoveryPending: false }));
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    vi.spyOn(api, "dpSealed").mockResolvedValue({ sealed: [], visible: [], notProtected: [] });
+    vi.spyOn(api, "dpRetention").mockResolvedValue(retention);
+    const save = vi.spyOn(api, "dpSaveRetention");
+    const open = async () => { await act(() => { render(h(Privacy, { navigate: () => {}, toast: () => {} } as never), root); }); await settle(); };
+    const row = () => must(root.querySelector('[data-setting="retention-transcripts"]'), "row");
+    const pick = () => must(row().querySelector("select"), "period");
+    await open();
+    expect(text()).not.toContain("Not saved yet.");
+    await act(() => { pick().value = "0"; pick().dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(text()).toContain("Not saved yet.");
+    expect(row().textContent).toContain("Now: 30 days.");
+    await act(() => { render(null, root); });
+    await open();
+    expect(pick().value).toBe("0");
+    expect(text()).toContain("Not saved yet.");
+    await click([...must(root.querySelector('[data-setting="retention"]'), "group").querySelectorAll("button")].find((b) => b.textContent === "Cancel"));
+    expect(pick().value).toBe("30");
+    expect(text()).not.toContain("Not saved yet.");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("shows the first recovery key to whoever has not saved it, instead of asking for another one", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready());
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    vi.spyOn(api, "dpRetention").mockResolvedValue(retention);
+    vi.spyOn(api, "dpSealed").mockResolvedValue({ sealed: [], visible: [], notProtected: [] });
+    vi.spyOn(api, "dpRecoveryKey").mockResolvedValue({ pending: true, recovery: doc });
+    const regen = vi.spyOn(api, "dpRegenerate"), saved = vi.spyOn(api, "dpAcknowledge").mockResolvedValue(ready());
+    await act(() => { render(h(Privacy, { navigate: () => {}, toast: () => {} } as never), root); });
+    await settle();
+    expect(button("Make a new recovery key")).toBeUndefined();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const inDialog = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === label);
+    await click(button("Save recovery key"));
+    await settle();
+    expect(must(document.querySelector('[role="dialog"]'), "dialog").textContent).toContain("7QX3");
+    await click(inDialog("Later"));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(saved).not.toHaveBeenCalled();
+    await click(button("Save recovery key"));
+    await settle();
+    const box = must(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]'), "box");
+    expect(inDialog("Done")?.disabled).toBe(true);
+    await act(() => { box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click(inDialog("Done"));
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(regen).not.toHaveBeenCalled();
+  });
+
+  it("goes on to the recovery key when the passphrase was chosen here, as its words say", async () => {
+    let state = ready({ state: "needs_setup", why: "no keyring is running" });
+    vi.spyOn(api, "dpStatus").mockImplementation(async () => state);
+    vi.spyOn(api, "dpSetup").mockImplementation(async () => { state = ready({ hasPassphrase: true, hasOsSlot: false }); return state; });
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    vi.spyOn(api, "dpRetention").mockResolvedValue(retention);
+    vi.spyOn(api, "dpSealed").mockResolvedValue({ sealed: [], visible: [], notProtected: [] });
+    vi.spyOn(api, "dpRecoveryKey").mockResolvedValue({ pending: true, recovery: doc });
+    await act(() => { render(h(Privacy, { navigate: () => {}, toast: () => {} } as never), root); });
+    await settle();
+    // Where the data lives is said once, under what has to be done first.
+    expect(root.querySelectorAll('[data-setting="data-location-link"]').length).toBe(1);
+    for (const f of root.querySelectorAll<HTMLInputElement>('input[type="password"]')) await act(() => { f.value = "a long enough phrase"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button("Set passphrase"));
+    await settle();
+    await settle();
+    expect(must(document.querySelector('[role="dialog"]'), "dialog").textContent).toContain("7QX3");
+  });
+
   it("puts what Mini keeps and the rarer choices behind folds that a search jump opens", async () => {
     vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ recovery: { acknowledged: true }, recoveryPending: false }));
     vi.spyOn(api, "coreSettings").mockResolvedValue({});

@@ -10,7 +10,8 @@ button.tb-presence:focus-visible { outline: 2px solid var(--focus-ring); outline
 .tb-follow-note { color: var(--muted); }
 @media (max-width: 1000px) { .tb-follow-note { display: none; } .tb-follow { max-width: 200px; } }
 @media (max-width: 720px) { .tb-follow-t, .tb-follow .sep { display: none; } }
-/* The list wears the inbox's rows (inbox.css). */
+/* The list wears the inbox's rows (inbox.css). Taller than it: with "More" open the teammates above still show whole. */
+.inbox.people { max-height: min(calc(80 * var(--dvh)), 640px); }
 .people-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .people-row { align-items: center; }
 .people-name, .people-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

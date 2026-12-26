@@ -36,6 +36,8 @@ pub struct PendingReview {
     pub created_at: i64,
     /// The existing install (another publisher or source) this one replaces, when the person asked.
     pub replaces: Option<serde_json::Value>,
+    /// The installed version's actions an agent would be asked about less in this one (updates.rs `asks_less`).
+    pub asks_less: Vec<String>,
     /// Set when this is an update of the installed version: what it adds (updates.rs).
     pub update: Option<crate::updates::UpdateInfo>,
     /// Manual Portal updates recheck this exact install and context on confirmation.
@@ -594,6 +596,9 @@ pub struct HostState {
     pub bgwork: crate::bgwork::Hub,
     /// The folders whose new files start a schedule (schedule/watching.rs).
     pub watching: crate::schedule::Watching,
+    /// Counts the accesses the person took back, so a program or terminal that was starting, or a command that is running, looks
+    /// again at whether its app may still have it (caps.rs, `apps::access_taken`).
+    pub taken: tokio::sync::watch::Sender<u64>,
     /// Proactive top-bar activities: rate limits and what is live (proactive.rs, AK18).
     pub proactive: crate::proactive::Hub,
     /// The live entries that are up, for a shell that starts or comes back (live_entries.rs).

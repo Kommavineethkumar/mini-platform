@@ -27,6 +27,9 @@ import botWorker from "../templates/botpack/worker.ts.tpl?raw";
 import botSkill from "../templates/botpack/SKILL.md.tpl?raw";
 import botPack from "../templates/botpack/bot.json.tpl?raw";
 
+/** The publisher of an app until its maker says who that is. People see it where a maker's name stands, so it must not look like a real one. */
+export const MAKER_UNSAID = "Made in Builder";
+
 const obj = (properties: Record<string, unknown> = {}, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}) });
 const SLOTS = ["full-page", "pane", "sidebar-panel"];
 
@@ -44,7 +47,7 @@ const focus: Blueprint = {
   draft: {
     id: "com.acme.focus", name: "Focus", version: "0.1.0",
     description: "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [
       { id: "storage.kv", reason: "Keep your sessions and notes." },
       { id: "notify", reason: "Tell you when a session is done." },
@@ -86,7 +89,7 @@ const quick: Blueprint = {
   draft: {
     id: "com.acme.quick", name: "Quick commands", version: "0.1.0",
     description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep your snippets." }],
     files: { view: quickView, styles: quickStyles, worker: quickWorker, skill: quickSkill, bot: "" },
   },
@@ -122,7 +125,7 @@ const watch: Blueprint = {
   draft: {
     id: "com.acme.watchdog", name: "Watchdog", version: "0.1.0",
     description: "Checks the endpoints you list every few minutes and puts an alert in the top bar when one is down.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [
       { id: "storage.kv", reason: "Keep the endpoints and the last results." },
       { id: "net.fetch", hosts: ["example.com"], reason: "Check the sites you list." },
@@ -177,7 +180,7 @@ const triage: Blueprint = {
   draft: {
     id: "com.acme.triage", name: "Triage", version: "0.1.0",
     description: "Rank sprint tickets by impact over effort, save the list to your workspace, and let the agent do the same with a skill.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [
       { id: "storage.kv", reason: "Keep the last ranking." },
       { id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: "Write triage.md into your workspace folder." },
@@ -211,7 +214,7 @@ const live: Blueprint = {
   draft: {
     id: "com.acme.pulse", name: "Pulse", version: "0.1.0",
     description: "A checklist with two Dashboard widgets: what is still open, and how much is done.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep your checklist." }],
     files: { view: liveView, styles: liveStyles, worker: liveWorker, skill: liveSkill, bot: "" },
   },
@@ -260,7 +263,7 @@ const botpack: Blueprint = {
   draft: {
     id: "com.acme.supportdesk", name: "Support desk", version: "0.1.0",
     description: "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep the case log." }],
     files: { view: botView, styles: botStyles, worker: botWorker, skill: botSkill, bot: botPack },
   },

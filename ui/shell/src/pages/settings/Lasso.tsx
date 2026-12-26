@@ -9,7 +9,7 @@ import { useRowMotion } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { appName } from "../../state/sidebar";
 import type { PageProps } from "../common/shell";
-import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Room, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { actionsOf, appOfAction, type ActionRow, defaultRun, handlersFor, inputHint, KIND_OPTIONS, ON_OPTIONS, PLACEHOLDERS, parsePatterns, previewLine, runSummary, scopeSummary, SEND_INTENTS, withScope } from "./lassoModel";
 
 export function LassoSettings(_props: PageProps) {
@@ -111,8 +111,12 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
   const setRun = (r: LassoRun) => setD({ ...d, run: r });
   const setScope = (m: ScopeMode, appIds = d.scope?.apps ?? [], text = sites) => setD(m === "all" ? withScope(d, [], []) : withScope(d, m === "urls" ? [] : appIds, m === "apps" ? [] : parsePatterns(text)));
 
-  // Which field a message belongs to: ask the model again without that field and see whether the message goes.
+  // The name it starts with is only a stand-in, so it is selected: typing puts the person's own there.
+  const nameBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (isNew) nameBox.current?.querySelector("input")?.select(); }, []);
+
   const err = validateAction(d);
+  // Which field a message belongs to: ask the model again without that field and see whether the message goes.
   const labelErr = err && validateAction({ ...d, label: "Shortcut" }) !== err ? err : null;
   const scopeErr = err && !labelErr && validateAction({ ...d, scope: undefined }) !== err ? err : null;
   const runErr = err && !labelErr && !scopeErr ? err : null;
@@ -120,9 +124,9 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
   const pick = (t: string) => setRun(run.kind === "prompt" || run.kind === "url" ? { ...run, template: run.template + t } : run);
 
   return (
-    <Dialog title={isNew ? "Add shortcut" : `Edit ${start.label}`} width={600} onClose={onClose}
+    <Dialog title={isNew ? "Add shortcut" : `Edit ${start.label}`} width={600} onClose={onClose} typed={[d, sites]}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!!err} onClick={() => onSave({ ...d, label: d.label.trim() })}>Save</Button></>}>
-      <Field label="Name" value={d.label} error={labelErr ?? undefined} autoFocus onInput={(v) => setD({ ...d, label: v })} placeholder="Summarise" />
+      <div ref={nameBox} style={{ display: "contents" }}><Field label="Name" value={d.label} error={labelErr ?? undefined} autoFocus onInput={(v) => setD({ ...d, label: v })} placeholder="Summarise" /></div>
 
       <fieldset style={{ ...block, margin: 0, border: 0, padding: 0, minWidth: 0 }}>
         <legend class="lbl" style={{ padding: 0 }}>Icon</legend>
@@ -138,8 +142,10 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
         <Select label="What it does" value={run.kind} options={KIND_OPTIONS} onChange={(k) => setRun(defaultRun(k))} />
       </div>
 
+      {/* What it does asks for other fields: they come in where the others stood, and what is under them makes the room. */}
+      <Room shows={run.kind}>
       {(run.kind === "prompt" || run.kind === "url") && (
-        <div style={block}>
+        <div key={run.kind} style={block}>
           {run.kind === "prompt"
             ? <TextArea label="What to ask" value={run.template} rows={4} maxLength={4000} onInput={(v) => setRun({ ...run, template: v })} />
             : <Field label="Link" value={run.template} mono onInput={(v) => setRun({ ...run, template: v })} placeholder="https://example.com/?q={text}" />}
@@ -188,11 +194,13 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
           </div>
         );
       })()}
+      </Room>
       {runErr && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{runErr}</div>}
 
       <div style={block}>
         <Select label="Show in" value={mode} onChange={(m) => { setMode(m); setScope(m); }}
           options={[{ value: "all", label: "Everywhere" }, { value: "apps", label: "Only these apps" }, { value: "urls", label: "Only on these sites" }, { value: "both", label: "These apps or these sites" }]} />
+        <Room shows={mode === "all" ? "" : mode}>
         {(mode === "apps" || mode === "both") && (
           <fieldset style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", maxHeight: 160, overflowY: "auto", border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <legend class="sr-only">Apps</legend>
@@ -206,6 +214,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
           <TextArea label="Sites" value={sites} rows={3} mono placeholder={"github.com\nhttps://docs.example.com/*"} onInput={(v) => { setSites(v); setScope(mode, undefined, v); }}
             hint="One per line. A bare name like github.com matches that site and its subdomains. Anything with a path or https:// is matched against the whole address, and * stands for any text." />
         )}
+        </Room>
         {scopeErr && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{scopeErr}</div>}
       </div>
     </Dialog>

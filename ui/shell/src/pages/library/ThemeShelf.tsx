@@ -67,10 +67,10 @@ export function ThemeShelf({ entries, onGet, onDetails, toast }: { entries: Rich
               <span class="muted">Theme pack · {e.publisher}{pack?.layout.sidebar ? ` · ${SIDEBAR_WORDS[pack.layout.sidebar]}` : ""}</span>
             </div>
             <div class="tp-acts">
-              {offer.kind === "use" && pack && <Button size="sm" kind="primary" onClick={() => { if (switchPack(pack.id)) toast(`${pack.name} is your theme. Change it in Settings › Appearance.`); }}>Use this theme</Button>}
+              {offer.kind === "use" && pack && <Button size="sm" kind="primary" label={`Use this theme: ${e.name}`} onClick={() => { if (switchPack(pack.id)) toast(`${pack.name} is your theme. Change it in Settings › Appearance.`); }}>Use this theme</Button>}
               {offer.kind === "inUse" && <Pill kind="ok" dot>In use</Pill>}
               {offer.kind === "get" && <Button size="sm" label={`Install ${e.name}`} onClick={() => onGet(e)}>Install</Button>}
-              <Button size="sm" kind="ghost" onClick={() => onDetails(e)}>Details</Button>
+              <Button size="sm" kind="ghost" label={`Details of ${e.name}`} onClick={() => onDetails(e)}>Details</Button>
             </div>
             {offer.kind === "none" && <div class="muted tp-why">{offer.why}</div>}
           </article>

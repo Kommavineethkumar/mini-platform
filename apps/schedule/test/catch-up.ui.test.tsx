@@ -56,7 +56,7 @@ it("opens a meeting from the list, says so when there is nothing, and goes with 
   await press("Cancel");
   await act(async () => { lab.talk.write([1, 2, 3].map((n) => ({ op: "del" as const, id: stepId(key(n), asha.id) }))); });
   await openList();
-  expect(document.querySelector(".catch-up")?.textContent).toContain("Nothing was written down lately.");
+  expect(document.querySelector(".catch-up")?.textContent).toContain("Nothing was written down lately");
   await setLabs({});
   await settle();
   expect(document.querySelector(".catch-up")).toBeNull();

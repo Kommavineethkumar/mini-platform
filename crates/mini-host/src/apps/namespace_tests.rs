@@ -114,6 +114,7 @@ fn the_door_every_install_goes_through_holds_the_rule_even_when_a_review_was_ope
     // A review that was stored (an older host, a bug in a caller) for a package from a portal that claims the namespace.
     let forged = parse_package(pkg("dev.mini.notes", "mini", "1.0.0")).unwrap();
     let review = PendingReview {
+        asks_less: vec![],
         replaces: None,
         id: "rev_x".into(),
         bytes: forged.bytes,

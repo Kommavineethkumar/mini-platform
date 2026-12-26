@@ -5,7 +5,7 @@ import * as MINI from "@mini/types/appIds";
 
 export const OTHER_WORDS: Readonly<Record<string, readonly string[]>> = {
   [`app:${MINI.browser}`]: ["web", "internet", "website", "safari", "chrome", "firefox"],
-  [`app:${MINI.teamboard}`]: ["todo", "to-do", "to do", "kanban", "ticket", "issue", "project board"],
+  [`app:${MINI.teamboard}`]: ["todo", "to-do", "to do", "kanban", "ticket", "issue", "project board", "backlog", "deadline"],
   [`app:${MINI.editor}`]: ["code", "ide", "vscode", "source"],
   [`app:${MINI.terminal}`]: ["shell", "command line", "console", "cmd", "bash", "zsh", "prompt"],
   [`app:${MINI.reader}`]: ["pdf", "book", "ebook", "paper"],
@@ -20,11 +20,28 @@ export const OTHER_WORDS: Readonly<Record<string, readonly string[]>> = {
   [`app:${MINI.recipes}`]: ["automation", "workflow"],
   [`app:${MINI.sysmon}`]: ["task manager", "activity monitor", "cpu"],
   [`app:${MINI.voice}`]: ["dictation", "microphone"],
-  [`app:${MINI.portal}`]: ["organisation", "admin"],
+  [`app:${MINI.portal}`]: ["organisation", "admin", "channel", "announce", "announcement"],
   "page:settings": ["preferences", "options", "configuration"],
   "page:settings/appearance": ["dark mode", "light mode", "night mode", "wallpaper"],
   "page:library": ["app store", "plugins", "add-ons"],
   "command:lasso.capture": ["screenshot", "screen shot"],
+  // What a team does together, as people ask for it.
+  "command:openPeopleHere": ["around", "active", "available"],
+  "command:goAway": ["out of office", "ooo", "on leave", "day off", "days off", "sick", "pto"],
+  "command:meetTeam": ["directory", "org chart", "organisation chart", "who is who", "coworkers"],
+  "command:introduceMe": ["my role", "job title"],
+  "command:whoToAsk": ["knows", "need help", "stuck", "specialist"],
+  "command:whoCanSee": ["who has access", "privacy"],
+  "command:invitePeople": ["someone", "somebody", "colleague", "coworker", "user"],
+  "command:getStarted": ["newcomer", "new hire", "starter"],
+  "command:openWhatChanged": ["missed", "recent", "recently", "latest", "updates", "log"],
+  "command:weekRecap": ["status report", "progress report", "this week"],
+  "command:openDiscussions": ["decision log", "conversations", "replies"],
+  "command:openTeamShelf": ["resources", "important", "useful", "bookmarks"],
+  "command:handWork": ["transfer", "delegate"],
+  "command:teamRules": ["when a task is done"],
+  "command:projects.new": ["create", "start", "make"],
+  "command:wrapUp": ["mark as completed"],
   // The Browser's "Add from this page…": what two of its rows were called while each was one of its own.
   "action:browser.page.use.v1": ["add dates from this page", "add a booking to trips"],
 };

@@ -1,7 +1,7 @@
 // "3 ticked" beside a note's open to-dos: use the list again, or take the finished ones out. One Undo puts the note back.
 import { useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, MenuItem, Popover } from "@mini/kit";
+import { Button, Icon, MenuItem, Popover, RollingNumber } from "@mini/kit";
 import { tickedCount, untickAll, withoutTicked } from "./listAgain";
 
 /** The label of the toast's button; the shell sends it back as `command toast.action`. */
@@ -50,10 +50,10 @@ export function TickedMenu({ noteId, text, onChange, onGo }: { noteId: string | 
   if (!count) return null;
   const pick = (next: string, said: string) => { setAt(null); onChange(noteId, text, next, said); };
   return (
-    <>
+    <span class="ticked">
       <Button size="sm" kind="ghost" haspopup="menu" expanded={!!at} label={`${count} ticked. Use the list again or remove them`}
         onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: b.left, y: b.bottom + 4 }); }}>
-        {count} ticked <Icon name="down" size={12} />
+        <span><RollingNumber value={count} /> ticked</span> <Icon name="down" size={12} />
       </Button>
       {at && (
         <Popover x={at.x} y={at.y} width={240} label="Ticked to-dos" onClose={() => setAt(null)}>
@@ -68,6 +68,6 @@ export function TickedMenu({ noteId, text, onChange, onGo }: { noteId: string | 
           {onGo && <MenuItem icon="play" sub="One step at a time" onClick={() => { setAt(null); setTimeout(onGo, 0); }}>Go through this list…</MenuItem>}
         </Popover>
       )}
-    </>
+    </span>
   );
 }

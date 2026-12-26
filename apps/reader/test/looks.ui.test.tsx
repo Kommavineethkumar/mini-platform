@@ -273,6 +273,23 @@ describe("in the review panel", () => {
     expect(rooms()).toHaveLength(1);
   });
 
+  it("says aloud that the round is full, as the other boxes turn off", async () => {
+    portal.state.members = ["Asha", ...Array.from({ length: 21 }, (_, i) => `Reader ${String.fromCharCode(65 + i)}`)];
+    const asha = await open(reviewMini(space, portal, "Asha"));
+    await asha.says("Nobody has been asked to look yet.");
+    await asha.press("Ask teammates to look…");
+    await asha.says("Reader U");
+    for (let i = 0; i < 19; i++) await tick(asha, `Reader ${String.fromCharCode(65 + i)}`);
+    const full = "20 people is the most for one round.";
+    const spoken = () => asha.all(".look-who [role=status]").find((x) => x.textContent === full);
+    const waiting = asha.all(".look-who [role=status]");
+    expect(spoken()).toBeUndefined();
+    await tick(asha, "Reader T");
+    expect(asha.all(".look-who input:disabled")).toHaveLength(1);
+    // In an element that was there already: one that arrives with its words is often not said.
+    expect(spoken()).toBeTruthy();
+    expect(waiting).toContain(spoken());
+  });
   it("says when the members did not come, and offers those seen in the review", async () => {
     portal.comment("figures", "Dev", 2);
     const asha = await open(reviewMini(space, portal, "Asha"));

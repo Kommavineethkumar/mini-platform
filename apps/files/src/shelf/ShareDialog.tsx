@@ -109,7 +109,7 @@ export function ShareDialog({ path, words, workspace, team, scopeKey, files = NO
   };
 
   const percent = Math.round((part ?? 0) * 100);
-  return <Dialog title={`Share with ${team}`} tells="shelf-says" width={460} onClose={onClose}
+  return <Dialog title={`Share with ${team}`} width={460} onClose={onClose}
     footer={<><Button onClick={onClose}>{typeof facts === "string" ? "Close" : "Cancel"}</Button>
       {keep && <Button disabled={saving || !name} onClick={() => void save()}>{saving ? "Saving…" : "Save as a file"}</Button>}
       {typeof facts !== "string" && <Button kind="primary" disabled={!ready || sending || !!wait || !!misnamed || unnamed(group)} onClick={() => void go()}>{sending ? "Sharing…" : "Share file"}</Button>}</>}>
@@ -125,7 +125,7 @@ export function ShareDialog({ path, words, workspace, team, scopeKey, files = NO
         <Field label="Why (optional)" value={why} onInput={(text) => setWhy(text.slice(0, WHY_MAX))} placeholder="Please check the numbers on page 2" disabled={sending} onEnter={() => void go()} />
         {groups.state === "ready" && <GroupPick label="Group (optional)" groups={groups.groups} value={group} disabled={sending} onChange={setGroup} onEnter={() => void go()} />}
         {groups.state === "failed" && <p class="shelf-quiet">Groups can't be opened right now. The file is shared without one, and can be moved to one later.</p>}
-        <p id="shelf-says" class="shelf-says">Everyone who can open {team} will see {words ? "these words" : "this copy"}, the file's name, your name and what you write here. They can comment on it and save it. {words ? `Nothing is shared before you press Share file${words.sent.app ? `, and what you have in ${words.sent.app} stays as it is` : ""}.` : "Your own file stays where it is, and its folder isn't shown."}</p>
+        <p class="shelf-says" data-tells>Everyone who can open {team} will see {words ? "these words" : "this copy"}, the file's name, your name and what you write here. They can comment on it and save it. {words ? `Nothing is shared before you press Share file${words.sent.app ? `, and what you have in ${words.sent.app} stays as it is` : ""}.` : "Your own file stays where it is, and its folder isn't shown."}</p>
         {request && <p class="shelf-note" role={request.gone ? "status" : undefined}><Icon name="info" size={13} /><span>{request.gone ? "This request is closed. You can still share the file." : `This answers ${request.name}'s request: “${request.what}”`}</span></p>}
         {draft && <p class="shelf-note"><Icon name="info" size={13} />Your unsaved edits are not in this copy. Save the file first to include them.</p>}
         {onShelf && <p class="shelf-note"><Icon name="info" size={13} /><span>You already share this file. <button type="button" class="shelf-link" onClick={onShelf}>Look at that copy</button> to update it instead.</span></p>}

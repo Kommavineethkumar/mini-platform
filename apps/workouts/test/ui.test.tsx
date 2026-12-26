@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // The view on the real worker and a stand-in host: what a person sees and does, from the first workout to a deleted exercise.
+import { homeOf } from "@mini/types/region";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,12 +12,14 @@ import worker, { type Actions } from "../src/worker";
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), said: [] as string[],
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, handoff: undefined as unknown, title: [] as unknown[],
+  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
       onViewParams: (f: (p: Record<string, unknown>, h?: unknown) => void) => { f(shell.params, shell.handoff); return () => {}; },
@@ -23,6 +27,9 @@ vi.mock("@mini/sdk", async (orig) => {
   };
 });
 import { App } from "../src/App";
+
+/** Where the person is, for the first day of their week. */
+const livesIn = (country: string) => { Object.assign(globalThis, { miniHome: homeOf({ country }) }); };
 
 let host: TestHost, restore: () => void, root: HTMLElement;
 const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
@@ -54,10 +61,11 @@ const at = (): string => (document.activeElement ? nameOf(document.activeElement
 const value = (name: string): string => (control(name) as HTMLInputElement).value;
 
 beforeEach(() => {
+  livesIn("GB");
   host = createTestHost({ manifest, now: new Date(2026, 11, 23, 10), kv: { setup: { v: 1, weight: "kg", distance: "km", rest: 0 } } });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, JSON.parse(JSON.stringify(input)) as never); host.clock.advance(5); return out; };
-  shell.heard.clear();
+  shell.heard.clear(); shell.linkable.length = 0;
   root = document.createElement("div");
   document.body.append(root);
 });
@@ -111,6 +119,8 @@ describe("the line", () => {
     expect(document.querySelector(".entry-panel")?.textContent).toBe("YesterdayBench press 60 kg × 8, 8, 8Cable crunch 30 kg × 12, 10New exercise, weight and reps");
     await add("bench 60 3x8, cable crunch 30 kg 12, 10 yesterday");
     expect(rows()).toEqual(["Bench press, Cable crunch"]);
+    // What was lifted goes on under itself instead of ending in "…".
+    expect(document.querySelector(".rows li .mini-lr")?.hasAttribute("data-wrap")).toBe(true);
     expect(page()).toContain("This week1 workout");
     expect(at()).toBe("What you did");
     await press("Undo");
@@ -214,6 +224,26 @@ describe("the workout under way", () => {
     expect(value(`Bench press, set ${had}, weight in kg`)).toBe("62.5");
     expect(value(`Bench press, set ${had}, reps`)).toBe("5");
   });
+  it("says a set is not saved for as long as it is not, and never finishes without it", async () => {
+    await begin();
+    const works = shell.call;
+    const full = Object.assign(new Error("Mini could not save because the disk is full. Free some space and try again."), { code: "internal" });
+    shell.call = async (action, input) => { if (action === "workouts.current.save.v1") throw full; return works?.(action, input); };
+    await press("Bench press, set 1: write down 60 kg × 8");
+    expect(page()).toContain("Not saved yet. Mini could not save because the disk is full.");
+    await press("Finish");
+    expect(rows()).toEqual([]);
+    expect(page()).toContain("Not saved yet.");
+    await press("Back to all workouts");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Your last changes to this workout are not saved yet.");
+    await press("Keep editing");
+    shell.call = works;
+    await press("Try again");
+    expect(page()).not.toContain("Not saved yet.");
+    expect((await run("workouts.current.get.v1", {})).current?.items[0]?.sets[0]?.v).toMatchObject({ weight: 60, reps: 8 });
+    await press("Back to all workouts");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
   it("takes over what another window wrote, and leaves when it is finished there", async () => {
     await begin();
     const { current } = await run("workouts.current.get.v1", {}), [bench, ...rest] = current?.items ?? [];
@@ -243,6 +273,73 @@ describe("the workout under way", () => {
     await press("Close rest timer");
     expect(document.querySelector(".rest")).toBeNull();
   });
+  it("says in the title of its pane that there is a rest, how long, and that it is over", async () => {
+    await run("workouts.setup.set.v1", { restSeconds: 90 });
+    await begin();
+    await press("Bench press, set 1: write down 60 kg × 8");
+    expect(String(shell.title[1])).toMatch(/^Rest 1:(30|29)$/);
+    // Out of sight the seconds would stand still: only that there is a rest is said.
+    await fire("visibility", false);
+    expect(shell.title).toEqual(["Workouts", "Resting"]);
+    host.clock.advance(100_000);
+    await fire("visibility", true);
+    expect(shell.title).toEqual(["Workouts", "Rest is over"]);
+    await press("Close rest timer");
+    expect(shell.title).toEqual(["Workouts", "Under way"]);
+  });
+  it("says how far it is: the sets written down and how long it takes", async () => {
+    await begin();
+    const sub = () => document.querySelector(".top-text p")?.textContent ?? "";
+    expect(sub()).toBe("");
+    await press("Bench press, set 1: write down 60 kg × 8");
+    expect(sub()).toMatch(/^1 of \d+ sets$/);
+    host.clock.advance(25 * 60_000);
+    await fire("visibility", true);
+    expect(sub()).toMatch(/^1 of \d+ sets · 25 min$/);
+  });
+  it("types a new weight once: the sets after it go on with it", async () => {
+    await begin();
+    await type("Bench press, set 1, weight in kg", "65"); await press(/^Bench press, set 1: write down/);
+    expect(value("Bench press, set 1, weight in kg")).toBe("65");
+    await press("Bench press, set 2: write down 65 kg × 8");
+    expect(value("Bench press, set 2, weight in kg")).toBe("65");
+    // Last time's third set had the same weight and fewer reps.
+    control("Bench press, set 3: write down 65 kg × 7");
+  });
+  it("swaps an exercise for another in its place, keeps what was written down, and takes it back", async () => {
+    await begin();
+    const heads = () => all(".ex h2").map((h) => h.textContent);
+    const was = heads();
+    await press("Bench press, set 1: write down 60 kg × 8");
+    await press("More for Bench press"); await press("Swap for another…", "[role=menuitem]");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("In place of Bench press");
+    await type("Find or name an exercise", "Dips"); await key("Enter");
+    expect(heads()).toEqual(["Bench press", "Dips", ...was.slice(1)]);
+    expect(all('[aria-label="Bench press"] .set')).toHaveLength(1);
+    await press("Undo");
+    expect(heads()).toEqual(was);
+    expect(value("Bench press, set 1, weight in kg")).toBe("60");
+  });
+  it("puts an exercise last in one press", async () => {
+    for (const name of ["A", "B", "C"]) await run("workouts.exercise.save.v1", { name, kind: "reps" });
+    const ids = (await run("workouts.exercise.list.v1", {})).exercises;
+    await run("workouts.plan.save.v1", { name: "Three", exercises: ["A", "B", "C"].map((n) => ({ id: ids.find((e) => e.name === n)?.id ?? "" })) });
+    await open(); await press("Start a workout"); await press("Three", "[role=menuitem]");
+    const heads = () => all(".ex h2").map((h) => h.textContent);
+    await press("More for A"); await press("Do it last", "[role=menuitem]");
+    expect(heads()).toEqual(["B", "C", "A"]);
+    await press("Undo");
+    expect(heads()).toEqual(["A", "B", "C"]);
+  });
+  it("says what was the best ever, only when it was better than before", async () => {
+    await begin();
+    await press("Bench press, set 1: write down 60 kg × 8"); await press("Finish");
+    expect(told()).not.toContain("New best");
+    await add("bench press 62.5 kg 1x8");
+    expect(told()).toContain("New best: Bench press 62.5 kg × 8.");
+    await add("rowing machine 2000 m in 9 min");
+    expect(told()).not.toContain("New best");
+  });
   it("opens from a plan the launcher names, and never begins a second one", async () => {
     const [plan] = (await run("workouts.plan.list.v1", {})).plans;
     await open({ start: plan?.id });
@@ -271,6 +368,14 @@ describe("looking back", () => {
     await open();
     expect(all(".week h2").map((h) => h.textContent)).toEqual(["This week1 workout", "Last week1 workout", "30 November to 6 December1 workout"]);
     expect(rows()).toEqual(["Run", "Push", "Bench press"]);
+  });
+  it("begins the week on Sunday where the person's weeks do, also in the widget", async () => {
+    livesIn("US");
+    await run("workouts.log.v1", { text: "yoga 45 min", date: "2026-12-20" });
+    await run("workouts.log.v1", { text: "swam 1 km", date: "2026-12-19" });
+    await open();
+    expect(all(".week h2").map((h) => h.textContent).slice(0, 2)).toEqual(["This week2 workouts", "Last week2 workouts"]);
+    expect(await run("workouts.widget.week.v1", {})).toMatchObject({ value: 2, subtitle: "this week" });
   });
   it("deletes with the Delete key, keeps the keyboard in the list, and brings it back", async () => {
     await open();
@@ -389,6 +494,30 @@ describe("plans", () => {
     await press("Undo");
     expect(page()).toContain("Plan what you do often");
   });
+  it("says where an exercise of a workout went when it is moved", async () => {
+    await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank" }, { name: "Run" }] });
+    await open();
+    await press("Plans", "[role=tab]");
+    await press("Start A");
+    await press("More for Run"); await press("Move up", "[role=menuitem]");
+    expect(all(".ex h2").map((h) => h.textContent)).toEqual(["Run", "Plank"]);
+    expect(document.querySelector("main p[role=status]")?.textContent).toBe("Run, now 1 of 2.");
+  });
+  it("says which exercise Enter adds, also after one was added", async () => {
+    await open();
+    await press("Plans", "[role=tab]");
+    await press("New plan");
+    await press("Add exercises");
+    const said = (): string => document.querySelector("#pick-now")?.textContent ?? "";
+    await type("Find or name an exercise", "plank");
+    expect(said()).toBe("Plank");
+    await key("Enter");
+    expect(said()).toBe("Plank added.");
+    await key("ArrowDown");
+    expect(said()).toBe(all(".pick-list [role=option]")[1]?.querySelector(".mini-lr-title")?.textContent);
+    await type("Find or name an exercise", "run");
+    expect(said()).toBe("Run");
+  });
   it("puts back an exercise taken out of a plan, with its sets and where it stood", async () => {
     await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank", sets: 3 }, { name: "Run" }] });
     await open();
@@ -429,4 +558,56 @@ it("moves on to the next day at midnight while it is open", async () => {
   host.clock.advance(24 * 3_600_000);
   await fire("visibility", true);
   expect(document.querySelector(".day")?.textContent).toBe("Wed 23");
+});
+
+it("opens a workout or a plan from what it is linked to, tells Mini which one is on screen, and never loses what was typed", async () => {
+  const { workout } = await run("workouts.log.v1", { text: "ran 5 km" }), { plan } = await run("workouts.plan.save.v1", { name: "Upper body", exercises: [{ name: "Bench press" }] });
+  await open();
+  const go = async (k: string): Promise<void> => { await act(async () => { shell.open?.(k); }); await settle(); };
+  for (const k of ["mine:gone", workout.id]) { await go(k); expect(told()).toContain("That workout is not there any more."); }
+  expect(shell.linkable.filter(Boolean)).toEqual([]);
+  await go(`mine:${workout.id}`);
+  expect(document.querySelector("h1")?.textContent).toBe("Run");
+  expect(shell.linkable.at(-1)).toEqual({ key: `mine:${workout.id}`, title: "Run" });
+  await go(`mine:${plan.id}`);
+  expect(value("Name")).toBe("Upper body");
+  expect(shell.linkable.at(-1)).toEqual({ key: `mine:${plan.id}`, title: "Upper body" });
+  await type("Name", "Arms"); await go(`mine:${workout.id}`);
+  expect(told()).toContain("Finish or close what is open in Workouts first.");
+  expect(value("Name")).toBe("Arms");
+  await press("Back without saving"); await press("Discard changes");
+  expect(shell.linkable.at(-1)).toBeNull();
+  expect(control("Plans", "[role=tab]").getAttribute("aria-selected")).toBe("true");
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves in the workout under way", () => {
+  afterEach(stopWatching);
+  it("a set comes and goes, its tick pops, and the rest timer comes with it, takes more time in place and goes when it is stopped", async () => {
+    await run("workouts.setup.set.v1", { restSeconds: 60 }); await run("workouts.log.v1", { text: "bench press 60 kg 3x8", date: "2026-12-21" }); await run("workouts.start.v1", { exercises: [{ name: "Bench press" }] } as never).catch(() => run("workouts.start.v1", {}));
+    await open();
+    if (!document.querySelector(".set")) { await press("Bench press"); await settle(80); }
+    applyMotion("full"); const seen = watchMoves(), sets = () => all(".set").length, had = sets();
+    await press(/^Bench press, set 1: write down/); expect(seen).toContain("pops"); expect(seen).toContainEqual(expect.stringMatching(/^comes Rest/));
+    const timer = document.querySelector(".rest"); seen.length = 0; await press("Add 30 s");
+    expect(document.querySelector(".rest")).toBe(timer); expect(timer?.textContent).toMatch(/1:(2\d|30)/); expect(seen).toContainEqual(expect.stringMatching(/^pops 1:/));
+    seen.length = 0; await press("Stop resting"); expect(document.querySelector(".rest:not([data-exit])")).toBeNull(); expect(seen).toContainEqual(expect.stringMatching(/^goes Rest/));
+    seen.length = 0; await press("Add a set of Bench press"); expect(sets()).toBe(had + 1); expect(seen).toContainEqual(expect.stringMatching(/^slides Add set/));
+    seen.length = 0; applyMotion("off"); await press(/^Bench press, set 2: write down/); await press("Stop resting"); expect(seen).toEqual([]);
+  });
 });

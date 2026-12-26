@@ -223,7 +223,6 @@ export function MetricExplainer(p: MetricExplainerProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const wrap = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
   const parts = p.breakdown ?? [];
   const can = parts.length > 0;
 
@@ -246,10 +245,10 @@ export function MetricExplainer(p: MetricExplainerProps) {
   );
 
   return (
-    <div ref={wrap} class={cx("mk-metric", p.compact && "compact", open && "open")}
-      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); btn.current?.focus(); } }}>
+    <div ref={wrap} class={cx("mk-metric", p.compact && "compact", open && "open")}>
       {can ? (
-        <button ref={btn} type="button" class="mk-metric-pill" aria-expanded={open} aria-controls={`${id}-b`} onClick={() => setOpen(!open)}>{body}</button>
+        <button type="button" class="mk-metric-pill" aria-expanded={open} aria-controls={`${id}-b`} onClick={() => setOpen(!open)}
+          onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); e.currentTarget.focus(); } }}>{body}</button>
       ) : (
         <div class="mk-metric-pill static">{body}</div>
       )}

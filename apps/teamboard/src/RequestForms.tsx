@@ -224,13 +224,13 @@ function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestForms
   };
   const goes = [column && `It goes to ${column.name}`, give && `${give.id === p.meId ? "you" : give.name} ${give.id === p.meId ? "get" : "gets"} it`].filter(Boolean).join(" and ");
   return (
-    <Dialog title={form.name} sub={elsewhere ? [`For ${p.place}`, form.about].filter(Boolean).join(". ") : form.about} width={520} tells="rf-seen" onClose={p.onClose} typed={busy ? undefined : [answers, fields]}
+    <Dialog title={form.name} sub={elsewhere ? [`For ${p.place}`, form.about].filter(Boolean).join(". ") : form.about} width={520} onClose={p.onClose} typed={busy ? undefined : [answers, fields]}
       footer={<><Button disabled={busy} onClick={onBack}>Back</Button><span class="grow" />{p.canWrite && <Button kind="primary" busy={busy} disabled={!open} onClick={() => void send()}>Send request</Button>}</>}>
       <div ref={box} class="rf">
         {!p.canWrite && <NoSending place={p.place} />}
         {p.canWrite && closed && <Banner tone="warn" icon="pause">{now ? "This form takes no requests for now." : "Somebody removed this form while it was open. What you wrote is still here to copy."}</Banner>}
         {may && open.at !== first.current && <Banner role="note">This form was changed while it was open. Check your answers before you send them.</Banner>}
-        <p id="rf-seen" class="rf-seen"><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
+        <p class="rf-seen" data-tells><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><AskControl ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} today={p.today} disabled={busy || !p.canWrite} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} /></div>)}
         {p.canWrite && p.required.map((d) => { const id = `rf-${d.id}`, bad = tried && missing.includes(d); return (
           <div class="quick-f" key={d.id} data-wrong={bad ? "" : undefined}>
@@ -271,6 +271,7 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
   const box = useRef<HTMLDivElement>(null), fresh = useRef<string | null>(null);
   const wrong = draftProblems(d, p.store.list, was?.id), set = (patch: Partial<FormDraft>) => setD((x) => ({ ...x, ...patch }));
   const edit = (id: string, patch: Partial<AskDraft>) => setD((x) => ({ ...x, asks: x.asks.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
+  const [placed, setPlaced] = useState("");
   const move = (id: string, by: -1 | 1) => setD((x) => { const i = x.asks.findIndex((a) => a.id === id), to = i + by, asks = [...x.asks], [a] = asks.splice(i, 1); if (i < 1 || to < 1 || to > asks.length || !a) return x; asks.splice(to, 0, a); return { ...x, asks }; });
   const add = () => { const a = addedAsk(); fresh.current = a.id; set({ asks: [...d.asks, a] }); };
   const drop = (id: string) => { const i = d.asks.findIndex((a) => a.id === id); fresh.current = d.asks[i + 1]?.id ?? d.asks[i - 1]?.id ?? null; set({ asks: d.asks.filter((a) => a.id !== id) }); };
@@ -305,10 +306,12 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
         <Field label="Name" value={d.name} placeholder="Design request" error={tried ? wrong.name : undefined} onInput={(v) => set({ name: v.slice(0, NAME_MAX) })} />
         <TextArea label="What it is for (optional)" value={d.about} rows={2} maxLength={ABOUT_MAX} placeholder="For anything that needs a designer. We look at new requests every morning." onInput={(v) => set({ about: v })} />
         <h3 class="cap">Questions</h3>
+        {/* The keyboard stays on the button that moved it, and where the question went was not said. */}
+        <span class="sr-only" role="status">{placed}</span>
         <ol class="rf-asks">{d.asks.map((a, i) => (
           <li key={a.id} class="rf-ask" data-ask={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}>
             <EditAsk ask={a} at={i} count={d.asks.length} error={tried ? wrong[a.id] : undefined} due={d.asks.some((x) => x.kind === "due" && x.id !== a.id)}
-              onEdit={(patch) => edit(a.id, patch)} onMove={(by) => move(a.id, by)} onDrop={() => drop(a.id)} />
+              onEdit={(patch) => edit(a.id, patch)} onMove={(by) => { move(a.id, by); setPlaced(`${a.label.trim() ? `“${a.label.trim()}”` : "The question"} is ${i + 1 + by} of ${d.asks.length} now.`); }} onDrop={() => drop(a.id)} />
           </li>
         ))}</ol>
         {d.asks.length < MAX_ASKS ? <div><Button size="sm" icon="plus" onClick={add}>Add a question</Button></div> : <p class="muted rf-note">A form has up to {MAX_ASKS} questions.</p>}

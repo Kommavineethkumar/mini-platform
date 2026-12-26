@@ -73,6 +73,12 @@ export function parseSites(v: unknown): WaitingSites {
 /** Nothing is kept of an empty list. */
 export const packSites = (w: WaitingSites): unknown => (w.sites.length ? w : undefined);
 
+/** The same in place of `stored`, which must have been read: a list that could not be is not written over. */
+export function packSitesOver(w: WaitingSites, stored: unknown): unknown {
+  if (stored !== undefined && stored !== null && !Array.isArray(rec(stored).sites)) throw new Error("The sites could not be read.");
+  return packSites(w);
+}
+
 export function withSite(w: WaitingSites, site: string): WaitingSites {
   return hasSite(w.sites, site) || w.sites.length >= SITES_MAX ? w : { ...w, sites: [...w.sites, site] };
 }
@@ -134,8 +140,10 @@ export function parseKept(v: unknown, now: number): KeptPage[] {
   }).slice(-KEPT_MAX);
 }
 /** What is stored, without the pages whose day is over; the same value when there is none, so nothing is written. */
-export const pruneKept = (v: unknown, now: number): unknown => { const l = parseKept(v, now); return Array.isArray(v) && l.length < v.length ? packKept(l) : v; };
-export const packKept = (list: KeptPage[]): unknown => (list.length ? list : undefined);
+export const pruneKept = (v: unknown, now: number): unknown => { const l = parseKept(v, now); if (!Array.isArray(v) || l.length === v.length) return v; const odd = oddKept(v, now); return l.length + odd.length < v.length ? packKept(l, v, now) : v; };
+/** Rows of today that cannot be read here. They wait out their day like the others. */
+const oddKept = (stored: unknown, now: number): unknown[] => (Array.isArray(stored) ? stored.filter((x) => { const at = rec(x).at; return typeof at === "number" && now - at < KEPT_FOR_MS && !parseKept([x], now).length; }) : []);
+export const packKept = (list: KeptPage[], stored: unknown, now: number): unknown => { const all = [...oddKept(stored, now), ...list]; return all.length ? all : undefined; };
 
 /** A page from the Browser, or null when it is not one: `id` names the time the person reached for it, so a page that moves on to
  *  another address while it waits is still one page. */

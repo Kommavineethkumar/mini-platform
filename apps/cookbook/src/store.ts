@@ -82,7 +82,7 @@ export async function plannedFrom(ctx: WorkerCtx, day: string): Promise<Set<stri
 
 /** Records as they were before a change: `null` for one that was not there. */
 interface Before { dishes: Records; meals: Records; lines: Records; shopped: Records; groups: Records; basics?: string[]; avoid?: string[] }
-interface Kept { id: string; at: number; before: Before; /** What the change left, as short marks: undone only while dishes and meals are still so. */ after: Record<string, string>; days: string[] }
+interface Kept { id: string; at: number; before: Before; /** What the change left, as short marks: undone only while dishes and meals are still so. */ after: Record<string, string>; days: string[]; /** It was undone: `before` is what the undo replaced, so the change can be made again. */ undone?: true }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 export function mark(v: unknown): string {
@@ -115,20 +115,20 @@ function trimmed(list: readonly Kept[], now: number): Kept[] {
   return list.slice(0, UNDO_MAX).filter((k, i) => { room -= JSON.stringify(k).length; return i === 0 || (room > 0 && k.at > now - UNDO_MS); });
 }
 
-/** Puts back what a change replaced, unless a dish or a planned meal was changed again since. */
-export async function takeBack(ctx: WorkerCtx, id: string): Promise<void> {
-  const gone = refuse("That can no longer be undone.", "not_found");
-  const kept = readKept((await getMany(ctx, [UNDO]))[UNDO]).find((k) => k.id === id);
+/** Puts back what a change replaced, unless a dish or a planned meal was changed again since. With `again`, makes a change again that was undone. */
+export async function takeBack(ctx: WorkerCtx, id: string, again = false): Promise<void> {
+  const gone = refuse(again ? "That change can no longer be made again." : "That can no longer be undone.", "not_found"), is = (k: Kept): boolean => k.id === id && !!k.undone === again;
+  const kept = readKept((await getMany(ctx, [UNDO]))[UNDO]).find(is);
   if (!kept) throw gone;
   await write(ctx, { dishes: Object.keys(kept.before.dishes), days: kept.days, shopping: true }, (s, all) => {
-    const k = all.find((x) => x.id === id);
+    const k = all.find(is);
     if (!k) throw gone;
-    const b = k.before, put = <T>(to: Record<string, T>, from: Records | undefined): void => { for (const [key, v] of Object.entries(from ?? {})) if (v === null) delete to[key]; else to[key] = v as T; };
+    const was = copyOf(s), b = k.before, put = <T>(to: Record<string, T>, from: Records | undefined): void => { for (const [key, v] of Object.entries(from ?? {})) if (v === null) delete to[key]; else to[key] = v as T; };
     for (const [key, was] of Object.entries(k.after)) if (mark(s.dishes[key] ?? s.meals[key]) !== was) throw refuse("It was changed again since, so it was left as it is.", "conflict");
     put(s.dishes, b.dishes); put(s.meals, b.meals); put(s.shopping.lines, b.lines); put(s.shopping.meals, b.shopped); put(s.shopping.groups, b.groups);
     if (b.basics) s.basics = b.basics;
     if (b.avoid) s.avoid = b.avoid;
-    return { undo: all.filter((x) => x !== k) };
+    return { undo: all.map((x) => (x === k ? { ...keep(id, k.at, was, s), ...(again ? {} : { undone: true as const }) } : x)) };
   });
 }
 

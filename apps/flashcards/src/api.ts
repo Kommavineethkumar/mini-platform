@@ -31,11 +31,11 @@ const BATCH = 200;
 export interface Added { deck: { id: string; name: string }; added: number; skipped: number; undo: Undo[] }
 
 /** Add any number of cards, some at a time. When a later part fails, what was added is kept and the error says how many. */
-export async function addAll(deck: string, pairs: readonly Pair[], bothWays: boolean): Promise<Added> {
+export async function addAll(deck: string, pairs: readonly Pair[], bothWays: boolean, /** Where the words of a single card are from. */ source?: SourceRef): Promise<Added> {
   const out: Added = { deck: { id: "", name: "" }, added: 0, skipped: 0, undo: [] };
   for (let i = 0; i < pairs.length; i += BATCH) {
     try {
-      const r = await call("flashcards.cards.add.v1", { deck: out.deck.id || deck, cards: pairs.slice(i, i + BATCH), bothWays });
+      const r = await call("flashcards.cards.add.v1", { deck: out.deck.id || deck, cards: pairs.slice(i, i + BATCH), bothWays, ...(source ? { source } : {}) });
       out.deck = { id: r.deck.id, name: r.deck.name };
       out.added += r.added;
       out.skipped += r.skipped.length;

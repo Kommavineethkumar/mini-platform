@@ -7,10 +7,31 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "web.pdf", "net.listen",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "shell.settings", "web.pdf", "net.listen",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
+
+/** Second parts under which a country's names are registered (`co.uk`), and endings of one country only. As in host_range.rs. */
+const SECOND = new Set(["ac", "co", "com", "edu", "go", "gob", "gouv", "gov", "ltd", "mil", "ne", "net", "nom", "or", "org", "plc", "sch"]);
+const EXACT = new Set(["me.uk", "nhs.uk", "id.au", "asn.au", "firm.in", "gen.in", "ind.in", "my.id", "web.id"]);
+
+/**
+ * What one entry of `net.fetch` `hosts` reaches when that is more than one site: "any website", "any website ending in .com".
+ * Undefined for a named host and for one site's subdomains. The host's `mini_contract::host_range`; both run
+ * sdk/js/contract/host-range.cases.json.
+ */
+export function wideHost(entry: string): string | undefined {
+  const host = entry.trim().toLowerCase().replace(/:\d+$/, "");
+  if (host === "*" || host === "*.*") return "any website";
+  if (!host.startsWith("*.")) return undefined;
+  const end = host.slice(2).replace(/\.+$/, "");
+  const parts = end.split(".");
+  const [first = "", country = ""] = parts;
+  const registry = parts.length === 1 ? first !== "" && !["internal", "local", "localhost"].includes(first)
+    : parts.length === 2 && ((country.length === 2 && SECOND.has(first)) || EXACT.has(end));
+  return registry ? `any website ending in .${end}` : undefined;
+}
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const join = (xs: string[], max = 3) => (xs.length <= max ? xs.join(", ") : `${xs.slice(0, max).join(", ")} and ${xs.length - max} more`);
@@ -91,6 +112,7 @@ const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
   "host.desktop": "use other programs",
   "skills.write": "save skills",
   "shell.launcher": "change the command bar",
+  "shell.settings": "change everyday settings",
   "web.pdf": "save PDFs from the web",
   "net.listen": "answer other programs on this computer",
 };
@@ -118,8 +140,10 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this computer", sensitive: true };
     case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this computer: ${join(cmds)}` : "Run programs on this computer", sensitive: true };
     case "net.fetch": {
-      const wide = hosts.some((h) => h === "*" || h === "*.*");
-      return { id, title: "Network", sentence: `${hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet"}${k.askLocal === true ? " and, if you say yes each time, addresses on your own network" : ""}`, sensitive: wide || !hosts.length };
+      // The wide ones come first, so none of them is folded into "and 2 more".
+      const wide = [...new Set(hosts.flatMap((h) => wideHost(h) ?? []))];
+      const named = wide.includes("any website") ? "any website" : join([...wide, ...hosts.filter((h) => !wideHost(h))], Math.max(3, wide.length));
+      return { id, title: "Network", sentence: `${hosts.length ? `Send and receive data with ${named}` : "Send and receive data over the internet"}${k.askLocal === true ? " and, if you say yes each time, addresses on your own network" : ""}`, sensitive: wide.length > 0 || !hosts.length };
     }
     // Not capabilities an app can ask for: what a person said always to while using one (crates/mini-host/src/net_ask.rs).
     case "net.fetch.local": return { id, title: "An address on your own network", sentence: typeof k.at === "string" ? `Reach ${k.at} on your own network` : "Reach an address on your own network", sensitive: true };
@@ -169,6 +193,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "channels.send": return { id, title: "Messages to your chats", sentence: "Send you messages through your connected chat channels", sensitive: true };
     case "skills.write": return { id, title: "Save skills", sentence: "Save and change skills in your skills folder after you approve it", sensitive: true };
     case "shell.launcher": return { id, title: "Command bar", sentence: "Arrange your command bar and add commands to it. You are asked before one first runs", sensitive: false };
+    case "shell.settings": return { id, title: "Everyday settings", sentence: "Change how Mini looks, where it opens and Do Not Disturb. Mini's own apps only", sensitive: false };
     case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep its own data for you, the same in every workspace. Other apps cannot open it", sensitive: true };
     case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
     case "host.service": if (k.confined === true) return { id, title: "Its own program", sentence: `Run its own program on this computer${cmds.length ? ` with ${join(cmds)}` : ""}, kept to this app's own files and data, with no internet`, sensitive: true };
@@ -205,6 +230,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "skills.write": { local: true, programs: true },
   // A command it adds may run another app's action, which may hold a terminal, once the person agreed to it.
   "shell.launcher": { local: true, programs: true },
+  // A short list of looks, the start page and Do Not Disturb: no address and no program is among them.
+  "shell.settings": { local: true, programs: false },
   // Only this computer can ask it, and it gives what the app handed over; it reaches nothing by itself.
   "net.listen": { local: true, programs: false },
   // It asks a site for a file. What it writes is a PDF under a new name, never a script.

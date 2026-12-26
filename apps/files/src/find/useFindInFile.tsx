@@ -150,7 +150,7 @@ export function useFindInFile(host: FindHost): FindInFile {
   const said = !live ? "" : counting ? "Looking…" : foundWords(words, before + Math.min(at, Math.max(0, mine - 1)), total) + (all && !total && all.cut ? " in the rows shown" : "") + (all?.unread ? `, ${all.unread === 1 ? "1 sheet" : `${all.unread} sheets`} not read` : "");
   const bar = live ? <search class="find-bar" aria-label="Find in file" data-mini-region="preview/find" data-mini-region-label="Find in file"
     onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } }}>
-    <label class="find-field"><Icon name="search" size={14} /><input ref={field} value={words} aria-label="Find in this file" placeholder="Find in this file…" autoComplete="off" spellcheck={false}
+    <label class="find-field"><Icon name="search" size={14} /><input ref={field} value={words} aria-label="Find in this file" placeholder="Find in this file" autoComplete="off" spellcheck={false}
       onInput={(e) => setAsked({ file: asked?.file ?? "", words: e.currentTarget.value })}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.isComposing) return;

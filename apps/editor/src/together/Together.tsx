@@ -109,7 +109,7 @@ export function TogetherDialog({ desk }: { desk: Desk }) {
         {snap.others.length > 0 && <Others desk={desk} snap={snap} />}
         {file && <>
           {snap.others.length > 0 && <h3 class="ed-tg-head">Start with {file.name}</h3>}
-          <p>Everyone in {snap.team} can then open {file.name} and type in it with you.</p>
+          <p data-tells>Everyone in {snap.team} can then open {file.name} and type in it with you.</p>
           <p>They get its name and all of its text as it is now, and every change until you stop. Only you save the file.</p>
           {secrets.length > 0 && <p class="ed-tg-warn" role="alert">{secrets.length === 1 ? "Line" : "Lines"} {secrets.join(", ")} may hold a password or a key. Teammates would see it.</p>}
         </>}

@@ -1832,6 +1832,9 @@ describe("a facilitated workshop", () => {
     expect(a.text()).not.toContain("An onboarding checklist");
     expect(v.text()).not.toContain("Sample project");
     expect(v.text()).toContain("your role here is view-only");
+    // Nothing to press in it, so the panel's body itself takes focus for the keyboard to scroll it.
+    expect(v.host.querySelector<HTMLElement>(".wk-body")?.tabIndex).toBe(0);
+    expect(b.host.querySelector(".wk-body")?.hasAttribute("tabindex")).toBe(false);
     expect(v.host.querySelector('section[aria-labelledby="wk-drafts"]')).toBeNull();
 
     // Only the facilitator moves the workshop on. Ben is offered no control, and going round the panel does not help:
@@ -3351,4 +3354,39 @@ it("keeps a private counted-ballot check from starting after Workshop closes", a
   await reopened.click("Check counted ballot");
   expect(route).toHaveBeenCalledExactlyOnceWith("GET", expect.stringContaining("/workshop-ballot-receipt?"));
   expect(reopened.text()).toContain("No ballot from you was counted");
+});
+
+it("keeps the keyboard in the workshop as its buttons come and go", async () => {
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  const net = relay();
+  const a = await join(net, "admin", asha, fakeBoard().request);
+  const at = () => document.activeElement;
+  const press = async (name: string) => { a.button(name)?.focus(); expect(at()).toBe(a.button(name)); await a.click(name); };
+  await a.type(".wk-form input", "Which fix first?");
+  await press("Start workshop");
+  await vi.waitFor(() => expect(at()).toBe(a.host.querySelector(".wk-title")));
+
+  const idea = () => a.host.querySelector('section[aria-labelledby="wk-drafts"] textarea');
+  for (const text of ["A checklist", "A shorter form"]) {
+    await a.type('section[aria-labelledby="wk-drafts"] textarea', text);
+    await press("Add idea");
+    expect(at()).toBe(idea());
+  }
+  await press("Remove draft: A checklist");
+  expect(at()).toBe(a.button("Remove draft: A shorter form"));
+
+  await press("View earlier drafts");
+  expect(at()?.textContent).toBe("Earlier workshop drafts");
+  await press("Hide earlier drafts");
+  expect(at()).toBe(a.button("View earlier drafts"));
+
+  await press("Open review and vote");
+  await vi.waitFor(() => expect(at()).toBe(a.host.querySelector(".wk-title")));
+  await vi.waitFor(() => expect(a.ideas()).toEqual(["A shorter form"]));
+  await press("Close voting");
+  await vi.waitFor(() => expect(at()).toBe(a.host.querySelector(".wk-title")));
+
+  await press("Add follow-up");
+  await press("Remove follow-up 2");
+  expect(at()?.closest("fieldset")?.textContent).toContain("Follow-up tasks");
 });

@@ -2,11 +2,13 @@
 // the record and its chunks are written together, so two windows (or the Agent and the person) never overwrite each other and the
 // tally always agrees with the cards. When something else was first, the change is made again from what is stored now.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { type Book, cleanCards, cleanDeck, type Deck, DECK_GONE, Refusal } from "./decks";
+import { type Book, cleanCards, cleanDeck, type Deck, deckMark, DECK_GONE, Refusal } from "./decks";
 
 const DECK = "deck:";
 /** A deleted deck: its record under this key, its cards where they were, until it is restored or KEEP_DELETED_MS is over. */
 const GONE = "gone:";
+/** What a deck that was brought back looked like then: whoever has its `id` may delete it again, while it stands like that. */
+const BACK = "back:";
 const KEEP_DELETED_MS = 30 * 86_400_000;
 const TRIES = 8;
 
@@ -115,32 +117,42 @@ export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], chang
   throw new Refusal("This deck is being changed somewhere else. Try again in a moment.", "conflict");
 }
 
-/** `emptyOnly`: leaves it when somebody put a card in it, or shared it, a moment ago. */
-export async function deleteDeck(ctx: WorkerCtx, id: string, emptyOnly = false): Promise<Deck> {
+/** `emptyOnly`: leaves it when somebody put a card in it, or shared it, a moment ago. `again`: only a deck that `restoreDeck` brought back under this id, and nobody used since. */
+export async function deleteDeck(ctx: WorkerCtx, id: string, emptyOnly = false, again?: string): Promise<Deck> {
   await forgetOldDecks(ctx);
   const { raw, deck } = await readRecord(ctx, id);
+  if (again !== undefined) {
+    const back = (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: BACK + id })).value as { id?: unknown; mark?: unknown } | null | undefined;
+    if (!again || back?.id !== again) throw new Refusal("This deck cannot be deleted again this way any more.", "not_found");
+    if (back.mark !== deckMark((await bookOf(ctx, deck, everyChunk(deck))).book)) throw new Refusal("This deck was changed since, so it was left as it is.", "conflict");
+  }
   if (emptyOnly && (deck.total > 0 || deck.team)) return deck;
   const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
-    checks: { [DECK + id]: { present: true, value: raw } }, entries: { [GONE + id]: { ...deck, ...(whereCardsAre(raw, deck) ? {} : { chunks: (raw as { chunks?: unknown }).chunks }), goneAt: Date.now() } }, deleteKeys: [DECK + id],
+    checks: { [DECK + id]: { present: true, value: raw } }, entries: { [GONE + id]: { ...deck, ...(whereCardsAre(raw, deck) ? {} : { chunks: (raw as { chunks?: unknown }).chunks }), goneAt: Date.now() } }, deleteKeys: [DECK + id, ...(again === undefined ? [] : [BACK + id])],
   });
   if (!swapped) throw new Refusal("This deck was changed just now, so it was not deleted. Look at it again first.", "conflict");
   return deck;
 }
 
-export async function restoreDeck(ctx: WorkerCtx, id: string): Promise<Deck> {
+/** `again`: what `deleteDeck` takes to delete it again. `withCards`: it comes back for its cards, so what an earlier way back named still counts. */
+export async function restoreDeck(ctx: WorkerCtx, id: string, withCards = false): Promise<{ deck: Deck; again: string }> {
   const { value: raw } = await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: GONE + id });
   const deck = cleanDeck(raw);
   if (!deck) throw new Refusal("That deck cannot be brought back any more.", "not_found");
+  const again = crypto.randomUUID(), mark = deckMark((await bookOf(ctx, deck, everyChunk(deck))).book);
   const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
-    checks: { [GONE + id]: { present: true, value: raw }, [DECK + id]: { present: false } }, entries: { [DECK + id]: whereCardsAre(raw, deck) ? deck : { ...deck, chunks: (raw as { chunks?: unknown }).chunks } }, deleteKeys: [GONE + id],
+    checks: { [GONE + id]: { present: true, value: raw }, [DECK + id]: { present: false } }, entries: { [DECK + id]: whereCardsAre(raw, deck) ? deck : { ...deck, chunks: (raw as { chunks?: unknown }).chunks }, ...(withCards ? {} : { [BACK + id]: { id: again, mark, at: Date.now() } }) }, deleteKeys: [GONE + id],
   });
   if (!swapped) throw new Refusal("That deck cannot be brought back any more.", "conflict");
-  return deck;
+  return { deck, again };
 }
 
 /** Decks deleted more than KEEP_DELETED_MS ago go for good, cards and all. */
 async function forgetOldDecks(ctx: WorkerCtx): Promise<void> {
   const { entries } = await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: GONE, limit: 500 });
+  const back = (await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: BACK, limit: 500 })).entries;
+  const old = back.filter(({ value }) => (Number((value as { at?: unknown } | null)?.at) || 0) <= Date.now() - KEEP_DELETED_MS).map((e) => e.key);
+  if (old.length) await ctx.cap("storage.kv", "deleteMany", { keys: old });
   for (const { key, value } of entries) {
     const deck = cleanDeck(value);
     const goneAt = Number((value as { goneAt?: unknown } | null)?.goneAt) || 0;

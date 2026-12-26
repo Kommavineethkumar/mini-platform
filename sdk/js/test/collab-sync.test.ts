@@ -243,6 +243,29 @@ describe("sync", () => {
     again.close();
   });
 
+  it("puts back what was removed while offline where nothing else is written, and leaves what somebody changed since", async () => {
+    const portal = fakePortal();
+    portal.set("mine", { title: "a" }); portal.set("theirs", { title: "b" });
+    const h = fakeCollabHost(teamScope("member"), { kv: fakeKv("ws_1"), request: portal.request });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    const conflicts: string[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e.id));
+    portal.up = false;
+    for (const id of ["mine", "theirs"]) { await room.remove(id); expect(room.get(id)).toBeUndefined(); }
+    // Undo, said the careful way: only where nothing stands.
+    for (const [id, title] of [["mine", "a"], ["theirs", "b"]] as const) expect(await room.update(id, { title }, { ifSeq: 0 })).toMatchObject({ pending: true });
+    portal.set("theirs", { title: "b, by a teammate" });
+    portal.up = true;
+    h.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(room.status).toBe("live"));
+    await tick();
+    expect(portal.entries.mine).toMatchObject({ value: { title: "a" } });
+    expect(portal.entries.theirs).toMatchObject({ value: { title: "b, by a teammate" } });
+    expect(room.entries().map((e) => [e.id, e.value.title, !!e.pending]).sort()).toEqual([["mine", "a", false], ["theirs", "b, by a teammate", false]]);
+    expect(conflicts).toEqual(["theirs"]);
+    room.close();
+  });
+
   it("sends a change made in the moment between the waiting ones going out and being back online", async () => {
     const { portal, request } = deltaPortal();
     let answer: (() => void) | undefined, hold = false;

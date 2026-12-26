@@ -3168,12 +3168,12 @@ it("distinguishes an unavailable milestone list from an empty list and retries o
   const boardReads = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && path.endsWith("/board")).length;
   await viaMore("Milestones");
   expect(host.textContent).toContain("Milestone list temporarily unavailable");
-  expect(host.textContent).not.toContain("No milestones yet.");
+  expect(host.textContent).not.toContain("No milestones yet");
   const previous = boardReads();
   unavailable = false;
   const retry = must([...host.querySelectorAll("button")].find(button => button.textContent === "Retry milestones"));
   await act(() => { retry.click(); retry.click(); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No milestones yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No milestones yet"));
   expect(host.textContent).not.toContain("Milestone list temporarily unavailable");
   expect(boardReads()).toBe(previous);
   expect(reads).toHaveBeenCalledTimes(2);
@@ -3226,7 +3226,7 @@ it.each(["initial milestone read", "cached milestone refresh"] as const)(
       }
       await vi.waitFor(() => expect(host.textContent).toContain("Shared milestone dates could not be loaded"), { timeout: 1200 });
       expect(host.textContent).toContain("Draft the release checklist");
-      expect(agenda()).not.toContain("Nothing is scheduled yet.");
+      expect(agenda()).not.toContain("Nothing is scheduled yet");
       if (!cold) {
         expect(agenda()).toContain(earlier.title);
         expect(host.textContent).toContain("Showing the last confirmed milestones.");

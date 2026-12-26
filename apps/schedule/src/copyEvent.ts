@@ -20,5 +20,5 @@ export function copyDraft(draft: Draft, o: { from: ScheduleEvent; day: number; n
   const { from, me } = o;
   const day = copyDay((from.repeat ?? "none") === "none" ? null : from, startOfDay(o.day), startOfDay(o.now));
   const people = from.host.id === me.id ? draft.people : [from.host.name, draft.people.trim()].filter(Boolean).join(", ");
-  return { ...draft, date: dateInput(day), people, repeat: "none", every: "1", until: "", count: "", visibility: o.visibility };
+  return { ...draft, date: dateInput(day), people, repeat: "none", on: undefined, every: "1", until: "", count: "", visibility: o.visibility };
 }

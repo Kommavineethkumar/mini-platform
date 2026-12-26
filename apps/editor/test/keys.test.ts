@@ -79,7 +79,7 @@ it("goes to the matching bracket", async () => {
 });
 
 it("no key in the list is one that only Mini's window would get", async () => {
-  const text = "x\nf({\n  a\n})\nx\nx\n", v = await make(text, "javascript", 4), own = new Set(["Mod+Shift+F", "Mod+Alt+Up", "Mod+Alt+Down", "Alt+Left", "Alt+Right", "Alt+F8", "Shift+Alt+F8", "F8", "Shift+F8"]);
+  const text = "x\nf({\n  a\n})\nx\nx\n", v = await make(text, "javascript", 4), own = new Set(["Mod+Shift+F", "Mod+Alt+Up", "Mod+Alt+Down", "Alt+Left", "Alt+Right", "Alt+F8", "Shift+Alt+F8", "F8", "Shift+F8", "Ctrl+PageDown", "Ctrl+PageUp", "Ctrl+Shift+PageDown", "Ctrl+Shift+PageUp"]);
   for (const [, rows] of EDIT_KEYS) for (const r of rows) for (const chord of r.keys.split(" ")) if (!own.has(chord) && chord !== "Esc") {
     if (!chord.endsWith("]") && r.does !== "Redo") v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: 4 } });
     expect(press(v, chord).taken, `${r.does}: ${chord}`).toBe(true);
@@ -87,7 +87,7 @@ it("no key in the list is one that only Mini's window would get", async () => {
 });
 
 it.each<Os>(["mac", "windows", "linux"])("no coding key is one that Mini's window or the text has on %s", (os) => {
-  const keysOf = (rows: readonly KeyRow[]) => rows.flatMap((r) => ((os === "mac" && r.mac) || r.keys).split(" ").map((k) => canonical(k.replace("Down", "ArrowDown").replace("Up", "ArrowUp"), os)));
+  const keysOf = (rows: readonly KeyRow[]) => rows.flatMap((r) => ((os === "mac" && r.mac) || r.keys).split(" ").map((k) => canonical(k.replace(/(?<!Page)(Down|Up)/, "Arrow$1"), os)));
   const minis = new Set(bindings({}, { os, hyper: false }).map((b) => b.chord)), text = new Set(keysOf(EDIT_KEYS.flatMap(([, rows]) => rows.filter((r) => !r.does.startsWith("Next merge conflict"))))) // F8 is shared on purpose;
   // These work anywhere in the Editor. The others are for the list, which stands over the text.
   for (const chord of keysOf(CODING_KEYS)) {

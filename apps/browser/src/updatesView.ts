@@ -38,8 +38,13 @@ async function looked(list: readonly PageUpdate[]): Promise<void> {
   await setSeen(host, list.map((u) => u.id), true, Math.max(...list.map((u) => u.at)));
   await loadUpdates();
 }
-/** "Mark as seen" on a row: one watch, or all of them with null. */
-export const markUpdatesSeen = (id: string | null): Promise<void> => looked(newUpdates(pageUpdates.peek()).filter((u) => id === null || u.id === id));
+/** "Mark as seen" on a row: one watch, or all of them with null. Said with an Undo that needs no Browser view to be open still. */
+export async function markUpdatesSeen(id: string | null): Promise<void> {
+  const list = newUpdates(pageUpdates.peek()).filter((u) => id === null || u.id === id), ids = list.map((u) => u.id);
+  await looked(list);
+  // No page is named: the row may have stood under a cover, and a toast does not.
+  if (ids.length) await host.cap("notify", "toast", { text: ids.length === 1 ? "Marked as seen." : `Marked ${ids.length} page updates as seen.`, action: "Undo", undo: { action: "browser.watch.seen.v1", input: { ids, seen: false } } }).catch(() => {});
+}
 
 /** Tab id -> when the load it shows began. */
 const loadBegan = new Map<string, number>();

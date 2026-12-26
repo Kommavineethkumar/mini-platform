@@ -125,6 +125,7 @@ function Empty() {
       <b>Select a region</b>
       Click anything inside the scope: the sidebar, the top bar, a pane header, or a block inside an app. Hover shows what you would select.
       <ul>
+        <li><span>Select what Tab is on</span><span class="kbd-k">Enter</span></li>
         <li><span>Select parent</span><span class="kbd-k">Esc</span></li>
         <li><span>Hide region</span><span class="kbd-k">Delete</span></li>
         <li><span>Undo</span><span class="kbd-k">{formatShortcut("Mod+Z")}</span></li>

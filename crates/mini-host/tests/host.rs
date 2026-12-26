@@ -1596,6 +1596,12 @@ async fn icon_layers_are_served_one_by_one_and_counted() {
     t.install(&pkg, json!({ "kind": "user" }), &[]).await;
     let plain = t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
     assert_eq!(plain["iconLayers"], 0, "an app without layers counts zero");
+    // An app that Mini's icon pack has no file for looks the same with either set of icons (src/icon_pack.rs).
+    for path in ["/api/v1/apps/dev.test.layered/icon", "/api/v1/apps/dev.test.layered/icon?pack=classic"] {
+        let (st, icon) = call("GET", t.url(path), None, None).await;
+        assert_eq!(st, 200, "{path}");
+        assert!(icon.as_str().unwrap().contains("id=\"flat\""), "{path}");
+    }
 
     let (st, apps) = t.get("/api/v1/apps", &t.shell).await;
     assert_eq!(st, 200);
@@ -2629,7 +2635,8 @@ async fn a_sandboxed_frame_of_the_local_shell_still_loads_its_app_file() {
 async fn the_local_shell_may_frame_itself_and_nothing_else() {
     // The theme gallery shows each pack in an iframe of the shell's own page, so `frame-ancestors` is 'self', never 'none' or a wildcard.
     // `frame-src` keeps an app's frame on Mini: without it the app can send its own frame to any website, address and all.
-    const SHELL: &str = "frame-ancestors 'self'; frame-src 'self'";
+    // `blob:` lets an app's own file be saved (`<a download>`): no website's address begins with it.
+    const SHELL: &str = "frame-ancestors 'self'; frame-src 'self' blob:";
     let t = with_notes().await;
     for path in ["/", "/index.html"] {
         let (status, _, csp) = ask_local_once(&t, path, &[]).await;

@@ -302,6 +302,31 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     for (const stop of stops) stop();
   }, 120_000);
 
+  it("brings back what teammates said on a page when the page is put back, also what they said long ago", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), old = Date.now() - 7_200_000;
+    const offer = teamOffer({ url: "https://pilot.example/book", title: "Pilot book" });
+    if (typeof offer === "string") throw new Error(offer);
+    expect(await asha.addTeamPage(offer, "Pilot book", "")).toBeNull();
+    const row = await until("the page", () => asha.teamPages.value.find((r) => r.title === "Pilot book"), 20_000), page = row.id.slice(2);
+    // Two hours ago Ben pointed something out on it, said more, and what he took from it.
+    const theirs = await ben.mini.collab.room<unknown, never>("team-pages", { scope: "team" }), by = { id: t.of("Ben").id, name: "Ben" };
+    await theirs.update(`q:${page}:benq`, { v: 1, quote: "Slack water at two", at: old, by });
+    await theirs.update(`y:${page}:benq:benr`, { v: 1, reply: "Check the date", at: old, by });
+    await theirs.update(`h:${page}:bent`, { v: 1, take: "Go before noon", at: old, by });
+    const has = () => !!asha.teamPassages.value[row.id]?.length && !!asha.teamReplies.value[`q:${page}:benq`]?.length && !!asha.teamTakes.value[row.id]?.length;
+    await until("Ben's words at Asha's", has, 20_000);
+    expect(await asha.removeTeamPage(row.id)).toBeNull();
+    await until("the page gone at Ben's", () => (theirs.get(row.id) ? undefined : true), 20_000);
+    // Ben's Mini starts before Asha presses Undo.
+    const again = await store("Ben"), stops = [again.startTeamPassages(), again.startTeamReplies(), again.startTeamTakes()];
+    await new Promise((r) => setTimeout(r, 1_500));
+    expect(await asha.restoreTeamPage(row)).toBeNull();
+    await until("the page back at Ben's", () => (again.teamPages.value.some((r) => r.id === row.id) ? true : undefined), 20_000);
+    expect(has()).toBe(true);
+    for (const stop of stops) stop();
+    expect(await asha.removeTeamPage(row.id)).toBeNull();
+  }, 120_000);
+
   it("keeps the pages of a walkthrough for whoever missed it", async () => {
     const asha = await store("Asha"), ben = await store("Ben");
     const offer = teamOffer({ url: "https://tide.example/", title: "Tides" });

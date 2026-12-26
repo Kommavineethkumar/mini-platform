@@ -1,6 +1,7 @@
 // "Nearly the same" (Tidy your tags, labs): pairs of tags that are most likely one tag written two ways. Pure. It would rather
 // miss a pair than offer two words that mean different things (#contact and #contract), and it says why it offers each.
 import type { Library, TagRow } from "./model";
+import { oddRows } from "../unread";
 
 export interface Pair {
   /** What is remembered when the person keeps both. */
@@ -113,3 +114,14 @@ export function nearlySame(rows: readonly TagRow[], library: Library, kept: Read
   return [...pairs, ...ways];
 }
 const caseKey = (tag: string): string => `case|${tag}`;
+
+/** The pairs the person keeps apart, as they are stored. */
+export const pairsOf = (v: unknown): string[] => {
+  const pairs = (v as { pairs?: unknown } | null | undefined)?.pairs;
+  return Array.isArray(pairs) ? pairs.filter((p): p is string => typeof p === "string") : [];
+};
+/** What to store once `change` has changed them. One that cannot be read stays with the others. */
+export function pairsOver(stored: unknown, change: (pairs: string[]) => string[]): { pairs: unknown[] } {
+  const odd = oddRows((stored ?? undefined) && ((stored as { pairs?: unknown }).pairs ?? "none"), (p) => typeof p === "string", "The tags you keep apart");
+  return { pairs: [...new Set(change(pairsOf(stored))), ...odd] };
+}

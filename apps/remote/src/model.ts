@@ -416,6 +416,19 @@ export function normalizePins(v: unknown): Pins {
   return out;
 }
 
+/**
+ * `next` with what of the stored pins cannot be read, so that a change never takes it away. Throws when that is all of them, or the pins
+ * of an app that is being changed.
+ */
+export function pinsOver(raw: unknown, next: Pins): Pins {
+  if (raw === undefined || raw === null) return next;
+  const unread = () => new Error("Your pinned actions could not be read. Nothing was changed, and what was kept is still there. An update of Mini may bring them back.");
+  if (!isObj(raw)) throw unread();
+  const odd = Object.entries(raw).filter(([, ids]) => ids !== null && !Array.isArray(ids));
+  if (odd.some(([app]) => next[app])) throw unread();
+  return { ...next, ...Object.fromEntries(odd) as Pins };
+}
+
 /** Pin (or unpin) one action. Returns a new map; the newest pin goes last. */
 export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: boolean): Pins {
   const cur = pins[appId] ?? [];
@@ -491,6 +504,9 @@ function typeOf(p: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+/** What a program says of the state it saw, so that a write is refused when it changed since. A person has nothing to put there. */
+const FOR_PROGRAMS = /^expected(Workspace|Mark|Revision|Routine|State|Timer|TrashedAt|UpdatedAt|Digest|Presets)$/;
+
 /** The form for an action's input schema: strings, numbers, integers, booleans and enums; objects and arrays as JSON. */
 export function schemaFields(schema: unknown, depth = 0): FormField[] {
   if(depth>8)return [];
@@ -499,6 +515,7 @@ export function schemaFields(schema: unknown, depth = 0): FormField[] {
   const out: FormField[] = [];
   for (const [key, raw] of Object.entries(schema.properties)) {
     if (!isObj(raw) || ["__proto__","prototype","constructor"].includes(key)) continue;
+    if (FOR_PROGRAMS.test(key) && !req.has(key)) continue;
     const t = typeOf(raw);
     if(t === "object" && isObj(raw.properties)) {
       for(const child of schemaFields(raw,depth+1)) out.push({...child,key:`${key}.${child.key}`,path:[key,...(child.path??[child.key])],title:`${typeof raw.title==="string"?raw.title:prettyAction(key)} / ${child.title}`,required:req.has(key)&&child.required});
@@ -732,7 +749,7 @@ export function statusLine(summary: RemoteSummary | null, pins: Pins = {}, pref?
   const tooltipBits = [
     name ? `${following ? "Following" : "Pinned to"} ${name}` : "Remote is ready",
     pinCount ? plural(pinCount, "pinned shortcut") : "",
-    devices ? `${plural(devices, "phone")} paired` : "",
+    devices ? `${plural(devices, "phone")} connected` : "",
   ].filter(Boolean);
   if (devices > 0 || summary?.relayConnected) {
     return { text: clip(name ? `Remote · ${name}` : "Remote · Live", STATUS_MAX_CHARS), icon: "qr", tint: "ok", tooltip: tooltipBits.join(" · ") };
@@ -830,6 +847,13 @@ export function friendlyError(e: unknown): string {
   if (network || !raw.trim()) return "Can't reach your computer. Check that Mini is open and awake, and that this phone is online, then try again.";
   if (/^Request failed \(\d+\)$/.test(raw)) return "Mini couldn't finish that. Try again in a moment.";
   return raw;
+}
+
+/** Why a command has nobody to do it: its app is not there, or is turned off. `here`: Remote inside Mini, not on a phone. */
+export function notHere(action: string, here: boolean): string {
+  const who = action === "agent.ask.v1" ? "The Agent" : "The app that does this";
+  return here ? `${who} is not in Mini, or it is turned off. Look for it in the Library, then try again.`
+    : `${who} is not in Mini on your computer, or it is turned off. Look for it in the Library there, then try again.`;
 }
 
 /** Whether a failure means the host could not be reached at all (as opposed to the host answering, even to refuse). */

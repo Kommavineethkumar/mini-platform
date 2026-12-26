@@ -107,6 +107,10 @@ describe("the messages", () => {
     expect(read({ type: "shared.did", item, whole: "yes" })).toEqual({ type: "shared.did", item });
     expect(read({ type: "shared.did", whole: true })).toEqual({ type: "shared.did" });
   });
+  it("an item taken back comes as its key and nothing else", () => {
+    expect(read({ type: "shared.gone", key: "b1", title: "Launch", app: "dev.mini.files" })).toEqual({ type: "shared.gone", key: "b1" });
+    for (const key of [undefined, "", 4, "a\nb"]) expect(read({ type: "shared.gone", key })).toBeNull();
+  });
   it("a change may name its item, clean or not at all", () => {
     expect(read({ type: "shared.did", words: "took it", item: { key: "b1", title: " Camera ", scope: "x" } })).toEqual({ type: "shared.did", words: "took it", item: { key: "b1", title: "Camera" } });
     for (const item of [null, "b1", {}, { key: "a\nb", title: "Camera" }, { key: "b1" }]) expect(read({ type: "shared.did", words: "took it", item })).toBeNull();

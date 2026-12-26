@@ -137,8 +137,17 @@ describe("Bot · create", () => {
       expect(radios.filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
       expect(radios[0].getAttribute("aria-checked")).toBe("true"); // blank
       expect(preview()?.querySelector(".bot-welcome")).not.toBeNull();
-      expect(button("Create bot")).toBeUndefined(); // from the second step on
+      expect(button("Create bot")).toBeUndefined(); // nothing to make a bot of yet
       expect(button("Next")).toBeDefined();
+    });
+
+    it("makes a bot from a template in one press, from the first step", async () => {
+      const { c } = await flow();
+      const template = one<HTMLElement>('[role="radio"][aria-checked="false"]');
+      await click(template);
+      await click(button("Create bot"));
+      await vi.waitFor(() => expect(bots(c)).toHaveLength(1));
+      expect(bots(c)[0].title).toBe(template?.querySelector("b")?.textContent);
     });
 
     it("shows what is typed in the preview as it is typed", async () => {
@@ -415,6 +424,42 @@ describe("Bot · create", () => {
       expect(ctl("Role").value).toBe("Release editor");
     });
 
+    it("Next drafts from a description that was written and not used yet, and goes on once it is there", async () => {
+      const { asked, reply } = await flow();
+      reply.chunks = text(JSON.stringify(DRAFT));
+      expect(button("Draft it")?.disabled).toBe(true); // nothing to draft from yet
+      await type("Describe your bot", "A bot that reads release notes");
+      expect(button("Next")).toBeUndefined();
+      await click(button("Draft and go on"));
+      await settle(60);
+      expect(asked.filter((a) => a.op === "complete")).toHaveLength(1);
+      expect(one('[role="tablist"][aria-label="Steps"] [aria-selected="true"]')?.textContent?.trim()).toBe("Identity");
+      expect(ctl("Bot name").value).toBe("Release Scout");
+      expect(one(".bot-create-note")?.textContent).toMatch(/Drafted/);
+    });
+
+    it("lets the person go on without a draft once one has failed", async () => {
+      const { reply } = await flow();
+      reply.chunks = [{ type: "error", message: "rate limited" }];
+      await type("Describe your bot", "A bot that reads release notes");
+      await click(button("Draft and go on"));
+      await settle(60);
+      expect(one('[role="alert"]')?.textContent).toContain("rate limited");
+      await click(button("Next"));
+      expect(one('[role="tablist"][aria-label="Steps"] [aria-selected="true"]')?.textContent?.trim()).toBe("Identity");
+    });
+
+    it("can be made from the first step once a draft has filled it in", async () => {
+      const { c, reply } = await flow();
+      reply.chunks = text(JSON.stringify(DRAFT));
+      await type("Describe your bot", "A bot that reads release notes");
+      await click(button("Draft it"));
+      await settle(60);
+      await click(button("Create bot"));
+      await settle(60);
+      expect(bots(c).map((b) => b.title)).toEqual(["Release Scout"]);
+    });
+
     it("leaves the form as it was when the call fails, and says why", async () => {
       const { reply } = await flow();
       await step("Identity");
@@ -492,6 +537,7 @@ describe("Bot · create", () => {
       await settle(60);
       expect(asked.filter((a) => a.op === "complete")).toHaveLength(1);
       expect(one(".bot-create-proposal")?.textContent).toContain("Read the notes. Report what changed.");
+      expect(document.querySelector<HTMLElement>('.bot-create-proposal-text[role="group"][aria-label="The proposed text"]')?.tabIndex).toBe(0); // it scrolls
       expect(ctl<HTMLTextAreaElement>("Instructions").value).toBe("Mine.");
       await click(button("Discard"));
       expect(one(".bot-create-proposal")).toBeNull();
@@ -613,6 +659,27 @@ describe("Bot · create", () => {
     });
   });
 
+  it("asks before a new bot that was begun is lost to a stray Escape, and not when nothing was written", async () => {
+    const c = new Controller(stub().mini as never, INIT);
+    env.controllers.push(c);
+    await c.load();
+    let closed = 0;
+    const Host = () => { const st = useCtl(c); return <BotCreateSheet c={c} s={st} onClose={() => { closed++; }} />; };
+    await act(() => render(<Host />, env.root));
+    await settle();
+    const pressEscape = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+    await pressEscape();
+    expect(closed).toBe(1);
+    await step("Identity");
+    await type("Bot name", "Scout");
+    one<HTMLElement>(".mini-sheet input")?.focus();
+    await pressEscape();
+    expect([closed, document.querySelector(".mini-dialog")?.textContent]).toEqual([1, expect.stringContaining("What you wrote for this bot will be lost.")]);
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>(".mini-dialog button")].find((b) => b.textContent === "Discard")?.click(); });
+    await settle(60);
+    expect(closed).toBe(2);
+  });
+
   describe("where a bot is made", () => {
     const start = async () => {
       const s = stub();
@@ -641,6 +708,20 @@ describe("Bot · create", () => {
       await click(button("Cancel"));
       expect(one(".mini-sheet")).toBeNull();
       expect(bots(c)).toHaveLength(0);
+    });
+
+    it("made from the chat list, the bot's chat opens with the keyboard in its message box", async () => {
+      const { c } = await start();
+      await act(() => render(<Chat c={c} />, env.root));
+      await settle();
+      await click(button("New bot"));
+      await click(one('[role="radio"][data-template="reviewer"]'));
+      await click(button("Create bot"));
+      await vi.waitFor(() => expect(bots(c).map((b) => b.title)).toEqual(["Code reviewer"]));
+      await settle(60);
+      expect(one(".mini-sheet")).toBeNull();
+      expect(c.state.conv?.id).toBe(bots(c)[0]?.id);
+      expect((document.activeElement as HTMLElement | null)?.id).toBe("ag-input");
     });
 
     it("is the same flow from a Studio template, on that template, and the Studio opens the bot it made", async () => {
@@ -823,7 +904,7 @@ describe("Bot · entry", () => {
       await vi.waitFor(() => expect(c.state.convs.length).toBeGreaterThan(0));
       await settle(60);
       await click(filter("Bots"));
-      expect(listNote()?.textContent).toContain("No bots yet.");
+      expect(listNote()?.textContent).toContain("No bots yet");
       const actions = [...(listNote()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].map((b) => b.textContent?.trim());
       expect(actions).toEqual(["New bot", "Show all chats"]);
       await click(listNote()?.querySelector<HTMLButtonElement>("button"));
@@ -2155,7 +2236,7 @@ describe("Bot · home", () => {
   }
 
   describe("the Bots page with no bot yet", () => {
-    it("is offered in the header's More menu before any bot exists", async () => {
+    it("is a row of the chat list before any bot exists", async () => {
       await start();
       expect(await moreOn("Bots")).toBe(false);
       await pickMore("Bots");
@@ -2348,7 +2429,7 @@ describe("Bot · home", () => {
       expect(await moreOn("Bots")).toBe(false);
     });
 
-    it("goes back to the chat when its More row is picked again", async () => {
+    it("goes back to the chat when its row is picked again", async () => {
       const c = await start();
       await make(c, "Scout");
       await pickMore("Bots");

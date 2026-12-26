@@ -3,7 +3,7 @@
 // as a web page that stands alone (every character of the note escaped, nothing loaded, nothing run). A `.md` file comes in
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
-import { appOfLink, footnotesOf, type Footnotes } from "./facts/footnotes";
+import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
 
 export type ExportFormat = "markdown" | "html";
@@ -77,7 +77,7 @@ const INLINE_RE = new RegExp([
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
   "\\[\\^([A-Za-z0-9_-]{1,60})\\](?!:)", // 13: a footnote's mark
-].join("|"), "g");
+].join("|"), "gu");
 
 /**
  * A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened: the preview's
@@ -134,8 +134,8 @@ function inline(text: string): string {
       const image = m[0].startsWith("!"), path = image ? picturePath(m[6]) : null;
       if (path) { out += pictureSlot(m[5], path); continue; }
       if (image) out += "!";
-      // The app a fact is from can't be opened from a file.
-      if (appOfLink(m[6]) && m[5]) { out += escapeHtml(m[5]); continue; }
+      // The app a fact is from, or the thing in it, can't be opened from a file.
+      if (placeOfLink(m[6]) && m[5]) { out += escapeHtml(m[5]); continue; }
       const url = safeUrl(m[6]);
       const label = inline(m[5] || (m[6] ?? ""));
       // A link whose address is not http(s) or mailto is shown as its words, never as something to press.
@@ -345,7 +345,7 @@ const MD_NAME = /\.(md|markdown)$/i;
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n\n?|$)/;
 const HEADER_KEY = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/;
 const HEADER_ITEM = /^[ \t]*-[ \t]+(.*)$/;
-const NOTE_TAG = new RegExp(`^${TAG_BODY}$`);
+const NOTE_TAG = new RegExp(`^${TAG_BODY}$`, "u");
 
 /** A tag as another tool wrote it (`work`, `"#tax"`, `Home Office`) as a Notes tag, or null when it cannot be one. */
 function noteTag(raw: string): string | null {

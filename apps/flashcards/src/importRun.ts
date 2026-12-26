@@ -2,7 +2,7 @@
 // sends is checked again here. Each part and the note of what it added (`import:<id>`) are written in one step, so whatever was
 // added can always be taken back, also when a later part fails.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { addCard, allCards, type Card, cardIn, chunkOf, type Deck, Refusal, removeCard, tidy, pairKey } from "./decks";
+import { addCard, allCards, type Card, cardIn, chunkOf, type Deck, markOf, Refusal, removeCard, tidy, pairKey } from "./decks";
 import { counted } from "./days";
 import { freshCards } from "./importPlan";
 import type { FileCard } from "./cardFile";
@@ -18,14 +18,6 @@ const KEEP = 5;
 const CHUNKS = 10;
 
 export interface Imported { v: 1; id: string; name: string; at: number; /** By deck: whether the import made it, and a mark of each card as it was added. */ decks: { id: string; made: boolean; cards: [id: string, mark: string][] }[] }
-
-/** A card as it stands, in a few characters: when it is still the same, nobody has changed or practised it since. */
-export function markOf(c: Card): string {
-  const p = c.plan, text = JSON.stringify([c.front, c.back, !!c.paused, p.k, p.step, p.due, p.ivl, p.ease, p.reps, p.lapses]);
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return `${text.length.toString(36)}.${(h >>> 0).toString(36)}`;
-}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 function readImported(v: unknown): Imported | null {

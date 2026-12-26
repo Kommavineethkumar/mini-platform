@@ -1,7 +1,7 @@
 // A list of fields to edit by hand: each with its name and kind, the words of a choice under it, and the rest (its place, whether it
 // must be filled in, taking it away) behind More. Used by the Fields panel and by "Start with your own list"; it knows nothing of
 // apps (core/fieldRows.ts). Alt with an arrow key moves the row or the word that has the keyboard.
-import { Button, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canBeOnly, canRequire, type FieldRow, type FieldWord, guessWork, kindLabel, KINDS, MAX_LABEL, MAX_WORD, moved, named, newRow, newWord, type RowKind, rowProblem, usedBy, withKind, workWords } from "../core/fieldRows";
 import { WorkedOut } from "./WorkedOut";
@@ -29,6 +29,9 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [said, setSaid] = useState("");
+  // A field added, moved or taken away is followed by the eye, and the rows under one that opens slide with it.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((r) => r.id), { selector: ".bd-row", layout: rows.map((r) => `${r.type}${open.has(r.id) ? "+" : ""}`).join(" ") });
   /** The lines whose kind was picked by hand: a new name no longer changes it. */
   const picked = useRef(new Set<string>());
   /** What gets the keyboard once the next list is drawn, by its `data-at`. */
@@ -83,14 +86,14 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
 
   return (
     <div class="bd-rows" ref={root}>
-      <ul class="bd-rows-list" aria-label={label}>
+      <ul ref={list} class="bd-rows-list" aria-label={label}>
         {rows.map((r, i) => {
           const wrong = strict && !r.label.trim() ? "Give it a name." : rowProblem(r, rows);
           const kinds = r.kinds ?? [...KINDS.map((k) => k.type), ...(worked ? ["worked" as const] : [])];
           const all = kinds.includes(r.type) ? kinds : [r.type, ...kinds];
           const isOpen = open.has(r.id);
           return (
-            <li key={r.id} class="bd-row"
+            <li key={r.id} class="bd-row" data-flip-key={r.id}
               onKeyDown={(e) => {
                 if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || e.target instanceof HTMLSelectElement) return;
                 e.preventDefault();
@@ -168,7 +171,8 @@ const MENU = 240;
 
 /** The words of one choice, one to a line. */
 function Words({ row, onWords, say, focus, onDone }: { row: FieldRow; onWords: (to: (all: readonly FieldWord[]) => readonly FieldWord[]) => void; say: (s: string) => void; focus: (at: string) => void; onDone: () => void }) {
-  const all = row.options ?? [];
+  const all = row.options ?? [], list = useRef<HTMLOListElement>(null);
+  useListMotion(list, all.map((w) => w.id));
   const add = (after: number) => { const w = newWord(); focus(`word-${w.id}`); onWords((l) => [...l.slice(0, after + 1), w, ...l.slice(after + 1)]); };
   const move = (i: number, by: number, at: string) => {
     const w = all[i];
@@ -186,9 +190,9 @@ function Words({ row, onWords, say, focus, onDone }: { row: FieldRow; onWords: (
   const name = row.label.trim() || "this field";
   return (
     <div class="bd-words">
-      <ol aria-label={`Words of ${name}, in order`}>
+      <ol ref={list} aria-label={`Words of ${name}, in order`}>
         {all.map((w, i) => (
-          <li key={w.id}>
+          <li key={w.id} data-flip-key={w.id}>
             <input class="inp" data-at={`word-${w.id}`} value={w.word} maxLength={MAX_WORD} placeholder={i === 0 ? "First word" : "Next word"} autocomplete="off" aria-label={`Word ${i + 1} of ${name}`}
               onInput={(e) => { const word = e.currentTarget.value.replace(/[|<>]/g, ""); onWords((l) => l.map((x) => (x.id === w.id ? { ...x, word } : x))); }}
               onKeyDown={(e) => {

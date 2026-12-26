@@ -65,21 +65,38 @@ Another app gets no answer from `platform.items.*` or from a provider: it would 
 | `platform.items.unlink.v1` | Takes links away by their ids. |
 
 Reads are `none`; the two changes are `local`, since nobody else sees them and they are taken back with one press. The id an app's own
-action gave (`bills.add.v1` → `bill.id`) works as `id`: the agent does not have to know about `mine:`.
+action gave (`bills.add.v1` → `bill.id`) works as `id`: the agent does not have to know about `mine:`, or about the word some apps put in
+front of a team's id (`task:9` can be asked for as `9`; `meansKey`). An id never leads to something of the person's own unless it says `mine:`
+or the person's own was looked for first.
+
+## In reports, notes and receipts
+
+The marks in a report ([agent-reports.md](agent-reports.md)) and "Open Bills" under a saved receipt lead to the exact entry with the same key.
+Any `mini://open?app=…&item=…` link in a note does too.
 
 ## Which apps take part
 
 | App | Items | Kept from an assistant |
 | --- | --- | --- |
-| Bills | The person's own bills | |
+| Bills, Belongings, Chores, Cookbook | The person's own bills, things, chores and dishes, and the team's | |
 | Notes | Notes on this device; in a team's place also the team's, from this device's copy | |
 | Schedule | Events, also shared ones | Only me events, unless Chat may read them |
-| Trips | The person's own trips. While a trip is shared, its links say that it is gone, and work again after | |
-| Belongings, Chores, Cookbook | The person's own things, chores and dishes, not the team's | |
+| Trips | The person's own trips, with the same key before, while and after they are shared, and the trips teammates share | |
+| Board | Tasks: the person's own, or a team's | |
+| Canvas | Boards | All of them |
+| Reader, Articles | Documents, saved articles | All of them |
+| Tables | The tables a team shares, not files on this computer | All of them |
+| Habits, Flashcards, Recipes | Habits, decks, recipes with their routines and results, also a team's | A team's |
+| Shared costs | Groups, and costs of the person's own groups | |
+| Spending, Invoices, Countdowns, Vehicles, Workouts, Keep in touch | The person's own | |
+
+An app gives an assistant no more here than its other actions do, which is why some give it nothing.
+
+**People** takes no part: what it holds about somebody stays in that app until its owner decides otherwise.
 
 ## Known limits
 
 - An item and what it is linked to must be in the same workspace or project.
-- What a team shares in Bills, Trips, Belongings, Chores and Cookbook, Board tasks and Canvas boards can't be linked yet: their workers can't name one by its key.
+- When somebody else ends the sharing of a trip, a link that leads to the team's copy says that it is gone. The owner's own link still works.
 - Links do not go to another computer, and are not in a team's room.
 - An app that is not here keeps its links. They show again when it is back.

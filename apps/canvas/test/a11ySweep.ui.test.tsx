@@ -145,6 +145,21 @@ describe("the notice after a delete, by keyboard", () => {
   });
 });
 
+describe("the selection's buttons, by keyboard", () => {
+  it("Delete takes its own button away and hands focus to the board", async () => {
+    await open({ "me1:1": rect() });
+    canvas().focus();
+    await key("a", { ctrlKey: true });
+    const del = el.querySelector<HTMLButtonElement>('.sel-group button[aria-label="Delete"]');
+    del?.focus();
+    expect(document.activeElement).toBe(del);
+    await act(async () => { del?.click(); });
+    await tick(20);
+    expect(del?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(canvas());
+  });
+});
+
 describe("typing in a shape", () => {
   it("Enter puts focus in the editor and Escape gives it back to the board", async () => {
     await open({ "me1:1": rect({ kind: "sticky", text: "Hello" } as Partial<BoxShape>) });

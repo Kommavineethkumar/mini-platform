@@ -122,7 +122,7 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
         if s.store.read(move |tx| tx.version(&id, &v)).await?.is_some() {
             continue;
         }
-        let input = packages::PublishIn { scope_kind: ScopeKind::Public, scope_id: None, availability: Availability::Available, people: None };
+        let input = packages::PublishIn { scope_kind: ScopeKind::Public, scope_id: None, availability: Availability::Available, people: None, vibe: None };
         if let Err(e) = publish_bytes(s, &op, bytes.clone(), input).await {
             tracing::warn!(package = %m.id, error = %e.message, "seed: could not publish");
         }
@@ -281,6 +281,7 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
                 scope_id: Some(project.id),
                 availability: Availability::Available,
                 people: None,
+                vibe: None,
             };
             publish_bytes(s, vinny, bytes, input).await?;
         }

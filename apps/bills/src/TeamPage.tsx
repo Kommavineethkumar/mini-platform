@@ -65,10 +65,10 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
         {...(can && mayAsk(row, me, today) ? { onAsk: () => onAsk(row, true) } : {})} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {prices.length > 0 && <section>
-        <h3 class="bi-group">Prices</h3>
+        <h3 class="bi-group mini-home-label">Prices</h3>
         <ul class="bi-prices">{prices.map((p, i) => <li key={p.until} data-flip-key={`price ${p.until}`}><span>{p.until ? `Until ${fullDate(p.until)}` : `Since ${fullDate(row.past[0]?.until ?? "")}`}</span><span class="num">{sayPrice(p.amount, p.currency, i === 0 && sub.varies)}</span></li>)}</ul>
       </section>}
-      {sub.about && <section><h3 class="bi-group">Good to know</h3><p class="bi-note">{sub.about}</p></section>}
+      {sub.about && <section><h3 class="bi-group mini-home-label">Good to know</h3><p class="bi-note">{sub.about}</p></section>}
       <p class="hint">{`Everyone in ${team} sees this page. Bills never pays or cancels anything itself${isLong(sub) || over || row.trial ? "." : ", and does not remind you to decide about one that is paid this often."}`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${sub.name}`} onClose={() => setMenu(null)}>
         {onOwn && <MenuItem icon="cal" onClick={() => { setMenu(null); onOwn(); }}>Open it in my bills</MenuItem>}

@@ -115,7 +115,7 @@ export function createHost(bridge: Bridge): HostApi {
       }
     },
     appIconUrl: (id) => `${bridge.hostUrl() ?? mini.hostUrl}/api/v1/apps/${encodeURIComponent(id)}/icon`,
-    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.beside ? { arrive: "glow" as const } : {}), ...(a.params !== undefined ? { params: a.params } : {}), ...(a.context ? { context: a.context } : {}) }); },
+    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.params !== undefined ? { params: a.params } : {}), ...(a.context ? { context: a.context } : {}) }); },
     async askAgent(prompt, attachments, asked) {
       // The shell's chooser decides who takes `ask.agent`; "Always use this" is remembered there.
       const unconfirmed = () => new DashError("handoff_unconfirmed", "Couldn’t confirm the handoff. Check Agent and Requests before trying again.");

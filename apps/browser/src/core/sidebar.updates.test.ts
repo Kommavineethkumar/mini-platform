@@ -56,6 +56,11 @@ describe("a watched page that is not open", () => {
     expect(rows[2]).toMatchObject({ id: MORE_UPDATES_ID, private: true, actions: [{ label: "Mark all as seen" }] });
     expect(rows.map((e) => e.order)).toEqual([0, 1, 2]);
   });
+  it("offers to mark all of them from any row, while there is more than one", () => {
+    const menus = (n: number) => updateEntries(["a", "b", "c"].slice(0, n).map((id) => up(id))).map((e) => e.actions?.map((a) => a.label));
+    expect(menus(1)).toEqual([["Mark as seen"]]);
+    expect(menus(2)).toEqual([["Mark as seen", "Mark all as seen"], ["Mark as seen", "Mark all as seen"]]);
+  });
   it("says which watch a row stands for, and no other row's id is taken for one", () => {
     expect(updateOfRow("update:w_1")).toBe("w_1");
     expect(updateOfRow(MORE_UPDATES_ID)).toBeNull();

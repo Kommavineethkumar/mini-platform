@@ -3,8 +3,9 @@
 import { Button, Select } from "@mini/kit";
 import { countries, currencyIn, currencyOf } from "@mini/types/currencies";
 import { homeOf, type FirstDay, type Region, REGION_KEY } from "@mini/types/region";
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { chooseRegion, region } from "../../state/region";
+import { useRowMotion } from "../common/hooks";
 import { Setting, SettingGroup } from "./SettingsUi";
 
 const DAY: Record<number, string> = { 1: "Monday", 6: "Saturday", 7: "Sunday" };
@@ -25,19 +26,22 @@ export function WhereYouAre({ save, busy }: { save: (key: string, value: unknown
   const own = now && homeOf({ country: now.country });
   const twelve = own && new Intl.DateTimeFormat(own.dates, { hour: "numeric" }).resolvedOptions().hour12;
   const { clock, week, country } = now ?? { country: "" };
+  // The first country brings the two rows that go with it, and a change brings the line about open apps.
+  const card = useRef<HTMLDivElement>(null);
+  useRowMotion(card, [...(own ? ["clock", "week"] : []), ...(changed ? ["reload"] : [])]);
   return (
-    <SettingGroup title="Where you are">
+    <SettingGroup title="Where you are" boxRef={card}>
       <Setting id="region" title="Country" sub={regionWords(now)} help="Amounts, dates and events you already have stay as they are."
         control={<Select ariaLabel="Country" width={220} value={country} disabled={busy} onChange={(v) => void put({ ...now, country: v })} options={now ? options : [{ value: "", label: "Choose a country" }, ...options]} />} />
-      {own && <Setting id="region-clock" title="Clock"
+      {own && <Setting id="region-clock" flipKey="clock" title="Clock"
         control={<Select ariaLabel="Clock" width={220} value={clock ? String(clock) : ""} disabled={busy}
           onChange={(v) => { const { clock: _, ...rest } = now!; void put(v ? { ...rest, clock: v === "12" ? 12 : 24 } : rest); }}
           options={[{ value: "", label: `Usual there (${twelve ? 12 : 24}-hour)` }, { value: "12", label: "12-hour" }, { value: "24", label: "24-hour" }]} />} />}
-      {own && <Setting id="region-week" title="Week starts on"
+      {own && <Setting id="region-week" flipKey="week" title="Week starts on"
         control={<Select ariaLabel="Week starts on" width={220} value={week ? String(week) : ""} disabled={busy}
           onChange={(v) => { const { week: _, ...rest } = now!; void put(v ? { ...rest, week: Number(v) as FirstDay } : rest); }}
           options={[{ value: "", label: `Usual there (${DAY[own.first] ?? "Monday"})` }, ...[1, 6, 7].map((d) => ({ value: String(d), label: DAY[d] ?? "" }))]} />} />}
-      {changed && <Setting title="Open apps still show the old way" sub="They follow once Mini has loaded again."
+      {changed && <Setting flipKey="reload" title="Open apps still show the old way" sub="They follow once Mini has loaded again."
         control={<Button onClick={() => location.reload()}>Reload Mini</Button>} />}
     </SettingGroup>
   );

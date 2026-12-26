@@ -26,7 +26,7 @@ export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, 
         starters={question || v.talk.busy ? NO_STARTERS : v.starters ?? NO_STARTERS} onStart={(q) => { asker.drop(); desk.start(q); requestAnimationFrame(() => (answerRef as { current: HTMLElement | null }).current?.focus({ preventScroll: true })); }}
         busy={!!v.talk.busy} wait={v.talk.wait} onStop={() => asker.stop()} note={v.talk.note} />
       {question && <section class="answer" ref={answerRef} tabIndex={-1} aria-label="The question and its answer">
-        <AnswerTools desk={desk} file={file} view={v} canSave={canSave} onAway={onAway} say={say} />
+        <AnswerTools desk={desk} file={file} view={v} canSave={canSave} onAway={onAway} onBack={v.past.length ? () => { asker.drop(); desk.back(); } : undefined} say={say} />
         <Sentence sheet={sheet} question={question} onChange={(q) => { asker.drop(); desk.change(q); }} />
         {a && <AnswerView sheet={sheet} answer={a} chosen={v.chosen === "all" ? "all" : v.chosen ? placeOfGroup(a, v.chosen) : null} onChoose={(g) => desk.choose(g)} onRow={(row) => onRow(row, a.question.pick?.column)} note={note} origin={v.byModel || v.talk.sent ? modelLine(!!v.byModel) : undefined} />}
         {onTidy && <TidyLine file={file} view={v} onTidy={onTidy} />}
@@ -44,20 +44,30 @@ export function caveat(v: SheetView): string | undefined {
   if (!base.whole) out.push(`${base.notes.find((n) => /^Only the first/.test(n)) ?? "Not all of the file is open."} The figures cover only what is open.`);
   // "The 5 highest" are judged by a column too: a line of totals would be the first of them.
   const column = m.of === "rows" ? a.question.pick?.column : m.column;
-  if (column !== undefined && a.rows.includes(v.lastRow())) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
+  if (column !== undefined && a.rows.includes(v.lastRow())) {
+    const known = base.notes.filter((n) => /^The last row adds up/.test(n));
+    out.push(...(known.length || !saysTotal(v) ? known : ["The last row is a total, and it is counted here as well."]));
+  }
   // Only when the figure is made of such cells: a note about another column would cast doubt where there is none.
   if (column !== undefined && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => v.shown.formula(r, column) !== null)) out.push(...note); }
   return out.join(" ") || undefined;
 }
 
+/** A pasted table or a CSV file has no formulas to tell a line of totals by: there the word at its start does. */
+function saysTotal(v: SheetView): boolean {
+  const row = v.lastRow(), first = v.shown.rows > 1 ? v.shown.columns.findIndex((_, c) => v.shown.text(row, c).trim() !== "") : -1;
+  return first >= 0 && /^(?:grand |sub-?)?totals?:?$|^sum:?$/i.test(v.shown.text(row, first).trim());
+}
+
 const MENU_W = 220;
-function AnswerTools({ desk, file, view: v, canSave, onAway, say }: { desk: Desk; file: OpenFile; view: SheetView; canSave: boolean; onAway: () => void; say: Say }) {
+function AnswerTools({ desk, file, view: v, canSave, onAway, onBack, say }: { desk: Desk; file: OpenFile; view: SheetView; canSave: boolean; onAway: () => void; /** Left out while this is the first question. */ onBack?: () => void; say: Say }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const a = v.answer, pick = (go: () => void) => () => { setAt(undefined); go(); };
   const copy = async () => { if (a) { if (await copyTable(forms(answerTable(v.shown, a), true))) say.toast("Copied. Paste it into a spreadsheet, a letter or a chat."); else say.error("This device did not let Mini copy. Save the answer as a file instead."); } };
   const toNote = () => { const sheets = file.table?.sheets ?? []; if (a) say.note(answerNote(v.shown, a, { file: file.name, sheet: sheets.length > 1 ? sheets[file.sheet]?.name : undefined, when: new Date(), caveat: caveat(v) })); };
   return (
     <span class="answer-tools">
+      {onBack && <IconButton icon="undo" label="Back to the last question" onClick={onBack} />}
       {!!a?.rows.length && <IconButton icon="more" label="More for this answer" haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? undefined : { x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />}
       <IconButton icon="x" label="Close the answer" onClick={onAway} />
       {at && <Popover x={at.x} y={at.y} width={MENU_W} label="More for this answer" onClose={() => setAt(undefined)}>

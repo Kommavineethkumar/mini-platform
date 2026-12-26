@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { homeOf } from "@mini/types/region";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -203,6 +204,8 @@ it("names each cell and count of recent activity by the days they were counted o
   // Eight in the evening on Thursday 24 December in New York: by the days the Portal counts by, Friday has begun.
   vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-25T01:00:00Z") });
   overview.now = { ...start, activity: [...new Array<number>(12).fill(0), 40, 2] };
+  const place = globalThis as { miniHome?: unknown }, home = place.miniHome;
+  place.miniHome = homeOf({ country: "GB" }); // where weeks begin on Monday
   try {
     await act(() => render(h(Overview, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Events per day"));
@@ -215,6 +218,7 @@ it("names each cell and count of recent activity by the days they were counted o
     await act(() => render(null, root));
     root.remove();
     overview.now = start;
+    place.miniHome = home;
     vi.useRealTimers();
     if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
   }

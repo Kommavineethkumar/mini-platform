@@ -25,6 +25,13 @@ export function LaterReadyOffer() {
   return <Button size="sm" kind="ghost" icon="clock" onClick={() => { laterReadyAsk.value = true; }}>Have a few ready each morning…</Button>;
 }
 
+/** With too few pages to choose from: how many more it takes. An empty list says how to save the first one instead. */
+export function LaterReadyNeeds() {
+  const waiting = readLater.value.items.filter(isWaiting).length, more = READY_OFFER_FROM - waiting;
+  if (!laterReadyLoaded.value || laterReady.value || !waiting || more <= 0) return null;
+  return <p class="muted">{`Save ${more} more ${more === 1 ? "page" : "pages"} and Mini can have a few ready for you each morning.`}</p>;
+}
+
 export function LaterReadyList({ onOpen, onMark, onSaid, onProblem, menu, menuOf }: {
   onOpen(x: LaterItem): void; onMark(x: LaterItem): void;
   /** Say what was done, with the way back. */ onSaid(text: string, undo: () => Promise<unknown>): void;
@@ -92,7 +99,7 @@ export function LaterReadyList({ onOpen, onMark, onSaid, onProblem, menu, menuOf
                   <span class="lr-meta"><Facts of={[long && <strong>{long}</strong>, placeOf(x.url, name), whyWords(pick.why, x, now)]} /></span>
                 </button>
                 <span class="lr-acts">
-                  <Button size="sm" kind="ghost" label={`Show another page instead of ${name}`} title="Another one instead" disabled={!!busy} onClick={() => void pass(x, at, true)}>Swap</Button>
+                  <Button size="sm" kind="ghost" label={`Swap ${name} for another page`} title="Another one instead" disabled={!!busy} onClick={() => void pass(x, at, true)}>Swap</Button>
                   <IconButton icon="more" size={13} label={`More for ${name}`} haspopup="menu" expanded={menuOf === x.id} disabled={!!busy} onClick={(e) => own(anchorBelow(e.currentTarget as HTMLElement, ROW_MENU_WIDTH), e.currentTarget)} />
                 </span>
               </li>

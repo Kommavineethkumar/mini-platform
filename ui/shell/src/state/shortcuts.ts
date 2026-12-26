@@ -8,7 +8,7 @@ import { runCommandSoon } from "../frame/commandsLoader";
 import { labHyper, labWidgetGlance } from "./labs";
 import {
   bindings, chordFromEvent, chordHints, dispatchFor, formatChord, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
-  bindingOf, canonical, WIDGET_GLANCE, type Binding, type Os, type ShortcutPrefs,
+  bindingOf, canonical, platformKeys, REOPEN_PANE, WIDGET_GLANCE, type Binding, type Os, type ShortcutPrefs,
 } from "./shortcutsModel";
 import { protection, showsLock } from "./lock";
 import { eventTaps, openView, pressLauncherRow, readSetting, failToast } from "./store";
@@ -61,6 +61,9 @@ export async function saveShortcutPrefs(p: ShortcutPrefs): Promise<boolean> {
 export const keyRunTaps = new Set<(cmd: string) => void>();
 export const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
 
+/** Is `chord` the key Reopen closed pane comes with? The apps that have tabs use it for a tab (frame/runKeys.ts). */
+export const isReopenKey = (chord: string | null): boolean => chord !== null && chord === canonical(platformKeys(shortcutOs)[REOPEN_PANE] ?? "", shortcutOs);
+
 /** Run what a chord is bound to: a shell command, `open:<appId>` to open that app, or `row:<id>` to press that row of the launcher. */
 export function runBinding(cmd: string): void {
   if (cmd.startsWith("open:")) { openView({ appId: cmd.slice(5) }); return; }
@@ -72,9 +75,10 @@ export function runBinding(cmd: string): void {
  * The frame asks this first for every key press. "run": a moved key or a Hyper chord ran (the press is the shell's now).
  * "pass": a default key whose action has moved away, so the shell leaves the press to the page. "default": the shell's
  * own handler decides, as before.
+ * `tabs`: the Browser is in front, and Reopen on its own key is its tabs' there, as in other browsers.
  * `only`: the commands the asking window runs this way (a window of its own runs few); any other key is left as it was.
  */
-export function shortcutKey(e: KeyboardEvent, only?: ReadonlySet<string>): "run" | "pass" | "default" {
+export function shortcutKey(e: KeyboardEvent, only?: ReadonlySet<string>, tabs = false): "run" | "pass" | "default" {
   if (recordingChord.peek() || e.isComposing || e.defaultPrevented || isModifierKey(e)) return "default";
   // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt): never a chord, so the character is typed.
   if (e.getModifierState?.("AltGraph")) return "default";
@@ -84,6 +88,7 @@ export function shortcutKey(e: KeyboardEvent, only?: ReadonlySet<string>): "run"
   const chord = chordFromEvent(e, shortcutOs, capsIsHyper.peek() && capsDown.peek());
   const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
   if (only && !(d.kind === "run" && only.has(d.cmd))) return "default";
+  if (tabs && isReopenKey(chord) && d.kind === "run" && d.cmd === REOPEN_PANE) return "default";
   if (d.kind === "run") {
     e.preventDefault(); e.stopPropagation();
     if (!e.repeat) { runBinding(d.cmd); tapKeyRun(d.cmd); } // a held key repeats: one press, one action
@@ -120,6 +125,9 @@ export const chordLabel = (cmd: string): string | undefined => {
 
 /** A command's key now (its "key" slot), or null when it has none. */
 export const keyFor = (cmd: string): string | null => bindingOf(shortcutPrefs.peek().overrides, cmd, "key", { os: shortcutOs, hyper: labHyper.peek() });
+
+/** `keyFor` for something drawn on screen: reading it in a render draws it again when the person moves the key. Undefined with none. */
+export const keyShown = (cmd: string): string | undefined => bindingOf(shortcutPrefs.value.overrides, cmd, "key", { os: shortcutOs, hyper: labHyper.value }) ?? undefined;
 
 // ---------------------------------------------------------------- holding Hyper
 

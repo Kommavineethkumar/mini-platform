@@ -169,7 +169,7 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
   let on = false;
   let wait = false;
   let hover: HTMLElement | null = null;
-  let editing: { el: HTMLElement; box: HTMLInputElement | HTMLTextAreaElement; before: string } | null = null;
+  let editing: { el: HTMLElement; box: HTMLInputElement | HTMLTextAreaElement; before: string; byKey: boolean } | null = null;
   const ring = () => {
     if (hover?.isConnected) return hover;
     hover = doc.createElement("div");
@@ -180,8 +180,16 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     return hover;
   };
   const hide = () => { if (hover) hover.style.display = "none"; };
+  // With the keyboard: while Edit text is on, words that take no focus of their own are Tab stops too, and Enter opens them.
+  // The odd "00" (a zero to the browser) tells these from the app's own.
+  const reach = () => { for (const el of Array.from(doc.body.querySelectorAll<HTMLElement>("*"))) if (!el.hasAttribute("tabindex") && editable(el) && el.tabIndex < 0) el.setAttribute("tabindex", "00"); };
+  const unreach = () => { for (const el of Array.from(doc.querySelectorAll('[tabindex="00"]'))) el.removeAttribute("tabindex"); };
+  // An app draws its rows again as it is used.
+  const redrawn = new MutationObserver(reach);
+  /** The words the keyboard is on: their outline stays with them as the page scrolls to them. */
+  let held: EventTarget | null = null;
 
-  const close = (keep: boolean) => {
+  const close = (keep: boolean, back = false) => {
     const e = editing;
     if (!e) return;
     editing = null;
@@ -192,8 +200,9 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
       e.el.textContent = after;
       post({ type: "retext", before: e.before, after, path: pathOf(e.el), kind: KIND[e.el.tagName] ?? "text" });
     }
+    if (back && e.byKey) e.el.focus({ preventScroll: true });
   };
-  const open = (el: HTMLElement) => {
+  const open = (el: HTMLElement, byKey = false) => {
     close(true);
     hide();
     const before = words(el);
@@ -215,20 +224,20 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     box.addEventListener("keydown", (e) => {
       const k = e as KeyboardEvent;
       k.stopPropagation();
-      if (k.key === "Escape") { k.preventDefault(); close(false); }
-      else if (k.key === "Enter" && !k.shiftKey) { k.preventDefault(); close(true); }
+      if (k.key === "Escape") { k.preventDefault(); close(false, true); }
+      else if (k.key === "Enter" && !k.shiftKey) { k.preventDefault(); close(true, true); }
     });
     box.addEventListener("blur", () => close(true));
     el.style.visibility = "hidden";
-    editing = { el, box, before };
+    editing = { el, box, before, byKey };
     doc.documentElement.append(box);
     box.focus();
     box.select();
   };
 
-  const move = (e: PointerEvent) => {
+  const outline = (target: EventTarget | null) => {
     if (!on || wait || editing) return;
-    const el = editable(e.target);
+    const el = editable(target);
     const h = ring();
     if (!el) { h.style.display = "none"; return; }
     const r = el.getBoundingClientRect();
@@ -236,6 +245,7 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     h.style.width = `${r.width + 6}px`; h.style.height = `${r.height + 4}px`;
     h.style.display = "block";
   };
+  const move = (e: PointerEvent) => { held = null; outline(e.target); };
   const ours = (e: Event) => e.target instanceof Element && e.target.closest("[data-mini-words]") !== null;
   const swallow = (e: Event) => { if (on && !ours(e)) { e.preventDefault(); e.stopPropagation(); } };
   const click = (e: MouseEvent) => {
@@ -246,19 +256,28 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     if (el) open(el); else close(true);
   };
   const key = (e: KeyboardEvent) => {
-    if (on && !editing && e.key === "Escape") { e.preventDefault(); post({ type: "words-off" }); }
+    if (!on || editing) return;
+    if (e.key === "Escape") { e.preventDefault(); post({ type: "words-off" }); return; }
+    const el = editable(e.target);
+    if (!el || e.ctrlKey || e.metaKey || e.altKey || !(e.key === "Enter" || (e.key === " " && el.getAttribute("tabindex") === "00"))) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!wait && !e.repeat) open(el, true);
   };
   win.addEventListener("pointermove", move, true);
   for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "submit", "dblclick", "contextmenu"]) win.addEventListener(t, swallow, true);
   win.addEventListener("click", click, true);
   win.addEventListener("keydown", key, true);
-  win.addEventListener("scroll", () => { hide(); close(true); }, true);
+  win.addEventListener("focusin", (e) => { if (on && !ours(e)) { held = e.target; outline(held); } }, true);
+  win.addEventListener("focusout", () => { if (held) { held = null; hide(); } }, true);
+  win.addEventListener("scroll", () => { if (held) outline(held); else hide(); close(true); }, true);
   win.addEventListener("message", (e: MessageEvent) => {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel || d.type !== "words") return;
     on = d.on === true;
     wait = on && d.wait === true;
     doc.documentElement.style.cursor = on && !wait ? "text" : "";
+    redrawn.disconnect();
+    if (on) { if (doc.body) { reach(); redrawn.observe(doc.body, { childList: true, subtree: true }); } } else { held = null; unreach(); }
     if (!on || wait) { hide(); close(!wait); }
   });
 }

@@ -123,6 +123,21 @@ describe("Settings › Advanced › Browser engine", () => {
     expect(row.getAttribute("data-status")).toBe("ready");
   });
 
+  it("says at once that a download stopped, and why", async () => {
+    mockApi([system(), chromium()]);
+    vi.spyOn(api, "downloadEngine").mockResolvedValue({});
+    await act(() => { render(h(Engine, page()), root); });
+    await settle();
+    await click(button(/^Download/));
+    await settle();
+    const row = () => must(root.querySelector('[data-engine="dev.mini.engine.chromium"]'));
+    expect(row().querySelector('[role="alert"]')).toBeNull();
+    await act(() => { for (const s of sockets) s.onmessage?.({ data: JSON.stringify({ type: "engine.progress", id: "dev.mini.engine.chromium", phase: "error", error: "The disk is full." }) }); });
+    await settle();
+    expect(row().getAttribute("data-status")).toBe("error");
+    expect(row().querySelector('[role="alert"]')?.textContent).toBe("Download stopped: The disk is full.");
+  });
+
   it("cancels a download", async () => {
     mockApi([system(), chromium()]);
     vi.spyOn(api, "downloadEngine").mockResolvedValue({});

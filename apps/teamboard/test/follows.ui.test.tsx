@@ -125,6 +125,22 @@ it("keeps the move and says so in one line when a follower could not be told", a
   expect(tasks[0]?.column).toBe("doing");
 });
 
+it("names whom that change was for when one that waited for a connection is refused, not whom the first one was for", async () => {
+  await mount();
+  const priya = await follow(PRIYA, "t1");
+  await move("t1");
+  await vi.waitFor(() => expect(portal.bodies).toHaveLength(1));
+  await act(async () => { await priya.remove(followKey("t1", "priya")); });
+  await follow(ASHA, "t1");
+  portal.away = true;
+  await move("t1");
+  await vi.waitFor(async () => expect(await (h.messages as { pending(): Promise<unknown[]> }).pending()).toHaveLength(1));
+  expect(h.toast).not.toHaveBeenCalled();
+  portal.away = false; portal.refuse = true;
+  await act(async () => { await (h.messages as { flush(): Promise<void> }).flush(); }); await settle();
+  expect(h.toast.mock.calls.map((c) => c[0])).toEqual(["Saved, but Asha, who follows this task, could not be told."]);
+});
+
 it("puts the button back when following was not kept, and does not believe an entry written for somebody else", async () => {
   await mount();
   const asha = await teammate(ASHA);

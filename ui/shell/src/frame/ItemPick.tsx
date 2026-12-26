@@ -2,6 +2,7 @@
 // the one that is pressed and nothing else.
 import { AppIcon, Dialog, Empty, Icon, StatePanel } from "@mini/kit";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { SaidWhenSettled } from "../pages/common/said";
 import { api } from "../api/client";
 import { appById, connection } from "../state/store";
 import { loadPicks, picksStatus, teamPicks, type TeamPick } from "../state/teamPick";
@@ -56,7 +57,8 @@ export function ItemPick({ at }: { at: ItemPickAt }) {
                     </div>
                   ))}
                 </div>
-                {!items.length && <p class="cp-said" role="status">No item has that name.</p>}
+                <SaidWhenSettled text={!query.trim() ? "" : items.length ? `${found.length > SHOWN ? `More than ${SHOWN}` : items.length} found` : "No item has that name."} />
+                {!items.length && <p class="cp-said">No item has that name.</p>}
                 {found.length > SHOWN && <p class="cp-said">Type a name to find something else.</p>}
                 {status === "failed" && <p class="cp-said" role="status">This list may not be up to date. Mini could not reach your Portal.</p>}
               </>}

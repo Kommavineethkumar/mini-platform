@@ -52,7 +52,7 @@ fn keep_keys_with(server: &str, entry: &mut Map<String, Value>, before: Option<&
                 Ok(Some(format!("${{vault:{id}}}")))
             }
             Err(_) if old => Ok(None),
-            Err(e) if e.code == ErrorCode::Forbidden => Err(MiniError::forbidden("Unlock your Vault first. Mini keeps the key for this there, and never in a file.").with_detail(json!({ "reason": "vault_locked" }))),
+            Err(e) if e.code == ErrorCode::Forbidden => Err(MiniError::new(ErrorCode::Conflict, "Unlock your Vault first. Mini keeps the key for this there, and never in a file.").with_detail(json!({ "reason": "vault_locked" }))),
             Err(e) => Err(e),
         }
     };

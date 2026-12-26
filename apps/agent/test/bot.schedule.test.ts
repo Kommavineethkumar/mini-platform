@@ -13,8 +13,9 @@ import { workPortal } from "../src/platform/work";
 import { createWorkerPlatform } from "../src/platform/worker";
 import { botExtras, botStanding, botStateLine, type BotRoutine } from "../src/ui/bot";
 import { botProfile, triggerWords } from "../src/ui/bots/profile";
-import { ROSTER_SAID_MAX, botRoster, botRowsInRosterOrder, lastActiveAt, lastSaid, nextRunAt, recentBots } from "../src/ui/bots/roster";
+import { ROSTER_SAID_MAX, botRoster, botRowsInRosterOrder, lastActiveAt, nextRunAt, recentBots } from "../src/ui/bots/roster";
 import { handedGoing, pieceState, runCameFrom, startedLine, startedWork, starterLive, type StartedRun } from "../src/ui/bots/startedWork";
+import { lastSaid as lastSaidIn } from "../src/core/bot-said";
 import { Controller } from "../src/ui/controller";
 import type { RecoveredDraft } from "../src/ui/uiState";
 import { UNSENT_KEY } from "../src/ui/unsent";
@@ -174,6 +175,8 @@ describe("Bot · roster", () => {
   };
 
   describe("lastSaid", () => {
+    const lastSaid = (conv: Conversation) => lastSaidIn(conv, ROSTER_SAID_MAX);
+
     it("is the bot's last words, on one line", () => {
       const history = [said("First."), { role: "user" as const, content: "And now?" }, said("Two releases\n\nshipped   today.")];
       expect(lastSaid(bot("b", { history }))).toBe("Two releases shipped today.");
@@ -197,6 +200,10 @@ describe("Bot · roster", () => {
       const out = lastSaid(bot("b", { history: [said("word ".repeat(200))] }));
       expect(out.length).toBeLessThanOrEqual(ROSTER_SAID_MAX);
       expect(out.endsWith("…")).toBe(true);
+    });
+
+    it("reads an answer without the marks it is written with", () => {
+      expect(lastSaid(bot("b", { history: [said("## Today\n\n- **Two** releases, see [the notes](https://example.com/n)\n- `ci` is green")] }))).toBe("Today Two releases, see the notes ci is green");
     });
 
     it("is nothing for a bot that has said nothing", () => {

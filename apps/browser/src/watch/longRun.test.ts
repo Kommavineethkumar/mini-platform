@@ -140,6 +140,29 @@ describe("over days", () => {
     expect(looks.length).toBeGreaterThanOrEqual(4);
   });
 
+  const downFor = (from: number, to: number, answer: Answer) => (now: number): Answer => (now >= from && now < to ? answer : { body: html("Shop", now >= to ? "<p>The long awaited winter sale has begun today.</p>" : "") });
+  it.each([["says that it is down", { status: 503, body: "" }], ["gives no answer", null]] as const)("notices within a sixth of the time, and three hours at most, that a site that %s is back", async (_what, answer) => {
+    for (const [every, hours, late, tries] of [["15m", 3, 45, 20], ["15m", 12, 135, 55], ["hour", 6, 75, 10], ["hour", 23, 195, 26], ["hour", 72, 195, 45]] as const) {
+      const from = at("2026-12-02T10:20:00Z"), to = from + hours * HOUR, c = computer(at("2026-12-02T08:00:00Z"), { [u("shop")]: downFor(from, to, answer), [u("steady")]: steady });
+      await c.watch({ url: u("shop"), ref: "shop", every, tell: "quiet" });
+      await c.watch({ url: u("steady"), ref: "steady", every: "15m", tell: "quiet" });
+      await c.on(to - c.now() + 5 * HOUR);
+      const found = c.events("shop").filter((e) => e.kind === "match").map((e) => Math.round((e.at - to) / MIN)), asked = (c.asked[u("shop")] ?? []).filter((t) => t >= from && t < to).length;
+      expect([every, hours, found.length, (found[0] ?? 9999) <= late, asked <= tries]).toEqual([every, hours, 1, true, true]);
+      vi.restoreAllMocks();
+    }
+  });
+  it("asks a site that stays down for a month a few times a day, and no more than that when nothing else tells it from a lost connection", async () => {
+    const from = at("2026-12-01T08:00:00Z"), dead = (now: number) => (now < from + HOUR ? steady() : null);
+    for (const [names, most] of [[["gone0"], 8], [["gone0", "steady"], 8], [["gone0", "gone1"], 24]] as const) {
+      const c = computer(from, { [u("gone0")]: dead, [u("gone1")]: dead, [u("steady")]: steady });
+      for (const n of names) await c.watch({ url: u(n), ref: n, every: "hour", tell: "quiet" });
+      await c.on(30 * DAY);
+      const aDay = names.filter((n) => n !== "steady").map((n) => (c.asked[u(n)] ?? []).filter((t) => t > from + 3 * DAY).length / 27);
+      expect(aDay.map((n) => [Math.round(n), most])).toEqual(aDay.map(() => [most, most]));
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
   it("goes on when what was found fills the room there is for it", async () => {
     const TA = "சென்னையில் இன்று நடைபெற்ற கூட்டத்தில் புதிய திட்டங்கள் குறித்து விரிவாக விவாதிக்கப்பட்டது மேலும் பல முக்கிய முடிவுகள் எடுக்கப்பட்டன ".repeat(2).slice(0, 199);
     const old = Array.from({ length: 299 }, (_, i): WatchEvent => ({ seq: i + 1, kind: "match", at: at("2026-10-19T08:00:00Z") + i, watch: { id: `w_old${i % 30}`, url: u("old"), title: TA.slice(0, 119), ask: "" }, quote: TA, added: Array(6).fill(TA), gone: Array(6).fill(TA) }));

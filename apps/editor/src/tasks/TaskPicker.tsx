@@ -60,7 +60,7 @@ export function TaskPicker({ desk }: { desk: TaskDesk }) {
           )}
         </div>
         {(!board || board.kind === "asking") && <EmptyPanel size="inline" icon={null} title="Asking Board for its tasks…" />}
-        {board?.kind === "tasks" && !rows.length && <EmptyPanel size="inline" icon={null} title={open.length ? `No open task matches “${typed}”.` : "There are no open tasks on this board. Type a title to make one."} />}
+        {board?.kind === "tasks" && !rows.length && <EmptyPanel size="inline" icon={null} title={open.length ? `No open task matches “${typed}”.` : "There are no open tasks on this board. Type a title to make one."} announce />}
         {found.length > rows.length && <EmptyPanel size="inline" icon={null} title={`The first ${MAX_ROWS} of ${found.length}. Type to find the rest.`} />}
         <div class="qo-foot">{total > 0 && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> pick </>}<Kbd>esc</Kbd> close</div>
       </div>

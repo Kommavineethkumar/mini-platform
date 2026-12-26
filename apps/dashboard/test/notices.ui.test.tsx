@@ -35,7 +35,7 @@ beforeEach(() => {
       rooms[name] = (rooms[name] ?? 0) + 1;
       if (name !== "notices") return new Promise(() => {});
       options.push(o); if (failOpen) throw fail("network_error");
-      if (room.closed) { const r = new FakeRoom(scope); r.rows = new Map(room.rows); r.seq = room.seq; room = r; }
+      if (room.closed) { const r = new FakeRoom(scope); r.rows = new Map(room.rows); r.seq = room.seq; r.waits = new Map(room.waits); if (r.waits.size) r.status = "offline"; room = r; }
       room.readOnly = !scope.capabilities.canWrite; return room;
     },
   };
@@ -337,6 +337,19 @@ it("the last known notices show at once and say so, for the same person only; a 
   scope = { ...scopeOf(), self: { id: "eve", name: "Eve" } }; failOpen = true;
   await mount({ mem });
   expect(box()).toBeNull();
+});
+
+it("offline: changing or taking down one's own is said to wait", async () => {
+  put("a", "Freeze on Tuesday", "me");
+  await mount();
+  await now(() => { room.status = "offline"; room.say("status"); });
+  await press("More for your notice"); await item("Edit…");
+  await type('[name="notice-day"]', "2026-01-20"); await press("Save");
+  expect(store?.toastText.value).toBe("Your notice has a new last day. It is sent when Mini is back online.");
+  await press("More for your notice"); await item("Take down for everyone");
+  expect(store?.toastText.value).toBe("Your notice is taken down for everyone. It is sent when Mini is back online.");
+  await press("Undo");
+  expect(room.get("notice.a.me")?.value).toMatchObject({ text: "Freeze on Tuesday" });
 });
 
 it("offline: Got it waits and says so; one the Portal never took is told", async () => {

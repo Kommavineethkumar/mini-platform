@@ -11,3 +11,7 @@
 .offline-sides dd { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: pre-line; }
 .offline-acts { flex: 0 1 auto !important; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 @media (max-width: 480px) { .offline-sides { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.offline-talk { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.offline-talk > .icn, .offline-talk > svg { flex: none; }
+.offline-says { margin-top: var(--sp-3); }
+.offline-says .cm-body { color: var(--ink2); }

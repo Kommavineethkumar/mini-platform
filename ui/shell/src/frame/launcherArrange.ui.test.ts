@@ -67,6 +67,12 @@ it("Alt+Shift+ArrowRight reorders a pin, announces it, and keeps focus on it", a
   expect(launcher.pinned.value).toEqual(["b", "c", "a"]); expect(politeText.value).toBe("Alpha is already last.");
 });
 
+it("the tips under More… name the keys that move a pin, beside the drag", () => {
+  const more = [...root.querySelectorAll<HTMLButtonElement>(".lc-foot button")].find((b) => b.textContent?.startsWith("More"));
+  act(() => { more?.click(); });
+  expect(root.querySelector(".lc-foot")?.textContent).toMatch(/Drag a tile to arrange it.*←.*→ move a pin/);
+});
+
 it("Return still opens the first result", () => {
   const input = root.querySelector<HTMLInputElement>('input[role="combobox"]')!;
   key(input, "Enter");
@@ -81,6 +87,20 @@ it("Esc closes the bar before the launcher", () => {
   key(document.activeElement!, "Escape");
   expect(bar()).toBeNull(); expect(launcher.open.value).toBe(true); expect(document.activeElement).toBe(tile("c"));
   key(document.activeElement!, "Escape");
+  expect(launcher.open.value).toBe(false);
+});
+
+it("Esc clears what is typed before it closes the launcher, and the panel keeps its height while searching", () => {
+  const input = root.querySelector<HTMLInputElement>('input[role="combobox"]')!, body = root.querySelector<HTMLElement>("#lc-body")!;
+  Object.defineProperty(body, "offsetHeight", { configurable: true, value: 412 });
+  const type = (t: string) => act(() => { input.value = t; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  type("gam");
+  expect(root.querySelectorAll('.lc-grid[data-group="results"] .lc-row')).toHaveLength(1);
+  expect(body.style.flexBasis).toBe("412px");
+  key(input, "Escape");
+  expect(launcher.open.value).toBe(true); expect(input.value).toBe(""); expect(body.style.flexBasis).toBe("");
+  expect(document.activeElement).toBe(input); expect(pinnedOrder()).toEqual(["a", "b", "c"]);
+  key(input, "Escape");
   expect(launcher.open.value).toBe(false);
 });
 

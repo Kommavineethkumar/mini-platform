@@ -9,6 +9,7 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 const shell = vi.hoisted(() => ({
+  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
   handled: {} as Record<string, (input: unknown) => unknown>,
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], opened: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
@@ -19,6 +20,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      shared: { show: () => {}, did: () => {}, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; }, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; },
       on, onResync: (f: () => void) => on("resync", f), onActive: (f: (v: unknown) => void) => on("active", f), activeInterval: (f: () => void) => { shell.ticks.add(f); return () => shell.ticks.delete(f); },
     },
@@ -64,7 +66,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10), actions: spending.actions });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
-  shell.heard.clear();
+  shell.heard.clear(); shell.linkable.length = 0;
   shell.ticks.clear();
   root = document.createElement("div");
   document.body.append(root);
@@ -76,6 +78,22 @@ const goa = async (people = ["Ana", "Ben", "Carla"], name = "Goa"): Promise<stri
 describe("first run", () => {
   /** Enter in the first cost. */
   const keep = async (): Promise<void> => { await act(async () => { all<HTMLFormElement>(".first-cost")[0]?.requestSubmit(); }); await settle(); };
+  it("keeps the cost in its form when its group was made and the cost could not be saved", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
+    await open();
+    await type("Shared with", "Ana and Ben"); await type("What for", "Dinner"); await type("Amount (₹)", "840"); await press("Ana");
+    const through = shell.call;
+    shell.call = async (action, input) => { if (action === "sharedcosts.cost.add.v1") throw new Error("This device is full."); return through?.(action, input); };
+    await keep();
+    expect(document.querySelector("h1")?.textContent).toBe("Ana and Ben");
+    expect(told()).toContain("This device is full.");
+    const box = (name: string): string => (control(name) as HTMLInputElement).value;
+    expect([box("What for"), box("Amount (₹)")]).toEqual(["Dinner", "840"]);
+    expect(all('.mini-dialog [data-at="paid"] [aria-pressed="true"]').map(nameOf)).toEqual(["Ana"]);
+    shell.call = through;
+    await press("Add cost");
+    expect(rows()).toEqual(["DinnerAna paid, for everyone₹840"]);
+  });
   it("says who owes whom while the first cost is typed, and keeps it as a group", async () => {
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
     await open();
@@ -137,7 +155,11 @@ describe("first run", () => {
     await open();
     expect(page()).toContain("Mini is locked.");
     shell.call = works;
+    const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     await press("Try again");
+    // The button went with the message: the keyboard goes on in what came in its place.
+    expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+    lay.mockRestore();
     expect(page()).toContain("Who paid, and who owes whom?");
   });
 });
@@ -430,10 +452,21 @@ describe("settling up", () => {
     await type("Amount (₹)", "");
     await press("Record payment");
     expect(document.activeElement).toBe(control("Amount (₹)"));
-    await type("Amount (₹)", "20"); await type("Who got it", (control("Who paid") as HTMLSelectElement).value);
-    await press("Record payment");
-    expect(said()).toBe("Choose two different people.");
-    expect(document.activeElement).toBe(control("Who got it"));
+  });
+  it("turns the two round when the other one is picked, and the amount follows them until one is typed", async () => {
+    await goa();
+    await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    await open();
+    await press("More"); await press("Record a payment", "[role=menuitem]");
+    const now = (): string[] => ["Who paid", "Who got it", "Amount (₹)"].map((n) => (control(n) as HTMLInputElement).value);
+    await type("Who paid", "Ben");
+    expect(now()).toEqual(["Ben", "Ana", "25"]);
+    await type("Who got it", "Ben");
+    expect(now()).toEqual(["Ana", "Ben", ""]); // Ana is to pay him nothing
+    await type("Who got it", "Ana");
+    expect(now()).toEqual(["Ben", "Ana", "25"]);
+    await type("Amount (₹)", "10"); await type("Who paid", "Me");
+    expect(now()[2]).toBe("10");
   });
   it("has a day to settle up by, set, changed and taken away in one dialog, until nobody owes anything", async () => {
     await goa(["Ana"]);
@@ -1046,5 +1079,102 @@ describe("to a screen reader (a11y)", () => {
     expect(spoken("alert")).toEqual(["Write what it was for, like dinner."]);
     expect(spoken("status")).toEqual([]);
     expect(all('.mini-dialog [role="alert"]').filter((n) => n.textContent)).toHaveLength(1);
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens a group or a cost of one's own from its link, tells Mini which one is on screen, and never loses what was typed", async () => {
+    const id = await goa(), home = await goa(["Dan"], "Home"), { entry } = await run("cost.add", { group: id, what: "Hotel", amount: 900 }) as { entry: { id: string } };
+    await open();
+    const go = async (key: string): Promise<void> => { await act(async () => { shell.open?.(key); }); await settle(); };
+    for (const key of ["mine:g_gone", "mine:g_gone.x"]) { await go(key); expect(told()).toContain("That group is not there any more."); }
+    await go(`mine:${id}.gone`); expect(told()).toContain("That cost is not there any more.");
+    // A bare key is one of the team's: it never opens the person's own.
+    await go(id);
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
+    await go(`mine:${home}`);
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${home}`, title: "Home" });
+    await go(`mine:${entry.id}`);
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Edit cost");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${entry.id}`, title: "Hotel" });
+    await go(`mine:${home}`);
+    expect(told()).toContain("Finish or close what is open in Shared costs first.");
+    await press("Cancel");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Goa" });
+  });
+  it("opens nothing over what was begun while the cost was read", async () => {
+    const id = await goa(), home = await goa(["Dan"], "Home"), { entry } = await run("cost.add", { group: id, what: "Hotel", amount: 900 }) as { entry: { id: string } };
+    await open();
+    await act(async () => { shell.open?.(`mine:${home}`); }); await settle();
+    const { call } = shell;
+    let read = (): void => {};
+    const held = new Promise<void>((done) => { read = done; });
+    shell.call = async (action, input) => { if (action === "sharedcosts.costs.list.v1") await held; return call?.(action, input); };
+    await act(async () => { shell.open?.(`mine:${entry.id}`); });
+    await press(/^Add (a |the first )?cost$/);
+    await type(/What/, "Milk");
+    read(); await settle();
+    expect(told()).toContain("Finish or close what is open in Shared costs first.");
+    expect((control(/What/, "input") as HTMLInputElement).value).toBe("Milk");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${home}`, title: "Home" });
+  });
+});
+
+describe("a list that could not be read again", () => {
+  it("stays, says so and tries again at once", async () => {
+    await goa();
+    await open();
+    const { call } = shell, changed = async () => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.sharedcosts", workspace: "local:dev", key: "month:2026-12" }); await new Promise((r) => setTimeout(r, 120)); }); };
+    shell.call = () => Promise.reject(new Error("Mini did not answer."));
+    await changed();
+    expect(page()).toContain("Mini did not answer.");
+    expect(page()).toContain("Goa");
+    shell.call = call;
+    await press("Try again");
+    expect(page()).not.toContain("Mini did not answer.");
+    expect(page()).toContain("Goa");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("in a group of many, and in many groups", () => {
+  it("says what the person gets back and owes over all groups, each currency by itself", async () => {
+    await goa(["Ana"], "Flat"); await goa(["Ana"], "Trip"); await goa(["Ana"], "Club"); await open(); await act(async () => { render(null, root); });
+    await run("cost.add", { group: "Flat", what: "Rent", amount: 100.5 });
+    await open();
+    expect(page()).toContain("You get back ₹50.25");
+    await act(async () => { render(null, root); });
+    await run("cost.add", { group: "Trip", what: "Bus", amount: 30, paidBy: "Ana" }); await run("cost.add", { group: "Club", what: "Tea", amount: 10.1 });
+    await open();
+    expect(page()).toContain("You get back ₹55.30, and owe ₹15");
+  });
+  it("starts from nobody with one press, to pick the few it was for", async () => {
+    await goa();
+    await run("cost.add", { what: "Dinner", amount: 100 });
+    await open(); await press("Add cost");
+    await type("What for", "Taxi"); await type("Amount (₹)", "40");
+    await press("Pick who");
+    await pressIn("for", "Ana");
+    await press("Add cost");
+    expect(rows()[0]).toContain("Taxi");
+    expect(((await run("costs.list", {})) as { entries: { what: string; shares: { person: string }[] }[] }).entries.find((e) => e.what === "Taxi")?.shares.map((s) => s.person)).toEqual(["Ana"]);
+  });
+  it("says that the same amount is there for that day already, and can still be added", async () => {
+    await goa();
+    await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    await open(); await press("Add cost");
+    await type("What for", "Food"); await type("Amount (₹)", "90"); expect(document.querySelector(".twin")).toBeNull();
+    await type("Amount (₹)", "100");
+    expect(document.querySelector(".twin")?.textContent).toBe("₹100 is written down for today already: Dinner, paid by Ana.");
+    await press("Add cost");
+    expect(rows()).toHaveLength(2);
+    await press(/^Food/);
+    expect(document.querySelector(".twin")).toBeNull();
+  });
+  it("goes from the search box to the first cost found with Down", async () => {
+    await goa();
+    for (let i = 0; i < 12; i++) await run("cost.add", { what: `Tea ${i}`, amount: 10 + i });
+    await open(); await type("Search costs", "tea 7"); await key("ArrowDown");
+    expect(nameOf(document.activeElement as HTMLElement)).toMatch(/^Tea 7/);
   });
 });

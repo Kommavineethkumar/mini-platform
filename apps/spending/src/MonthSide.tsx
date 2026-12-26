@@ -3,6 +3,7 @@
 import { LinkButton, listStep, useListMotion, RollingFigures } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { MonthOut } from "./answers";
+import { toneOfCategory } from "./categoryLook";
 import { monthName } from "./days";
 import { compareWords, limitShort, limitWords } from "./month";
 import { Sum, useChanged } from "./motion";
@@ -52,7 +53,7 @@ export function MonthSide({ desk, data, filter, setFilter }: { desk: Desk; data:
             const sum = minor(c.total), cap = c.limit === null ? null : minor(c.limit);
             return (
               <li key={c.name} data-flip-key={few && i >= NARROW_BARS ? undefined : c.name}>
-                <button type="button" class="bar" data-over={(cap !== null && sum > cap) || undefined} tabIndex={c.name === stop ? 0 : -1} onFocus={() => setAt(c.name)} aria-pressed={filter === c.name} disabled={c.count === 0} onClick={() => setFilter(filter === c.name ? null : c.name)}>
+                <button type="button" class="bar mini-tone" data-tone={toneOfCategory(c.name)} data-over={(cap !== null && sum > cap) || undefined} tabIndex={c.name === stop ? 0 : -1} onFocus={() => setAt(c.name)} aria-pressed={filter === c.name} disabled={c.count === 0} onClick={() => setFilter(filter === c.name ? null : c.name)}>
                   <span class="bar-name ell">{c.name}</span>
                   <span class="num"><Sum key={`${data.month} ${decimals}`} money={money} minor={sum} decimals={decimals} /></span>
                   <span class="track" aria-hidden="true">{sum > 0 && <span style={{ width: `${(sum / most) * 100}%` }} />}</span>

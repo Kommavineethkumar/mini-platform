@@ -175,7 +175,7 @@ can go round them. So Mini's shell does not rely on them for an app that did not
 - `open.url` for a website asks every time, whatever the message says or the person once remembered (`asksForSite`).
 - The app's frame has no `allow-popups`, so `window.open`, a `target="_blank"` link and a form to a new window open nothing
   (`frameSandbox`).
-- The shell's own page is sent with `frame-src 'self'`, so an app cannot send its own frame to a website.
+- The shell's own page is sent with `frame-src 'self' blob:`, so an app cannot send its own frame to a website. `blob:` is there because a file an app saves is held against the same rule; a page an app makes that way keeps the app's own policy.
 
 Before this, each of the three opened a website with no press and no question: tried in a running Mini on 2026-12-24.
 

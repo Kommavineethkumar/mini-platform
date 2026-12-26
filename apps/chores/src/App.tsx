@@ -6,25 +6,27 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Segmented, Skeleton } from "@mini/kit";
+import { LeftForm } from "@mini/kit/src/keptForm";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ChoreForm, type FormValues } from "./ChoreForm";
+import { ChoreForm, type FormValues, type StartsWith } from "./ChoreForm";
 import { capital } from "./days";
 import { ChoreMenu, type MenuAsk, type MenuAt } from "./ChoreMenu";
-import { ChorePage } from "./ChorePage";
+import { ALL, ChorePage } from "./ChorePage";
 import type { ChoreRow } from "./core";
 import { DeletedDialog } from "./DeletedDialog";
 import { EntryDialog } from "./EntryDialog";
 import type { Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
 import { ImportChores } from "./ImportChores";
+import { leftOff, smallForm } from "./leftOff";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
 import { clock } from "./remind";
 import { RemindDialog, useReminder } from "./RemindDialog";
 import { ShareDialog } from "./ShareDialog";
-import { shareOwn } from "./shareOwn";
+import { movedTo, shareOwn } from "./shareOwn";
 import { SharedChores } from "./SharedChores";
 import { waitsFor } from "./shared";
 import { focusLine, StartLine } from "./StartLine";
@@ -34,7 +36,7 @@ import { useTeam } from "./useTeamRoom";
 import type { Entry, Undo } from "./worker";
 
 const TITLE = "Chores";
-type Open = { kind: "add" } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import"; brought?: BroughtFile[] };
+type Open = { kind: "add"; start?: StartsWith } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry; noting?: boolean } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import"; brought?: BroughtFile[] };
 
 const choreOf = (params: unknown): string | null => {
   const id = (params as { chore?: unknown } | null | undefined)?.chore;
@@ -81,11 +83,11 @@ export function App() {
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
   return shared && side === "shared"
     ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} own={own.list?.chores ?? []} onShareOwn={(rows) => shareOwn(rows, shared, own.reload)} wanted={wanted} onWanted={() => setWanted(null)} />
-    : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} linked={linked} onLinked={() => setLinked(null)} brought={brought} onBrought={() => setBrought(null)} />;
+    : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} linked={linked} onLinked={() => setLinked(null)} onMoved={(key) => { setSide("shared"); setWanted(key); }} brought={brought} onBrought={() => setBrought(null)} />;
 }
 
-function OwnChores({ own: { list, version, error, reload }, shared, switcher, reminding: [reminder, setReminder], asked, onAsked, linked, onLinked, brought, onBrought }: {
-  own: Loaded; shared?: Shared; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; asked: string | null; onAsked: () => void; linked: string | null; onLinked: () => void; brought: BroughtFile[] | null; onBrought: () => void;
+function OwnChores({ own: { list, version, error, reload }, shared, switcher, reminding: [reminder, setReminder], asked, onAsked, linked, onLinked, onMoved, brought, onBrought }: {
+  own: Loaded; shared?: Shared; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; asked: string | null; onAsked: () => void; linked: string | null; onLinked: () => void; onMoved: (key: string) => void; brought: BroughtFile[] | null; onBrought: () => void;
 }) {
   const wide = useWide();
   const [openId, setOpenId] = useState(asked);
@@ -95,21 +97,24 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const { held, hold, say: tell, drop, failed, attempt, stack } = useMessages();
+  /** The place the list shows, "" for all. */
+  const place = useRef("");
   /** The message of the last import. */
   const imported = useRef(0);
-  const say = (text: string, sub?: string, undo?: Undo | null, holds?: string) => tell(text, sub, !undo ? undefined : (async () => {
+  const say = (text: string, sub?: string, undo?: Undo | null, holds?: string, beside?: { label: string; run: () => void }) => tell(text, sub, !undo ? undefined : (async () => {
     let said: string | undefined;
     // Taking an import back says what stayed, because the person had done or changed it.
     try { const r = await mini.call<{ message?: string } | undefined>(undo.action, undo.input); if (undo.action === "chores.import.undo.v1") said = r?.message; } finally { await reload(); }
     if (said) tell(said);
-  }), holds);
+  }), holds, beside);
 
   useEffect(() => { if (brought) { setDialog({ kind: "import", brought }); onBrought(); } }, [brought]);
   useEffect(() => { if (asked) { setOpenId(asked); onAsked(); } }, [asked]);
   useEffect(() => {
     if (linked === null || !list) return;
     onLinked();
-    if (list.chores.some((c) => c.id === linked)) setOpenId(linked); else failed(new Error("That chore is not there any more."));
+    if (list.chores.some((c) => c.id === linked)) { setOpenId(linked); return; }
+    void movedTo(linked).catch(() => null).then((key) => (key ? onMoved(key) : failed(new Error("That chore is not there any more."))));
   }, [linked, list]);
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, !list.chores.length ? undefined : list.due ? `${list.due} due` : "Nothing due"); }, [list]);
   // Nothing of a person's own list has a name for anyone else.
@@ -134,7 +139,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
       try {
         const r = await chores.call("chores.done.v1", { id: row.id });
         await reload();
-        say(`Marked done: ${row.name}`, capital(r.chore.when), r.undo, row.id);
+        say(`Marked done: ${row.name}`, capital(r.chore.when), r.undo, row.id, { label: "Add a note", run: () => { hold(row.id); setDialog({ kind: "entry", row, entry: { date: r.date }, noting: true }); } });
       } catch (e) { hold(row.id); throw e; }
     });
   }
@@ -169,9 +174,9 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   }
 
   // Each of these closes its dialog once the change is kept; a problem stays in the dialog, beside what was typed.
-  async function saveChore(v: FormValues, row?: ChoreRow) {
+  async function saveChore(v: FormValues, row?: ChoreRow, again = false) {
     const r = await (row ? chores.call("chores.update.v1", { id: row.id, ...v }) : chores.call("chores.add.v1", v));
-    setDialog(null);
+    if (!again) setDialog(null);
     await reload();
     if (row) say(`Saved: ${r.chore.name}`, capital(r.chore.when), r.undo);
     else { setAdded(r.chore.id); say(`Added: ${r.chore.name}`, capital(r.chore.when), r.undo); }
@@ -188,13 +193,13 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     await reload();
     say(r.already ? `Already in the history: ${row.name}` : `Marked done: ${row.name}`, capital(r.chore.when), r.undo);
   }
-  async function saveEntry(row: ChoreRow, entry: Entry, change: { to: string; note: string } | null) {
+  async function saveEntry(row: ChoreRow, entry: Entry, change: { to: string; note: string } | null, noting = false) {
     const at = { id: row.id, date: entry.date };
     const r = await (change ? chores.call("chores.entry.update.v1", { ...at, ...change }) : chores.call("chores.entry.remove.v1", at));
     hold(row.id);
     setDialog(null);
     await reload();
-    say(change ? `Entry changed: ${row.name}` : `Entry removed: ${row.name}`, capital(r.chore.when), r.undo);
+    say(noting ? `Note kept: ${row.name}` : change ? `Entry changed: ${row.name}` : `Entry removed: ${row.name}`, capital(r.chore.when), r.undo);
   }
   async function share(row: ChoreRow) {
     if (!shared) return;
@@ -221,11 +226,11 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const page = open && <ChorePage key={open.id} row={open} today={today} version={version} onDone={done} onDoneOn={(row) => setDialog({ kind: "done-on", row })} onResume={(row) => void setPaused(row, false)} onMenu={setMenu} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} />;
   const dialogs = dialog && (
-    dialog.kind === "add" ? <ChoreForm places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v) => saveChore(v)} onClose={() => setDialog(null)} />
-    : dialog.kind === "edit" ? <ChoreForm row={dialog.row} places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v) => saveChore(v, dialog.row)} onClose={() => setDialog(null)} />
-    : dialog.kind === "done-on" ? <EntryDialog name={dialog.row.name} today={today} onSave={(date, note) => saveDone(dialog.row, date, note)} onClose={() => setDialog(null)} />
+    dialog.kind === "add" ? <ChoreForm form="add" start={dialog.start} places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v, _changed, again) => saveChore(v, undefined, again)} onClose={() => setDialog(null)} />
+    : dialog.kind === "edit" ? <ChoreForm form={`edit:${dialog.row.id}`} row={dialog.row} places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v) => saveChore(v, dialog.row)} onClose={() => setDialog(null)} />
+    : dialog.kind === "done-on" ? <EntryDialog form={smallForm("done", dialog.row.id)} name={dialog.row.name} today={today} onSave={(date, note) => saveDone(dialog.row, date, note)} onClose={() => setDialog(null)} />
     : dialog.kind === "put-off" ? <PutOffDialog row={dialog.row} today={today} onSave={(to) => savePutOff(dialog.row, to)} onClose={() => setDialog(null)} />
-    : dialog.kind === "entry" ? <EntryDialog name={dialog.row.name} entry={dialog.entry} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note })} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
+    : dialog.kind === "entry" ? <EntryDialog form={smallForm("entry", dialog.row.id, dialog.entry.date)} name={dialog.row.name} entry={dialog.entry} noting={dialog.noting} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note }, dialog.noting)} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
     : dialog.kind === "share" ? (shared ? <ShareDialog name={dialog.row.name} shared={shared} onShare={() => share(dialog.row)} onClose={() => setDialog(null)} /> : null)
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} onAdd={addIdeas} onClose={() => setDialog(null)} />
     : dialog.kind === "import" ? <ImportChores brought={dialog.brought} onDone={async (message, undo) => {
@@ -259,6 +264,14 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
         : <>
           {switcher}
           {error && <ErrorNote error={error} />}
+          <LeftForm key={mini.context?.workspace} host={mini} what="a chore" busy={!!dialog} nameOf={(id) => rows.find((r) => r.id === id)?.name}
+            onGoOn={(id) => { const row = rows.find((r) => r.id === id); setDialog(row ? { kind: "edit", row } : { kind: "add" }); }}
+            other={(form) => leftOff(form, (id) => rows.find((r) => r.id === id)?.name, (kind, id, day) => {
+              const row = rows.find((r) => r.id === id);
+              if (!row) return;
+              if (kind === "done") { setDialog({ kind: "done-on", row }); return; }
+              void attempt(async () => { const entry = (await chores.call("chores.last.v1", { id, limit: ALL })).history.find((e) => e.date === day); if (entry) setDialog({ kind: "entry", row, entry }); });
+            })} />
           {rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="sync" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again.">
               <div class="ch-first">{start}
@@ -267,10 +280,10 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
             </EmptyPanel>
           ) : <>
             <Summary due={list.due} text={list.summary} next={next}>
-              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add chore</Button>
+              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", start: { place: place.current } })}>Add chore</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
             </Summary>
-            <FilteredList rows={rows} added={added} places={list.places} above={list.due ? "" : next} held={held} openId={wide ? openId : null} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={(r) => void setPaused(r, false)} onMenu={setMenu} />
+            <FilteredList rows={rows} added={added} places={list.places} above={list.due ? "" : next} held={held} openId={wide ? openId : null} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={(r) => void setPaused(r, false)} onMenu={setMenu} onAdd={(name) => setDialog({ kind: "add", start: { name, place: place.current } })} onPlace={(p) => { place.current = p; }} />
             {starting && start}
           </>}
         </>}

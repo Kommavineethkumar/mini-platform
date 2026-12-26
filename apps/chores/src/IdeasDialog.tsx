@@ -21,7 +21,7 @@ export function IdeasDialog({ have, sharedIn, onAdd, onClose }: { have: readonly
       <div class="ch-ideas">
         {groups.map((g) => (
           <fieldset key={g.place} class="ch-field">
-            <legend class="ch-group">{g.place}</legend>
+            <legend class="ch-group mini-home-label">{g.place}</legend>
             {g.ideas.map((i) => {
               const has = there.has(i.name.toLowerCase());
               return <Checkbox key={i.name} label={i.name} sub={has ? (sharedIn ? "On the shared list" : "In your list") : capital(i.rhythm)} checked={has || picked.includes(i.name)} disabled={has}

@@ -286,6 +286,76 @@
       "sideEffect": "none",
       "handler": "worker"
     },
+    {
+      "id": "reader.linked.items.v1",
+      "title": "Name PDFs for a link",
+      "description": "For links between items of different apps: what the PDFs with these keys are called and how long they are, or which PDFs a few words find, among those Reader remembers. Never a folder or a word of the text. Only Mini's own linking asks this, for the person: an assistant gets an empty list, which does not mean that there are none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Set by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {"id": "reader.page.links.v1", "title": "Pages your PDFs came from", "description": "For the Browser's count of what links to the page in front: the PDFs you saved from the web, and the address each came from. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing, and reads no PDF.", "input": {"type": "object", "properties": {}, "additionalProperties": false}, "output": {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object"}}, "more": {"type": "boolean"}}, "required": ["items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.kept.list.v1", "title": "List recent PDFs for Notes", "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. With Labs: Study on, also the excerpts you kept, each opening at its passage. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any other document text.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.kept.about.v1", "title": "Where you stopped reading a PDF", "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs, and with Labs: Study on, the excerpts you kept from it. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
@@ -923,7 +993,7 @@
       "view": "main"
     }
   ],
-  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] }, { "id": "dates.items", "version": "1.0.0" }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] }, { "id": "dates.items", "version": "1.0.0" }, { "id": "linked.items", "version": "1.0.0" }],
   "settings": [
     {
       "key": "copyParagraphs",

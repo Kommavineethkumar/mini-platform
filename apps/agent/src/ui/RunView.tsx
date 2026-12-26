@@ -90,7 +90,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
       }, run.endedAt !== undefined && Number.isFinite(run.endedAt) ? Math.max(t0, run.endedAt) : t0);
   const span = Math.max(1, end - t0);
   const rows = run.steps.filter((s) => s.kind === "tool" || (s.endedAt ?? 0) - s.startedAt > 0 || s.status === "running");
-  if (!rows.length) return <EmptyPanel size="inline" icon={null} title="Nothing to trace yet." />;
+  if (!rows.length) return <EmptyPanel size="inline" icon={null} title="Nothing to trace yet" />;
   // A real table for assistive tech: each row wraps its cells (`display: contents` keeps the shared grid), and what the
   // bar shows (when, how long, how many tokens) is also there as text.
   return (

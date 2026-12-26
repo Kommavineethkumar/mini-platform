@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
   collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(),
-  call: vi.fn(), cap: vi.fn(), did: vi.fn(), git: undefined as unknown,
+  call: vi.fn(), cap: vi.fn(), did: vi.fn(), gone: vi.fn(), git: undefined as unknown,
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; }, get git() { return mocks.git; },
   call: mocks.call, cap: mocks.cap,
-  shared: { did: mocks.did, show: (item: unknown) => { if (JSON.stringify(item) !== JSON.stringify(mocks.shown.at(-1) ?? null)) mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
+  shared: { did: mocks.did, gone: mocks.gone, show: (item: unknown) => { if (JSON.stringify(item) !== JSON.stringify(mocks.shown.at(-1) ?? null)) mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
 } }));
 
@@ -476,9 +476,12 @@ describe("one's own change", () => {
     await until(() => expect(text(pane())).toContain("You closed this, just now. Its lines are no longer shared."));
     expect(JSON.stringify(space().entries.get(changeKey(c.id)))).not.toContain("line five");
     expect(text(pane()?.querySelector(".ed-lk-people"))).toBe("Sam ReyesLooks good");
+    const { key } = mocks.shown.filter(Boolean).at(-1) as { key: string };
+    mocks.gone.mockClear();
     await pressOn("Delete", pane() ?? undefined);
     await pressOn("Delete", dialog() ?? undefined);
     await until(() => expect(space().entries.size).toBe(0));
+    await until(() => expect(mocks.gone.mock.calls).toEqual([[key]]));
     expect(pane()).toBeNull();
   });
   it("says that lines that were commented on stay quoted, and can be deleted while it is open", async () => {

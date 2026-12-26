@@ -1308,6 +1308,12 @@ pub fn created(state: &HostState, line_id: &str, action: &str, r: &ApprovalReque
     state.emit(Event::new("trust.changed", json!({ "line": line_id })));
 }
 
+/// The action of the request a grant was made from, while both are still known.
+pub(crate) fn action_of_grant(state: &HostState, grant_id: &str) -> Option<String> {
+    let from: RuleOrigin = serde_json::from_value(state.store.kv_get(FROM_NS, &format!("grant:{grant_id}")).ok()??).ok()?;
+    state.store.request_get(&from.request_id?).ok()??.action
+}
+
 /// A rule reached its end: delete it, keep a tombstone and log `trust.expired`. Nothing is logged if another caller
 /// already took it out.
 pub fn end_rule(state: &HostState, rule: &Rule, now: i64) -> MiniResult<Option<Rule>> {
@@ -1507,6 +1513,7 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
             line.revoked_at = Some(now);
             state.store.kv_set(REVOKED_NS, &line.id, &json!({ "line": line, "grant": grant, "revokedAt": now, "until": now + TOMBSTONE_MS }))?;
             state.store.grant_delete(id)?;
+            crate::apps::access_taken(state, &grant.app_id, &grant.capability)?;
             line
         }
         _ => {

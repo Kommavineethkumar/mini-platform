@@ -53,6 +53,15 @@ const button = (name: string) => { const b = [...root.querySelectorAll<HTMLButto
 const press = async (el: HTMLElement) => { await act(async () => { el.focus(); el.click(); }); await settle(); };
 const mark = (text: string) => { const start = (article.blocks[0]?.text ?? "").indexOf(text); return S.highlight(page, [{ block: 0, start, end: start + text.length, text }], "yellow"); };
 
+it("lets the keyboard scroll a wide table and long lines of code sideways", async () => {
+  const wide = { ...article, blocks: [{ t: "table", rows: [["Year", "Rain"], ["1845", "12"]], head: true }, { t: "code", text: "const woods = 1;" }] } as unknown as typeof article;
+  await act(async () => { render(h(ReaderView, { article: wide, prefs: DEFAULT_READER, gather: page }), root); });
+  await settle();
+  expect(root.querySelector<HTMLElement>(".reader-table")?.tabIndex).toBe(0);
+  expect(root.querySelector(".reader-table")?.getAttribute("aria-label")).toBe("Table");
+  expect(root.querySelector<HTMLElement>("pre")?.tabIndex).toBe(0);
+});
+
 it("lets Tab reach the article, plain or typeset, with a ring that its own edge cannot cut", async () => {
   await show();
   expect(root.querySelector<HTMLElement>("article.reader")?.tabIndex).toBe(0);

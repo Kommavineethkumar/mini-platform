@@ -1,4 +1,5 @@
 // The "To-dos in notes" widget and what its box and tick boxes do to a note's text. Pure logic: worker.ts reads and saves.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint } from "../core";
 import { addDays, dateOf, findTodo, openParam, setTodo, standsAt, withoutDate, type Todo } from "./model";
 import { TODO_CHANGED, laterDays, movedWords, type TodoWords } from "./move";
@@ -36,18 +37,16 @@ export interface TodosWidget {
   chosen?: { text?: string; gone?: string };
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** A day in a few letters: tomorrow, 29 Dec, 3 Jan 2028. Written out here because the worker's runtime has no `Intl`. */
+/** A day in a few letters: tomorrow, 29 Dec, 3 Jan 2028, or Dec 29 where the person writes it so. */
 function dayLabel(day: string, today: string): string {
   if (day === addDays(today, 1)) return "tomorrow";
   const d = dateOf(day);
-  const year = day.slice(0, 4) === today.slice(0, 4) || day <= addDays(today, 183) ? "" : ` ${d.getFullYear()}`;
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
+  return sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", day.slice(0, 4) === today.slice(0, 4) || day <= addDays(today, 183) ? undefined : d.getFullYear());
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** "Mon 28 Dec": the day itself, beside "next week". */
-const weekdayLabel = (day: string): string => { const d = dateOf(day); return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+const weekdayLabel = (day: string): string => { const d = dateOf(day); return sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", undefined, WEEKDAYS[d.getDay()]); };
 
 /** How late something is, in the words every widget uses (developer/widgets.md): "Overdue 3 days", "Overdue 2 weeks". */
 const overdue = (days: number): string => { const [n, one] = days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : [Math.floor(days / 30), "month"]; return `Overdue ${n} ${one}${n === 1 ? "" : "s"}`; };

@@ -2,7 +2,7 @@
 // each row's More menu (VOI-06). Everything goes through the `voice.session` calls Voice already answers (`say`, `end`, `keep`).
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago, useListMotion, useMakesRoom } from "@mini/kit";
+import { Button, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago, arrive, personActed, useListMotion, useMakesRoom } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { CHAT_LABEL, CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, COPIED_START, FIX_LABEL, KEEP_LABEL, MORE_LABEL, OFTEN_KEPT, OFTEN_LABEL, PUT_BACK_FAILED, REMOVE_FAILED, REMOVE_LABEL, closingAnnouncement, historyId, mayBeCut, replayMessage, talkClock, wordsLabel } from "../core/liveBits";
 import { dayOf, findRecent, isKeptRow, RECENT_SHOWN } from "../core/recent";
@@ -12,6 +12,7 @@ import { fixFrom, type WordFix } from "../core/wordFixes";
 import { FixOffer } from "./WordFixList";
 import { FixWords } from "./FixWords";
 import { hasOften } from "../core/often";
+import { useNews } from "./motion";
 import type { Often } from "./Often";
 import "./history.css";
 
@@ -40,10 +41,14 @@ export function ClosingCountdown({ closesAt, call, now = Date.now }: { closesAt:
     const line = closingAnnouncement(left, first);
     if (line) setSaid(line);
   }, [closesAt, left]);
-  if (closesAt === null || left === null) return null;
+  // It comes by itself, so it fades in where it stands. Keep listening takes it away, and what is under it comes back up.
+  const box = useRef<HTMLDivElement>(null), shows = closesAt !== null && left !== null;
+  useMakesRoom(box, shows ? "closing" : "");
+  useLayoutEffect(() => { const card = box.current?.firstElementChild; if (shows && card instanceof HTMLElement && !personActed()) arrive(card); }, [shows]);
+  if (closesAt === null || left === null) return <div ref={box} class="vslot" />;
   const frac = Math.max(0, Math.min(1, (closesAt - t) / CLOSING_WARN_MS));
   return (
-    <section class="vcard closing" aria-label="Closing soon" data-mini-region="talk/closing" data-mini-region-label="Closing countdown">
+    <div ref={box} class="vslot"><section class="vcard closing" aria-label="Closing soon" data-mini-region="talk/closing" data-mini-region-label="Closing countdown">
       <div class="rowflex">
         <div class="grow">
           <div class="title num" aria-hidden="true">Closing in {left} s</div>
@@ -53,7 +58,7 @@ export function ClosingCountdown({ closesAt, call, now = Date.now }: { closesAt:
       </div>
       <div class="closing-bar" aria-hidden="true"><i style={{ transform: `scaleX(${frac})` }} /></div>
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</span>
-    </section>
+    </section></div>
   );
 }
 
@@ -151,6 +156,8 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
   useListMotion(listEl, keys, { layout: `${whole.join()}|${fixing?.id ?? ""}|${offer ? "offer" : ""}`, still: all !== allWas.current });
   useMakesRoom(listEl, all && !finding ? "all" : "", `:scope > [data-row="${last}"] ~ li`);
   useLayoutEffect(() => { allWas.current = all; }, [all]);
+  // A request that was just said, and what became of it, come by themselves.
+  useNews(listEl, finding ? [] : rows.map((h) => ({ key: h.id, at: h.at, says: `${h.agent ?? ""} ${h.reply ? "answered" : ""}` })), ".a, .meta > :first-child");
   if (s.history.length === 0 && !gone) return empty && s.phase === "off"
     ? <><div class="hist-head"><h2 class="cap">Recent</h2></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
     : null;

@@ -72,8 +72,10 @@ export function startHint(text: string, offers: readonly SeedOffer[] = [], touch
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
-  /** Where what is in the box is kept while Start is closed. Absent: it goes with Start. */
-  words?: { get: () => string | undefined; set: (text: string) => void };
+  /** Where what is in the box is kept while Start is closed. Absent: it goes with Start. `kept`: what was in it before Mini closed. */
+  words?: { get: () => string | undefined; set: (text: string) => void; kept?: string };
+  /** The same for the form of "Your own list" (core/typedWords.ts). */
+  listWords?: OwnStartProps["words"];
   /** The name of the draft to go back to, or undefined when there is none. */
   recent?: string;
   /** The app that is open now, when it is one of `apps`: its card comes first, marked, and pressing it goes on with it. */
@@ -113,6 +115,8 @@ export interface StartScreenProps {
   /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
   prefs?: StartPrefs;
   onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
+  /** Which style the app is made in (Styles.tsx), in the box's foot. */
+  style?: ComponentChildren;
   /** Opens a ready-made app as a new app of the person's own (core/ready). Absent: a starter only fills the box. */
   onUseReady?: (id: string) => Promise<void>;
   /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
@@ -176,10 +180,12 @@ function StarterCards({ onPick, titled, aria, ideas = [], onIdea }: { onPick: (e
 export function StartScreen(p: StartScreenProps) {
   const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
   const noModel = model?.access === "none";
-  const [text, setText] = useState(() => p.words?.get() ?? initial);
+  const [text, setText] = useState(() => p.words?.get() ?? (initial || p.words?.kept || ""));
   const words = useRef(p.words);
   words.current = p.words;
   useEffect(() => { words.current?.set(text); }, [text]);
+  // Read a moment after Start opened: an empty box takes them.
+  useEffect(() => { if (p.words?.kept && !text) setText(p.words.kept); }, [p.words?.kept]);
   const send = () => {
     const ask = text.trim();
     if (ask) onSend(ask);
@@ -210,7 +216,7 @@ export function StartScreen(p: StartScreenProps) {
   // A starter that is a finished app asks which the person wants: that app, or its words in the box.
   const choice = useReadyChoice(p.onUseReady, fill);
   const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
-  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel });
+  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel, ...(p.listWords ? { words: p.listWords } : {}) });
   // A file that is dropped meanwhile has its own card, and this one comes back when that is closed.
   const table = !sheet.step && p.seed?.table;
   const ways = table ? null : sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
@@ -284,6 +290,7 @@ export function StartScreen(p: StartScreenProps) {
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
+            {p.style}
             <span class="muted small bd-start-hint" aria-live="polite">{!noModel ? startHint(text, p.seed?.offers) : text.trim() ? "Connect a model first. Your words stay here." : ""}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
@@ -354,7 +361,8 @@ function ForProjectNote({ name, color, about, onLeaveOut, onDismiss, toBox }: No
         <div class="bd-start-for-about muted small">
           <details>
             <summary>What {name} is for goes along with your words</summary>
-            <p>{about}</p>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+            <p tabIndex={0}>{about}</p>
           </details>
           <Button kind="ghost" size="sm" onClick={() => { onLeaveOut?.(); toBox(); }}>Leave it out</Button>
         </div>
@@ -571,6 +579,8 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <>
             <Segmented kind="choice" label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
+            {/* The list changes under the search field, so the count is said: before, nothing was read out as it got shorter. */}
+            <span class="sr-only" role="status">{query.trim() && list ? (list.length ? `${list.length} of ${all?.length} apps` : `No apps match “${query.trim()}”.`) : ""}</span>
             <AppsSearch value={query} onInput={setQuery} count={all?.length} onPick={() => { const first = list?.[0]; if (first) open(first.id); }} />
           </>
         )}
@@ -582,7 +592,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <Skeleton height={56} />
         </div>
       ) : groups.length === 0 ? (
-        <p class="bd-apps-empty muted" role="status">
+        <p class="bd-apps-empty muted">
           No apps match “{query.trim()}”. <Button kind="ghost" size="sm" onClick={() => setQuery("")}>Clear search</Button>
           {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>

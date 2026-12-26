@@ -1,21 +1,25 @@
 // Habits' actions: the one place that reads and writes, for the view, the Agent, the launcher and the widget alike.
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { findScreen, tickScreen, todayWidget } from "./cards";
-import { type Habit, type HabitView, type HistoryView, historyView, type Mark, reminderText, tally, type Tally } from "./core";
+import { type Habit, type HabitView, type HistoryView, historyView, howOften, type Mark, planOn, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
-import { backTo, type Change, changed, changedBack, checkNameFree, cleanDay, conflict, type Details, findHabit, invalid, newHabit, skipped, ticked, type TickInput, type Undo, type Which } from "./edits";
+import { backTo, type Change, changed, changedBack, heldBy, checkNameFree, cleanDay, conflict, type Details, findHabit, invalid, newHabit, skipped, ticked, type TickInput, type Undo, type Which } from "./edits";
 import { type FileActions, fileActions } from "./fileActions";
 import { follow, type Followed } from "./follow";
 import { remind } from "./remind";
 import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
+import { roomHere } from "@mini/sdk/teamCopy";
+import { entryProblem, groups, LINKS, oftenOf, ROOM } from "./together";
 
 type OneHabit = { habit: HabitView };
 /** `undo: null`: it was so already, and there is nothing to take back. */
 type Marked = OneHabit & { undo: Undo | null };
 export interface Deleted { id: string; name: string; when: string }
 /** Which habit, for an action whose `name` is a new name. */
-type Update = Change & { id?: string; habit?: string };
+type Update = Change & { id?: string; habit?: string; /** What the change that this takes back left. */ expected?: Record<string, unknown> };
 export type Actions = FileActions & {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
   "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
@@ -27,9 +31,10 @@ export type Actions = FileActions & {
   "habits.order.v1": { input: { ids: string[] }; output: { ids: string[]; undo: Undo | null } };
   "habits.delete.v1": { input: Which; output: { id: string; name: string; undo: Undo } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
-  "habits.restore.v1": { input: { id: string }; output: OneHabit };
+  "habits.restore.v1": { input: { id: string }; output: OneHabit & { undo: Undo } };
   "habits.follow.v1": { input: Record<string, never>; output: { ticked: Followed[] } };
   "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
+  "habits.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
   "habits.widget.today.v1": { input: Record<string, never>; output: WidgetData };
   "habits.launcher.tick.v1": { input: Record<string, never>; output: LauncherAnswer };
   "habits.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -66,6 +71,15 @@ async function pushWidget(ctx: WorkerCtx, today: number): Promise<void> {
   try { await ctx.widgets.update("today", await widget(ctx, today)); } catch { /* the next refresh shows it */ }
 }
 
+/** What people keep together here, less what the person keeps as one of `own`. */
+async function sharedHere(ctx: WorkerCtx, own: readonly Habit[]): Promise<LinkedItem[]> {
+  const here = await roomHere(ctx, ROOM, entryProblem);
+  if (!here) return [];
+  const { list } = LINKS.parse((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: LINKS.key })).value);
+  const known = new Set(list.filter((l) => l.place === here.place && own.some((h) => h.id === l.habit)).map((l) => l.id));
+  return groups(here.entries, undefined).filter((g) => !known.has(g.id)).map((g) => ({ key: g.id, title: g.habit.name, kind: "Habit", detail: `${oftenOf({ ...g.habit, amount: 1, unit: "" })}, kept together` }));
+}
+
 export default defineWorker<Actions>({
   async "habits.today.v1"(_input, ctx) {
     const today = localDay(), views = await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), today), t: Tally = tally(views);
@@ -90,11 +104,12 @@ export default defineWorker<Actions>({
     return { ...await one(ctx, h, today), undo: { action: "habits.delete.v1", input: { id: h.id }, title: `Take off “${h.name}”` } };
   },
   async "habits.update.v1"(input, ctx) {
-    const { id, habit, ...asked } = input ?? {};
+    const { id, habit, expected, ...asked } = input ?? {};
     const today = localDay(), habits = await readHabits(ctx), target = findHabit(habits, { id, name: habit });
     let was = target;
     const h = await changeHabit(ctx, target.id, (stored) => {
       was = stored;
+      if (!isStill(expected, heldBy(stored))) throw conflict(`“${stored.name}” was changed again since, so it was left as it is.`);
       const next = changed(stored, asked, today);
       if (next.name !== stored.name) checkNameFree(habits, next);
       return next;
@@ -127,10 +142,11 @@ export default defineWorker<Actions>({
   },
   async "habits.restore.v1"(input, ctx) {
     const habits = await readHabits(ctx);
-    return one(ctx, await restoreHabit(ctx, String(input?.id ?? ""), (h) => {
+    const back = await restoreHabit(ctx, String(input?.id ?? ""), (h) => {
       const same = habits.find((x) => x.name.toLowerCase() === h.name.toLowerCase());
       if (same) throw conflict(`You have another habit called ${same.name} now. Give that one another name first, then bring this one back.`);
-    }), localDay());
+    });
+    return { ...await one(ctx, back, localDay()), undo: { action: "habits.delete.v1", input: { id: back.id }, title: `Delete “${back.name}” again` } };
   },
   ...fileActions(newId, pushWidget),
   async "habits.deleted.v1"(_input, ctx) {
@@ -143,6 +159,15 @@ export default defineWorker<Actions>({
     return { ticked };
   },
   async "habits.remind.v1"(_input, ctx) { return remind(ctx, async () => { await follow(ctx, localDay()); return reminderText(await viewsOf(ctx, (await readHabits(ctx)).filter(tracked), localDay())); }); },
+  // A name and how often, never how it goes or who keeps it: the list it is shown in may be on a shared screen. What people
+  // keep together is named to the person alone: no action here tells an agent of it.
+  async "habits.linked.items.v1"(input, ctx) {
+    const person = whoAsksLinked(ctx.actor, ctx.task) === "person" && input?.unattended !== true;
+    const today = localDay(), habits = await readHabits(ctx);
+    // Found by a word, one that the person keeps too is one habit, theirs.
+    const shared = person ? await sharedHere(ctx, input?.query === undefined ? [] : habits) : [];
+    return linkedItems(input, [...habits.map((h) => ({ key: mineKey(h.id), title: h.name, kind: "Habit", detail: tracked(h) ? howOften({ ...planOn(h, today), amount: 1, unit: "" }) : "Stopped" })), ...shared]);
+  },
   async "habits.widget.today.v1"(_input, ctx) { return widget(ctx, localDay()); },
   async "habits.launcher.tick.v1"(_input, ctx) {
     const today = localDay();

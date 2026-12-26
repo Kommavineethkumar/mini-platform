@@ -211,6 +211,10 @@ describe("a list of one's own on Start", () => {
     expect(root.textContent).toContain("Say what it is a list of.");
     expect(onUseOwn).not.toHaveBeenCalled();
     await type(root.querySelector(".bd-own input") as HTMLInputElement, "Plants");
+    // A name used twice: the line that has it takes the keyboard.
+    await type(field("Name of field 2"), "Name");
+    await press("Make the app");
+    expect(onUseOwn).not.toHaveBeenCalled(); expect(document.activeElement).toBe(field("Name of field 2"));
     await type(field("Name of field 2"), "Room");
     await press("Make the app");
     expect(onUseOwn).toHaveBeenCalledWith({ name: "Plants", one: "plant", many: "plants", fields: [{ label: "Name", type: "text" }, { label: "Room", type: "text" }] });

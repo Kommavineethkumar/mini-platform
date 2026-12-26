@@ -12,6 +12,7 @@ import {
 } from "@mini/sdk/runs";
 import { newRunKey, type RunFailure, type RunsClient } from "./client";
 import { runsClient } from "./host";
+import { useKeepFocus } from "../keepFocus";
 import { Clip, StepOutput } from "./Output";
 import { ScheduleForm, ScheduleLine } from "./Schedule";
 import "./runs.css";
@@ -116,6 +117,25 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   const current = useRef<{ key: string; abort: AbortController; waiting: boolean } | null>(null);
   useEffect(() => () => { live.current = false; }, []);
 
+  // Most presses here take their own button away or turn it off (Schedule…, Change, Cancel, "Run it too", Stop), which
+  // dropped the keyboard on the page. It goes on to what the press led to, once the engine has answered.
+  const root = useRef<HTMLElement>(null);
+  const pressed = useRef<Element | null>(null);
+  const notePress = () => { const at = document.activeElement; if (at && root.current?.contains(at)) pressed.current = at; };
+  useKeepFocus(root, `${phase} ${scheduling}`, (_region, _moved, lost) => { pressed.current = lost; });
+  useEffect(() => {
+    const was = pressed.current, at = document.activeElement;
+    if (!was || phase === "stopping" || scheduling === "saving") return;
+    pressed.current = null;
+    if (at && at !== document.body && !at.matches(":disabled")) return;
+    const first = (css: string) => root.current?.querySelector<HTMLElement>(`${css}:not(:disabled)`);
+    const next = phase === "review" ? first(".run-ask")
+      : was.isConnected && !was.matches(":disabled") ? (was as HTMLElement)
+      : scheduling === "form" ? first(".run-sched-form select")
+      : (was.closest(".run-ask, .run-actions") ? null : first(".run-sched-acts button") ?? first(".run-actions button + button")) ?? first(".run-actions button");
+    next?.focus();
+  });
+
   // Is the engine here, how did this note's last runs go, and is it scheduled (the engine keeps them; Notes asks again).
   useEffect(() => {
     let gone = false;
@@ -142,7 +162,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
 
   const run = async (confirmed?: number[]) => {
     if (!canRun && phase !== "review") return;
-    if (kind === "recipe" && asking.length && !confirmed) { setOpen(true); setPhase("review"); return; }
+    if (kind === "recipe" && asking.length && !confirmed) { notePress(); setOpen(true); setPhase("review"); return; }
     const key = newRunKey();
     const abort = new AbortController();
     const mine = { key, abort, waiting: false };
@@ -184,6 +204,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   const stop = async () => {
     const c = current.current;
     if (!c || phase !== "running") return;
+    notePress();
     setPhase("stopping");
     c.abort.abort();
     if (c.waiting) return;
@@ -191,6 +212,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   };
 
   const saveSchedule = async (form: NoteScheduleForm) => {
+    notePress();
     setScheduling("saving");
     setScheduleFailure(null);
     const inputsNow = Object.fromEntries(inputs.map((i) => [i.name, inputValue(i.name)]));
@@ -204,6 +226,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   };
 
   const stopSchedule = async () => {
+    notePress();
     setScheduling("saving");
     setScheduleFailure(null);
     const out = await client.schedule({ noteId, stop: true });
@@ -235,7 +258,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   const earlier = history.filter((r) => r.id !== ran?.id).slice(0, SHOW_RUNS);
 
   return (
-    <section class={`run-block${open ? "" : " closed"}`} aria-label={region} data-mini-region="editor/run" data-mini-region-label="Run block">
+    <section ref={root} class={`run-block${open ? "" : " closed"}`} aria-label={region} data-mini-region="editor/run" data-mini-region-label="Run block">
       <div class="run-head">
         <Pill icon={kind === "recipe" ? "wand" : "book"}>{words.label}</Pill>
         <span class="run-sub">{words.sub}</span>
@@ -260,7 +283,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
       {open && <div class="run-body">
         {/* First in the block, under the Run button that was pressed: below the steps it was out of sight. */}
         {phase === "review" && (
-          <fieldset class="run-ask">
+          <fieldset class="run-ask" tabIndex={-1}>
             <legend class="sr-only">{askTitle}</legend>
             <div class="run-card-title" aria-hidden="true">{askTitle}</div>
             <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe?.recipe.steps[i]?.label ?? recipe?.recipe.steps[i]?.action}</li>)}</ul>

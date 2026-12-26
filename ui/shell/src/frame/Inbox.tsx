@@ -4,7 +4,7 @@
 // what others have, InboxGiven.tsx, and what was asked of everybody, InboxEveryone.tsx.
 
 import { signal } from "@preact/signals";
-import type { ComponentChildren, VNode } from "preact";
+import { Fragment, type ComponentChildren, type VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Empty, Icon, IconButton, Popover, StatePanel, Tabs, useBump, useKeepFocus, useScrollEdges } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, whenText } from "../state/inboxLogic";
@@ -24,12 +24,13 @@ import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { InboxAccess } from "./InboxAccess";
 import { InboxAnswer, offersAnswer, InboxPicks, InboxSaid, answerState, answerable, saysWhoSees } from "./InboxAnswer";
-import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
+import { MoreButton, MoreChoices, closeMore, moreOpenAt, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
 import { EveryoneGroup } from "./InboxEveryone";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
+import { TipButton } from "./TipButton";
 import { FramePeopleHere, PresenceStack, wireTeamHere } from "./PresenceStack";
 import "./inbox.css";
 import "./toastRow.css";
@@ -71,11 +72,11 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICO
 
   return (
     <>
-      <button ref={btn} type="button" class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread, bellWaiting.value)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
+      <TipButton btnRef={(el) => { btn.current = el; }} class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread, bellWaiting.value)} aria-haspopup="dialog" aria-expanded={open} tip="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
         <Icon name="bell" size={size} {...(stroke ? { stroke } : {})} />
         {children}
         {badge && !quiet && <span ref={mark} class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
-      </button>
+      </TipButton>
       {badge && quiet && (asks > 0
         ? <span ref={mark} class="quiet-dot" data-tone="needs" aria-hidden="true" />
         : <span ref={mark} class="quiet-n" aria-hidden="true">{badge}</span>)}
@@ -118,7 +119,13 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   useScrollEdges(body, count);
   // A row that is read moves down to "Earlier", one that is dismissed or declined fades, the rest close up; the other tab settles.
   const waitingFor = tab === "team" && !!team && inboxLoading.value && !count;
-  useRowMotion(body, waitingFor ? undefined : tab === "agents" ? agentRows.map((r) => r.key) : [...everyone.map((a) => a.key), ...flatten(groups).map((v) => v.item.key)], { view: tab });
+  // A box to answer in, or the choices of a row, opens in its place and the rows under it make room.
+  const opened = tab === "team" ? `${flatten(groups).filter((v) => answerState(v.item.key) === "open").map((v) => v.item.key).join(" ")}|${moreOpenAt() ?? ""}` : "";
+  useRowMotion(body, waitingFor ? undefined : tab === "agents" ? agentRows.map((r) => r.key) : [...everyone.map((a) => a.key), ...flatten(groups).map((v) => v.item.key)], { view: tab, layout: opened, selector: "[data-inbox-row]" });
+  // The last row was dealt with here: what says so settles in. An inbox that opens empty is simply empty.
+  const had = useRef("");
+  const calm = had.current === tab && !count ? "mini-settle-sm" : undefined;
+  useEffect(() => { if (count) had.current = tab; }, [count, tab]);
   useKeepFocus(list); // a row that is dismissed, or answered elsewhere, leaves the keyboard on the next one
 
   // The fading picture of a row that just left (kit exit.ts) is not a row.
@@ -233,7 +240,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
       <div class="inbox-body mini-scroll-fade" ref={body}>
         {tab === "agents" ? (
           !agents.length ? (
-            <Empty icon="agent" title="Nothing from your agents" sub={AGENTS_EMPTY} />
+            <div class={calm}><Empty icon="agent" title="Nothing from your agents" sub={AGENTS_EMPTY} /></div>
           ) : agents.map((g) => (
             <section key={g.id} aria-label={g.label}>
               <h3 class="inbox-group">{g.label}</h3>
@@ -262,9 +269,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
         ) : inboxError.value && !count ? (
           <StatePanel kind="error" title="Mini cannot load your inbox" message={inboxError.value} action={{ label: "Try again", onClick: () => { void refreshInbox(); } }} />
         ) : !count && inboxSnoozed.value.length ? (
-          <Empty icon="clock" title="All clear for now" sub="What you snoozed comes back at its time." />
+          <div class={calm}><Empty icon="clock" title="All clear for now" sub="What you snoozed comes back at its time." /></div>
         ) : !count ? (
-          <Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, answers you, gives you a task, shares an app or asks for a review, it shows up here." />
+          <div class={calm}><Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, answers you, gives you a task, shares an app or asks for a review, it shows up here." /></div>
         ) : (
           <>
             {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}
@@ -309,7 +316,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
             <Button size="sm" onClick={connectToTeam}>Connect to a team</Button>
           </div>
         )}
-        {tab === "team" && team && <>{!count && <GivenGroup />}<SnoozedGroup back={() => rowEls()[0]?.focus()} /><MutedGroup back={() => rowEls()[0]?.focus()} /></>}
+        {/* Keyed: the first row that comes back, or the last that goes, would otherwise draw these anew and fold what was opened. */}
+        {tab === "team" && team && <Fragment key="away">{!count && <GivenGroup key="given" />}<SnoozedGroup key="snoozed" back={() => rowEls()[0]?.focus()} /><MutedGroup key="muted" back={() => rowEls()[0]?.focus()} /></Fragment>}
       </div>
     </div>
   );

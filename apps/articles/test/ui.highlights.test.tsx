@@ -52,6 +52,21 @@ it("marks the chosen words with the control or with H, across bold and paragraph
   expect(must(document.querySelector(".art")).outerHTML).toBe(before);
   expect(calls("articles.highlight.add.v1")[0]).toMatchObject({ url: "https://tidepoolnotes.example/limpet", title: "The limpet that goes home", site: "Tide Pool Notes", fromPost: { siteId: "tidepoolnotes", id: "limpet" }, highlight: { text: "and went home. That night the tide" } });
 });
+it("takes the words that the pointer cut whole, whichever way it was drawn, and leaves a choice made with the keyboard", async () => {
+  await open();
+  const picked = () => must(window.getSelection()), letGo = () => act(async () => { document.querySelector(".art-body")?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 })); });
+  await select("d went home.", "That night the ti");
+  expect(picked().toString()).toBe("d went home. That night the ti");
+  await letGo();
+  expect(picked().toString()).toBe("and went home. That night the tide");
+  const { startContainer: a, startOffset: at, endContainer: b, endOffset: end } = picked().getRangeAt(0);
+  picked().setBaseAndExtent(b, end - 1, a, at + 1);
+  await letGo();
+  expect(picked().toString()).toBe("and went home. That night the tide");
+  expect(picked().anchorNode).toBe(b);
+  await key("h", must(document.querySelector(".pane .scroll")));
+  expect(marks()).toEqual(["and went home. That night the tide"]);
+});
 it("asks for words when none are chosen, and leaves other fields and keys alone", async () => {
   await open();
   await key("h", must(document.querySelector(".pane .scroll")));

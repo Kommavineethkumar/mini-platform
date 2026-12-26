@@ -77,6 +77,18 @@ describe("the first time", () => {
   });
 });
 
+it("choices that cannot be read are left alone, no stray note is made, and one odd choice stays with the rest", async () => {
+  const newer = { v: 2, byKey: { "page:example.org/tides": ["n0"] } }, odd = { key: "video:b", notes: ["n2"] };
+  sdk.kv.set(BESIDE_KEY, newer);
+  await mount({ ...PAGE, ...now() });
+  expect(sdk.kv.get(BESIDE_KEY)).toEqual(newer);
+  expect(notes).toHaveLength(1);
+  expect(host.textContent).toContain("could not be read. Nothing was changed");
+  sdk.kv.set(BESIDE_KEY, [odd]);
+  await tell("view.params", { ...PAGE, ...now() });
+  expect(sdk.kv.get(BESIDE_KEY)).toMatchObject([{ key: "page:example.org/tides", noteId: "n2" }, odd]);
+});
+
 describe("once chosen", () => {
   const chosen = (more: Partial<Notebook> = {}) => sdk.kv.set(BESIDE_KEY, [{ key: "document:papers/tides.pdf", noteId: "n0", title: "Harbour", at: 1, ...more }]);
   it("opens the same note after a restart, and asks again when it is gone", async () => {

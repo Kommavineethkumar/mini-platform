@@ -20,7 +20,7 @@ export interface HandProps {
   online: boolean;
   /** This phone's name, as the pairing gives it ("Android Chrome"). */
   device: string;
-  /** Unpair this phone (the Remote's own sign-out). */
+  /** Disconnect this phone (the Remote's own sign-out). */
   onUnpair?(): void;
   haptic?(): void;
   now?: () => number;
@@ -125,7 +125,7 @@ export function Hand({ send, digest, online, device, onUnpair, haptic, now = Dat
       </div>
       <p class={`rh-last${last ? ` st-${last.state}` : ""}`} role="status" aria-live="polite">{last ? lastLine(last) : ""}</p>
       <p class="sl-note">A pointer, not a key: it can say no to the Agent, but Allow, send, pay and delete need your hand on your computer.</p>
-      {onUnpair && <button type="button" class="tb-btn danger" onClick={unpair}><Icon name="logout" size={14} />Unpair this phone</button>}
+      {onUnpair && <button type="button" class="tb-btn danger" onClick={unpair}><Icon name="logout" size={14} />Disconnect this phone</button>}
     </section>
   );
 }

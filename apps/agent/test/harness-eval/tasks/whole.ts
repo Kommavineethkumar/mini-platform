@@ -100,6 +100,8 @@ export class WholeMini extends World {
 
   /** An action as the agent, outside a run and a minute later than the last. */
   asAgent(action: string, input: Obj = {}): Promise<unknown> { this.clock += 60_000; return this.app(action, input); }
+  /** An action as the person, a minute later than the last. */
+  asPerson(action: string, input: Obj = {}): Promise<unknown> { this.clock += 60_000; return this.see(action, input); }
 
   /** The apps, besides the Agent, that the run called. */
   get apps(): string[] {
@@ -117,7 +119,7 @@ export class WholeMini extends World {
     return out;
   }
 
-  private async run(actor: Actor, action: string, input: Obj): Promise<unknown> {
+  protected async run(actor: Actor, action: string, input: Obj): Promise<unknown> {
     if (BY_HAND.test(action)) return super.app(action, input);
     const def = installedActions().find((a) => a.id === action) ?? refuse("not_found", `No installed app provides ${action} here.`);
     const { manifest, worker } = await load(def.dir);
@@ -151,6 +153,7 @@ export class WholeMini extends World {
       caps: {
         "host.fs": (op, args) => this.disk.call(op, args as Obj),
         "host.git": () => refuse("not_found", "This folder is not in a git repository."),
+        "actions.invoke": (op) => (op === "list" ? { actions: this.actions } : refuse("invalid_input", `actions.invoke has no operation ${op}`)),
         "storage.docs": () => refuse("not_found", "Unknown capability storage.docs."),
         "storage.person": (op, args, ctx) => (op === "contexts" ? { active: { kind: "local", workspace: WORKSPACE }, workspaces: [] } : own.ctxFor({ context: { workspace: "person" }, actor: ctx.actor }).cap("storage.kv", op, args)),
         schedule: (op, args) => this.timer(manifest.id, op, args as Obj),

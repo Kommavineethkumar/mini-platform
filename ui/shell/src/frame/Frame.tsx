@@ -1,5 +1,6 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { memo } from "preact/compat";
+import * as MINI from "@mini/types/appIds";
 import { browserKeyOnce, browserShortcutCommand } from "./browserKeys";
 import { wireCables } from "../state/cablesStore";
 import { wireCircleIt } from "../state/circleitStore";
@@ -77,7 +78,7 @@ import { PEEK_DELAY_MS } from "../state/sidebarPeekModel";
 import { setupIsIn } from "../state/setupDraft";
 import { effect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { Button, useExit } from "@mini/kit";
+import { Button, markActed, useExit } from "@mini/kit";
 import { focusNewFields } from "@mini/kit/src/fieldFocus";
 import { keepFocusInView } from "@mini/kit/src/focusInView";
 import { columns, sidePanelOf } from "../state/layout";
@@ -129,6 +130,7 @@ import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
 import { windowDrag } from "./windowDrag";
+import { RoomAbove } from "./RoomAbove";
 import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { WhatsNewMount } from "./WhatsNew";
 import { FirstRunChoice } from "./FirstRunChoice";
@@ -175,6 +177,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** The shell's reserved global shortcuts (@mini/types/shellKeys): pressed in the shell, or in an app frame and forwarded as `shell.key`. */
 function runShellKey(k: ShellKey) {
+  markActed(); // Pressed in a frame or a page, it is a press here all the same: what it changes is followed by the eye.
   // The keys first-run hints teach (state/firstHints.ts): a person who presses one knows it, so its hint never shows.
   if (k === "Mod+K" || k === "Mod+Shift+K") fastUse("palette");
   else if (k === "Mod+\\") fastUse("sidebar");
@@ -214,7 +217,7 @@ function wireShellKeys() {
     if (msg.combo === "Mod+,") settingsKeyFromFrame(ctx, msg.point);
     else runShellKey(msg.combo);
   });
-  handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
+  handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() !== "off") return; markActed(); runForwardedHyper(msg.code); });
   // The Glide chord from a frame (lab `labs.glide`; the frame listens for it only while the shell says the lab is on).
   handleCentrally("shell.glide", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") glideFromFrame(msg.act); });
   // Escape or a press in a frame while Copy as call's ring is up (the frame says so only while asked): the ring goes.
@@ -289,7 +292,7 @@ function useGlobalKeys() {
       // The person's own keys and the Hyper layer (Settings › Shortcuts, state/shortcuts.ts): a moved key or a Hyper chord
       // runs here; a default key whose action moved away is left to the page. Not while the layout editor has the keyboard.
       if (layoutEditPhase.peek() === "off") {
-        const own = shortcutKey(e);
+        const own = shortcutKey(e, undefined, focused.peek()?.appId === MINI.browser);
         if (own !== "default") return;
       }
       // The layout editor (⌘⇧E always; Esc, Enter, ⌘Z, ⇧⌘Z and Delete only while editing). First, so nothing else takes its keys.
@@ -345,7 +348,7 @@ function useGlobalKeys() {
       // The cue sheet's key (⌘⇧G / Ctrl+Shift+G; labs.cuesheet): open the sheet, then the next cue. By code, before the Browser's keys. With the lab off the key is left alone.
       if (e.code === "KeyG" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labCueSheet.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon(CUE_GO); return; }
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-      if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
+      if (focusedItem?.appId === MINI.browser && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
         // Ctrl+Tab: the Browser's recent-tabs list, driven from here while the keyboard is not in the Browser's own window.
         if (recentsKeyDown(e)) { stop(); return; }
         const cmd = browserShortcutCommand(e, mod);
@@ -542,7 +545,7 @@ export function Frame() {
       )}
       {/* Chrome on demand (labs.chromeond): the seam the band settles into, and its ways back. */}
       <ChromeSeam band={!def} traffic={trafficRoom()} />
-      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
+      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><RoomAbove /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* The side panel as the right column (state/toolsPanel.ts): a view kept beside the work, or the tab that reopens it. */}
       {!def && <ToolsPanel />}
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}

@@ -5,6 +5,7 @@
 //   mini.shared.show({ key: board.id, title: board.name });         // this view shows it now; null for none
 //
 //   mini.shared.did("added 3 tasks");                               // optional: the person changed it, for "What changed"
+//   mini.shared.gone?.(board.id);                                   // the person stopped sharing it: Mini lets go of its name
 //
 // The first two are all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them.
 // A key that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
@@ -59,6 +60,16 @@ export interface MiniShared {
    * that the rest of the workspace can open too. It does not become the item on show.
    */
   did(words?: string, item?: SharedItem): void;
+  /**
+   * The person took back something of their own: "Stop sharing", "Make private", moved to their own things. Call it once it is saved,
+   * with the key the item had. Mini takes its name out of what it keeps for the team: everyone's lines about it under "What changed", its
+   * place on the team shelf and the title of its discussion. The person's own line then says that they stopped sharing something, and
+   * not what. Shared again (Undo), say `did` as for any share.
+   *
+   * Not for deleting a thing the team has together, which stays named in the list. An older Mini has no such call:
+   * `mini.shared.gone?.(key)`.
+   */
+  gone(key: string): void;
   /**
    * The person chooses one of the team's items, from any app, in a list Mini draws over this one: what has an open discussion, is on the
    * team shelf, or is open at a teammate or here. Call it from a press on a button of yours:
@@ -154,6 +165,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
         const said = parseDid(words), other = named === undefined ? null : parseSharedItem(named);
         // One that cannot be named is left out, not told about the item on show.
         if (named === undefined ? item : other) host.post("shared.did", { ...(said ? { words: said } : {}), ...(other ? { item: other } : {}) });
+      },
+      gone(key) {
+        const clean = parseSharedKey(key);
+        if (clean !== null) host.post("shared.gone", { key: clean });
       },
       async pick(o) {
         const title = pickTitle(o?.title);

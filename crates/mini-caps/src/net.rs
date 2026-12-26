@@ -335,6 +335,19 @@ fn agent_approved() -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
     A.get_or_init(|| ureq::Agent::with_parts(base_config(false).build(), DefaultConnector::default(), ReachResolver::default()))
 }
+/// For addresses another server hands over while the person signs in to it: public ones only, or, for a server on the person's
+/// own network, that network too. A cloud's metadata address is never reached, and no redirect is followed.
+pub fn handed_over_agent(own_network: bool) -> ureq::Agent {
+    if own_network { agent_approved().clone() } else { agent_guarded().clone() }
+}
+
+/// Whether a name leads to the person's own network by now, and nowhere else.
+pub fn leads_home(host: &str, port: u16) -> bool {
+    use std::net::ToSocketAddrs;
+    let host = host.trim_matches(|c| c == '[' || c == ']');
+    is_local_host(host) || (host, port).to_socket_addrs().is_ok_and(|a| { let mut a = a.peekable(); a.peek().is_some() && a.all(|a| is_own_network_ip(&a.ip())) })
+}
+
 /// The person's own network and nothing else. With `own_certificate` any certificate is taken; that agent keeps its
 /// connections apart, so no other request ever travels over one whose certificate nobody checked.
 fn agent_own(own_certificate: bool) -> &'static ureq::Agent {

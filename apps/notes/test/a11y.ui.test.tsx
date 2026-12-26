@@ -80,3 +80,16 @@ it("does not read the word count while someone types, says the first save, and a
   await save();
   expect(live()).toContain("Not saved: disk offline");
 });
+
+it("Retry beside a failed save hands the keyboard to the note's text", async () => {
+  await mount();
+  apiMocks.update.mockRejectedValueOnce(new Error("disk offline"));
+  await type("textarea", "Plan\nmore");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await tick();
+  const retry = [...host.querySelectorAll<HTMLElement>(".foot button")].find((b) => b.textContent === "Retry");
+  if (!retry) throw new Error("no Retry");
+  retry.focus();
+  await act(async () => { retry.click(); }); await tick();
+  expect(retry.isConnected).toBe(false);
+  expect(document.activeElement).toBe(host.querySelector("textarea"));
+});

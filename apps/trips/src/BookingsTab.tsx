@@ -29,7 +29,7 @@ function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b:
   const by = people.find((p) => p.id === b.who), hasCode = !!by && !by.you && b.codeWith === by.name;
   const its = b.for && people.filter((p) => b.for?.includes(p.id));
   return (
-    <li class="tr-booking" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
+    <li class="tr-booking mini-home-card" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
       <header>
         <span class="tr-tile"><TypeIcon type={b.type} size={18} /></span>
         <div class="tr-grow"><h2 class="tr-title">{b.title}</h2><p class="muted num">{dots(TYPE_NAMES[b.type], b.when)}</p></div>
@@ -155,7 +155,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
       {(!isMine(at) ? at.freeSeats !== 0 : (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : at.freeSeats ? "Take a free seat" : "It is for me too"}</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
     </Popover>}
-    {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
+    {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={(see) => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`, undefined, undefined, see); }} />}
     {linking && <LinkPage b={linking} page={pages.of(linking.id)} shared={!!trip.shared} pages={pages} onClose={() => setLinking(null)} />}
     {open?.kind === "add" && <BookingForm trip={trip} people={data.people} mine={open.mine} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "paste" && <PasteBooking trip={trip} people={data.people} onSave={save()} onClose={() => setOpen(null)} />}

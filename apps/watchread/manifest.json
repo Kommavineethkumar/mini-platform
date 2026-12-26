@@ -1424,6 +1424,10 @@
               "type": "string"
             },
             "description": "Days it was finished before this time, YYYY-MM-DD"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [

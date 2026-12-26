@@ -202,7 +202,11 @@ it("one key each: keep, leave, not sure, undo; the end sums it up and nothing ha
   expect(view()?.textContent).toContain("You have been through all 7 photos");
   expect([button("2 kept"), button("4 left out"), button("1 not sure")].every(Boolean)).toBe(true);
   expect(files()).toHaveLength(7);
-  expect(view()?.querySelector<HTMLInputElement>(".ph-into input")?.value).toBe("Kept photos");
+  const into = view()?.querySelector<HTMLInputElement>(".ph-into input"), call = (name: string) => act(() => { if (into) { into.value = name; into.dispatchEvent(new Event("input", { bubbles: true })); } });
+  expect(into?.value).toBe("Kept photos");
+  await call("");
+  expect(document.getElementById(into?.getAttribute("aria-describedby") ?? "")?.className).toBe("ph-wrong");
+  await call("Kept photos");
   await press(button("Copy 2 photos")); await settle();
   expect(view()).toBeNull();
   expect(files().filter((path) => path.startsWith("Kept photos/"))).toEqual(["Kept photos/PXL_20260501_101208.jpg", "Kept photos/PXL_20260502_101532.jpg"]);
@@ -285,4 +289,18 @@ it("says how far the reading is, and lets go of everything when it closes", asyn
   await key("Escape");
   // What was held in memory is let go with the view.
   expect(work.disposed).toBe(before + 1);
+});
+
+it("says which photo the arrows went to, and what a number key picked", async () => {
+  await mount(); await open();
+  await press(button("Choose the good ones")); await settle();
+  const said = view()?.querySelector('[role="status"]');
+  await key("ArrowRight");
+  expect(said?.textContent).toBe("Photo, 2 of 5. 7 to go.");
+  await key("ArrowRight");
+  expect(said?.textContent).toBe("3 photos of the same moment, 3 of 5. 7 to go.");
+  await key("2");
+  expect(said?.textContent).toBe("Photo 2 picked. 7 to go.");
+  await key("2");
+  expect(said?.textContent).toBe("Photo 2 not picked. 7 to go.");
 });

@@ -78,11 +78,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a line one person writes is on the othe
     await b.write("Invoices");
     await until("Asha reads Ben's", () => a.rows()[0]?.startsWith("BenInvoices"));
 
-    // The Portal says who wrote: a line put under another person's name is nobody's, and a viewer cannot write at all.
+    // The Portal takes no line from Ben under another person's name, and a viewer cannot write at all.
     const raw = await mb.collab.room<TeamLine>(TEAM_ROOM), look = await mv.collab.room<TeamLine>(TEAM_ROOM);
     expect(raw.get(asha.id)?.by).toBe(asha.id);
-    await raw.update(vic.id, { text: "Not from Vic", name: "Vic", until: dayEnd(now) });
-    await until("it reaches Asha's host", async () => (await ma.collab.room(TEAM_ROOM)).get(vic.id));
+    await expect(raw.update(vic.id, { text: "Not from Vic", name: "Vic", until: dayEnd(now) })).rejects.toThrow("not_yours");
     await expect(look.update(vic.id, { text: "x", name: "Vic", until: dayEnd(now) })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(a.text()).not.toContain("Not from Vic");
 
@@ -215,13 +214,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it 
     expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["notice", "seen"]);
     expect(raw.presence()).toEqual([]);
 
-    // Ben's page written over hers, or saying Got it for Vic, shows nowhere as hers or his; a viewer can write nothing.
+    // The Portal takes no notice from Ben in her name, and no Got it for Vic; a viewer can write nothing.
     const mine = raw.entries().find((e) => e.id.startsWith("notice."));
     if (!mine) throw new Error("no notice");
     const key = mine.id.split(".")[1];
-    await raw.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" });
-    await raw.update(`notice.fake.${mine.by}`, { ...mine.value, text: "Not from Asha" });
-    await until("it reaches Asha's host", async () => (await a.m.collab.room("notices", { presenceMs: 0 })).get(`notice.fake.${mine.by}`));
+    await expect(raw.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" })).rejects.toThrow("not_yours");
+    await expect(raw.update(`notice.fake.${mine.by}`, { ...mine.value, text: "Not from Asha" })).rejects.toThrow("not_yours");
     for (const x of [a, b, v]) expect(x.text()).not.toMatch(/Not from Asha|Got it:.*Vic/);
     await expect(look.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
 
@@ -364,8 +362,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("ask the team: everyone's counts move as
     if (!asked) throw new Error("no question");
     const key = asked.id.split(".")[1], forVic = `answer.${key}.${t.of("Vic").id}`, value = { to: asked.by, rev: 1, picks: [0], name: "Vic" };
     expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["answer", "answer", "ask"]);
-    await raw.update(forVic, value); await raw.update(`ask.fake.${asked.by}`, { ...asked.value, ask: "Not from Asha" });
-    await until("it reaches Asha's host", async () => (await a.m.collab.room("questions", { presenceMs: 0 })).get(`ask.fake.${asked.by}`));
+    await expect(raw.update(forVic, value)).rejects.toThrow("not_yours"); await expect(raw.update(`ask.fake.${asked.by}`, { ...asked.value, ask: "Not from Asha" })).rejects.toThrow("not_yours");
     for (const x of [a, b, c, v]) { expect(x.text()).not.toContain("Not from Asha"); expect(x.text()).not.toContain("Vic"); }
     await expect(look.update(forVic, value)).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(raw.presence()).toEqual([]);
@@ -510,8 +507,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment 
     expect(raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Asha").id).length).toBeLessThanOrEqual(20);
 
     // Nobody can add up for somebody else, and a viewer can write nothing.
-    await mine.update(`sum.${key}.${t.of("Ben").id}`, { n: -99_000, in: raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Ben").id).map((e) => e.id.split(".")[2]), upto: 9999 });
-    await until("it reaches Vic's host", () => look.get(`sum.${key}.${t.of("Ben").id}`));
+    await expect(mine.update(`sum.${key}.${t.of("Ben").id}`, { n: -99_000, in: raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Ben").id).map((e) => e.id.split(".")[2]), upto: 9999 })).rejects.toThrow("not_yours");
     for (const x of all) expect(x.where()).toMatch(/^55\.5 /);
     await expect(look.update(`step.${key}.vic`, { d: 1000, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(raw.presence()).toEqual([]);

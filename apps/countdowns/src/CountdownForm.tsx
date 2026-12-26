@@ -1,8 +1,11 @@
 // Adding is one line, read as it is typed and shown before it is saved. Changing one shows its fields. The options are the same in both.
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, TextArea, TimeField, useFieldId } from "@mini/kit";
-import { useMemo, useState } from "preact/hooks";
-import { newCountdown, NOTE_MAX, rowOf, TONES, type Fields, type Row, type Tone } from "./core";
+import { sayDate } from "@mini/sdk/days";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, RollingFigures, TextArea, TimeField, useFieldId } from "@mini/kit";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { NOTE_MAX, TONES, type Fields, type Row, type Tone } from "./core";
 import { fullDate, localDay } from "./days";
+import { pastedLines, type Line } from "./pasted";
+import { preview } from "./preview";
 import { readLine } from "./read";
 import { explain } from "./useCountdowns";
 
@@ -10,15 +13,8 @@ export function ToneDot({ tone }: { tone?: Tone }) {
   return <span class="cd-dot" data-peer-hue={TONES.find((t) => t.id === tone)?.hue} aria-hidden="true" />;
 }
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-/** What it will say, in a line. */
-function preview(fields: Fields): string {
-  try {
-    const now = Date.now(), r = rowOf(newCountdown("new", fields, localDay(now)), now);
-    return `${r.unit ? `${r.count} ${r.unit}` : r.count} · ${r.when}`;
-  } catch { return ""; }
-}
 
-export function CountdownForm({ row, line: startLine = "", onSave, onDelete, onClose }: { row?: Row; line?: string; onSave: (f: Fields) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }) {
+export function CountdownForm({ row, line: startLine = "", onTyped, onSave, onPasted, onDelete, onSchedule, onClose }: { row?: Row; line?: string; /** Whether it holds something that is not saved. */ onTyped?: (on: boolean) => void; onSave: (f: Fields) => Promise<void>; /** A list was pasted into the line, a countdown to a line. */ onPasted?: (lines: Line[]) => void; onDelete?: () => Promise<void>; /** Hands the day to Schedule, as it is in the form. */ onSchedule?: (f: Fields) => Promise<void>; onClose: () => void }) {
   const [line, setLine] = useState(startLine), [name, setName] = useState(row?.name ?? "");
   const [date, setDate] = useState(row?.date ?? ""), [time, setTime] = useState(row?.time ?? "");
   // What the person set by hand counts more than what the line says.
@@ -33,12 +29,20 @@ export function CountdownForm({ row, line: startLine = "", onSave, onDelete, onC
   const fields: Fields = { name: row ? name : read?.name ?? "", date: row ? date : said, time: row ? time : read?.time ?? "", yearly, weekdays, up: up && !yearly, note, tone };
   const shown = fields.name ? preview(fields) : "", other = read?.other && !yearly ? (swapped ? read.date : read.other) : "";
 
+  const typed = [line, name, date, time, set, note, tone], holds = JSON.stringify(typed), [first] = useState(holds);
+  useEffect(() => { onTyped?.(holds !== first); return () => onTyped?.(false); }, [holds !== first]);
+
   async function run(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError("");
     try { await work(); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   const save = () => void run(() => onSave(fields));
+  function paste(e: ClipboardEvent) {
+    // Into words that stand there already it is one of them, and the line takes it as it is.
+    const lines = onPasted && !row && !line.trim() ? pastedLines(e.clipboardData?.getData("text/plain") ?? "", today) : null;
+    if (lines) { e.preventDefault(); onPasted?.(lines); }
+  }
   const options = <>
     <div class="cd-checks">
       <Checkbox checked={yearly} onChange={(v) => setSet((s) => ({ ...s, yearly: v }))} label="Every year" />
@@ -53,24 +57,26 @@ export function CountdownForm({ row, line: startLine = "", onSave, onDelete, onC
       </ChipGroup></div>
   </>;
   return (
-    <Dialog title={row ? "Change countdown" : "Add countdown"} width={440} typed={[line, name, date, time, set, note, tone]} onClose={onClose} footer={<>
+    <Dialog title={row ? "Change countdown" : "Add countdown"} width={440} typed={typed} onClose={onClose} footer={<>
       {onDelete && <span class="cd-foot-start"><Button kind="danger" disabled={busy} onClick={() => void run(onDelete)}>Delete</Button></span>}
       <Button onClick={onClose}>Cancel</Button>
       <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{row ? "Save changes" : "Add"}</BusyButton>
     </>}>
-      <form class="cd-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && !e.isComposing && !e.repeat) { e.preventDefault(); save(); } }}>
+      <form class="cd-form" onPaste={paste} onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && !e.isComposing && !e.repeat) { e.preventDefault(); save(); } }}>
         {row ? <>
           <Field label="Name" value={name} onInput={setName} autoFocus />
           <div class="cd-two"><DateField label="Day" value={date} onInput={setDate} /><TimeField label="Time (optional)" value={time} onInput={setTime} /></div>
         </> : <>
-          <Field label="What, and which day" value={line} onInput={(v) => { setLine(v); setSwapped(false); setError(""); }} placeholder="Exam 14 March" autoFocus invalid={!!error} describedBy={errorId} />
+          <Field label="What, and which day" value={line} onInput={(v) => { setLine(v); setSwapped(false); setError(""); }} placeholder={`Exam ${sayDate(14, "March")}`} autoFocus invalid={!!error} describedBy={errorId} />
           {read && !read.date && <DateField label="Day" value={date} onInput={setDate} hint="Pick it here, or write it in the line." />}
         </>}
         <div class="cd-reads" role="status">
-          {shown && <>{!row && <span class="cd-name">{fields.name}</span>}<span>{shown}</span></>}
-          {!shown && !row && <span class="muted">{line.trim() ? "" : "A day to come, or one that has been: “Stopped smoking 1 Jan”."}</span>}
+          {shown && <>{!row && <span class="cd-name">{fields.name}</span>}<span><RollingFigures text={shown} /></span></>}
+          {!shown && !row && <span class="muted">{line.trim() ? "" : `A day to come, or one that has been: “Stopped smoking ${sayDate(1, "Jan")}”. A list can be pasted too, one to a line.`}</span>}
         </div>
+        {shown && read?.usual && <div><Button size="sm" onClick={() => setSet((s) => ({ ...s, yearly: !yearly }))}>{yearly ? "Only this once" : "Every year"}</Button></div>}
         {shown && other && <div><Button size="sm" onClick={() => setSwapped((v) => !v)}>{`Use ${fullDate(other)} instead`}</Button></div>}
+        {onSchedule && shown && (yearly || said >= today) && <div class="cd-remind"><Button size="sm" icon="cal" disabled={busy} onClick={() => void run(async () => { await onSchedule(fields); setBusy(false); })}>Add to Schedule</Button><span class="muted">Schedule can remind you of it.</span></div>}
         {row ? options : <Disclosure title="More options"><div class="cd-form">{options}</div></Disclosure>}
         <ErrorNote id={errorId} error={error} />
       </form>

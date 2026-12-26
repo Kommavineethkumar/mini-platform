@@ -65,6 +65,15 @@ async function search(input: Obj, over: { answers?: Partial<Record<string, Answe
 }
 const tops = (s: Search, n = 3) => s.things.slice(0, n).map((t) => `${t.app}: ${t.title}`);
 
+it("shows the day a thing changed as the person's own day", async () => {
+  // Half past one at night on the 11th in India, half past twelve in the afternoon on the 10th in California.
+  const late = { "notes.search.v1": { is: "ok", output: { notes: [{ id: "late", title: "Roof leak", text: "Roof leak", updatedAt: Date.parse("2026-03-10T20:00:00Z") }] } } } as const;
+  const asked = askedApps({ question: "roof leak", apps: ["notes"] });
+  if (!asked) throw new Error("nothing asked");
+  const day = async (tz?: number) => (await searchApps(asked, { offered: REAL, installed: REAL, ask: answering(late), now: NOW, tz })).things.find((t) => t.title === "Roof leak")?.at;
+  expect([await day(330), await day(-420), await day()]).toEqual(["2026-03-11", "2026-03-10", "2026-03-10"]);
+});
+
 describe("words inside documents", () => {
   const inside = (over: Obj): Partial<Record<string, Answer>> => ({ "files.search.inside.v1": { is: "ok", output: { results: [], read: 0, missed: [], missedMore: 0, stopped: false, ...over } } });
   const lease = { path: "Home/lease.pdf", size: 9, words: ["roof", "notice"], snippet: "Two months of notice, and the roof is the owner's to mend" };

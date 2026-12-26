@@ -77,6 +77,11 @@ it("changes how often one repeats, and puts one back as it was", async () => {
   const save = async () => { act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
   await save();
   expect(root.querySelector('[role="alert"]')!.textContent).toContain("whole number");
+  // Said with the field that has it, and the keyboard is there.
+  const many = root.querySelector('input[aria-label="How many"]')!;
+  expect(document.activeElement).toBe(many);
+  expect(many.getAttribute("aria-invalid")).toBe("true");
+  expect(document.getElementById(many.getAttribute("aria-describedby")!)?.textContent).toContain("whole number");
   type("How many", "3");
   await save();
   expect(calls.at(-1)).toEqual({ action: "platform.reminder.set.v1", input: { id: "water", text: "Drink water", every: "3h" } });
@@ -95,6 +100,7 @@ it("changes the days one comes on, and says them", async () => {
   await press("Thursday");
   await save();
   expect(root.querySelector('[role="alert"]')!.textContent).toContain("at least one day");
+  expect(document.activeElement).toBe(button("Monday"));
   await press("Monday"); await press("Friday");
   await save();
   expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { id: "bins", daily: "19:00", days: [1, 5] } });

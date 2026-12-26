@@ -40,7 +40,7 @@
 
 /* ---- side columns: a width each, dragged at the edge (ColumnResizer) and remembered as a setting. The drawer and
    the inspector sheet keep their own widths; neither column may crowd the chat out of its workspace. */
-:root .ag-list { width: min(var(--ag-list-w, 232px), 34cqw); }
+:root .ag-list { width: min(var(--ag-list-w, 256px), 34cqw); }
 :root .ag-inspector:not(.ag-inspector-sheet) { width: min(var(--ag-insp-w, 320px), 44cqw); }
 
 /* ---- side: the chat list on the right, the inspector on the left (the narrow drawer stays where it is) */

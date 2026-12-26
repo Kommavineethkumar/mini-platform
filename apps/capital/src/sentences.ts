@@ -55,9 +55,8 @@ export function twoWeeks(hours: Row[], today: string): Weeks {
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const weekday = (date: string) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
-const short = (date: string) => { const d = new Date(`${date}T00:00:00Z`); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+const short = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const span = (w: Weekly) => (w.days.length ? `${short(w.days[0].date)} to ${short(w.days[w.days.length - 1].date)}` : "");
 const hrs = (n: number) => (n === 1 ? "hour" : "hours");
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

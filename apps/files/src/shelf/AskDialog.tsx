@@ -25,14 +25,14 @@ export function AskDialog({ team, people, online, ask, words, onClose }: { team:
     try { await ask({ what: clean, ...(due ? { due } : {}), ...(who ? { to: who } : {}) }); if (alive.current) onClose(); }
     catch (e) { if (alive.current) { setError(words(e)); setBusy(false); } else mini.ui.toastError(`“${clean}” was not asked: ${words(e)}`); }
   };
-  return <Dialog title="Ask for a file" tells="shelf-says" width={420} onClose={onClose}
+  return <Dialog title="Ask for a file" width={420} onClose={onClose}
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => void go()}>{busy ? "Asking…" : "Ask"}</Button></>}>
     <div class="shelf-share">
       <Field label="What do you need?" required value={what} placeholder="The March budget as a spreadsheet" disabled={busy} onInput={(text) => setWhat(text.slice(0, ASK_MAX))} onEnter={() => void go()}
         hint={left <= 20 ? `${plural(left, "character")} left` : undefined} />
       <DateField label="By when (optional)" value={due} min={today} disabled={busy} onInput={setDue} error={past ? "Pick today or a later day." : undefined} />
       {people.length > 0 && <Select label="Who (optional)" value={to} disabled={busy} onChange={setTo} options={[{ value: "", label: "Anyone" }, ...people.map((p) => ({ value: p.id, label: p.name }))]} />}
-      <p id="shelf-says" class="shelf-says">Everyone who can open {team} will see this in Shared files, with your name{who ? `, not only ${who.name}` : ""}. No message is sent.</p>
+      <p class="shelf-says" data-tells>Everyone who can open {team} will see this in Shared files, with your name{who ? `, not only ${who.name}` : ""}. No message is sent.</p>
       {!online && !busy && <p class="shelf-note" role="status">You are offline. You can ask when you are back online.</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>

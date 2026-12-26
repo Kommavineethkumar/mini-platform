@@ -5,6 +5,7 @@ import { DOCUMENT_REFRESH } from "./names";
 import { figuresIn, sameFigure, worthChecking } from "../figures";
 import type { ActionInfo, KvStore } from "../types";
 import { documentAsk, type DocumentAsk, type Fact, type FactRead, MOST_READS, readKey, SLOT } from "./ask";
+import { type Places, placesOf, type Where } from "./places";
 import { readText } from "./show";
 import { again, type Again, type AppName, fill, type Tell, type Written } from "./text";
 import { type Answers, readsOf, type Trouble, workOut, type Worked } from "./work";
@@ -52,6 +53,8 @@ export interface Reader {
   read(action: ActionInfo, input: Record<string, unknown>): Promise<{ output: unknown } | { why: string }>;
   now: number;
   tz: number;
+  /** The workspace or project it works in, for a link to something a team shares. */
+  where?: Where;
 }
 
 /** Only an action that changes nothing can be a source, and never the Agent's own: what it said once is no fact. */
@@ -72,7 +75,8 @@ async function answersFor(facts: readonly Fact[], r: Reader): Promise<Answers> {
   return out;
 }
 
-const tellOf = (r: Reader): Tell => ({
+const tellOf = (r: Reader, places: Places): Tell => ({
+  places,
   read: readText(r.now, r.tz),
   app: (id): AppName => { const a = r.actions.find((x) => x.id === id); return { id: a?.appId ?? id.split(".")[0] ?? "", name: a?.appName || (id.split(".")[0] ?? "") }; },
 });
@@ -114,7 +118,7 @@ export async function prepareDocument(input: unknown, r: Reader, o: { said: stri
   if (troubles.length) return mend("These facts could not be had:", troubles.map((t) => `- ${t.name}: ${t.why}`).join("\n"));
   // The title is put above the text, so a text that starts with it again loses that line.
   const first = /^\s*#{1,2}[ \t]+(.+?)[ \t]*(?:\r?\n)+/.exec(ask.text), text = !ask.id && first?.[1] === ask.title ? ask.text.slice(first[0].length) : ask.text;
-  const { body, sources, written } = fill(text, ask.facts, worked, tellOf(r));
+  const { body, sources, written } = fill(text, ask.facts, worked, tellOf(r, await placesOf(worked, r.actions, r.read, r.where)));
   const end = sources.length ? `\n\n${sources.join("\n")}` : "";
   const save: Prepared["save"] = ask.id
     ? { action: NOTE_APPEND, input: { id: ask.id, text: `${body}${end}`, ...(ask.heading ? { heading: ask.heading } : {}) } }
@@ -135,7 +139,7 @@ export async function refreshed(record: DocumentRecord, text: string, r: Reader)
   for (const f of [...record.facts].reverse()) if (need.has(f.name) && f.kind === "of") for (const n of f.of) need.add(n);
   const facts = record.facts.filter((f) => need.has(f.name));
   const { worked, troubles } = workOut(facts, await answersFor(facts, r), { tz: r.tz });
-  const next = again(text, record.facts, new Map(Object.entries(record.written)), worked, tellOf(r));
+  const next = again(text, record.facts, new Map(Object.entries(record.written)), worked, tellOf(r, await placesOf(worked, r.actions, r.read, r.where)));
   const left = new Set(next.written.keys());
   return {
     next, troubles: troubles.filter((t) => there.has(t.name)),

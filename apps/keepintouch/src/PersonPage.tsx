@@ -1,16 +1,19 @@
 // One person: when you last talked, what is worth remembering, their dates, gift ideas, how to reach them, and every talk. Beside
 // the list where there is room (App.tsx), else in a sheet over it.
-import { Button, EmptyPanel, Field, Icon, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Field, Icon, IconButton, ListRow, MenuItem, Popover, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { keptLines } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { birthdayText, byText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Promised, type Talk } from "./core";
-import { dateText, fullDate } from "./days";
+import { dateText, everyText, fullDate, RHYTHMS, type Every } from "./days";
 import { Asked } from "./FormDialog";
 import { capital } from "./glances";
 import { useOpensRest, useReadIn } from "./motion";
 import { Dots, Facts, moveRows } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
 import { useRowStops } from "@mini/kit/src/rowStops";
+import { waysTo } from "./reach";
 import { explain, keep } from "./usePeople";
 import type { Changed, PersonOut, Undo } from "./worker";
 
@@ -18,11 +21,15 @@ const TALKS_SHOWN = 8;
 
 /** Lines that were written and not added when their person was put away, by person and line. They are in the line again when the person is opened, until they are added or cleared. */
 const unsent = new Map<string, string>();
+/** The same lines on this device, for when Mini closes with words in them. */
+const onDevice = keptLines(mini);
+export const LINE = /^(?:note|gift) (.+)$/;
+export async function readUnsent(): Promise<void> { for (const [line, text] of await onDevice.read((f) => LINE.test(f))) if (!unsent.has(line)) unsent.set(line, text); }
 
 /** One line to write in, that stays open for the next one. `keep`: where what is written waits while the person is put away. */
 function AddLine({ keep, label, placeholder, button, onAdd, onLeave }: { keep: string; label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown>; /** For a line that was asked for: puts it away again, on Escape while it is empty. */ onLeave?: () => void }) {
   const [text, show] = useState(() => unsent.get(keep) ?? "");
-  const setText = (v: string) => { if (v.trim()) unsent.set(keep, v); else unsent.delete(keep); show(v); };
+  const setText = (v: string) => { if (v.trim()) unsent.set(keep, v); else unsent.delete(keep); onDevice.keep(keep, v); show(v); };
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
   async function add() {
@@ -54,12 +61,14 @@ function AddLine({ keep, label, placeholder, button, onAdd, onLeave }: { keep: s
   );
 }
 
-function CopyRow({ label, value, onCopied }: { label: string; value: string; onCopied: (text: string, ok: boolean) => void }) {
+function CopyRow({ label, name, value, onCopied }: { label: "Phone" | "Email" | "Address"; name: string; value: string; onCopied: (text: string, ok: boolean) => void }) {
   const copy = () => navigator.clipboard.writeText(value).then(() => onCopied(`${label} copied`, true), () => onCopied(`${label} could not be copied. Select the text and copy it instead.`, false));
-  return <div><dt>{label}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span><IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} /></dd></div>;
+  return <div><dt>{label}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span>
+    {waysTo(label, value).map((w) => <a key={w.does} class="ib mini-ib" href={w.href} target="_blank" rel="noopener noreferrer" aria-label={`${w.does} ${name}`} title={`${w.does} ${name}`}><Icon name={w.icon} size={16} /></a>)}
+    <IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} /></dd></div>;
 }
 
-const Part = ({ title, fresh, children }: { title: string; /** Asked for just now. */ fresh?: boolean; children: ComponentChildren }) => <section class={fresh ? "mini-settle-sm" : undefined}><h3 class="kt-group">{title}</h3>{children}</section>;
+const Part = ({ title, fresh, children }: { title: string; /** Asked for just now. */ fresh?: boolean; children: ComponentChildren }) => <section class={fresh ? "mini-settle-sm" : undefined}><h3 class="kt-group mini-home-label">{title}</h3>{children}</section>;
 
 interface PersonPageProps {
   row: PersonRow; version: number; today: string;
@@ -76,6 +85,9 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirt
   const [all, setAll] = useState(false);
   /** The line for the first gift idea: asked for just now, or there because words wait in it. */
   const [gifting, setGifting] = useState<false | "asked" | "kept">(() => unsent.has(`gift ${row.id}`) && "kept"), ask = useRef<HTMLSpanElement>(null);
+  /** Where the choice of how often to talk is open. Without one, nobody is brought up under Say hello. */
+  const [often, setOften] = useState<{ x: number; y: number } | null>(null);
+  const talkEvery = (every: Every) => () => { setOften(null); void onChange(`Talk to ${row.name} ${everyText(every)}`, () => keep.call("keepintouch.person.update.v1", { id: row.id, every })).catch((e) => onSay(explain(e), false)); };
   /** The empty line for a gift idea goes, and the keyboard is back on the button that asked for it. */
   const endGift = () => { setGifting(false); requestAnimationFrame(() => ask.current?.querySelector("button")?.focus()); };
   // A new version means the records changed, so they are read again.
@@ -135,16 +147,20 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirt
           ))}</ul>}
           <Asked on={gifting === "asked"}><AddLine keep={`gift ${row.id}`} label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} onLeave={person.gifts.length ? undefined : endGift} /></Asked>
         </Part> : null}
-        {(!gifts || !person.promises.length || !row.birthday) && <span ref={ask} class="kt-adds">
-          {!gifts && <Button size="sm" icon="plus" onClick={() => setGifting("asked")}>Add a gift idea</Button>}
+        {(!row.every || !gifts || !person.promises.length || !row.birthday) && <span class="kt-adds">
+          {!row.every && <Button size="sm" icon="clock" haspopup="menu" expanded={!!often} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setOften({ x: r.left, y: r.bottom + 4 }); }}>Set how often to talk</Button>}
+          {!row.every && often && <Popover x={often.x} y={often.y} width={200} label="How often you want to talk" onClose={() => setOften(null)}>
+            {RHYTHMS.map((r) => <MenuItem key={r.id} onClick={talkEvery(r.id)}>{capital(r.text)}</MenuItem>)}
+          </Popover>}
+          {!gifts && <span ref={ask}><Button size="sm" icon="plus" onClick={() => setGifting("asked")}>Add a gift idea</Button></span>}
           {!person.promises.length && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onEntry(row, { promise: null })}>Add a promise</Button>}
           {!row.birthday && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onBirthday(row)}>Add a birthday</Button>}
         </span>}
         {contact && Object.keys(contact).length > 0 && <Part title="Contact">
           <dl class="kt-facts">
-            {contact.phone && <CopyRow label="Phone" value={contact.phone} onCopied={onSay} />}
-            {contact.email && <CopyRow label="Email" value={contact.email} onCopied={onSay} />}
-            {contact.address && <CopyRow label="Address" value={contact.address} onCopied={onSay} />}
+            {contact.phone && <CopyRow label="Phone" name={row.name} value={contact.phone} onCopied={onSay} />}
+            {contact.email && <CopyRow label="Email" name={row.name} value={contact.email} onCopied={onSay} />}
+            {contact.address && <CopyRow label="Address" name={row.name} value={contact.address} onCopied={onSay} />}
           </dl>
         </Part>}
         {person.talks.length > 0 && <Part title="Talks">

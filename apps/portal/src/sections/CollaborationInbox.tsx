@@ -263,7 +263,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
       ? `${openLabel}${sender ? ` from ${sender}` : ""}${conversation ? ` in ${conversation}` : ""}`
       : undefined;
     return (
-      <AnswerHere key={it.key} it={it} mark={mark} reading={reading.has(item.id)} keep={on => kept.keep(it.key, on)} refresh={refresh}
+      <AnswerHere key={it.key} it={it} about={title} mark={mark} reading={reading.has(item.id)} keep={on => kept.keep(it.key, on)} refresh={refresh}
         done={item.kind === "task_assigned" && !!extra?.tasks?.some(t => t.done && bare(t.id) === bare(item.taskId))}>{answer =>
       <li class="portal-row pt-need" data-need={it.kind}
         tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>

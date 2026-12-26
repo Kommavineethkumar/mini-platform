@@ -24,7 +24,7 @@ export function ShareSomeDialog({ own, have, shared, onShare, onClose }: { /** T
           <legend class="sr-only">Your chores</legend>
           {own.map((r) => { const has = there.has(r.name.toLowerCase()); return <Checkbox key={r.id} label={r.name} sub={[has ? "One with this name is on the shared list" : capital(r.rhythm), r.place].filter(Boolean).join(", ")} checked={!has && picked.includes(r.id)} disabled={has} onChange={(on) => setPicked((was) => (on ? [...was, r.id] : was.filter((x) => x !== r.id)))} />; })}
         </fieldset>
-        <p>{`They move from your list to the shared one. Everyone in ${shared.place} sees their names, places and notes, how often they are due and the days they were done, and can mark them done.`}</p>
+        <p data-tells>{`They move from your list to the shared one. Everyone in ${shared.place} sees their names, places and notes, how often they are due and the days they were done, and can mark them done.`}</p>
         <p class="muted">What you wrote on those days stays with you.</p>
         {!shared.live && <p role="status">{shared.offline ? "You are offline. Share them when you are back online." : "The shared list is still opening."}</p>}
         <ErrorNote error={error} />

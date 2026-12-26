@@ -10,9 +10,10 @@ import { offerAction } from "../toastActions";
 import type { ReaderSession } from "../session";
 import type { PageScrollerHandle, ScrollerStudy } from "../view/PageScroller";
 import {
-  EMPTY_STUDY, addExcerpt, canvasMap, cannotAdd, excerptId, readStudy, sameExcerpt, studyKey, studyMap, turnBoxes, writeStudy,
+  EMPTY_STUDY, addExcerpt, canvasMap, cannotAdd, excerptId, readStudy, sameExcerpt, studyKey, studyMap, turnBoxes, writeStudyOver,
   type Box, type Excerpt, type MapBranch, type Study,
 } from "./model";
+import { isUnread, UNREAD } from "../stored";
 
 export const CANVAS_APP = "dev.mini.canvas";
 /** The Reader's Labs switch. Anything but `true` is off. */
@@ -184,11 +185,11 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     // Show it at once; write it on top of what is stored now, one write after another.
     setLoaded((l) => (l && l.key === at ? { key: at, study: fn(l.study) } : l));
     writes.current = writes.current.then(async () => {
-      const stored = readStudy(await k.get(at, ws), sRef.current.pages);
+      const raw = await k.get(at, ws), stored = readStudy(raw, sRef.current.pages);
       const next = fn(stored);
-      if (next !== stored) await k.set(at, writeStudy(next, title), ws);
+      if (next !== stored) await k.set(at, writeStudyOver(raw, stored, next, title), ws);
       if (keyRef.current === at) setLoaded({ key: at, study: next });
-    }).catch(() => { depsRef.current.tell("Couldn't save this change to the study. Try again."); });
+    }).catch((e: unknown) => { depsRef.current.tell(isUnread(e) ? UNREAD : "Couldn't save this change to the study. Try again."); });
   }, []);
 
   const excerpt = useCallback(async () => {

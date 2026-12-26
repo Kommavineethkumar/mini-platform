@@ -1,6 +1,7 @@
 // A bill typed as one line: "Netflix 649 monthly on the 5th", "Rent 900 on the 1st", "Car insurance 480 a year, 3 March". One amount,
 // what it is for, how often, and when it is next. What the line does not say is what Bills assumes anyway: every month, and the first
 // payment one round from today. The view shows the reading before anything is kept. Pure.
+import { sayDate } from "@mini/sdk/days";
 import type { BillInput } from "./core";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOfMonth, fullDate, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
@@ -147,13 +148,13 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
     // "3 may" is never the only number of the line: then it is the amount.
     if (m && d && /\d/.test(cut(low, m.index, m[0].length))) {
       // "Rent 900 5 jan 28": the 28 is no amount.
-      if (/^,? ['’]?\d\d(?![\d.,%])/.test(low.slice(m.index + m[0].length)) && !/20\d\d$/.test(m[0]) && new RegExp(MONTH).test(m[0]) && /\d/.test(low.slice(0, m.index))) return { ok: false, help: "Write the year in full, like 5 March 2027." };
+      if (/^,? ['’]?\d\d(?![\d.,%])/.test(low.slice(m.index + m[0].length)) && !/20\d\d$/.test(m[0]) && new RegExp(MONTH).test(m[0]) && /\d/.test(low.slice(0, m.index))) return { ok: false, help: `Write the year in full, like ${sayDate(5, "March", 2027)}.` };
       day = d; take(m.index, m[0].length); break;
     }
   }
   const other = (re: RegExp): boolean => { const m = re.exec(low); return !!m && /\d/.test(cut(low, m.index, m[0].length)); };
-  if (/\b\d{1,2}[/]\d{1,2}\b/.test(low) || (!day && IN_FIGURES.some(other))) return { ok: false, help: "Write the day with its month in words, like 5 March." };
-  if (!day && NO_DAY.some(other)) return { ok: false, help: "Write a day that is in the calendar, like 5 March." };
+  if (/\b\d{1,2}[/]\d{1,2}\b/.test(low) || (!day && IN_FIGURES.some(other))) return { ok: false, help: `Write the day with its month in words, like ${sayDate(5, "March")}.` };
+  if (!day && NO_DAY.some(other)) return { ok: false, help: `Write a day that is in the calendar, like ${sayDate(5, "March")}.` };
   const about = /(?:\b(?:about|around|roughly|usually|varies|it varies)\b|~\s?)/.exec(low);
   if (about) take(about.index, about[0].length);
   if (IN_WORDS.test(text)) return { ok: false, help: "Write the whole amount in figures, like 150000." };
@@ -164,7 +165,7 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   if (!name) return { ok: false, help: `Say what it is for, like ${lineExample(cash)}.` };
   const r: Rhythm = rhythm ?? { every: 1, unit: day?.often ?? "month" };
   const next = day?.date ?? (r.unit === "day" || r.unit === "week" ? addDays(today, r.every * (r.unit === "week" ? 7 : 1)) : monthsOn(today, r.once ? 0 : r.every * (r.unit === "year" ? 12 : 1)));
-  if (r.once && !day) return { ok: false, help: "Say on which day it is due, like 5 March." };
+  if (r.once && !day) return { ok: false, help: `Say on which day it is due, like ${sayDate(5, "March")}.` };
   // Typed on the 31st with no day in it, it means the 31st too.
   const said = day ? day.on ?? 0 : dayOfMonth(today), short = (r.unit === "month" || r.unit === "year") && !r.once && next === lastDayOf(monthOf(next));
   const last = (day ? !!day.last : said === 31) && short && dayOfMonth(next) < 31, on = !last && short && said > dayOfMonth(next) ? said : undefined;

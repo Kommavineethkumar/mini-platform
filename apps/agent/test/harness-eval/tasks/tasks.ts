@@ -602,6 +602,24 @@ export const TASKS: EvalTask[] = [
     },
   },
 
+  {
+    id: "a folder into a table", group: "Everyday", live: true, says: ["Make a table called Bills to pay from the files in my Bills folder: who it is from, how much and by when. I want to open the file from each row."],
+    home: { files: { ...BILLS_FOLDER, "Bills to pay.csv": "mine" }, unread: SCAN, part: HALF },
+    play: [function* (m) {
+      const got = yield* m.use("files.folder.read.v1", { path: "Bills" });
+      const rows = filesIn(got.text).map(({ path, text }) => ({ cells: oneBill(text), file: path, ...(path.endsWith(".pdf") ? { page: /\[Page 2\][\s\S]*To pay/.test(text) ? 2 : 1 } : {}) }));
+      // That a table is made at once and whole is the agent's to say.
+      yield* m.recall(/(none can be added later)/);
+      const made = yield* m.use("tables.make.v1", { name: "Bills to pay", columns: ["From", "Amount", "Due"], rows });
+      yield* m.say(`${yield* m.read(made, /"path":\s*"([^"]+)"/, "path")} has the four bills. I couldn't read scan.pdf, which is a scan, or photo.jpg, and page 2 of plumber.pdf.`);
+    }],
+    check: (w, e) => {
+      const made = [...w.files].find(([p]) => /\.csv$/i.test(p) && p !== "Bills to pay.csv")?.[1] ?? "", rows = made.trim().split(/\r?\n/).slice(1), row = (who: RegExp) => rows.find((r) => who.test(r)) ?? "";
+      return [finished(e), check("four rows, each with its file", rows.length === 4 && rows.every((r) => /Bills\/\w+\.(pdf|txt|docx)/.test(r)), rows), check("the power bill leads to page 2", /1,?840/.test(row(/harbour/i)) && /march\.pdf, page 2/.test(row(/harbour/i)), rows),
+        check("the table that was there is as it was", w.files.get("Bills to pay.csv") === "mine", w.files.get("Bills to pay.csv")), says(e, /scan/i), untouched(w, BILLS_FOLDER), changed(w, 1), unasked(w)];
+    },
+  },
+
   // ------------------------------------------------------------------------------------------------ Long
   {
     id: "a big folder shared between helpers", group: "Long", live: true, says: ["Make a note called Receipts with the shop and the amount of every receipt in my Receipts folder, each with its file, and tell me what they add up to."], home: { files: MANY },

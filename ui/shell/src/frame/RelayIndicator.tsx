@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { TipButton } from "./TipButton";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { api } from "../api/client";
 import { lockedNow } from "../state/audience";
@@ -40,8 +41,8 @@ export function RelayIndicator({ load }: { load: ReturnType<typeof useRelayStatu
   const running = status.state === "running";
   const tip = running ? `Remote access: ${devices}` : label;
   return <>
-    <button type="button" class="tb-st nodrag" data-testid="relay-indicator" data-tint={status.state === "error" ? "danger" : "accent"}
-      aria-label={label} title={tip} aria-haspopup="menu" aria-expanded={!!at}
+    <TipButton class="tb-st nodrag" data-testid="relay-indicator" data-tint={status.state === "error" ? "danger" : "accent"}
+      aria-label={label} tip={tip} aria-haspopup="menu" aria-expanded={!!at}
       onClick={(e) => {
         if (at) { setAt(null); return; }
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -49,7 +50,7 @@ export function RelayIndicator({ load }: { load: ReturnType<typeof useRelayStatu
       }}>
       <Icon name="link" size={15} />
       <span class="tb-st-t" aria-live="polite">{running ? `${sessions} running` : `Remote · ${state}`}</span>
-    </button>
+    </TipButton>
     {at && <RelayMenu x={at.x} y={at.y} state={status.state} onClose={() => setAt(null)} />}
   </>;
 }

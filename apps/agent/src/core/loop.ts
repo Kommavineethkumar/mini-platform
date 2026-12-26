@@ -89,7 +89,9 @@ import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, attachmentsPlaced, extractSources, sourcesPlaced } from "./sources";
 import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speaksOfTable, tablePath, tableQuestion, tableSeen, UNANSWERED } from "./tableAsks";
-import { setupOf, withSetup } from "./setups";
+import { setupOf, withSetup, workingSetupOf } from "./setups";
+import { HarnessRun, WORK_NOTE, checkRequest, type Shown } from "./harness";
+import type { ToolSpec } from "./types";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { FailedCalls, changedNothing, failureForModel, inputHint, inputProblems, mayHaveLanded, readFailure, saidItFailed } from "./step-failure";
 import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, hostTries, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -118,7 +120,7 @@ import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolRe
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
 import { limitsNote } from "./apps-used";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, namespacesOf, progressiveCatalog, refreshTools, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, letGoOfTools, matchesAllowedAction, parseModelKey, namespacesOf, progressiveCatalog, refreshTools, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { checkChange, checkedWords, checkFile, checkNote, settleChecks } from "./change-held";
@@ -174,6 +176,7 @@ import {
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
+import { SurfaceDrafts } from "./surface-draft";
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { assertWorkLease, withWorkLease } from "./work-lease";
 import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
@@ -184,6 +187,7 @@ import { CARD_NOTE, COMING_UP, comingUpOf } from "./coming-up";
 import {
   ACTIVATE_TOOLS,
   FIND_TOOLS,
+  LOOKS_AGAIN,
   ASK_TOOL,
   CHANGE_TOGETHER,
   BOT_MEMORY_TOOLS,
@@ -1652,7 +1656,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let botStateText = await botStatePrompt();
   // What it brought its person by itself, for the turns after it (a look itself is told apart, in its question).
   const jobsText = async () => (carries ? jobsBlock(await readBotJobs(p.store, conv!.id).catch(() => [])) : "");
-  const broughtText = conv.bot && !isSub && !opts.look && !workRun ? broughtBlock(await readBotUpdates(p.store, conv.id).catch(() => []), now()) : "";
+  const broughtText = conv.bot && !isSub && !opts.look && !workRun ? broughtBlock(await readBotUpdates(p.store, conv.id).catch(() => []), now(), opts.tzOffsetMinutes) : "";
   // Memory (D16): the chat's scopes, the core block for the system prompt and the per-turn recall (MEM3). A chat with memory
   // off neither reads nor writes it.
   const memoryActive = memoryOn;
@@ -1850,6 +1854,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
   // Labs (generative UI, off by default): only a run a person started in a view has someone to look at a surface.
   const surfaceUi = opts.labsGenUi === true && !!p.surfaceAction && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral;
+  // Labs (live drawing, off by default): a surface has its card from the first word the model writes of it (core/surface-draft.ts).
+  const drafts = surfaceUi && opts.labsLiveUi === true ? new SurfaceDrafts({
+    run, action: virtualActionId(SHOW_UI_TOOL), newId, now,
+    emit: (e) => p.emit(e),
+    tell: () => p.emit({ type: "run", run: structuredCopy(run) }),
+    cut: () => { textSeg = undefined; thinkSeg = undefined; },
+  }) : undefined;
   // Labs (Projects, off by default): the names of the person's projects, only for a chat they started in a view (core/project-names.ts).
   const lookNames = !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral && p.projectNames?.offered() ? p.projectNames : undefined;
   // The chats a team shared, only for a chat its person started in a view: what they can read there is what it reads (core/team/look.ts).
@@ -1867,7 +1878,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, together: interaction === "act" && guard.mode !== "read" && !isSub && !opts.look && offered.filter((a) => a.sideEffect !== "none").length > 1, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, script: !limitedHandoff && !opts.restrictedRecipient && offered.some((a) => a.appId !== AGENT_APP_ID), ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, liveSurface: !!drafts, together: interaction === "act" && guard.mode !== "read" && !isSub && !opts.look && offered.filter((a) => a.sideEffect !== "none").length > 1, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, script: !limitedHandoff && !opts.restrictedRecipient && offered.some((a) => a.appId !== AGENT_APP_ID), ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -1894,6 +1905,27 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal, inWords: () => drawsInWords(activeProvider), ...(conv.boardSeed ? { seed: conv.boardSeed } : {}) }, onSide(opts.liveBoard, conv.canvas))
     : undefined;
   if (board) tellBoard = () => board.tell();
+  // A setup that says how to work (core/harness/): it keeps the person's panel, weighs questions against their time and asks for an
+  // account at the end. It can only hold back and write down, so nothing about what this run may do is decided there.
+  const working = looking ? undefined : workingSetupOf(conv, asked);
+  /** What the loop's own commands answered: their steps keep no result, and a number may be looked up in it. */
+  const saidByOwn: { name: string; step: string; text: string }[] = [];
+  const shownBy = (name: string): Shown => {
+    const id = allTools.byName.get(name)?.id ?? offered.find((a) => a.id === name)?.id ?? name;
+    const own = saidByOwn.filter((x) => x.name === name), steps = run.steps.filter((s) => s.kind === "tool" && s.action === id && s.status === "ok" && !s.blocked && !s.simulated);
+    const last = own.at(-1)?.step ?? steps.at(-1)?.id;
+    if (!last) return `No step of ${name.slice(0, 60)} went through in this run.`;
+    return { step: last, text: [...own.map((x) => x.text), ...steps.slice(-12).map((s) => JSON.stringify(s.output ?? ""))].join("\n") };
+  };
+  const harness = working
+    ? await HarnessRun.open({
+      kv: p.store, chat: conv.id, run, setup: working, now, newId, ask: !!p.ask && !opts.triggerSource, othersWords: workRun, dry: dryRun || ephemeral,
+      sealed: () => !!run.guard?.flagged || runWasPrivate(run), shown: shownBy, emit: (e) => p.emit(e), hold: opts.control?.pause ? () => opts.control!.pause!() : undefined, ...(opts.harness ? { start: opts.harness } : {}),
+      ...(opts.typed ? { request: checkRequest(input.text, !!input.attachments?.length) } : {}),
+    })
+    : undefined;
+  /** An agent that Mini starts has its own tools and gets the system's words once: it works by the setup, and cannot write in the panel. */
+  const harnessOutside = () => !!activeProvider?.startsWith("acp_");
   /** What the person set on the board that a call or a sub-agent is held to (set below, with the rest of it). */
   let atStopPoint: RunOptions["atStopPoint"], withinSpend: RunOptions["withinSpend"];
   /** The person ended the run at a question of the board's: at this stop point, or at their spending limit, in these words. */
@@ -1913,8 +1945,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const ownSpecs = () => virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", checkPlan: checksPlan(), escalate: escalationAvailable, todoUpdate: true, readOutput: tools.specs.length > 0 || progressive || knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal });
   /** All that the loop's own tools can bring later: the same list at every step. */
   const ownLater = () => ownSpecs().filter((s) => COMES_LATER.has(s.name) && !(looking && NOT_FOR_A_LOOK.has(s.name)));
+  const withPanel = (all: ToolSpec[]): ToolSpec[] => (harness && !harnessOutside() ? harness.specs(all) : all);
   const makeSpecs = () =>
-    [...tools.specs, ...ownSpecs().filter((s) => !loadsLater() || !COMES_LATER.has(s.name) || companions.has(s.name)), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(carries ? [keepJobSpec()] : []), ...(board?.specs() ?? [])].filter((x) => !looking || !NOT_FOR_A_LOOK.has(x.name)).sort((a, b) => a.name.localeCompare(b.name));
+    withPanel([...tools.specs, ...ownSpecs().filter((s) => !loadsLater() || !COMES_LATER.has(s.name) || companions.has(s.name)), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(carries ? [keepJobSpec()] : []), ...(board?.specs() ?? [])].filter((x) => !looking || !NOT_FOR_A_LOOK.has(x.name))).sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   // Set once a connect call (the host's start of a tool that was set up but not started) went through: the next model turn
   // lists the tools again so the new tool's actions are there.
@@ -2066,7 +2099,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     limits: limitsNote(actions),
     // An agent that Mini starts has its own way to Mini's tools: it is told all of it at once.
     later: progressive && !activeProvider?.startsWith("acp_"),
-  }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "") + (board?.prompt() ? `\n\n${board.prompt()}` : "");
+  }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "") + (board?.prompt() ? `\n\n${board.prompt()}` : "") + (harness ? `\n\n${harnessOutside() ? harness.outside() : harness.system()}` : "");
   // The first message of a chat reaches an agent that Mini starts with the system prompt; after that it only gets what is new.
   if (board?.lesson && !conv.history.some((m) => m.role === "assistant")) conv.boardTold = board.lesson;
   /** The non-history parts of the request, for the context meter's breakdown. */
@@ -2269,6 +2302,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (result !== undefined) run.result = result;
     }
     if (status === "done" && text) await opts.hooks?.rules?.followed(text, run);
+    await harness?.finish(status, text).catch(() => undefined);
     offGuard();
     // A bot that looked around by itself said nothing in the chat: what it brought is kept beside it (core/bot-updates.ts), and
     // its run in the ledger. Nobody typed its prompt, so neither the thread nor the next turn carries it.
@@ -2402,9 +2436,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
     // One card per surface: the step that showed it before, in this run, gives its copy up to the new one.
     if (prior?.own?.surface) prior.own.surface = { ...prior.own.surface, components: [], dataModel: {}, replaced: true };
-    const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(SHOW_UI_TOOL), toolUseId: tu.id, virtual: "surface", title: `${prior ? "Updated" : "Showed"}: ${shown.title}`, surface: shown, status: shown.wait ? "running" : "ok", startedAt: now() };
-    run.steps.push(step);
-    run.segments.push({ type: "step", stepId: step.id });
+    const is = { title: `${prior ? "Updated" : "Showed"}: ${shown.title}`, surface: shown, status: shown.wait ? "running" as const : "ok" as const };
+    // The card that was drawn while this call was written is the one that shows it.
+    const drawn = drafts?.claim(tu.id);
+    const step: Step = drawn ? Object.assign(drawn, is) : { id: newId("step"), kind: "tool", action: virtualActionId(SHOW_UI_TOOL), toolUseId: tu.id, virtual: "surface", ...is, startedAt: now() };
+    if (!drawn) {
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+    }
     textSeg = undefined;
     thinkSeg = undefined;
     const waitFor = p.surfaceAction?.bind(p);
@@ -2588,6 +2627,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     if (tu.name === CHANGE_TOGETHER) return execTogether(tu);
+    if (tu.name === WORK_NOTE) {
+      const r = harness ? await harness.note(tu.input) : { content: "There is no work panel in this chat.", isError: true };
+      return { type: "tool_result", toolUseId: tu.id, content: r.content, ...(r.isError ? { isError: true } : {}) };
+    }
     if (tu.name === BOARD_GATE_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
       const input = isPlain(tu.input) ? tu.input : {}, gate = shutGates(run).find((g) => gateId(g) === input.gate);
@@ -2882,20 +2925,41 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (parsed.q.waitFor && !parsed.q.waitFor.appId && (parsed.q.waitFor.tabId || guard.tabId)) {
         parsed.q.waitFor = { ...parsed.q.waitFor, appId: BROWSER_APP, tabId: parsed.q.waitFor.tabId ?? guard.tabId };
       }
-      const { res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? `${parsed.q.prompt.slice(0, 79)}…` : parsed.q.prompt}`, true, tu.id === openQuestionFor ? openQuestion : undefined);
+      // In a chat whose setup says how to work, a question is weighed against the time the person gave (core/harness/time.ts).
+      const weighed = harness?.weigh(parsed.q, tu.input);
+      if (weighed?.is === "held") {
+        await harness!.held();
+        return res(weighed.say);
+      }
+      if (weighed?.is === "offer") {
+        const from = now(), more = await askPerson(weighed.q, "Asked you for a little more time");
+        if (!await harness!.moreTime(more.res?.status === "answered" ? more.res.choiceId : undefined, now() - from)) {
+          await harness!.held();
+          return res(`Not asked: the person said that you decide. Go on without, and write your guess down with ${WORK_NOTE}.`);
+        }
+      }
+      const askedAt = now();
+      const { res: r, error } = await askPerson(weighed?.is === "go" ? weighed.q : parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? `${parsed.q.prompt.slice(0, 79)}…` : parsed.q.prompt}`, true, tu.id === openQuestionFor ? openQuestion : undefined);
       if (error) return res(error, true);
-      if (r?.status === "answered") return res(answerText(parsed as ParsedAsk, r));
+      if (r?.status === "answered") {
+        const said = answerText(parsed as ParsedAsk, r);
+        return res(said + (harness && weighed ? await harness.answered(parsed.q, r.text?.trim() || (r.choiceId ? (parsed as ParsedAsk).labels.get(r.choiceId) ?? "" : ""), now() - askedAt, weighed.seconds) : ""));
+      }
       if (r?.status === "cancelled") return res(parsed.q.waitFor ? "The person cancelled. Do not retry; tell them what you could not finish." : "The person did not want to answer. Carry on without it or stop and say what you need.", true);
       return res("The person did not answer in time. Stop here and say what you were waiting for.", true);
     }
     if (tu.name === SHOW_UI_TOOL) {
       if (!surfaceUi) return res("Nobody is looking at this run, so nothing can be shown. Answer in plain text.", true);
+      const refused = (why: string) => {
+        drafts?.fail(tu.id);
+        return res(why, true);
+      };
       const parsed = parseShowUi(tu.input);
-      if ("error" in parsed) return res(parsed.error, true);
+      if ("error" in parsed) return refused(parsed.error);
       const prior = parsed.surfaceId ? await shownSurface(parsed.surfaceId) : undefined;
-      if (parsed.surfaceId && !prior) return res(`This chat has no surface "${parsed.surfaceId}". Leave surfaceId out to show a new one.`, true);
+      if (parsed.surfaceId && !prior) return refused(`This chat has no surface "${parsed.surfaceId}". Leave surfaceId out to show a new one.`);
       const built = buildSurface(parsed, prior?.surface.surfaceId ?? newId("ui"), prior?.surface);
-      return "errors" in built ? res(surfaceErrorText(built.errors), true) : showSurface(tu, built.shown, prior);
+      return "errors" in built ? refused(surfaceErrorText(built.errors)) : showSurface(tu, built.shown, prior);
     }
     if (tu.name === PROJECTS_LOOK) {
       if (!lookNames) return res("Projects can't be looked up in this run.", true);
@@ -2946,7 +3010,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const whose = new Map<string, string>();
       let kept = 0;
       const answers: Search = await searchApps(asked, {
-        offered, installed: actions, now: now(),
+        offered, installed: actions, now: now(), tz: opts.tzOffsetMinutes,
         ask: async (a, input) => {
           const r = await askQuietly(a, input);
           if (r.is !== "ok") return r;
@@ -3803,7 +3867,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { result, ...(stallResults.has(at) ? { output: stallResults.get(at) } : {}) };
     };
     const reader: Reader = {
-      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0,
+      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0, ...(opts.context ? { where: opts.context } : {}),
       read: async (a, args) => { const { result, output } = await call(a.id, args); return output !== undefined ? { output } : { why: toolWords(result).slice(0, 400) || `${a.id} did not answer.` }; },
     };
     const id = isPlain(input) ? input.id : undefined, record = await readRecord(p.store, id);
@@ -3924,6 +3988,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
+      // A card that was being drawn says itself that it is drawn again.
+      if (drafts?.fail(tu.id)) return { type: "tool_result", toolUseId: tu.id, content, isError: true };
       const action = resolveTool(tools, tu.name);
       // No `action` unless a declared tool resolved: the model wrote `tu.name`, so it only ever reaches the title.
       const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? toolNameWords(tu.name), input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
@@ -4020,6 +4086,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: toolNameWords(tu.name), ...(UPKEEP_TOOLS.has(tu.name) ? { virtualKind: "upkeep" as const } : {}), status: "ok" as const, startedAt: now() };
         step.cause = stepCause;
+        if (harness && BG_NAMES.has(tu.name) && v.type === "tool_result" && !v.isError && typeof v.content === "string") saidByOwn.push({ name: tu.name, step: step.id, text: v.content.slice(0, 40_000) });
         // A refused or repeated report leaves no step of its own (a note is not work), so it gets no stand-in step either.
         if (stepCause && tu.name !== REPORT_ISSUE && !run.steps.includes(step)) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }
         await afterResult(gated.call.action, input, { status: "ok", invocation: tu.id, output: v }, step);
@@ -4594,7 +4661,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           step.customs = ns;
         } else customsBorder(ns, store ? `${storesWords(ns)} from ${ns.roomName ?? "another room"}` : term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
-      if (!simulated && !web.web) guard.facts.record(action, input, cleanOutput.output, placeNow());
+      if (!simulated) guard.facts.record(action, input, cleanOutput.output, placeNow(), web.web);
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.
       if (carry && !simulated) {
@@ -4843,6 +4910,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const r = await compactConversation(pricedPlatform, conv!, { writer: await easyModel(), provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       if (r) noteKept();
+      // With what a summary took out go the tools only it had loaded: find_tools brings one back.
+      if (r?.summarized && progressive && letGoOfTools(offered, allTools, tools, activeActionIds, activatedNamespaces, conv!.history)) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
       mStep.status = "ok";
       mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarised${r.writer ? ` by ${r.writer}` : ""}` : `${r.shrunk} old results shortened`) : "Nothing to summarise";
       if (r) {
@@ -5621,6 +5693,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
+        // Whatever was being drawn and was not shown is drawn again, in the same card.
+        drafts?.failAll();
         words = board && drawsInWords(activeProvider) ? new BoardBlocks() : undefined;
         const todo = isSub ? "" : todoBlock(conv.todo);
         awaitingHandoff = limitedHandoff && !requestedBotAnswered();
@@ -5639,7 +5713,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const lookupNote = opts.restrictedRecipient && guard.mode === "read" && previous?.kind === "tool" && !previous.virtual && previous.status === "ok"
           ? "The lookup succeeded. If the result answers the question, return it now. Repeat only if a fresh reading is needed."
           : "";
-        const tail = [todo, botStateText, await jobsText(), broughtText, verifyBlock(), isSub ? "" : goalPrompt(conv.goal), lastWords ? "" : progress.guidance ?? "", handoffNote, lookupNote, planNote(), lastWords ? lastWords.tell : roomToGoOn() === undefined ? stepsLeftNote(maxSteps - toolSteps(), maxSteps) : ""].filter(Boolean).join("\n\n");
+        const tail = [todo, botStateText, await jobsText(), broughtText, verifyBlock(), isSub ? "" : goalPrompt(conv.goal), lastWords ? "" : progress.guidance ?? "", handoffNote, lookupNote, planNote(), harness && !harnessOutside() ? await harness.tail() : "", lastWords ? lastWords.tell : roomToGoOn() === undefined ? stepsLeftNote(maxSteps - toolSteps(), maxSteps) : ""].filter(Boolean).join("\n\n");
         // Only the person's own run in their own chat builds in its project folder: not a bot, a sub-agent, a dry run, or a run
         // another app started.
         const project = isSub || conv.bot || workRun || opts.roleSpec || opts.dryRun || opts.ephemeral || opts.origin === "worker" ? undefined
@@ -5657,6 +5731,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
           tellWaits: true as const,
+          ...(drafts ? { toolDrafts: [SHOW_UI_TOOL] } : {}),
           ...(opts.fallbackModel && !onFallback ? { maxWaitMs: QUICK_WAIT_MS } : {}),
           ...(project ? { project } : {}),
           stream: true as const,
@@ -5732,6 +5807,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
               await saveRun();
               continue;
             }
+            if (drafts?.take(chunk)) continue;
             const delta = asm.push(chunk as never);
             appendThinking(asm.lastThinking);
             appendText(words ? words.push(delta) : delta);
@@ -5775,6 +5851,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         // A reply that a new message cut off says nothing about the pictures yet.
         if (failure === undefined) { if (asm.done && !link.signal.aborted) { answeredWithout(); noteAnswered({ provider: activeProvider, model: activeModel }); } if (words) appendText(words.end()); break; }
+        if (!signal?.aborted) drafts?.failAll();
         if (!workStarted && !signal?.aborted && leavePicturesOut(failure)) continue;
         // A last word that fails is not worth a wait: the run ends the way its limit ends it.
         if (lastWords && !signal?.aborted) {
@@ -5814,6 +5891,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         await saveRun();
       }
       steered = reply.signal.aborted && !signal?.aborted;
+      if (steered) drafts?.stop();
       turn = asm.finish();
       // The board of the moment this chat goes on from was for its first task, and that has begun.
       delete conv.boardSeed;
@@ -5988,7 +6066,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // task undone while reading as if it were under way. One nudge: make the call, or say what was not done.
         const skippedBot = awaitingHandoff && requestedBotId && guard.mode === "read" &&
           run.steps.length === 1 && !/[?？؟]/u.test(turn.text);
-        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || (!jobKept && promisesAction(turn.text)))) {
+        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || (!jobKept && promisesAction(turn.text, run.steps)))) {
           promiseNudged = true;
           if (skippedBot) {
             // A discarded draft can otherwise contradict the bot's report in every later turn.
@@ -6032,6 +6110,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           planNudged = true;
           appendUser(conv.history, planOpenNote(open));
           run.segments.push({ type: "notice", kind: "info", text: "Asked the agent to check its result against the plan." });
+          textSeg = undefined;
+          thinkSeg = undefined;
+          await saveConv();
+          if (execution) await execution.boundary();
+          else await saveRun();
+          continue;
+        }
+        const account = harness && !harnessOutside() && !lastWords && (turn.stopReason ?? "end_turn") === "end_turn" ? harness.owes(turn.text) : undefined;
+        if (account) {
+          appendUser(conv.history, account);
+          run.segments.push({ type: "notice", kind: "info", text: "Asked the agent what came out." });
           textSeg = undefined;
           thinkSeg = undefined;
           await saveConv();
@@ -6322,7 +6411,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (result?.type === "tool_result" && result.isError !== true && SELF_NOTE_TOOLS.has(u.name)) return;
         const poll = childPolls.get(u.id);
         if (poll && progress.stall.inheritPoll(poll)) return;
-        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
+        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action ?? (LOOKS_AGAIN.has(u.name) ? { sideEffect: "none" } : undefined) });
       });
       unfinishedChildren.clear();
       childPolls.clear();

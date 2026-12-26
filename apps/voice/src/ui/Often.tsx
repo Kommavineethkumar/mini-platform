@@ -48,7 +48,7 @@ export function useOften(): Often | undefined {
     list, read: looked,
     async add(text, at) {
       let why = FAILED;
-      const done = await change((now) => { why = oftenProblem(now, text); return withOften(now, text, at); }).catch(() => { why = FAILED; return false; });
+      const done = await change((now) => { why = oftenProblem(now, text); return withOften(now, text, at); }).catch((e: unknown) => { why = (e as Error | null)?.message.includes("could not be read") ? (e as Error).message : FAILED; return false; });
       return done ? "" : why;
     },
     remove: (text) => change((now) => withoutOften(now, text)).catch(() => false),

@@ -433,10 +433,10 @@ try {
   await check("remote hand, off: a paired phone's Remote has no Hand tab, and your computer draws no second cursor", async () => {
     await openShell();
     remote = await openApp(REMOTE, "Remote");
-    await remote.getByRole("button", { name: "Pair a phone" }).first().click();
-    await remote.getByRole("button", { name: "Pair on this network" }).click();
+    await remote.getByRole("button", { name: "Connect a phone" }).first().click();
+    await remote.getByRole("button", { name: "Connect on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
-    const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
+    const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Link for the phone"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     phone = await browser.newPage({ viewport: { width: 360, height: 740 } });
     phone.setDefaultTimeout(15000);
     watchPage(phone, "phone");
@@ -509,7 +509,7 @@ try {
   await check("remote hand: it cannot end or widen its own pairing from the Remote pane (Stop sharing is refused), but the keyboard can move and click", async () => {
     remote = await until("the Remote pane", async () => appFrame(REMOTE) ?? (await openApp(REMOTE, "Remote")));
     const stop = remote.getByRole("button", { name: "Stop sharing" }).first();
-    if (!(await stop.count())) await remote.getByRole("button", { name: /^(Pair a phone|Paired phones)$/ }).first().click();
+    if (!(await stop.count())) await remote.getByRole("button", { name: /^(Connect a phone|Connected phones)$/ }).first().click();
     await stop.waitFor().catch(async (e) => { await snap(page, "r12b-debug-stop"); throw e; });
     await stop.scrollIntoViewIfNeeded();
     await pointAt(...(await centre(stop)));

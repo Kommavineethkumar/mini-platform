@@ -3,10 +3,12 @@
 // A recipe is a reusable task: typed inputs, optional deterministic steps (app actions with templated input),
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
+import { saidAt } from "./saidClock";
 import { type BotLookInfo, botLookOf } from "@mini/types";
+import { MONTHS, monthFirst, SHORT_MONTHS, sayDate } from "@mini/sdk/days";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
-import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import type { ExpectedRoutine, RecipesUndo, Stands } from "./undo";
 import type { RunFail } from "./whyStopped";
 import { HOME } from "./ready/home";
 import { READING } from "./ready/reading";
@@ -119,6 +121,8 @@ export interface Recipe {
   actions: string[];
   mode: Mode;
   builtin?: boolean;
+  /** The other app that saved it last (teamSteps.ts). Only the worker writes it, and the person's own save takes it away. */
+  savedBy?: `app:${string}`;
   /** A schedule that suits it, offered when making it a routine. */
   suggested?: ScheduleForm;
   createdAt?: number;
@@ -222,6 +226,8 @@ export interface Routine {
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
+  /** Where it stands after a change was taken back (undo.ts). */
+  stands?: Stands;
 }
 
 export interface StepResult {
@@ -739,9 +745,9 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-/** A day as people write it, for words a person reads: "24 December 2026". */
-const spelled = (p: { y: number; m: number; d: number }) => `${p.d} ${MONTHS[p.m - 1]} ${p.y}`;
+/** A day as people write it where the person is, for words a person reads: "24 December 2026", "December 24, 2026". */
+const spelled = (p: { y: number; m: number; d: number }) => sayDate(p.d, MONTHS[p.m - 1] ?? "", p.y);
+export const spelledDay = (d: Date): string => spelled({ y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() });
 
 /** Local calendar fields of `ms` at a fixed UTC offset (minutes east of UTC). */
 export function localParts(ms: number, tzOffsetMinutes: number) {
@@ -937,7 +943,6 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
 
 // ---------------------------------------------------------------- schedules
 
-const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const DAY_NAMES: [RegExp, number][] = [[/^sun(day)?s?$/, 0], [/^mon(day)?s?$/, 1], [/^tue(s(day)?)?s?$/, 2], [/^wed(nesday)?s?$/, 3], [/^thu(r(s(day)?)?)?s?$/, 4], [/^fri(day)?s?$/, 5], [/^sat(urday)?s?$/, 6]];
@@ -1220,13 +1225,13 @@ export function describeSchedule(f: ScheduleForm): string {
     case "event": return "When something happens";
     case "minutes": return Number(f.every) === 1 ? "Every minute" : `Every ${f.every} minutes`;
     case "hours": return Number(f.every) === 1 ? "Every hour" : `Every ${f.every} hours`;
-    case "daily": return `Daily ${f.at}`;
-    case "weekdays": return `Weekdays ${f.at}`;
+    case "daily": return `Daily ${saidAt(f.at)}`;
+    case "weekdays": return `Weekdays ${saidAt(f.at)}`;
     case "cron": return `Cron ${f.cron}`;
     default: {
       const d = scheduleDays(f);
-      if (d.length === 1) return `${DAYS[d[0]]}s ${f.at}`;
-      return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${f.at}`;
+      if (d.length === 1) return `${DAYS[d[0]]}s ${saidAt(f.at)}`;
+      return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${saidAt(f.at)}`;
     }
   }
 }
@@ -1287,14 +1292,14 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   const at = (x: number) => (z ? zonedParts(x, z) : localParts(x, tz));
   const p = at(ms);
   const today = at(now);
-  const hm = `${pad(p.h)}:${pad(p.min)}`;
+  const hm = saidAt(`${pad(p.h)}:${pad(p.min)}`);
   if (p.y === today.y && p.m === today.m && p.d === today.d) return `Today ${hm}`;
   const tm = civilAdd(today, 1); // the next calendar day, not 24 hours on: a day the clocks go back is 25 hours long
   if (p.y === tm.y && p.m === tm.m && p.d === tm.d) return `Tomorrow ${hm}`;
   // A weekday name alone is only clear inside the coming week; a week or more ahead it says which date, or "Sun" three times looks like one run.
   const days = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(today.y, today.m - 1, today.d)) / 86_400_000);
   // The same goes for a run a week or more ago, and a year when the date is not of the last or the coming months.
-  if (Math.abs(days) >= 7) return `${DAY_SHORT[p.wd]} ${p.d} ${MONTH_SHORT[p.m - 1]} ${p.y !== today.y && Math.abs(days) > 180 ? `${p.y} ` : ""}${hm}`;
+  if (Math.abs(days) >= 7) return `${sayDate(p.d, SHORT_MONTHS[p.m - 1] ?? "", p.y !== today.y && Math.abs(days) > 180 ? p.y : undefined, DAY_SHORT[p.wd])}${monthFirst() ? "," : ""} ${hm}`;
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
 
@@ -1345,6 +1350,8 @@ export interface RunInput {
   fromTeam?: string[];
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
+  /** Whose run that step is in (teamSteps.ts). */
+  startedBy?: "person" | "other" | "app";
   /** When the card this was pressed on was made: a run that began after that is the one the press was for (pressedTwice.ts). */
   since?: number;
 }
@@ -1496,7 +1503,7 @@ export type RecipesActions = {
   "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[]; /** For the Browser: the watched pages whose words a routine uses, "*" for any the person set up. */ pageWords?: string[] } };
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
-  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; startedBy?: "person" | "other" | "app"; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: RoutineListOutput };
   "recipes.routine.list.v1": { input: Record<string, never>; output: RoutineListOutput };
   /** Every routine at once (pauseAll.ts). `expected`: for an undo, the pause as the change left it. */
@@ -1508,7 +1515,7 @@ export type RecipesActions = {
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
-  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean; since?: number }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
+  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean; startedBy?: "person" | "other" | "app"; since?: number }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };
@@ -1532,6 +1539,7 @@ export type RecipesActions = {
   "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[]; schedule: NoteScheduleView | null } };
   "recipes.note.schedule.v1": { input: NoteScheduleInput; output: { schedule: NoteScheduleView | null } };
   "recipes.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "recipes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
 };
 
 /** `recipes.note.run.v1`: a recipe note's text, run as the recipe it defines (noteRuns.ts). */

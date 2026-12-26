@@ -21,6 +21,8 @@ import type { Dir } from "./connectorOps";
 import { THING_ROUND, thingPaint, type ThingsNow } from "./thingDraw";
 import { stampFrame, stampThing } from "./thingStamp";
 import { thingKey, thingOf } from "./things";
+import { pageOf } from "./pages/page";
+import { drawPage, type PagesNow } from "./pages/pageDraw";
 import { GROUP_PAD, groupOutline } from "./groupResize";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
@@ -40,6 +42,8 @@ export interface Palette {
   /** What the board itself is painted with when it is not `ground`: nothing at all under Liquid Glass, where the glass shows through. */
   stage?: string;
   ink: string; muted: string; accent: string; sel: string; font: string;
+  /** What waits for the person (`--warn-wash`, `--warn`); without it the colour of work in progress. */
+  warn?: { fill: string; stroke: string };
   /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
   danger?: string;
   /** The face code is set in (codemap/look.ts). */
@@ -105,6 +109,8 @@ export interface Scene {
   measure?: readonly Guide[];
   /** Things of other apps (things.ts): how each card's thing is now. Left out, a card shows only what the board holds: a picture for the Agent, an earlier version. */
   things?: ThingsNow | null;
+  /** The web pages on the board (pages/useBoardPages.tsx): their pictures, and the one the person is at. */
+  pages?: PagesNow | null;
   /** Dot vote (Labs, vote.ts): the dots on each shape, and once shown the counts. */
   votes?: readonly VoteMark[];
   /** Focus a frame (Labs, focus.ts): the frame and what it holds, drawn at full strength; the rest at `alpha`. */
@@ -317,6 +323,7 @@ function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
 let px: { s: number; x: number; y: number } | null = null;
 /** How the things of other apps are now while a frame is drawn (`Scene.things`). */
 let thingsNow: ThingsNow | null = null;
+let pagesNow: PagesNow | null = null;
 
 /** A line width as a whole number of screen pixels, never less than one; `w` as it is when the frame is not crisp. */
 const crispWidth = (w: number): number => (px ? Math.max(1, Math.round(w * px.s)) / px.s : w);
@@ -556,6 +563,15 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
 }
 
 function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false, checked?: Checked) {
+  const page = editing ? null : pageOf(s);
+  if (page && Math.max(s.w, s.h) * zoom >= 6) {
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (up > 0 && pal.shadow) { g.save(); castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr); g.fillStyle = pal.stage ?? pal.ground; g.fillRect(0, 0, s.w, s.h); g.restore(); }
+    drawPage(g, page, s, pal, zoom, dpr, pagesNow);
+    g.restore();
+    return;
+  }
   const card = editing ? undefined : cardOf(s), thing = editing || card ? null : thingOf(s, thingsNow?.shared === true);
   if ((card || thing) && Math.max(s.w, s.h) * zoom >= 16) {
     const under = (g: CanvasRenderingContext2D) => {
@@ -644,7 +660,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   // A timeline (Labs, timelineDraw.ts): its ruler, its columns and today, on the frame and under what stands on it.
   if (s.timeline !== undefined && maxPx >= 40) drawTimeline(g, s, exact, pal, zoom, penOf(g, line, plain));
   // While a frame is being named, the field stands where its name is drawn.
-  if (s.kind === "frame" && zoom >= FRAME_NAME_ZOOM && !editing) {
+  // Rows of web pages (Labs) are read by their names from as far away as the board goes, where the row is wide enough for one.
+  if (s.kind === "frame" && (zoom >= FRAME_NAME_ZOOM || (pagesNow !== null && s.w * zoom >= 160)) && !editing) {
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
@@ -1290,6 +1307,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.
   const scale = dpr * zoom, ox = -vp.x * scale, oy = -vp.y * scale;
   thingsNow = scene.things ?? null;
+  pagesNow = scene.pages ?? null;
   if (scene.crisp) stampFrame(size.w * size.h * dpr * dpr);
   px = scene.crisp ? { s: scale, x: Math.round(ox), y: Math.round(oy) } : null;
   g.setTransform(scale, 0, 0, scale, px?.x ?? ox, px?.y ?? oy);

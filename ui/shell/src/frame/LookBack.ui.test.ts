@@ -290,6 +290,16 @@ describe("reading", () => {
     expect(dialog()?.querySelector(".look-who")?.textContent).toBe("You. On the board");
     expect(document.activeElement?.id).toBe("look-next");
   });
+  it("says when a teammate made a task of the same note while the form was up, once, and makes another only when pressed again", async () => {
+    looks("a"); wrote("a", "u_me", "1", "Agree on who reviews", "change");
+    await enter(); await open({ at: "a" });
+    await menu("Agree on who reviews", "Make a task…");
+    await heard(put(nextKey("a", "u_leo", "1"), nextValue({ task: "t9", title: "Name a reviewer", ref: "u_me:1" }), "u_leo"));
+    await click(button("Make task"));
+    expect([portal.tasks, dialog()?.querySelector("[role=alert]")?.textContent]).toEqual([[], "Not made. A teammate has just made a task of this: “Name a reviewer”. Press again to make another one."]);
+    await click(button("Make task"));
+    expect(portal.tasks).toMatchObject([{ title: "Agree on who reviews" }]);
+  });
   it("does not cut a long line: it asks to split it before anything is shared", async () => {
     looks("a"); await enter(); await open({ at: "a", write: true });
     // A space where the cut would be makes it no shorter.

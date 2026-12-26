@@ -62,6 +62,7 @@ export function readDebrief(v: unknown): DebriefWords | null {
   const draft: Draft = {
     id: d.id, title: str(d.title), excerpts: list(d.excerpts, excerptOf), summary: list(d.summary, lineOf), questions: list(d.questions, lineOf), tasks: list(d.tasks, taskOf),
     keepTranscript: d.keepTranscript === true, project: p && typeof p.id === "string" && typeof p.name === "string" ? { id: p.id, name: p.name, ...(p.team === true ? { team: true as const } : {}) } : null, members: list(d.members, memberOf),
+    ...(typeof d.said === "number" && Number.isFinite(d.said) ? { said: d.said } : {}),
   };
   if (![draft.excerpts, draft.summary, draft.questions, draft.tasks].some((l) => l.length)) return null;
   const tasks = Array.isArray(made?.tasks) ? made.tasks.filter((t): t is [string, string] => Array.isArray(t) && t.length === 2 && t.every((x) => typeof x === "string")) : [];

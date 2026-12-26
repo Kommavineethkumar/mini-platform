@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PLATFORM_APP_ID } from "@mini/types/capabilityGuide";
 import { LINKED_GONE, LINKS_APP, parseLinkedRows } from "@mini/types/linkedItem";
 import { SHARED_KEY_MAX } from "@mini/types/sharedItem";
-import { findLinkedProviders, linkedItems, mineId, mineKey, parseLinkedAnswer, parseLinkedAsk, whoAsksLinked } from "../src/linked";
+import { findLinkedProviders, linkedItems, meansKey, mineId, mineKey, parseLinkedAnswer, parseLinkedAsk, whoAsksLinked } from "../src/linked";
 import { readyMini, tick } from "./harness";
 
 const items = [{ key: mineKey("a"), title: "Café rent", kind: "Bill", detail: "Next payment today" }, { key: "t1", title: "Rent plan", kind: "Note" }];
@@ -61,5 +61,14 @@ describe("mini.shared.linkable over the bridge", () => {
     await tick(5);
     expect(shell.fromApp.filter((m: { type?: string }) => m.type === "shared.linkable").map((m: { item?: unknown }) => m.item)).toEqual([{ key: "mine:a", title: "Rent" }, null]);
     expect(shell.fromApp.some((m: { type?: string }) => m.type === "shared.show")).toBe(false);
+  });
+});
+
+describe("a team's item by the id that its app's actions give", () => {
+  const items = [{ key: "task:9", title: "Paint", kind: "Task" }, { key: "mine:9", title: "Mine", kind: "Task" }, { key: "9", title: "Whole", kind: "Task" }];
+  it("means the key without the word in front, and never something of the person's own", () => {
+    expect([meansKey("9", "task:9"), meansKey("9", "mine:9"), meansKey("9", "9"), meansKey("task:9", "task:9"), meansKey("k:9", "task:9"), meansKey("", "task:")]).toEqual([true, false, true, true, false, true]);
+    expect(linkedItems({ keys: ["9"] }, items.slice(0, 2)).items.map((x) => x.key)).toEqual(["task:9"]);
+    expect(linkedItems({ keys: ["mine:9"] }, items).items.map((x) => x.key)).toEqual(["mine:9"]);
   });
 });

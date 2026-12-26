@@ -157,6 +157,34 @@ describe("the editor inside the preview", () => {
     expect(posted).toEqual([{ type: "words-off" }]);
   });
 
+  it("with the keyboard: words are a Tab stop while Edit text is on, Enter opens them and gives the keyboard back to them", () => {
+    const { posted, cmd } = boot();
+    const p = document.getElementById("p") as HTMLElement;
+    const key = (el: HTMLElement, k: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    expect(p.tabIndex).toBe(-1);
+    cmd("words", { on: true });
+    expect(p.tabIndex).toBe(0);
+    p.focus();
+    expect(document.activeElement).toBe(p);
+    key(p, "Enter");
+    expect(box()?.value).toBe("Keep going");
+    expect(document.activeElement).toBe(box());
+    // Enter and spaces in the box are the box's own.
+    const b = box() as HTMLInputElement;
+    b.value = "Keep at it";
+    key(b, " ");
+    expect(box()).toBe(b);
+    key(b, "Enter");
+    expect(posted).toMatchObject([{ type: "retext", before: "Keep going", after: "Keep at it", path: "#p" }]);
+    expect(document.activeElement).toBe(p);
+    key(p, "Enter");
+    key(box() as HTMLElement, "Escape");
+    expect(document.activeElement).toBe(p);
+    expect(posted).toHaveLength(1);
+    cmd("words", { on: false });
+    expect(document.querySelector("[tabindex]")).toBeNull();
+  });
+
   it("waits while a change runs: nothing opens and the app is still not pressed", () => {
     const { posted, cmd } = boot();
     cmd("words", { on: true });

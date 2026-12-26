@@ -7,6 +7,7 @@ import { MATES_MAX, MATES_TEXT_MAX, hereSays, type Mate, type MatesDigest, type 
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
 import { usePress } from "./usePress";
+import { useKept } from "./kept";
 
 export interface MatesProps {
   /** What the computer publishes; null when there is no team in front. */
@@ -20,22 +21,22 @@ export interface MatesProps {
 }
 
 /** It was paired with less than full access. */
-const MAY_NOT = "This phone may not do that. Pair it again with full access to reach your team from it.";
+const MAY_NOT = "This phone may not do that. Connect it again with full access to reach your team from it.";
 /** With more people than this, a name is quicker to type than to look for. */
 const FIND_FROM = 8;
 
 export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useKept("mates:open", false);
   const [find, setFind] = useState("");
   /** Whom the message is for, kept with the place: the same words must not go to somebody of another team. */
-  const [to, setTo] = useState<{ place: string; mate: Mate } | null>(null);
-  const [text, setText] = useState("");
-  const looking = useRef("");
+  const [to, setTo] = useKept<{ place: string; mate: Mate } | null>("mates:to", null);
+  const [text, setText] = useKept("mates", "");
+  const [looking, setLooking] = useKept("mates:look", "");
   const box = useRef<HTMLElement>(null);
-  const { busy, done, said, press } = usePress({ last: digest?.last, online, newId, mayNot: MAY_NOT });
+  const { busy, done, said, press } = usePress({ card: "mates", last: digest?.last, online, newId, mayNot: MAY_NOT });
   const place = digest?.place ?? "";
   const mate = to && to.place === place ? to.mate : null;
-  useEffect(() => { if (done && done !== looking.current) { setOpen(false); setTo(null); setText(""); setFind(""); } }, [done]);
+  useEffect(() => { if (done && done !== looking) { setOpen(false); setTo(null); setText(""); setFind(""); } }, [done]);
   // What was pressed is gone: focus goes to what took its place.
   const step = !open ? "rest" : mate ? "write" : "pick", was = useRef(step);
   useEffect(() => {
@@ -52,7 +53,7 @@ export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesP
     haptic?.();
     setOpen(true);
     // Each time: someone may have joined or left since the computer last looked.
-    if (online) press((cmd) => { looking.current = cmd; return send({ mates: 1, place, cmd, press: "look" }); });
+    if (online) press((cmd) => { setLooking(cmd); return send({ mates: 1, place, cmd, press: "look" }); });
   };
   const words = text.trim(), q = find.trim().toLowerCase();
   const write = () => {

@@ -51,6 +51,8 @@ export interface CostsFile {
   categories: boolean;
   /** A day that fits two ways when nothing in the file settles it, and how it was read. */
   unclear?: { text: string; date: string } | undefined;
+  /** The line of a quotation mark that never closes. Nothing from there on could be read. */
+  unclosedAt?: number;
 }
 
 /** The apostrophe the app's own export puts before what a spreadsheet would run. */
@@ -68,7 +70,11 @@ const OWN = ["date", "kind", "what", "paidby", "for", "amount", "currency"];
 const SPLITWISE = ["date", "description", "category", "cost", "currency"];
 
 export function readCostsFile(text: string): CostsFile | null {
-  const table = readTable(text), keys = table.columns.map(columnKey);
+  const table = readTable(text), file = fileOf(table);
+  return file && table.unclosedAt !== undefined ? { ...file, unclosedAt: table.unclosedAt } : file;
+}
+function fileOf(table: CsvTable): CostsFile | null {
+  const keys = table.columns.map(columnKey);
   if (OWN.every((k, i) => keys[i] === k)) return ownFile(table, keys);
   const codes = table.rows.filter((r) => (r.cells[3] ?? "").trim());
   // Splitwise writes its column names in the person's language; their places stay the same.

@@ -1,5 +1,7 @@
 // Adding someone, and changing what is kept about them. Only the name is needed; what few people fill in waits under "More details".
 import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus, useListMotion, textPx } from "@mini/kit";
+import { useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
 import { CIRCLE_MAX, dateOfParts, fold, leapText, STARTER_CIRCLES, type OtherDate } from "./core";
 import { MONTHS, monthDayOf, RHYTHMS, yearOf } from "./days";
@@ -57,9 +59,9 @@ function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { va
 
 interface EditDate { key: number; title: string; parts: Parts; yearly: "yearly" | "once" }
 
-export function PersonForm({ person, start = "", toBirthday, known, names, today, onSave, onClose }: { person?: PersonOut; /** The name somebody new begins with. */ start?: string; /** Opened to write their birthday down. */ toBirthday?: boolean; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function PersonForm({ person, start = "", group = "", toBirthday, known, names, today, onSave, onClose }: { person?: PersonOut; /** The name somebody new begins with. */ start?: string; /** The group the list was showing: somebody added there starts in it. */ group?: string; /** Opened to write their birthday down. */ toBirthday?: boolean; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(person?.name ?? start);
-  const [circles, setCircles] = useState<string[]>(person?.circles ?? []), [fresh, setFresh] = useState<string | null>(null);
+  const [circles, setCircles] = useState<string[]>(person?.circles ?? (group ? [group] : [])), [fresh, setFresh] = useState<string | null>(null);
   const [birthday, setBirthday] = useState(partsOf(person?.birthday));
   const [every, setEvery] = useState<string>(person?.every ?? "none");
   const [last, setLast] = useState("");
@@ -69,19 +71,25 @@ export function PersonForm({ person, start = "", toBirthday, known, names, today
   const [email, setEmail] = useState(person?.contact?.email ?? "");
   const [address, setAddress] = useState(person?.contact?.address ?? "");
   const nextKey = useRef(dates.length), dateRows = useRef<HTMLDivElement>(null);
+  const kept = useKeptForm(mini, person ? `edit:${person.id}` : "add", name.trim(), { name, circles, birthday, every, last, how, dates, phone, email, address }, (v) => {
+    setName(v.name); setCircles(v.circles); setBirthday(v.birthday); setEvery(v.every); setLast(v.last); setHow(v.how); setDates(v.dates); setPhone(v.phone); setEmail(v.email); setAddress(v.address);
+    nextKey.current = Math.max(0, ...v.dates.map((d) => d.key + 1));
+  }, person ? {} : { name: "" });
   useKeepFocus(dateRows);
   useListMotion(dateRows, dates.map((d) => String(d.key)));
 
   // A row nobody filled in is not a date.
   const filled = dates.filter((d) => d.title.trim() || d.parts.day !== null || d.parts.month || d.parts.year !== null);
+  // The name of a new group that was typed and not added yet goes with the rest.
+  const typed = fresh?.trim(), groups = typed && !circles.some((c) => c.toLowerCase() === typed.toLowerCase()) ? [...circles, typed] : circles;
   const save = () => onSave({
-    name, circles, how, birthday: dateFrom(birthday), every, phone, email, address, ...(!person && every !== "none" && last ? { lastTalked: last } : {}),
+    name, circles: groups, how, birthday: dateFrom(birthday), every, phone, email, address, ...(!person && every !== "none" && last ? { lastTalked: last } : {}),
     dates: filled.map((d) => ({ title: d.title, date: dateFrom(d.parts), yearly: d.yearly === "yearly" })),
   });
   const change = (key: number, v: Partial<EditDate>) => setDates((all) => all.map((d) => (d.key === key ? { ...d, ...v } : d)));
   const taken = !!name.trim() && names.some((n) => fold(n) === fold(name.trim()) && n !== person?.name);
   return (
-    <FormDialog title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} first={toBirthday ? '[aria-label="Birthday: day"]' : undefined} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
+    <FormDialog kept={kept} title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} first={toBirthday ? '[aria-label="Birthday: day"]' : undefined} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
       {(wrong) => <>
       <Field label="Name" {...wrong} invalid={wrong.invalid && !name.trim()} value={name} onInput={setName} autoFocus={!toBirthday} hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
       <CirclePicker value={circles} known={known} fresh={fresh} onFresh={setFresh} onChange={setCircles} />
@@ -91,7 +99,7 @@ export function PersonForm({ person, start = "", toBirthday, known, names, today
         {every !== "none" && <p class="hint">When that time has passed, they show under “Say hello”.</p>}
       </div>
       {!person && every !== "none" && <DateField label="Last talked (optional)" value={last} max={today} onInput={setLast} width={textPx(170)} />}
-      <Disclosure title="More details" defaultOpen={!!(how || dates.length || phone || email || address)}>
+      <Disclosure key={String(kept.back)} title="More details" defaultOpen={!!(how || dates.length || phone || email || address)}>
         <div class="kt-form">
           <Field label="How you know them" value={how} onInput={setHow} placeholder="From the climbing club" />
           <div ref={dateRows} class="kt-field">

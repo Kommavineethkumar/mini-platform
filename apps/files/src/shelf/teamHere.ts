@@ -41,7 +41,7 @@ export async function sharedHere(ctx: WorkerCtx, now: number): Promise<Here | un
   return { me: place.id, name: typeof place.name === "string" && place.name ? place.name : "your team", on: changed > place.on && changed <= dayOf(now) ? changed : place.on, files };
 }
 
-const dayWords = (at: number | string) => new Date(typeof at === "string" ? `${at}T12:00:00` : at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const dayWords = (at: number | string) => new Date(typeof at === "string" ? `${at}T12:00:00` : at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 /** The shared files whose name holds every word typed. */
 export function sharedSection(here: Here, query: string, now: number): LauncherSection | undefined {
   const items = here.files.filter((f) => holdsWords(f.name, query)).slice(0, SHARED_SHOWN).map((f, n): LauncherItem => ({

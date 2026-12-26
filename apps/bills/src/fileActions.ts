@@ -1,6 +1,6 @@
 // The actions that bring bills in from a file and take them out again. worker.ts gives them its storage; what a file means is in
 // files.ts. Nothing the window worked out is trusted: the file's own text comes here and is read again.
-import { type Found, leftParts, short } from "@mini/bring/found";
+import { cutShort, type Found, leftParts, short } from "@mini/bring/found";
 import { icsFile } from "@mini/bring/ics";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Bill, isCancelled, problem } from "./core";
@@ -81,6 +81,7 @@ export function fileActions(store: Store) {
       const rows = plan.adds.map((b) => ({ b, o: billOut(b, cash, day) })), known = plan.known;
       const missing = file.used.name < 0 || file.used.amount < 0;
       const notes = [
+        file.unclosedAt ? cutShort(file.unclosedAt) : "",
         known ? (known === 1 ? "1 is already here, so it is not added again." : `${known} are already here, so they are not added again.`) : "",
         cash.code !== app.cash.code && plan.adds.length ? `Amounts will be in ${currencyOf(cash.code).name}, as in this file.` : "",
         ...plan.renamed.slice(0, 3).map(([from, to]) => `You have a bill called “${from}” with another amount, so this one is added as “${to}”.`),

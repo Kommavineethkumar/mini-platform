@@ -1,6 +1,8 @@
 // Calendar days, times of day and the plain words for them. Pure. A day is `YYYY-MM-DD` and a time `HH:MM`, both on the person's own
 // clock. Days are counted by their calendar place, never by hours, so a clock change neither skips nor repeats one. The words are
 // written here, not by Intl: the worker's runtime has none.
+import { sayDate } from "@mini/sdk/days";
+
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const DAY_MS = 86_400_000;
@@ -65,12 +67,12 @@ export function spanText(a: string, b: string): string {
   return [years && plural(years, "year"), rest && plural(rest, "month"), days && plural(days, "day")].filter(Boolean).join(", ");
 }
 
-/** "14 March 2027". */
-export const fullDate = (day: string): string => { const [y, m, d] = parts(day); return `${d} ${MONTHS[m - 1]} ${y}`; };
+/** "14 March 2027" or "March 14, 2027", as dates are written where the person is. */
+export const fullDate = (day: string): string => { const [y, m, d] = parts(day); return sayDate(d, MONTHS[m - 1] ?? "", y); };
 /** "Sunday 14 March", with its year when that is not this one. */
 export function dateText(day: string, today: string): string {
   const [y, m, d] = parts(day);
-  return `${WEEKDAYS[weekdayOf(day)]} ${d} ${MONTHS[m - 1]}${y === parts(today)[0] ? "" : ` ${y}`}`;
+  return sayDate(d, MONTHS[m - 1] ?? "", y === parts(today)[0] ? undefined : y, WEEKDAYS[weekdayOf(day)]);
 }
 /** "5 pm", "5:30 pm". */
 export function timeText(time: string): string {

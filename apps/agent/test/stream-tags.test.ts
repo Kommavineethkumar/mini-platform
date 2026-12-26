@@ -8,6 +8,7 @@ describe("stream tags", () => {
   it("reads tags that start a word, lower-cased, each once, in order", () => {
     expect(tagsOf("Plan the #Trip with #work/q3 and #trip again")).toEqual(["trip", "work/q3"]);
     expect(tagsOf("(#idea) and #reading.")).toEqual(["idea", "reading"]);
+    expect(tagsOf("Paint the #घर for #அம்மா")).toEqual(["घर", "அம்மா"]);
   });
 
   it("skips headings, words with a # inside, entities, link fragments and numbers", () => {

@@ -30,6 +30,7 @@ const PLAIN: Record<string, { title: string; sentence: string }> = {
   schedule: { title: "Set reminders", sentence: "Set a reminder for later, and list or remove reminders." },
   "channels.read": { title: "Read chat messages", sentence: "Read messages from the chat apps you connected to Mini." },
   "shell.launcher": { title: "Arrange your command bar", sentence: "Add commands, aliases and pins to your command bar. You are asked before one first runs." },
+  "shell.settings": { title: "Change everyday settings", sentence: "Turn on dark mode or Do Not Disturb, and choose where Mini opens, when you ask." },
   "channels.send": { title: "Send chat messages", sentence: "Send a message through a chat app you connected to Mini." },
 };
 

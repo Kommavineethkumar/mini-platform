@@ -1,6 +1,8 @@
 // Calendar days as the person means them: `YYYY-MM-DD` from the computer's own clock, counted by calendar day so a clock
 // change never skips or repeats one. Months are `YYYY-MM`, weeks start on Monday. Words are English, like the rest of the app. Pure.
 
+import { beginsWithDate, sayDate, sayDaysOf } from "@mini/sdk/days";
+
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -40,23 +42,23 @@ export const addDays = (day: string, by: number): string => fromCount(dayCount(d
 
 /** 0 is Sunday. 1 January 1970 was a Thursday. */
 const weekdayOf = (day: string): number => (((dayCount(day) + 4) % 7) + 7) % 7;
-/** The Monday of the week a day is in. */
-export const mondayOf = (day: string): string => addDays(day, -((weekdayOf(day) + 6) % 7));
+/** The first day of the week `day` is in. `first`: the day the person's weeks begin on, 1 for Monday to 7 for Sunday. */
+export const weekOf = (day: string, first: number): string => addDays(day, -((weekdayOf(day) - first + 7) % 7));
 
 const sameYear = (a: string, b: string): boolean => a.slice(0, 4) === b.slice(0, 4);
-const yearIf = (day: string, today: string): string => (sameYear(day, today) ? "" : ` ${day.slice(0, 4)}`);
+const yearIf = (day: string, today: string): string | undefined => (sameYear(day, today) ? undefined : day.slice(0, 4));
 const monthName = (day: string): string => MONTHS[Number(day.slice(5, 7)) - 1] ?? "";
 /** "December 2026" */
 export const monthTitle = (month: string): string => `${monthName(month)} ${month.slice(0, 4)}`;
 
-/** "3 December", with its year only when that is not this year. */
-export const shortDate = (day: string, today: string): string => `${dayNumber(day)} ${monthName(day)}${yearIf(day, today)}`;
+/** "3 December" or "December 3", as dates are written where the person is, with its year only when that is not this year. */
+export const shortDate = (day: string, today: string, weekday?: string): string => sayDate(dayNumber(day), monthName(day), yearIf(day, today), weekday);
 
 /** "Today", "Yesterday", "Thursday 3 December", or with the year when it is another one. */
 export function dayTitle(day: string, today: string): string {
   if (day === today) return "Today";
   if (day === addDays(today, -1)) return "Yesterday";
-  return `${WEEKDAYS[weekdayOf(day)]} ${shortDate(day, today)}`;
+  return shortDate(day, today, WEEKDAYS[weekdayOf(day)]);
 }
 
 /** "today", "yesterday" or "3 December": a day inside a sentence. */
@@ -66,18 +68,18 @@ export function dayInWords(day: string, today: string): string {
   return shortDate(day, today);
 }
 /** The same after "on": "today", "yesterday", "on 3 December". */
-export const onDay = (day: string, today: string): string => { const words = dayInWords(day, today); return /^\d/.test(words) ? `on ${words}` : words; };
+export const onDay = (day: string, today: string): string => { const words = dayInWords(day, today); return beginsWithDate(words) ? `on ${words}` : words; };
 
 /** "Mon", or "Mon 7" beside a list where the month is said above. */
 export const weekdayShort = (day: string): string => `${(WEEKDAYS[weekdayOf(day)] ?? "").slice(0, 3)} ${dayNumber(day)}`;
 
 /** "This week", "Last week", "7 to 13 December" or "28 December to 3 January", with the year when it is another one. */
-export function weekTitle(monday: string, today: string): string {
-  const now = mondayOf(today);
-  if (monday === now) return "This week";
-  if (monday === addDays(now, -7)) return "Last week";
-  const end = addDays(monday, 6), from = monthName(monday) === monthName(end) ? String(dayNumber(monday)) : `${dayNumber(monday)} ${monthName(monday)}${sameYear(monday, end) ? "" : ` ${monday.slice(0, 4)}`}`;
-  return `${from} to ${dayNumber(end)} ${monthName(end)}${yearIf(end, today)}`;
+export function weekTitle(from: string, today: string, first: number): string {
+  const now = weekOf(today, first);
+  if (from === now) return "This week";
+  if (from === addDays(now, -7)) return "Last week";
+  const end = addDays(from, 6);
+  return monthName(from) === monthName(end) ? sayDaysOf(dayNumber(from), dayNumber(end), monthName(end), yearIf(end, today)) : `${shortDate(from, end)} to ${shortDate(end, today)}`;
 }
 
 /** The month (1 to 12) an English name or its usual short form means, or null. */

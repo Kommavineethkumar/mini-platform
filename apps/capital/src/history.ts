@@ -90,13 +90,13 @@ export function groupByDay(hours: Row[], today: string): { day: string; label: s
   return groups;
 }
 
-/** Completed hours from Monday of this week to today, and the category used most among them. */
-export function weekSummary(hours: Row[], today: string): { logged: number; topCategory: string | null } {
+/** Completed hours from the first day of this week to today, and the category used most among them. `first`: 1 for Monday to 7 for Sunday. */
+export function weekSummary(hours: Row[], today: string, first = 1): { logged: number; topCategory: string | null } {
   const t = parseDay(today);
   if (!t) return { logged: 0, topCategory: null };
-  const monday = new Date(t);
-  monday.setDate(t.getDate() - ((t.getDay() + 6) % 7));
-  const from = isoDay(monday);
+  const start = new Date(t);
+  start.setDate(t.getDate() - ((t.getDay() + 7 - first) % 7));
+  const from = isoDay(start);
   const week = hours.filter((h) => h.status === "completed" && text(h.date) >= from && text(h.date) <= today);
   return { logged: week.length, topCategory: categoryCounts(week)[0]?.category ?? null };
 }

@@ -1,5 +1,6 @@
 // Birthdays and named days, counted from a day that is passed in. Pure: no clock and no time zone. A day is
 // "YYYY-MM-DD", and sums are done on whole days in UTC, where no day is 23 or 25 hours long.
+import { sayDate } from "@mini/sdk/days";
 import type { Coming, Contact, YearDay } from "../types";
 import { compareNames } from "./keys";
 
@@ -59,5 +60,10 @@ export function coming(people: readonly Contact[], today: string, within: number
   return found.filter((c) => c.inDays <= within).sort((a, b) => a.inDays - b.inDays || compareNames(a.name, b.name));
 }
 
-/** "4 May", or "4 May 1990" when the year is known. */
-export const dayWords = ({ month, day, year }: YearDay): string => `${day} ${MONTHS[month - 1] ?? ""}${year === undefined ? "" : ` ${year}`}`;
+/** What was within that many days before today, the latest first: a birthday that somebody was away for can still be wished. */
+export const passed = (people: readonly Contact[], today: string, within: number): Coming[] =>
+  coming(people, written(dayNumber(today) - within), within - 1)
+    .map((c) => ({ ...c, inDays: c.inDays - within, label: c.kind === "birthday" ? c.label.replace(/^Turns /, "Turned ") : c.label })).sort((a, b) => b.inDays - a.inDays);
+
+/** "4 May" or "May 4", as dates are written where the person is, with the year when it is known. */
+export const dayWords = ({ month, day, year }: YearDay): string => sayDate(day, MONTHS[month - 1] ?? "", year);

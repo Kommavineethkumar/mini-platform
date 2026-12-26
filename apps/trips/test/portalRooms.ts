@@ -29,6 +29,12 @@ export class PortalTeam {
   async request(from: Device, method: string, path: string, body?: { ops?: WireOp[] }): Promise<unknown> {
     const name = decodeURIComponent(new URL(path, "http://mini.test").pathname.split("/").at(method === "GET" ? -1 : -2) ?? ""), p = this.portal(name);
     p.who = from.id;
+    const since = Number(new URL(path, "http://mini.test").searchParams.get("since") ?? NaN);
+    if (method === "GET" && since > 0) {
+      // Asked for what came after a change, the Portal answers with that alone: the latest of each entry.
+      const ops = Object.entries(p.entries as Record<string, Row>).filter(([, e]) => e.seq > since).sort(([, a], [, b]) => a.seq - b.seq).map(([id, { value, tomb, ...e }]) => ({ ...e, id, ...(tomb ? { op: "del" } : { op: "set", value }) }));
+      return copy({ ops, head: p.head, roomGeneration: p.roomGeneration, restoreEpoch: p.epoch });
+    }
     if (method === "GET" || !path.includes("/ops")) return copy(await p.request(method, path, body));
     await this.before?.(name, from, body?.ops ?? []);
     if (!from.online) throw new TypeError("no connection");

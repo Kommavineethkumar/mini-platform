@@ -51,7 +51,8 @@ Everything in it is a stranger's text. Draw names and quotes as text; nothing in
 
 `price` is what anybody pays today: never a price that needs a membership, a code or a card. "MRP" and "regular price" are the old price
 beside another, and the price when they stand alone. Of two amounts with "35% off" or "you save ₹700" beside them, the arithmetic says which
-is the old one, also when it has no sign, as on some Indian shops.
+is the old one, also when it has no sign, as on some Indian shops. For rupees "₹85 L", "₹1.2 Cr", "₹1 crore 20 lakh" and the first half
+of "₹5.49 - 8.99 Lakh" are counted in lakhs and crores. "₹85 - 1.2 Cr" is left unread, as the page doesn't say what the 85 counts.
 
 **When it asks.** `price` is null and `why` says it in one word. The person points at theirs once. `pick` remembers that place by its words,
 not by its number: `readShop(page, pick)` finds it again after the price changed, and answers null, never another number, when it is gone.
@@ -81,6 +82,9 @@ What it never does:
 * **Believe a halved price at once.** It counts when a second look 15 minutes later agrees.
 * **Compare two kinds of money**, or a price per month with a price. That is `other_money` or `no_price`, told after three checks like any trouble.
 * **Guess which price.** With several, the watch needs `shop: {size}` or `{pick}` from the reader's `choices`. Without it, `no_price`.
+
+A page with only a few words is most often one that its script has yet to fill, and is opened to find out. A shop's page that shows its price is
+taken as it is (`showsPrice` in `watch/core/health.ts`): a name, a price and a button can be all of it.
 
 The watch keeps `shop`: the size or number picked, `from` (what a drop is counted from), `seen` (the last price) and `stock`. The match event,
 the check and `lastMatch` carry `price: {n, u, per?, was?}`, so a sink needs no page text to say what happened.

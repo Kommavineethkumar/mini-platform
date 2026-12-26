@@ -70,8 +70,16 @@ describe("a page that says one price", () => {
     await save();
     expect(text()).toContain("Choose the day of the next payment.");
     expect(await bills()).toEqual([]);
-    await put("Next payment", "2027-01-05"); await save();
-    expect(await bills()).toMatchObject([{ amount: 1499, howOften: "every year" }]);
+    await press("5 January 2027");
+    expect(field("Next payment").value).toBe("2027-01-05"); expect(text()).not.toContain("Choose the day");
+    await press("1 May 2027"); expect(field("Next payment").value).toBe("2027-05-01");
+    await save();
+    expect(await bills()).toMatchObject([{ amount: 1499, howOften: "every year", next: "2027-05-01" }]);
+  });
+  it("offers them for a bill that is due once as well", async () => {
+    await open({ due: { amount: 230000, currency: "INR" }, said: "5/1/2027" });
+    expect(text()).toContain("The page says 5/1/2027. Choose the day it means.");
+    await press("5 January 2027"); expect(field("Due on").value).toBe("2027-01-05");
   });
   it("shows a price in another currency and does not take it for the person's own", async () => {
     await open({ prices: [price("", 1199, { currency: "USD" })] });

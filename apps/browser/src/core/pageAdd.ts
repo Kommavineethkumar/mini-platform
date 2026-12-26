@@ -74,7 +74,12 @@ export function heldOn(o: { dates: PageDates | null; booking: PageBookings | nul
   let events = 0;
   for (const x of others) {
     if (x.kind === "event") { events++; day(x.start); day(x.end); titles.add(fold(x.title)); }
-    else if (x.kind === "bill") { day(x.bill.next); if (x.bill.trial && "until" in x.bill.trial) day(x.bill.trial.until); }
+    else if (x.kind === "bill") {
+      day(x.bill.next);
+      // A day that can be read two ways is the bill's in either reading.
+      for (const w of daysIn(x.bill.said ?? "")?.flat() ?? []) if (w.y !== undefined) day(isoOf(w));
+      if (x.bill.trial && "until" in x.bill.trial) day(x.bill.trial.until);
+    }
   }
   day(dates.written);
   const isKnown = (ways: readonly Day[]): boolean => ways.some((w) => [...days].some((d) => Number(d.slice(5, 7)) === w.m && Number(d.slice(8, 10)) === w.d && (w.y === undefined || Number(d.slice(0, 4)) === w.y)));

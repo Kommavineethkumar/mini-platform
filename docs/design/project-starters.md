@@ -128,7 +128,8 @@ with three things, all optional: a first task, a time to say hello, and a few wo
   place of up to 12 everyone is told, in a larger one only whoever leads it, made it or looks after it. Never a viewer, and nobody
   while they are being welcomed themselves. It goes with "Not now", after three days, or when a teammate has helped. The dialog is
   also in the command bar, for anybody in the place, at any time.
-* **A first task** is an open one that nobody has, the one due first on top. A viewer is offered none.
+* **A first task** is an open one that nobody has, the one due first on top, or a new one written there, which goes on the board with
+  their name. In a board with none free the field for a new one is all there is. A viewer is offered none.
 * **A hello** is 30 minutes, at the times Schedule's own "Find a time" would give for the two, with the same words about what they go
   by. It becomes an ordinary event in Schedule, so it reminds both of them, and is held in Mini where Creative is turned on.
 * **Nothing is chosen beforehand**, and the button says what it will do. All of it is done or none: when a teammate took the task a
@@ -162,9 +163,9 @@ The rules are in `state/weekIn.ts` (pure), what is read in `state/weekInStore.ts
 
 ## Someone is coming
 
-The day can be ready before the person is. "Get ready for someone who is coming…" in the command bar keeps a first task and a few words
-for somebody who has not joined the workspace or project yet (`frame/ComingDialog.tsx`). When they open Mini here for the first time,
-both are on their Home.
+The day can be ready before the person is. "Get ready for someone who is coming…" in the command bar keeps a first task, which can
+be written there too, and a few words for somebody who has not joined the workspace or project yet (`frame/ComingDialog.tsx`).
+When they open Mini here for the first time, both are on their Home.
 
 * **Who it is for** is found by the address they will join with, so they need not have been invited yet. The address is not kept where
   the team can read it: what is written is a hash of it that is of no use in another organisation. The name is only for the team, until

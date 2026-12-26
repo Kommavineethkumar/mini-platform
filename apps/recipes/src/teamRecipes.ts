@@ -149,12 +149,16 @@ export function teamList(entries: readonly CollabEntry<unknown>[], me: string, n
   return out.sort((a, b) => b.at - a.at || a.opened.recipe.title.localeCompare(b.opened.recipe.title));
 }
 
+/** What a question is called in "What changed": its usual name is its own words, which would stay there after "Stop asking". */
+const A_QUESTION = "A question to the team";
+
 /** Tell Mini what this person did here by hand, for the team's "What changed": what was done, never what is in it. */
 export type TellDid = (words: string, item: { key: string; title: string }) => void;
 
 /** The recipes shared where this Recipes is open. Only for a team: in a person's own workspace there is no room to open.
- *  `tell` hears of what the team has now: not of what waits for a connection or was refused, nor of what is taken back. */
-export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">, tell?: TellDid): Promise<TeamRecipes | null> {
+ *  `tell` hears of what the team has now: not of what waits for a connection or was refused, nor of what is taken back. `gone` hears the
+ *  key of what this person no longer shares. */
+export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">, tell?: TellDid, gone?: (key: string) => void): Promise<TeamRecipes | null> {
   const scope = collab.scope(), me = scope.self?.id;
   if (scope.kind === "personal" || !me) return null;
   type Value = SharedValue | SuggestionValue | AnswerValue | ResultValue | RunsValue | AskValue | ReplyValue | CoverValue | CoversValue | OfferValue;
@@ -172,27 +176,29 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
   const say = (id: string, words: string, item: { key: string; title: string }) => { const e = room.get(id); if (e && !e.pending) tell?.(words, item); };
   const onRecipe = (id: string, words: string, key: string) => { const t = list().find((x) => x.key === key); if (t && !t.waiting) say(id, words, { key, title: t.opened.recipe.title }); };
   const drop = (id: string) => tried(async () => { if (room.get(id)?.by === me) await room.remove(id); });
+  /** Takes back what the team knows by `key`. */
+  const unshare = async (id: string, key: string) => { const mine = room.get(id)?.by === me; await drop(id); if (mine) gone?.(key); };
   const list = () => teamList(room.entries(), me);
   const close = async (key: string) => {
     if (askerOf(key) !== me) return;
-    await drop(key);
+    await unshare(key, key);
     // Left behind, an answer is shown nowhere, and whoever wrote it clears it with what they do next.
     for (const e of room.entries()) if (e.id === replyId(key, e.by)) await room.remove(e.id).catch(() => undefined);
   };
   const tidy = async () => { const shared = new Set(list().map((t) => t.key)); for (const id of [...spent(room.entries(), me, shared), ...spentCover(room.entries(), me, shared)]) await room.remove(id).catch(() => undefined); };
   const connected = () => { if (room.status !== "live") throw new Error("You are not connected. Try again once you are back online, so that you both see the same."); };
-  /** Written for good, or not at all: what would wait for a connection is taken back. `ifSeq`: only over what was read. */
+  /** Written for good, or not at all: what would wait for a connection is taken back, and only that, not what a teammate wrote meanwhile. `ifSeq`: only over what was read. */
   const now = async (id: string, value: Value, ifSeq?: number) => {
     connected();
     const before = room.get(id);
     await tried(async () => {
       const e = await room.update(id, value, ifSeq === undefined ? undefined : { ifSeq });
       if (!e.pending) return;
-      await (before?.by === me ? room.update(id, before.value) : room.remove(id)).catch(() => undefined);
+      await (before?.by === me ? room.update(id, before.value, { ifSeq: before.seq }) : room.remove(id, { ifSeq: before?.seq ?? 0 })).catch(() => undefined);
       throw new Error("not stored");
     });
   };
-  const gone = async (id: string) => { connected(); await drop(id); };
+  const dropNow = async (id: string) => { connected(); await drop(id); };
   const covers = () => coverList(room.entries(), me);
   const still = (c: Cover) => covers().find((x) => x.item === c.item && x.person === c.person && x.id === c.id);
   const shared = (item: string) => { if (!list().some((t) => t.key === item)) throw new Error("This recipe is not shared any more."); };
@@ -207,7 +213,7 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       await put(id, value);
       onRecipe(id, before ? "shared a newer version" : "shared it", key);
     },
-    stop: (key) => drop(sharedId(key)),
+    stop: (key) => unshare(sharedId(key), key),
     suggestions: () => suggestionList(room.entries(), me),
     async suggest(item, offer, on, note) {
       const words = noteToSend(note);
@@ -242,9 +248,9 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       await put(id, value);
       say(id, "shared a result", { key: id, title: value.title });
       // The new one is there: an old one that could not go now goes with the next.
-      for (const key of instead) await drop(key).catch(() => undefined);
+      for (const key of instead) await unshare(key, key).catch(() => undefined);
     },
-    stopResult: drop,
+    stopResult: (key) => unshare(key, key),
     runners: () => runnerList(room.entries(), me),
     async tellRuns(item, when) {
       const value = readRuns({ v: 1, kind: "runs", by, when });
@@ -263,7 +269,7 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       onRecipe(id, "offered to cover for a teammate", item);
       await tidy();
     },
-    stopOffering: (o) => gone(offerId(o.item, o.to, me)),
+    stopOffering: (o) => dropNow(offerId(o.item, o.to, me)),
     async askCover(item, times, until) {
       shared(item);
       const value = readCover({ v: 1, kind: "cover", id: newId("c"), by, ...until, ...times });
@@ -278,7 +284,7 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       if (!cur?.who || !value) throw new Error("Nobody covers for you any more, so your own runs go on.");
       await now(id, { ...value, skips: true });
     },
-    stopCover: (c) => gone(coverId(c.item, me)),
+    stopCover: (c) => dropNow(coverId(c.item, me)),
     async coverFor(c) {
       connected();
       shared(c.item);
@@ -299,7 +305,7 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       await now(id, coversValue(by, c.id, word), room.get(id)?.seq ?? 0);
       if (!word.on) await tidy();
     },
-    stopCovering: (c) => gone(coversId(c.item, c.person)),
+    stopCovering: (c) => dropNow(coversId(c.item, c.person)),
     asks: () => askList(room.entries(), me),
     async ask(text, on, instead) {
       const value = readAsk({ v: 1, kind: "ask", by, text, on });
@@ -310,7 +316,7 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       if (on && askList(room.entries(), me).some((a) => a.mine && a.on === on && !instead.includes(a.key))) throw new Error("You ask the team for this already. Cancel this to see the answers.");
       const id = askId(newId("q"), me);
       await put(id, value);
-      say(id, "asked the team something", { key: id, title: value.text });
+      say(id, "asked the team something", { key: id, title: A_QUESTION });
       for (const key of instead) await close(key).catch(() => undefined);
       await tidy();
     },
@@ -325,7 +331,7 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       if (secretIn(value.text)) throw new Error("This holds what looks like a password or key. Take it out, then send it.");
       const id = replyId(ask, me), before = room.get(id);
       await put(id, value);
-      if (!before) say(id, "answered", { key: ask, title: question });
+      if (!before) say(id, "answered", { key: ask, title: A_QUESTION });
       await tidy();
     },
     takeBack: (ask) => drop(replyId(ask, me)),

@@ -27,7 +27,8 @@ describe("what this window says", () => {
     expect(Object.keys(liveOf(mine({ item: { appId: CANVAS, viewId: "main", key: "plan", title: "Sprint plan", ownPresence: true } as Mine["item"] })))).toEqual(["v", "since", "app", "view", "key", "title"]);
   });
   it("names no app that is private, personal, or not the team's", () => {
-    for (const id of ["core", "dev.mini.vault", "dev.mini.capital", "dev.mini.spending", "dev.mini.keepintouch", "dev.mini.sysmon"]) expect(liveOf(mine({ app: { id } }))).toEqual({ v: 1, since: 5 });
+    for (const id of ["core", "dev.mini.vault", "dev.mini.capital", "dev.mini.spending", "dev.mini.keepintouch", "dev.mini.sysmon",
+      "dev.mini.people", "dev.mini.invoices", "dev.mini.workouts", "dev.mini.vehicles", "dev.mini.countdowns", "dev.mini.watchread"]) expect(liveOf(mine({ app: { id } }))).toEqual({ v: 1, since: 5 });
     expect(liveOf(mine({ personalCopy: true }))).toEqual({ v: 1, since: 5 });
     expect(liveOf(mine({ app: undefined }))).toEqual({ v: 1, since: 5 });
     expect(mayName({ id: "com.me.diary", scope: { kind: "user" } })).toBe(false);

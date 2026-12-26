@@ -24,6 +24,7 @@ export { initializeSharedBrief } from "./brief";
 export type BriefEdit = { id: string; base: Section | undefined; heading: string; body: string };
 type DeleteReview = { section: Section; seq: number; open: BriefPanelProps["open"]; scopeKey: string };
 
+const OFFLINE = "Offline: edits wait and are sent when you reconnect.", ENDED = "This brief is no longer available here.", UNCONFIRMED = "Sharing is not confirmed yet. Check the project brief before trying again.";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const names = (peers: { name: string }[]) => peers.map((p) => p.name).join(", ");
 
@@ -79,6 +80,8 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   useLayoutEffect(() => () => { activeComparison.current = null; }, [open, kv]);
   const [said, setSaid] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
+  /** A Retry goes with its own press: the keyboard waits on the title. */
+  const title = useRef<HTMLHeadingElement>(null);
   const moving = useRef(false);
   const lastEditIndex = useRef(0);
   const state = useCollabRoom<Section, BriefArrangement, BriefRoom>(room);
@@ -275,7 +278,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     try {
       if (!await session.remove(review.section.id, review.seq)) {
         setError("The shared section changed. Review the section again before deleting it.");
-      }
+      } else announce(`Deleted ${review.section.heading || "the section"}.`);
     } catch (e) {
       setError(`Delete not confirmed. Review the section again before retrying. ${msg(e)}`);
     } finally {
@@ -351,7 +354,11 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
       announce("Moving section…");
       void session.move(section.id, by).then((result) => {
         if (closed.current) return;
-        if (result === "moved") announce(`Moved ${section.heading || "section"} ${by < 0 ? "up" : "down"}.`);
+        if (result === "moved") {
+          announce(`Moved ${section.heading || "section"} ${by < 0 ? "up" : "down"}.`);
+          // A row that is drawn in another place can lose the keyboard on the way.
+          requestAnimationFrame(() => { const list = listRef.current, at = list?.ownerDocument.activeElement; if (!at || at === list?.ownerDocument.body) list?.querySelector<HTMLElement>(`[data-section="${CSS.escape(section.id)}"]`)?.focus(); });
+        }
         else if (result === "boundary") announce(`Section is already ${by < 0 ? "first" : "last"}.`);
         else announce("Section is no longer in the brief.");
       }, (err) => {
@@ -385,19 +392,21 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   return (
     <section class="brief" aria-label="Project brief" data-mini-region="brief">
       <header class="brief-head">
-        <h2 class="brief-title">Project brief{scopeLabel ? <span class="muted"> · {scopeLabel}</span> : null}</h2>
+        <h2 ref={title} tabIndex={-1} class="brief-title">Project brief{scopeLabel ? <span class="muted"> · {scopeLabel}</span> : null}</h2>
         <PresenceStack peers={others} />
-        {room?.status === "offline" ? <span class="muted" role="status">Offline: edits wait and are sent when you reconnect.</span> : null}
+        {room?.status === "offline" ? <span class="muted">{OFFLINE}</span> : null}
         {onClose ? <Button size="sm" kind="ghost" onClick={close}>Back to notes</Button> : null}
       </header>
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
+      {/* What stands above the sections. It is said from here: a line that comes with its words in it is not read out. */}
+      <div class="sr-only" role="status" aria-live="polite">{accessEnded ? ENDED : sharePending ? UNCONFIRMED : room?.status === "offline" ? OFFLINE : ""}</div>
       <ErrorNote error={error} />
-      {openFailed && <Button size="sm" onClick={() => retryOpen.current()}>Retry opening brief</Button>}
+      {openFailed && <Button size="sm" onClick={() => { title.current?.focus(); retryOpen.current(); }}>Retry opening brief</Button>}
       {roomReadable && draftReadFailure?.open === open && draftReadFailure.kv === kv && <div>
         <p class="brief-note" role="alert">Couldn't read kept drafts on this device.</p>
-        <Button size="sm" onClick={() => { if (retryDraftRead.current === reviewedDraftRetry) reviewedDraftRetry(); }}>Retry kept drafts</Button>
+        <Button size="sm" onClick={() => { title.current?.focus(); if (retryDraftRead.current === reviewedDraftRetry) reviewedDraftRetry(); }}>Retry kept drafts</Button>
       </div>}
-      {sharePending && <p class="brief-note" role="status">Sharing is not confirmed yet. Check the project brief before trying again.</p>}
+      {sharePending && <p class="brief-note">{UNCONFIRMED}</p>}
       {roomReadable && room && readOnly ? <p class="brief-note" role="note">You can read this brief but not edit it ({room.scope.role}).</p> : null}
 
       {roomReadable && drafts.length ? (
@@ -415,7 +424,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
       ) : null}
 
       {!room && !error ? <p class="muted" role="status"><Spinner color="currentColor" /> Opening the brief…</p> : null}
-      {accessEnded && <p class="brief-note" role="status">This brief is no longer available here.</p>}
+      {accessEnded && <p class="brief-note">{ENDED}</p>}
       {room && state.status === "loading" && <p class="muted" role="status"><Spinner color="currentColor" /> Opening the brief…</p>}
       {roomReadable && !displayedSections.length ? (state.status === "offline"
         ? <p class="brief-note" role="status">No sections are available offline. Reconnect to check the brief.</p>

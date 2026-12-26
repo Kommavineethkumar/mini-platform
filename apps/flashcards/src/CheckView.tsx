@@ -52,7 +52,7 @@ export function AskCheck({ card, ways, onClose, onAsked }: { card: SharedCard; w
       {(submit) => (
         <>
           <SideField label="What looks off? (optional)" value={text} onInput={(v) => setText(v.slice(0, WAY_MAX))} rows={2} placeholder="The price went up in May" onEnter={submit} />
-          <p class="muted">{`Everyone in ${ways.place} who has this deck sees it with the answer, and your name, until somebody changes the card or says it is right.`}</p>
+          <p class="muted" data-tells>{`Everyone in ${ways.place} who has this deck sees it with the answer, and your name, until somebody changes the card or says it is right.`}</p>
         </>
       )}
     </Ask>

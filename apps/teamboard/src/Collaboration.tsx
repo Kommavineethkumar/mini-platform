@@ -184,7 +184,8 @@ function ScopedBoardCollaboration({ room, onOpen, offlineSaid }: { room: BoardRo
         onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) e.currentTarget.open = false; }}>
         <summary title="Recent activity"><Icon name="history" size={13} /> <span>Recent activity</span></summary>
         {activity.length ? (
-          <ul class="tb-team-log" tabIndex={-1}>
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+          <ul class="tb-team-log" aria-label="Recent activity" tabIndex={0}>
             {activity.map((text, i) => (
               <li key={i}>{text}</li>
             ))}
@@ -290,13 +291,13 @@ export function BoardMentions({
       {items?.map((item) => (
         <p key={item.id} class="tb-mention-row">
           <span aria-hidden="true"><Avatar name={notificationWords(item).who || "?"} size={20} /></span>
-          <span class="tb-mention-text">
+          <span class="tb-mention-text" id={`tb-mention-${item.id}`}>
             <b>{notificationWords(item).who}</b>
             {item.kind === "message" ? ` ${notificationWords(item).action} a message: ` : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
             <MentionText text={item.body ?? ""} people={people} />
             {!item.readAt && <span class="tb-mention-new">{readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread"}</span>}
           </span>
-          {item.kind !== "message" && <button type="button" class="btn sm" onClick={() => void openTask(item)}>Open task</button>}
+          {item.kind !== "message" && <button type="button" class="btn sm" aria-describedby={`tb-mention-${item.id}`} onClick={() => void openTask(item)}>Open task</button>}
         </p>
       ))}
     </details>

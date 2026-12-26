@@ -10,7 +10,7 @@
 import "./thread.css";
 import { Fragment, type ComponentChildren, type RenderableProps } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { AppIcon, Button, Field, Icon, RollingTally, rovingNext, shortcutTitle } from "@mini/kit";
 import { addToSplit } from "../../state/splitAdd";
 import { toolbarCall, toolbarStates } from "../../state/toolbar";
 import { sidebarRowsPrivate } from "@mini/types";
@@ -44,6 +44,7 @@ import {
 import { viewRows } from "../../state/viewRows";
 import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { focusStop } from "./listStops";
+import { useChoiceGlide } from "./sidebarMotion";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
 import { AllRow, EarlierFold, EntryIcon, EntryRow, foldKey, laterMeta, Moon, PANE_LABEL, type MenuAt } from "./rows";
@@ -104,6 +105,7 @@ function LensControl({ appId }: { appId: string | null }) {
   const cur = lensFor(appId);
   const auto = lensIsAuto(appId);
   const ref = useRef<HTMLDivElement>(null);
+  useChoiceGlide(ref, cur);
   const items = LENSES.map((l) => ({ value: l.id }));
   const pick = (l: Lens) => setLens(appId, l);
   const move = (ev: KeyboardEvent) => {
@@ -253,6 +255,7 @@ export const tabTools = { from: 8 };
 function SortControl() {
   const cur = tabsSort.value;
   const ref = useRef<HTMLDivElement>(null);
+  useChoiceGlide(ref, cur);
   const items = TABS_SORTS.map((s) => ({ value: s.id }));
   const move = (ev: KeyboardEvent) => {
     const key = ev.key === "ArrowDown" ? "ArrowRight" : ev.key === "ArrowUp" ? "ArrowLeft" : ev.key;
@@ -480,13 +483,6 @@ export function ThreadList({ onMenu, tabScope, search }: {
     (rows.find((el) => el.dataset.entry === sel) ?? rows[0])?.querySelector<HTMLElement>(".sb-r")?.focus();
   });
 
-  // Rows slide to their place when the lens (or the order) changes: a stable key per row (the entry's key).
-  const order: string[] = [lens];
-  if (day) order.push(...day.beads.map((b) => (b.open ? b.pile.entries.map(keyOf).join("|") : b.id)), ...day.loose.map(keyOf));
-  if (stacks) order.push(...stacks.groups.flatMap((g) => g.pile.entries.map(keyOf)), ...stacks.loose.map(keyOf));
-  if (tabs) order.push(...tabs.rows.map((r) => keyOf(r.entry)));
-  useFlip(order, root, { selector: ".sb-item[data-flip-key]" });
-
   // ---- Kin (lab), the same pull-a-thread as the Rooms sidebar (Rooms.tsx `KinThread`): a small mark on rows that have kin,
   // "Show related" in the row menu and on K, the thread listed under the row, every row on it lit and the rest dimmed. Looking
   // changes nothing; moving or stacking waits for the person's press in the thread, with Undo.
@@ -622,7 +618,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     return (
       <div class="th-later">
         <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${said}`} onClick={() => flip("thread:later", false)}>
-          <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{n}</span>
+          <Moon size={13} /><span class="grow">Later</span><RollingTally class="sb-meta num" value={n} />
         </button>
         {open && items.map((l) => rowOf(l.entry, "later", { dim: true, ...laterMeta(l) }))}
         {open && sunk.length > 0 && items.length > 0 && <div class="sb-sechead">Not opened lately</div>}
@@ -789,7 +785,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
             <Icon name="right" size={10} />
             <i class="th-dot" aria-hidden="true" />
             <span class="nm" data-cut-tip="">{g.pile.title}</span>
-            <span class="sb-meta num">{g.pile.entries.length}</span>
+            <RollingTally class="sb-meta num" value={g.pile.entries.length} />
           </button>
         )}</GroupMenuHost>
         {open && pileRows(g.pile, `thread:${g.id}`)}
@@ -916,7 +912,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const tools = m.rows.length + earlierN + m.sunk.length >= tabTools.from || !!tabQuery || tabsSort.value !== "recent";
     return (
       <>
-        {(search ? search.open : tools) && <div class="sb-filter">
+        {(search ? search.open : tools) && <div class="sb-filter" data-own-escape="">
           <Field type="search" icon="search" ariaLabel={fieldLabel} placeholder={fieldLabel} value={tabQuery} onInput={setTabQuery} onEnter={search ? undefined : openFirst}
             trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={12} /></button> : undefined} />
         </div>}
@@ -938,7 +934,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
                 aria-label={`${m.earlier?.label ?? "Earlier today"}, ${[earlierRows.length ? `${earlierRows.length} ${earlierRows.length === 1 ? "item" : "items"}` : "", closed.length ? `${closed.length} closed` : ""].filter(Boolean).join(", ")}`}>
                 <span class="sb-fstack">{[...earlierRows.map((r) => r.entry), ...closed].slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
                 <span class="t" style={{ color: "var(--sb-label2)" }}>{m.earlier?.label ?? "Earlier today"}</span>
-                <span class="sb-right"><span class="sb-meta num">{earlierN}</span></span>
+                <span class="sb-right"><RollingTally class="sb-meta num" value={earlierN} /></span>
               </button>
             </div>
             {earlierOpen && earlierRows.map((r, i) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r, earlierRows[i - 1]) }))}

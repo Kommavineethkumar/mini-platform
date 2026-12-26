@@ -85,7 +85,7 @@ describe("an app button's menu", () => {
   it("acts first, then its settings and where it appears, all shown while it fits", () => {
     rowsOf.n = 3;
     open();
-    expect(names()).toEqual(["Open Notes", "Settings and permissions", "Surface 1", "Surface 2", "Surface 3"]);
+    expect(names()).toEqual(["Open Notes", "Unpin from the sidebar", "Settings and permissions", "Surface 1", "Surface 2", "Surface 3"]);
     expect(document.body.textContent).toContain("Where it appears");
   });
 
@@ -93,10 +93,10 @@ describe("an app button's menu", () => {
     rowsOf.n = 12;
     open();
     expect(items().length).toBeLessThanOrEqual(MENU_BUDGET);
-    expect(names()).toEqual(["Open Notes", "Settings and permissions", MORE_LABEL]);
+    expect(names()).toEqual(["Open Notes", "Unpin from the sidebar", "Settings and permissions", MORE_LABEL]);
     expect(document.body.textContent).not.toContain("Where it appears");
     click(items().find((m) => m.textContent === MORE_LABEL));
-    expect(names()).toEqual(["Open Notes", "Settings and permissions", ...Array.from({ length: 12 }, (_, i) => `Surface ${i + 1}`)]);
+    expect(names()).toEqual(["Open Notes", "Unpin from the sidebar", "Settings and permissions", ...Array.from({ length: 12 }, (_, i) => `Surface ${i + 1}`)]);
     expect(document.body.textContent).toContain("Where it appears");
     expect(document.activeElement?.textContent).toBe("Surface 1");
   });

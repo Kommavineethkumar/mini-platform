@@ -60,9 +60,15 @@ function read(): Unsent[] {
 /** The place a view's changes go to. A personal copy sends nothing, so with a team place beside it (Notes) the team one is meant. */
 export const sendingScope = (s: ReturnType<typeof frameCollabScopes>) => s?.teamScope ?? s?.scope;
 
+/** The workspace a scope key is in: `w:<account>/<org>/<workspace>`, or `j:` and the same with a project after it. A workspace's own id may begin with its account. */
+const workspaceOf = (key: string) => /^[wj]:(([^/]*)\/[^/]*\/(?:\2\/)?[^/]+)/.exec(key)?.[1] ?? key;
+
 /** A view's room reported (`collab.status`), in the scope its frame works in. */
 export function noteUnsent(appId: string, scopeKey: string, report: Pick<CollabStatusReport, "room" | "status" | "waiting">): void {
-  const was = read(), next = afterReport(was, appId, scopeKey, report, Date.now());
+  const was = read(), now = Date.now();
+  // An app has one queue of messages for a whole workspace and sends all of it from any place there, so what it counts holds for its records in the others too.
+  const alike = report.room === MESSAGES ? was.filter((u) => u.appId === appId && u.scopeKey !== scopeKey && u.rooms[MESSAGES] && workspaceOf(u.scopeKey) === workspaceOf(scopeKey)).map((u) => u.scopeKey) : [];
+  const next = [scopeKey, ...alike].reduce((list, key) => afterReport(list, appId, key, report, now), was as readonly Unsent[]);
   if (next === was) return;
   try { if (next.length) localStorage.setItem(KEY, JSON.stringify(next)); else localStorage.removeItem(KEY); } catch { /* storage is full or off: nothing is said later */ }
 }

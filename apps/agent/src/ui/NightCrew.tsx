@@ -163,7 +163,9 @@ function Card({ desk, card, view, live, source }: { desk: NightCrewDesk; card: C
       {wrote && (
         <>
           <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? `Hide ${what}` : `Show ${what}`}</button>
-          {open && <div class="nc-result">{wrote}</div>}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+          {open && <div class="nc-result" role="group" aria-label={card.kind === "review" ? "The draft" : "What it wrote"} tabIndex={0}>{wrote}</div>}
         </>
       )}
       <div class="nc-cact">

@@ -1,6 +1,8 @@
 // Calendar days as the person means them: `YYYY-MM-DD` from the computer's own clock, counted by calendar day so a clock change
 // never skips or repeats one. Words are English, like the rest of the app. Pure.
 
+import { sayDate } from "@mini/sdk/days";
+
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** The years an invoice may be from: outside them a date is a slip of the keyboard. */
 const FIRST_YEAR = 1970;
@@ -30,13 +32,12 @@ export function addDays(day: string, by: number): string {
   return `${pad(at.getUTCFullYear(), 4)}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
 }
 
-/** "17 December 2026" */
-export const longDay = (day: string): string => `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
+/** "17 December 2026" or "December 17, 2026", as dates are written where the person is. */
+export const longDay = (day: string): string => sayDate(Number(day.slice(8)), MONTHS[Number(day.slice(5, 7)) - 1] ?? "", day.slice(0, 4));
 
 /** "17 Dec", with its year only when that is not the year of `today`. */
 export function shortDay(day: string, today: string): string {
-  const text = `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]?.slice(0, 3)}`;
-  return day.slice(0, 4) === today.slice(0, 4) ? text : `${text} ${day.slice(0, 4)}`;
+  return sayDate(Number(day.slice(8)), (MONTHS[Number(day.slice(5, 7)) - 1] ?? "").slice(0, 3), day.slice(0, 4) === today.slice(0, 4) ? undefined : day.slice(0, 4));
 }
 
 /** How late something is, in the words every widget uses (developer/widgets.md): "Overdue 3 days", "Overdue 2 weeks". */

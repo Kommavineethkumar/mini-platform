@@ -44,7 +44,7 @@ export const prevStep = (start: Start, step: Step, express = false, without?: St
 export interface WelcomePath { v: Start; icon: string; title: string; sub: string; detail: string; lead?: true }
 /** Welcome's cards, lead first: For me is the large card, the two team paths sit beside it. */
 export const WELCOME_PATHS: WelcomePath[] = [
-  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start adds the starter apps and connects a model if this computer has one. Then you say what you want to do first.", lead: true },
+  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start adds the starter apps and connects an AI model if this computer has one. Then you say what you want to do first.", lead: true },
   { v: "org", icon: "org", title: "Join my organisation", sub: "With the invite link you were sent, or your work email.", detail: "You see who invited you and where before you join. Your own workspace stays on this computer." },
   { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server.", detail: "Next you name your personal workspace, then start the portal and create its first account." },
 ];

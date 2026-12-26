@@ -68,7 +68,7 @@ export function WrongDialog({ host, chat, answer, mine, onClose, onDone }: { hos
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => void go()}>{sending ? "Adding…" : "Add"}</Button></>}>
     <div class="tc-share">
       <TextArea label="What is right instead" rows={4} value={text} disabled={sending} onInput={(v) => setText(v.slice(0, WRONG_CHARS))} placeholder="The hall holds 80 people, not 200." />
-      <p class="tc-says">It goes under the answer, where everyone in {host.team} can read it. {mine ? "Your agent hears of it only if you tell it in your chat." : `${chat.by.name} is told in their inbox, and can put it in their own chat, so their agent knows.`}</p>
+      <p class="tc-says" data-tells>It goes under the answer, where everyone in {host.team} can read it. {mine ? "Your agent hears of it only if you tell it in your chat." : `${chat.by.name} is told in their inbox, and can put it in their own chat, so their agent knows.`}</p>
       {!host.checksLive && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>

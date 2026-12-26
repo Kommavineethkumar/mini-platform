@@ -43,6 +43,10 @@
 .mini-menu, .collab-pop { --exit: on; }
 /* A toast whose Undo was pressed, or that the app took back, fades where it stood (toasts.tsx). */
 .mini-toast { --exit: on; }
+/* Its icon pops a beat after it rose, so a tick is seen as the answer to the press. One that asks for something does not. */
+.mini-toast:not(.needs) > .ti > svg { animation: mini-tick var(--dur-layout) var(--ease-pop) var(--dur-base) backwards; }
+:root[data-motion="reduced"] .mini-toast > .ti > svg { animation-name: mini-fade; animation-delay: 0s; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-toast > .ti > svg { animation-name: mini-fade; animation-delay: 0s; } }
 /* A sheet leaves by the edge it came from: the right, or the bottom on a phone. */
 .mini-sheet { --exit: on; --exit-x: calc(100% + 16px); --exit-dur: var(--dur-layout); }
 @media (max-width: 560px) { .mini-sheet { --exit-x: 0px; --exit-y: calc(100% + 16px); } }
@@ -54,11 +58,23 @@
 :root[data-motion="reduced"] .mini-check.touched > .box > svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-check.touched > .box > svg { animation-name: mini-fade; } }
 
-/* ---------------------------------------------------------------- a note that something went wrong (ErrorNote)
+/* ---------------------------------------------------------------- a note that something went wrong (ErrorNote, and the line under a field)
    It rises in the 3 px a Banner does, so an error that appears in a form is seen to arrive. Reduced motion keeps the fade. */
-.mini-error-note { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
-:root[data-motion="reduced"] .mini-error-note { animation-name: mini-fade; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-error-note { animation-name: mini-fade; } }
+:is(.mini-error-note, .mini-field-error) { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+:root[data-motion="reduced"] :is(.mini-error-note, .mini-field-error) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.mini-error-note, .mini-field-error) { animation-name: mini-fade; } }
+/* The words in an empty list rise the same way. */
+:root[data-motion="reduced"] .mini-empty { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-empty { animation-name: mini-fade; } }
+
+/* ---------------------------------------------------------------- waiting that is over at once
+   Grey lines and spinners hold back for a beat and then fade in, so a page that is read in a blink no longer flashes grey first. Their
+   room is kept from the start: nothing moves when they show, or when the words come instead. */
+:root { --t-wait: 120ms; }
+.mini-skel { animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; }
+.mini-spin { animation: mini-spin 800ms linear infinite, mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; } /* style-ok: the turn is the one of tokens.css */
+:root[data-motion="reduced"] .mini-spin { animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-spin { animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; } }
 
 /* ---------------------------------------------------------------- settling into place (settle.ts)
    A keyed element that mounts with .mini-settle grows from --motion-settle around its centre while it fades in;
@@ -85,3 +101,11 @@
 /* A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts), so the menu itself draws none. */
 .mini-menu[data-menu-ground] { pointer-events: none; animation: none; z-index: 69; } /* style-ok: under the menu (70), over its backdrop (69), which comes before it */
 .mini-menu[data-ground-lent] { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-color: transparent; }
+/* A dialog that took the place of the one before it, in one step: neither it nor its backdrop comes in. */
+/* biome-ignore lint/complexity/noImportantStyles: over the entrance of every motion level */
+:is(.mini-dialog, .mini-scrim)[data-goes-on] { animation: none !important; }
+/* A dialog that takes another size (dialogRoom.ts): the same, and its foot rides on the edge, past the box the dialog has already. */
+/* biome-ignore lint/complexity/noImportantStyles: the copy must not start the entrance that its class asks for */
+.mini-dialog[data-dialog-ground] { pointer-events: none; animation: none !important; z-index: var(--z-dialog-scrim); } /* style-ok: under the dialog, over its scrim, which comes before it */
+.mini-dialog[data-ground-lent] { overflow: visible; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-color: transparent; }
+.mini-dialog[data-ground-lent] > .df { border-radius: 0 0 var(--c-dlg-r, var(--r-2xl)) var(--c-dlg-r, var(--r-2xl)); }

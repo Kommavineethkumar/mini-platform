@@ -152,8 +152,10 @@ class ReplayPlatform implements AgentPlatform {
   async invoke(action: string, input: unknown, task: string | undefined, _mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
     // The loop looks at what a write is about to replace, for the undo. The file does not hold that.
     if ((extra as { beforeWrite?: boolean } | undefined)?.beforeWrite) throw refuse("unavailable", "Not in the saved run.");
+    const same = (h: Held) => h.use.action === action && key(h.use.input) === key(input);
     const mine = this.held.filter((h) => !h.used && h.use.action === action);
-    const held = mine.find((h) => key(h.use.input) === key(input)) ?? mine[0];
+    // The same call once more than the file has it is the loop's own look at what a write replaces: it takes nobody else's result.
+    const held = mine.find(same) ?? (this.held.some(same) ? undefined : mine[0]);
     // Putting back what a list of changes made is Mini's own call, for no task. The file has no result for it, and needs none.
     if (!held && task === undefined) return { status: "ok", output: {}, invocation: this.newId("inv") };
     if (!held) { this.unknown.push(action); throw refuse("not_recorded", `The saved run has no result for ${action}, so nothing was done.`); }

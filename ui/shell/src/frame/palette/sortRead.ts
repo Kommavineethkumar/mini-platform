@@ -5,6 +5,7 @@
 // Being wrong costs more than being unsure: a part is `sure` only when its own words say what it is, and everything else goes to
 // Notes as it was written. The words are only ever sorted. Nothing in them is an instruction, and nothing is left out: every
 // part keeps the text it came from.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import type { ActionInfo } from "@mini/types";
 import { dayInLine, parseQuickAdd, startOfDay, type QuickAdd, type QuickRepeat, type Reading } from "../../state/quickAdd";
 import { daySaid, quickRow, timeSaid, type QuickRow } from "./quickAdd";
@@ -92,7 +93,7 @@ function spendingOf(s: string): Pick<SortPart, "title" | "money"> | null {
   return { title: capital(what), money: `${amount} ${what}` };
 }
 
-const SHOPPING = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:(?:(?:we|i)\s+)?(?:need|have)\s+to\s+|remember\s+to\s+|don['’]?t\s+forget\s+to\s+)?(?:buy|pick\s+up\s+some|get\s+some|grab\s+some)\s+(\S.*)$|^(?:we(?:['’]re|\s+are)\s+|i['’]m\s+)?(?:(?:all\s+)?out\s+of|running\s+(?:low\s+on|out\s+of))\s+(\S.*)$|^add\s+(\S.*?)\s+to\s+(?:the\s+|my\s+|our\s+)?shopping(?:\s+list)?$|^(?:shopping(?:\s+list)?|groceries|buy)\s*:\s*(\S.*)$/i;
+const SHOPPING = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:(?:(?:we|i)\s+)?(?:need|have)\s+to\s+|remember\s+to\s+|don['’]?t\s+forget\s+to\s+)?(?:buy|pick\s+up\s+some|get\s+some|grab\s+some)\s+(\S.*)$|^(?:we(?:['’]re|\s+are)\s+|i['’]m\s+)?(?:(?:all\s+)?out\s+of(?!\s+(?:the\s+)?(?:office|town|date|order|sync)\b)|running\s+(?:low\s+on|out\s+of))\s+(\S.*)$|^add\s+(\S.*?)\s+to\s+(?:the\s+|my\s+|our\s+)?shopping(?:\s+list)?$|^(?:shopping(?:\s+list)?|groceries|buy)\s*:\s*(\S.*)$/i;
 /** Bought once and planned, not picked up in a shop. */
 const NOT_GROCERIES = /\b(?:gifts?|presents?|tickets?|flights?|house|flat|apartment|car|insurance|domain|shares?|stocks?|laptop|phone|time)\b/i;
 
@@ -256,12 +257,11 @@ export function placeFor(p: SortPart, find: Find): SortKind {
   return p.kind !== "spending" && p.kind !== "note" && offers("todo", find) ? "todo" : "note";
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** A to-do carries its day in its words, where Notes reads it: "Pay rent 25 Dec". Words with a date of their own have it first. */
+/** A to-do carries its day in its words, where Notes reads it: "Pay rent 25 Dec", "Pay rent Dec 25". Words with a date of their own have it first. */
 export function todoWords(p: SortPart, now: number): string {
   const day = p.at !== undefined ? startOfDay(p.at) : p.day, title = `${p.title}${p.at !== undefined ? `, ${timeSaid(p.at)}` : ""}`.replace(/\s+/g, " ").slice(0, 1900);
   if (day === undefined) return title;
-  const d = new Date(day), far = Math.abs(day - startOfDay(now)) > 150 * 24 * HOUR, words = `${d.getDate()} ${MONTHS[d.getMonth()]}${far ? ` ${d.getFullYear()}` : ""}`;
+  const d = new Date(day), far = Math.abs(day - startOfDay(now)) > 150 * 24 * HOUR, words = sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", far ? d.getFullYear() : undefined);
   return /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d/i.test(title) ? `${words}: ${title}` : `${title} ${words}`;
 }
 

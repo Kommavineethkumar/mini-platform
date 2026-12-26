@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
+import { textScaleNow } from "@mini/kit/src/textScale";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion, type DeskProject } from "@mini/kit";
 import { tookOf } from "./cmdLog";
 import { cmdPill, commandAlert, commandSaid, withTimes, type CmdRun } from "./cmdStatus";
@@ -30,7 +31,7 @@ import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { commandAndOutput } from "./copyBlock";
 import { lineCount, pastePreview } from "./paste";
 import { dropPlan, shellKind, type Dropped } from "./drop";
-import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
+import { DEFAULT_PROFILE, exportName, exportText, readProfile, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
@@ -45,6 +46,7 @@ import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { madeFor } from "./task";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
+import { withUnread } from "./unread";
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { aroundSelection, outputRequest } from "./sendTo";
@@ -305,6 +307,8 @@ export function App() {
   const retryingProfiles = useRef(false);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const dragTab = useRef<number | null>(null);
+  /** The tab the dragged one is over: a line beside it says where it will stand. */
+  const [dropAt, setDropAt] = useState<number | null>(null);
   const history = useRef(new CommandHistory()).current;
   const historyFeed = useRef(new HistoryFeed(history)).current;
   const searchHistory = useCallback((q: string) => history.search(q), [history]);
@@ -433,12 +437,15 @@ export function App() {
   const patternsRef = useRef(patterns);
   const [patternsState, setPatternsState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [patternsRead, setPatternsRead] = useState(0);
+  /** As they were read or saved last, with what cannot be read among them. */
+  const storedPatterns = useRef<unknown>(undefined);
   const [agentsOpen, setAgentsOpen] = useState(false);
   useEffect(() => {
     let active = true;
     setPatternsState("loading");
     void mini.kv.get<unknown>(AGENT_COMMANDS_KEY).then((raw) => {
       if (!active) return;
+      storedPatterns.current = raw;
       patternsRef.current = readPatterns(raw);
       setPatterns(patternsRef.current);
       setPatternsState("ready");
@@ -446,15 +453,16 @@ export function App() {
     return () => { active = false; };
   }, [patternsRead]);
   const savePatterns = async (next: AgentPattern[]) => {
-    const list = readPatterns(next);
+    const list = readPatterns(next), all = withUnread(list, storedPatterns.current, (row) => readPatterns([row]).length > 0, "Your agent commands") as AgentPattern[];
     try {
-      await mini.kv.set(AGENT_COMMANDS_KEY, list);
+      await mini.kv.set(AGENT_COMMANDS_KEY, all);
     } catch (error) {
       // A lost reply is not evidence the settings were lost. Verify the exact list without writing again.
       const saved = await mini.kv.get<unknown>(AGENT_COMMANDS_KEY).catch(() => undefined);
-      if (!Array.isArray(saved) || saved.length !== list.length ||
-          !list.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
+      if (!Array.isArray(saved) || saved.length !== all.length ||
+          !all.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
     }
+    storedPatterns.current = all;
     patternsRef.current = list;
     setPatterns(list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
@@ -1009,6 +1017,13 @@ export function App() {
     if (t?.name && t.layout.kind === "pane") setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
     await refresh();
   };
+  /** Close every tab but one. One where a command still runs stays, and the line says so: nothing is asked for each of them. */
+  const closeOthers = async (key: string) => {
+    const others = desk.shown(tabsRef.current).filter((t) => t.key !== key), stay = others.filter((t) => stillRunning(panes(t.layout)).length > 0);
+    setTabs(tabsRef.current, key);
+    for (const t of others) if (!stay.includes(t)) await closeTab(t.key);
+    if (stay.length) mini.ui.toast(stay.length === 1 ? `A command is running in ${tabLabel(stay[0] as Tab)}, so it stays open` : `Commands are running in ${stay.length} tabs, so they stay open`);
+  };
   const closeEnded = async () => { for (const id of endedHere) await close(id); };
   const closedName = () => {
     const c = lastClosed();
@@ -1108,7 +1123,7 @@ export function App() {
       if (q && (q !== f.query || !f.open)) {
         const pane = activeRef.current, opening = findSeq.current;
         setTimeout(() => {
-          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, 1, true);
+          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, sel ? 1 : -1, true); // what is selected is itself the match
         }, 0);
       }
       return next;
@@ -1131,7 +1146,7 @@ export function App() {
     const next = { ...findRef.current, ...patch };
     findRef.current = next;
     setFind(next);
-    runFind(next, 1, "query" in patch);
+    if ("query" in patch) runFind(next, -1, true); else runFind(next);
   };
 
   // ---- command history (Ctrl+Alt+R) and snippets: insert a line
@@ -1179,7 +1194,12 @@ export function App() {
   };
   const pickTeamSnippet = async (review: SnippetReview, text: string) =>
     snippetReview.current === review && !!currentPickerTarget(review) && team.put(text, () => setSnipOpen(null));
-  const saveSnippets = (next: Snippet[]) => { setSnippets(next); void kvSet(SNIPPETS_KEY, next); };
+  const saveSnippets = (next: Snippet[]) => {
+    const was = snippets;
+    setSnippets(next);
+    void mini.kv.get<unknown>(SNIPPETS_KEY).then((stored) => mini.kv.set(SNIPPETS_KEY, withUnread(next, stored, (row) => readSnippets([row]).length > 0, "Your snippets")))
+      .catch((e: unknown) => { setSnippets(was); mini.ui.toastError((e as Error | null)?.message?.includes("could not be read") ? (e as Error).message : "Your snippets could not be saved. Try again."); });
+  };
   const retryProfiles = async () => {
     if (retryingProfiles.current) return;
     retryingProfiles.current = true;
@@ -1192,7 +1212,8 @@ export function App() {
       setProfilesState("unavailable");
     } finally { retryingProfiles.current = false; }
   };
-  const saveProfiles = async (next: Profile[]) => {
+  const saveProfiles = async (list: Profile[]) => {
+    const next = withUnread(list, await mini.kv.get<unknown>(PROFILES_KEY), (row) => readProfile(row) !== null, "Your profiles");
     try {
       await mini.kv.set(PROFILES_KEY, next);
     } catch (error) {
@@ -1613,7 +1634,10 @@ export function App() {
     // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
     const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => { s.refreshTheme(); }); };
     followPack();
-    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
+    // Mini's text size comes the same way, and the terminal's letters follow it.
+    let scale = textScaleNow();
+    const followText = () => { if (scale === textScaleNow()) return; scale = textScaleNow(); live.current.forEach((s) => { s.apply(settingsRef.current); }); };
+    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => { followPack(); followText(); });
     packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     // The host keeps its own copy of "keep terminals after quitting", since it decides at quit with this app maybe closed.
     // While the shells are taken the host's copy waits; it is sent again once access comes back.
@@ -1941,6 +1965,16 @@ export function App() {
   });
 
   const empty = sessions !== null && sessions.length === 0;
+  // The button that starts a shell is off while it starts, which takes the keyboard from it: back on it when no shell came. And once
+  // the last session is closed there is no terminal to go to: on to the way to a new one.
+  const startedFrom = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const now = document.activeElement, was = startedFrom.current;
+    if (busy) { startedFrom.current = now instanceof HTMLElement && now.closest(".overlay") ? now : was; return; }
+    startedFrom.current = null;
+    if (!document.hasFocus() || (now && now !== document.body)) return;
+    if (was?.isConnected) was.focus(); else if (empty) screen.current?.querySelector<HTMLElement>(".overlay button:not([disabled])")?.focus();
+  }, [busy, empty]);
   // Nothing runs in a shell that is over. `exit` is a command that never says it ended, and its clock would go on for good.
   const seen = activeId && !active?.ended ? cmdRuns[activeId] : undefined, from = active?.cmdFrom, to = active?.cmdTo;
   const run = useMemo(() => seen && withTimes(seen, { ...(from ? { cmdFrom: from } : {}), ...(to ? { cmdTo: to } : {}) }), [seen, from, to]);
@@ -2112,12 +2146,13 @@ export function App() {
           // The close button stands beside its tab and is drawn on it: a control inside a tab is one a screen reader never hears of.
           // biome-ignore lint/a11y/noStaticElementInteractions: only takes a drop, a middle click and a right click for the two inside, which have keys of their own
           <div key={t.key} class="tab-cell" role="presentation"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveShown(tabsRef.current, desk.shown(tabsRef.current), dragTab.current, i)); dragTab.current = null; }}
+            data-drop={dropAt === i && dragTab.current !== null && dragTab.current !== i ? (i > dragTab.current ? "after" : "before") : undefined}
+            onDragOver={(e) => { e.preventDefault(); if (dragTab.current !== null) setDropAt(i); }}
+            onDrop={(e) => { e.preventDefault(); setDropAt(null); if (dragTab.current !== null) setTabs(moveShown(tabsRef.current, desk.shown(tabsRef.current), dragTab.current, i)); dragTab.current = null; }}
             onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); askCloseTab(t.key); } }}
             onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}>
           <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state: work.on ? "idle" : state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : work.word(named), broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids), project: mark?.said })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
-            draggable onDragStart={() => { dragTab.current = i; }}
+            draggable onDragStart={(e) => { dragTab.current = i; e.dataTransfer?.setData("application/x-mini-terminal-tab", t.key); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { dragTab.current = null; setDropAt(null); }}
             onClick={() => setTabs(tabsRef.current, t.key)}
             onFocus={(e) => { setTabStop(t.key); if (e.currentTarget.matches(":focus-visible")) e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
             onDblClick={() => setRenaming({ key: t.key, value: ownName(t) })}
@@ -2167,7 +2202,8 @@ export function App() {
       {inProjects.word}
       {busy && !empty && <Spinner />}
       {(compact || lists.open) && work.button(sk("overview"))}
-      <span style={{ flex: 1 }} />
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the + beside it is the button for it */}
+      <span class="tab-room" onDblClick={() => { if (!noStart) void newSession(); }} />
       <span class="acts" data-mini-region="tab-bar/actions" data-mini-region-label="Tab bar actions">{actions}</span>
     </div>
   );
@@ -2231,7 +2267,7 @@ export function App() {
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory}
-              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} />}
+              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} onForget={(command) => { if (history.remove(command)) saveHistory(); }} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
@@ -2428,6 +2464,7 @@ export function App() {
           {projectTabs.row(menuTab, tabMenu, () => setTabMenu(null))}
           <MenuSep />
           <MenuItem icon="x" onClick={() => { setTabMenu(null); askCloseTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
+          {shown.length > 1 && <MenuItem icon="layers" onClick={() => { setTabMenu(null); void closeOthers(menuTab.key); }}>Close other tabs</MenuItem>}
           {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}

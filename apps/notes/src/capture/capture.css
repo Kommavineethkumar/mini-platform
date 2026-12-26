@@ -17,12 +17,12 @@ fieldset.capture-group { display: flow-root; }
 .capture-group > legend { float: left; width: 100%; padding: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 fieldset.capture-group > :not(legend) { clear: both; }
 fieldset.capture-group > :not(legend) ~ * { margin-top: var(--sp-2); }
-fieldset.capture-group > :not(legend) ~ .capture-preview { margin-top: var(--sp-3); }
 .capture-preview {
   margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); border-inline-start: 2px solid var(--hair3); border-start-end-radius: var(--r-xs); border-end-end-radius: var(--r-xs);
   background: var(--raised); color: var(--ink2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 160px; overflow: auto; user-select: text;
 }
+fieldset.capture-group > :not(legend) ~ .capture-preview { margin-top: var(--sp-3); }
 /* Text that is kept as it is, drawn as the note draws it (`.notes .md`). Only a quote has a quote's line beside it. */
 .capture-text.notes { display: block; height: auto; min-height: 0; padding: var(--sp-3); border-left: 0; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); white-space: normal; max-height: 240px; line-height: 1.6; }
 .capture-text.notes .md :is(h1, h2, h3) { margin-top: var(--sp-3); font-size: var(--fs-lead); }

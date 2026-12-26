@@ -1,5 +1,6 @@
 // Lists you keep (labs): a search and its filters under a name. Pure: which notes a kept list finds, what it is called by
 // itself, and what is stored. Nothing of the notes is kept in a list, so a note that matches later simply shows up.
+import { folded, searchTerms } from "../accents";
 import { extractTags, hasTag, kindOf, words, type Note, type NoteKind } from "../core";
 import { KIND_ICON, KIND_PLURAL, kindParam } from "../kinds";
 import { hasOpenTasks, quickParam, type QuickFilter } from "../quickFilters";
@@ -54,6 +55,16 @@ export function listsOf(v: unknown): KeptList[] {
   }
   return newestFirst(out);
 }
+/**
+ * What is stored once `make` has changed the lists in it. A list that cannot be read here (one a newer Notes keeps) stays with
+ * the rest, and when none of it can be read it throws, so that nothing is written over it.
+ */
+export function changedLists(stored: unknown, make: (lists: readonly KeptList[]) => readonly KeptList[]): { v: 1; lists: unknown[] } {
+  const rows = (stored as { lists?: unknown } | null | undefined)?.lists;
+  if (stored !== undefined && stored !== null && !Array.isArray(rows)) throw new Error("The kept lists could not be read.");
+  const now = listsOf(stored), read = new Set<unknown>(now.map((l) => l.id));
+  return { v: 1, lists: [...newestFirst(make(now)), ...(Array.isArray(rows) ? rows : []).filter((r) => !read.has((r as { id?: unknown } | null)?.id))] };
+}
 export const newestFirst = (lists: readonly KeptList[]): KeptList[] => [...lists].sort((a, b) => b.at - a.at);
 /** The first ten, and the one in use wherever it stands. */
 export const inSight = (lists: readonly KeptList[], on: string | null, all: boolean): readonly KeptList[] =>
@@ -80,7 +91,7 @@ export function factsOf(n: Pick<Note, "text" | "pinned" | "kind">, was?: Facts):
 function found(f: Facts, query: string): boolean {
   const known = f.has.get(query);
   if (known !== undefined) return known;
-  const low = f.text.toLowerCase(), yes = words(query).every((w) => low.includes(w));
+  const low = folded(f.text), yes = searchTerms(query).every((w) => low.includes(w));
   f.has.set(query, yes);
   return yes;
 }

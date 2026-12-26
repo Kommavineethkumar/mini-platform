@@ -49,8 +49,8 @@ describe("tags in the words", () => {
     expect(putTagOn("x".repeat(MAX_TEXT), "home")).toHaveProperty("why");
   });
   it("reads what is typed as Notes reads a tag, and refuses what it would not", () => {
-    expect(["#Kitchen", " summer menu ", "work/Q3", "a-"].map(cleanTag)).toEqual(["kitchen", "summer-menu", "work/q3", "a"]);
-    expect(["", "#", "2026", "küche", "a!b", "x".repeat(81)].map(cleanTag)).toEqual(["", "", "", "", "", ""]);
+    expect(["#Kitchen", " summer menu ", "work/Q3", "a-", "Küche", "अम्मा का घर"].map(cleanTag)).toEqual(["kitchen", "summer-menu", "work/q3", "a", "küche", "अम्मा-का-घर"]);
+    expect(["", "#", "2026", "a!b", "x".repeat(81)].map(cleanTag)).toEqual(["", "", "", "", ""]);
   });
   it("adds and takes off together, and counts who has what", () => {
     const change = { add: ["spring"], off: ["old"] };

@@ -25,7 +25,7 @@ Mini then looks by itself, every hour unless you choose another pace, also with 
 
 Those need no AI service. Other sentences, such as `tickets go on sale`, need yours to read the page. Mini asks before the page's text goes there.
 
-**New posts of a site.** On a blog, a news section or a jobs page, choose `When there are new posts`. Mini goes by the posts themselves, so a page that only moves things around is no news. `Page updates` lists the new ones, each a press away.
+**New posts of a site.** On a blog, a news section or a jobs page, choose `When there are new posts`. Mini goes by the posts themselves, so a page that only moves things around is no news. `Page updates` lists the new ones, each a press away. On a busy site Mini also reads the next few pages of the list, where the site has numbered pages. When there may still be more, it says `40 or more new posts`, and `There may be more. Open the site` takes you there.
 
 **In your language.** You can also write a price, a stock or an "anything new" sentence in German, French, Spanish, Italian, Portuguese, Dutch, Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi or Urdu, like `sag mir Bescheid, wenn es wieder verfügbar ist`. Put words to look for in quotes. Mini answers in English.
 
@@ -62,7 +62,7 @@ Mini never does this for mail, banks, payments or health pages, in private tabs,
 
 Change the times in `Page updates`, in the menu, under `When Mini tells you`.
 
-What you haven't looked at also waits in Mini's sidebar, under `New for you` on the new tab page, and on the Dashboard if you add the `Page updates` card. Looking at it in one place clears it in all of them.
+What you haven't looked at also waits in Mini's sidebar, under `New for you` on the new tab page, and on the Dashboard if you add the `Page updates` card. Looking at it in one place clears it in all of them. To clear everything at once, choose `Mark all as seen` in a row's menu in the sidebar or on the Dashboard card. Both have Undo.
 
 Notices reach you outside Mini's window only when notifications are on. `Watched pages` says so when they are off.
 
@@ -87,6 +87,8 @@ Choose `Snooze this tab`. The page goes away and comes back when you said:
 - **At a time:** `Tonight`, `Tomorrow`, `Next week`, or `Pick a time or repeat…`.
 - **On repeat:** in `Pick a time or repeat…`, set `Repeat` to every day, every weekday, every week, every month or days you pick. Close the page when you're done and it comes back next time. `Stop repeating` ends it.
 - **Until it changes:** `When it changes`. The page is back when something on it changes, after a month at the latest. For another day, or none, open `Pick a time or repeat…`, choose `When it changes` and set `Come back by a date, even if nothing changes`. With none it is back after a year at the latest.
+
+To change when a snoozed page comes back, open `Later` in the sidebar, point at the page and press the moon. The time it has is filled in, and the page goes on waiting.
 
 ## Open pages you read every day at a time you choose
 

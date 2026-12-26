@@ -300,6 +300,7 @@ the installed copy stays and the history says why.
 | `shell.sidebar` | none | Automatically once declared |
 | `shell.views` | none | Install review: lets the app open other apps' views |
 | `shell.launcher` | none | Install review: lets the app read and change the person's launcher |
+| `shell.settings` | none | First-party apps |
 | `activity.read` | none | Install review |
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |

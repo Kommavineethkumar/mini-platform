@@ -80,6 +80,9 @@ struct Written {
     bytes: u64,
     /// The time in the file's own header, by which it is known again.
     made_at: u64,
+    /// Whether the vault is in it. `None`: a file from before this was noted, or one that could not be looked into.
+    #[serde(default)]
+    vault: Option<bool>,
 }
 
 /// Names in use while a file is being written, so that what a crash leaves behind is cleared by the next run.
@@ -336,7 +339,7 @@ impl AutoBackup {
         let made_at = mini_seal::backup::inspect(&bytes).map_err(|_| Trouble::NotMade)?.created_at;
         let name = file_name((self.clock)());
         let written = self.write(&folder, &name, bytes, |back| mini_seal::backup::open(back, &secret).is_ok_and(|plain| Sha256::digest(&plain) == digest))?;
-        Ok(Some((Written { made_at, ..written }, vault)))
+        Ok(Some((Written { made_at, vault: Some(vault == "in"), ..written }, vault)))
     }
 
     /// Write `bytes` in `folder` under a temporary name, let `check` read them back, then give the file a name nothing there has.
@@ -378,7 +381,7 @@ impl AutoBackup {
                 if let Ok(dir) = std::fs::File::open(folder) {
                     let _ = dir.sync_all();
                 }
-                return Ok(Written { folder: folder.into(), name, bytes: length, made_at: 0 });
+                return Ok(Written { folder: folder.into(), name, bytes: length, made_at: 0, vault: None });
             }
             Err(Trouble::WriteFailed)
         })();
@@ -404,13 +407,14 @@ impl AutoBackup {
     fn succeeded(&self, written: Written, vault: &str) -> MiniResult<Look> {
         let now = (self.clock)();
         let last = Last { at: now, name: written.name.clone(), folder: written.folder.clone(), vault: vault.into() };
+        let key = self.key().ok().flatten();
         let next = self.change(|p| {
             p.files.push(written);
             p.last = Some(last);
             p.failures = 0;
             p.problem = None;
             p.writing = None;
-            prune(p);
+            prune(p, |f| has_vault(f, key.as_ref()?));
             now + p.every.ms()
         })?;
         self.state.store.setting_set(backup::LAST_AT, &json!(now))?;
@@ -644,20 +648,30 @@ fn file_name(at: i64) -> String {
 
 /// Remove the oldest of this host's own files in the folder, down to `keep`. A file that is gone, or that is no longer the one
 /// that was written, is taken off the list and left alone. Files in a folder used earlier stay where they are.
-fn prune(plan: &mut Plan) {
+///
+/// The newest one with the vault in it stays as well, however many newer ones were made without it: a vault with a passphrase
+/// is locked at each start, and then only that file has the passwords. `look` says it of a file that was not noted; one that
+/// may have them stays until a newer one surely does.
+fn prune(plan: &mut Plan, look: impl Fn(&Written) -> Option<bool>) {
     let mut kept = 0;
+    let mut passwords = false;
     let folder = plan.folder.clone();
     let keep = plan.keep.max(1);
     let mut files = std::mem::take(&mut plan.files);
     // The newest is last.
     files.reverse();
-    files.retain(|f| {
+    files.retain_mut(|f| {
         if f.folder != folder {
             return true;
         }
-        match is_ours(f) {
-            Some(true) if kept < keep => {
+        let ours = is_ours(f);
+        if ours == Some(true) && !passwords {
+            f.vault = f.vault.or_else(|| look(f));
+        }
+        match ours {
+            Some(true) if kept < keep || (!passwords && f.vault != Some(false)) => {
                 kept += 1;
+                passwords |= f.vault == Some(true);
                 true
             }
             // One that cannot be removed now is tried again after the next backup.
@@ -685,6 +699,17 @@ fn is_ours(f: &Written) -> Option<bool> {
     let mut head = Vec::new();
     std::fs::File::open(&path).ok()?.take(HEAD).read_to_end(&mut head).ok()?;
     Some(mini_seal::backup::inspect(&head).is_ok_and(|i| i.created_at == f.made_at))
+}
+
+/// Whether the vault is in a file of this host. `None`: it does not open with the key of now, or cannot be read.
+fn has_vault(f: &Written, key: &StandingKey) -> Option<bool> {
+    #[derive(Deserialize)]
+    struct Holds {
+        vault: Option<serde::de::IgnoredAny>,
+    }
+    let bytes = std::fs::read(f.folder.join(&f.name)).ok()?;
+    let plain = mini_seal::backup::open(&bytes, &BackupSecret::Standing(key)).ok()?;
+    serde_json::from_slice::<Holds>(&plain).ok().map(|h| h.vault.is_some())
 }
 
 // ---------------------------------------------------------------- routes

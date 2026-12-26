@@ -2,11 +2,17 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-26: App styles and the vibe check (see [builder-styles.md](design/builder-styles.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D175 | How built apps look, and who looks before they are shared | (Builder's call; the owner asked for a standard look, styles a workspace sets, and a vibe check by the maker, an admin or a bot.) (1) Styles are Builder's settings of the organisation, workspace or project, not recipes: a recipe runs steps, a style runs nothing. (2) Every new app starts in Mini standard or the place's own style, and the person's words win over it. (3) A place asks for nothing, the maker's look, an admin's, or a bot's; the strictest level counts, and the Portal holds the share, not a window. (4) A check never says no by itself: it is clear, or a person looks. What was not read is never clear. An admin can turn that round with "Only apps that pass can be shared", which holds for admins too. (5) A bot never lets in new access. (6) Builder, and the Agent when it is asked, may put right what a check finds. That is a new version in Builder and nothing more, so D31 stands: no agent shares or publishes. | `crates/mini-portal/src/service/vibe.rs`, `crates/mini-host/src/vibe.rs`, `apps/builder/src/core/vibe/`. A chosen bot is the admin's own and runs on their computer. |
+
 ## 2026-12-24: Rules a person writes for the agent (see `docs/PARITY.md`, Configurable hooks)
 
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
-| D174 | Your rules | (Builder's call; the owner asked for plain rules that hold in every app and chat.) (1) A rule is written only by the person's own press; a message that sounds like one offers to keep it. No action, bot, setup, file, page or shared item can add, change or pause one. (2) Where every word of a rule can be read, Mini holds each step to it in code; otherwise the agent reads it, and the screen says which. (3) A rule only stops a step or asks first. It never allows one, and words that ask for fewer questions are refused. (4) What code cannot read in a step, a time in words or an id for a person, is asked about. (5) Automatic checks joined them as ready-made rules, in one place. | Rules go with the person across workspaces. Memory stays what the agent knows about someone, and a setup stays a set of choices for one chat. Rules that cannot be read make a run read-only instead of running without them. |
+| D174 | Your rules | (Builder's call; the owner asked for plain rules that hold in every app and chat.) (1) A rule is written only by the person's own press; a message that sounds like one offers to keep it. No action, bot, setup, file, page or shared item can add, change or pause one. (2) Where every word of a rule can be read, Mini holds each step to it in code; otherwise the agent reads it, and the screen says which. (3) A rule only stops a step or asks first. It never allows one, and words that ask for fewer questions are refused. (4) What code cannot read in a step, a time in words or an id for a person, is asked about. (5) Automatic checks joined them as ready-made rules, in one place. (6) A rule may be written in ten languages. In any other the screen says that Mini can not read it. (7) An address that may be the person's, and money in another currency or none, is asked about, never guessed. | Rules go with the person across workspaces. Memory stays what the agent knows about someone, and a setup stays a set of choices for one chat. Rules that cannot be read make a run read-only instead of running without them. |
 
 ## 2026-12-24: Which apps agents may use
 

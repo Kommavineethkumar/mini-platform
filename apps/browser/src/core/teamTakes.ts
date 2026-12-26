@@ -8,7 +8,7 @@
 // page: where the same person wrote two at once, on two computers, the newer one counts.
 import type { CollabEntry } from "@mini/types";
 import { plainLine } from "./readLater";
-import { pageRows } from "./teamPassages";
+import { goneLong, pageRows, type GoneAt } from "./teamPassages";
 import { isObj, isPerson, isText, isTime, type Person, type TeamRow } from "./teamPages";
 
 /** On all pages together. */
@@ -50,7 +50,7 @@ export function teamTakeRows(entries: readonly CollabEntry<unknown>[], rows: rea
 }
 
 /** My takeaways that nothing shows any more: on pages that left the list long enough ago that nobody is about to put them back. */
-export const spentTakes = (entries: readonly CollabEntry<unknown>[], me: string, now: number, after = 3_600_000): string[] => {
+export const spentTakes = (entries: readonly CollabEntry<unknown>[], me: string, now: number, goneAt?: GoneAt): string[] => {
   const pages = new Set(entries.filter((e) => e.id.startsWith("p:")).map((e) => e.id));
-  return entries.filter((e) => { const on = pageOfTake(e.id); return !!on && !pages.has(on) && e.by === me && isTake(e.value) && now - e.value.at > after; }).map((e) => e.id);
+  return entries.filter((e) => { const on = pageOfTake(e.id); return !!on && !pages.has(on) && e.by === me && isTake(e.value) && goneLong(on, e.value.at, now, goneAt); }).map((e) => e.id);
 };

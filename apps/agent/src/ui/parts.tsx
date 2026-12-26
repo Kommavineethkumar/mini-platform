@@ -46,7 +46,7 @@ import { DiffView } from "./DiffView";
 import { FailedPlaces, commandFailed } from "./FailedPlaces";
 import { openFileAt } from "./openPlace";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
-import { justSent, useActedSettle } from "./motion";
+import { justSent, useActedSettle, useAnswerEnds } from "./motion";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
@@ -64,6 +64,7 @@ import { AppsUsed, Dot, useAppsUsed } from "./AppsUsed";
 import { PlanCard, type PlanActions } from "./PlanCard";
 import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, isScript, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
+import { onToNew } from "./keyFocus";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
 import { retryWords, runSummaryLine, stepCount } from "./run/summary";
@@ -143,20 +144,22 @@ function isImage(v: unknown): string | undefined {
 
 const RESULT_TEXT_CHARS = 2000;
 const RESULT_JSON_CHARS = 3000;
+/** A box of plain text that scrolls: a named Tab stop, so that the keyboard can scroll it too. */
+const scrollBox = (label: string) => ({ role: "group", "aria-label": label, tabIndex: 0 }) as const;
 const truncNote = (shown: number, total: number) => <div class="out-trunc muted" role="note">{truncationLabel(shown, total)}</div>;
 
 /**
  * A step's input or result. `masked` (round two hundred and thirty; the Inspector and the run inspector): a card or routing
  * number in it is shown masked (`linesMasked`, `valueMasked`) before it is cut; the link still opens the address as written.
  */
-export function ResultView({ value, masked }: { value: unknown; masked?: boolean }) {
+export function ResultView({ value, masked, label = "Result" }: { value: unknown; masked?: boolean; label?: string }) {
   if (value === undefined || value === null) return null;
   const img = isImage(value);
   if (img) return <img src={img} alt="Result" style={{ maxWidth: 240, maxHeight: 140, borderRadius: "var(--r-md)", boxShadow: "var(--canvas-shadow)" }} />;
   if (typeof value === "string") {
     const text = masked ? linesMasked(value) : value;
     const cut = text.length > RESULT_TEXT_CHARS;
-    return <div class="result"><pre>{cut ? `${text.slice(0, RESULT_TEXT_CHARS)}…` : text}</pre>{cut && truncNote(RESULT_TEXT_CHARS, text.length)}</div>;
+    return <div class="result" {...scrollBox(label)}><pre>{cut ? `${text.slice(0, RESULT_TEXT_CHARS)}…` : text}</pre>{cut && truncNote(RESULT_TEXT_CHARS, text.length)}</div>;
   }
   const o = value as Record<string, unknown>;
   const url = typeof o.url === "string" && /^https?:/.test(o.url) ? o.url : undefined;
@@ -169,7 +172,7 @@ export function ResultView({ value, masked }: { value: unknown; masked?: boolean
   const cut = json.length > RESULT_JSON_CHARS;
   const linkText = typeof o.title === "string" ? o.title : url;
   return (
-    <div class="result">
+    <div class="result" {...scrollBox(label)}>
       {url && <div style={{ marginBottom: "var(--sp-1)" }}><a href={url} target="_blank" rel="noopener noreferrer">{masked ? shownMasked(linkText) : linkText}</a></div>}
       <pre>{cut ? json.slice(0, RESULT_JSON_CHARS) + "\n…" : json}</pre>
       {cut && truncNote(RESULT_JSON_CHARS, json.length)}
@@ -190,7 +193,7 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
     : { margin: 0, maxHeight: all ? 420 : undefined, overflow: "auto" };
   return (
     <>
-      <pre style={pre}>{cut && !all ? rows.slice(0, lines).join("\n") : body}</pre>
+      <pre style={pre} {...(all ? scrollBox("All of the text") : {})}>{cut && !all ? rows.slice(0, lines).join("\n") : body}</pre>
       {cut && <LinkButton tone="muted" expanded={all} style={{ alignSelf: "flex-start" }} onClick={() => setAll(!all)}>{all ? "Show less" : `${more} (${rows.length - lines} more line${rows.length - lines === 1 ? "" : "s"})`}</LinkButton>}
     </>
   );
@@ -346,7 +349,7 @@ function GenericView({ step, masked }: { step: Step; masked?: boolean }) {
   return (
     <>
       {step.input !== undefined && Object.keys((step.input as object) ?? {}).length > 0 && (
-        <div><div class="cap" style={{ marginBottom: 3 }}>Input</div><ResultView value={step.input} masked={masked} /></div>
+        <div><div class="cap" style={{ marginBottom: 3 }}>Input</div><ResultView value={step.input} masked={masked} label="Input" /></div>
       )}
       {step.output !== undefined && <div><div class="cap" style={{ marginBottom: 3 }}>Result</div><ResultView value={step.output} masked={masked} /></div>}
     </>
@@ -938,9 +941,10 @@ export function ScriptSteps({ step, steps, c, compact, marks }: { step: Step; st
               const at = all ? i : start + i, s = made[at];
               return s
                 ? <StepRow key={s.id} step={{ ...s, title: line }} compact={compact} c={c} mark={marks?.get(s.id)} />
-                : <div key={at} class="script-next" title={shown(line)}>{shown(line)}</div>;
+                : <div key={at} class="script-next" tabIndex={-1} title={shown(line)}>{shown(line)}</div>;
             })}
-            {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={() => setAll(true)}>Show all {listed.length}</button>}
+            {/* The button goes with its press: the keyboard goes on to the first line that came. */}
+            {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={(e) => { onToNew(e, ".explore-body", ":scope > :is(.step, .script-next)", start > 0 ? (reads.length === 1 ? 1 : 0) : undefined); setAll(true); }}>Show all {listed.length}</button>}
           </QuietLiveSteps.Provider>
         </div>
       )}
@@ -1127,7 +1131,7 @@ export function Reasoning({ text, live, ms }: { text: string; live?: boolean; ms
         {live ? <Spinner size={10} /> : <Icon name="zap" size={12} />}
         <span class={live ? "mini-shimmer" : undefined}>{live ? "Thinking…" : took ? `Thought for ${took}` : "Reasoning"}</span>
       </summary>
-      <div class="think-body">{text}</div>
+      <div class="think-body" {...scrollBox("Reasoning")}>{text}</div>
     </details>
   );
 }
@@ -1172,6 +1176,8 @@ export interface RunHooks {
  * to its steps. The count of steps and attempts, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
 function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: ComponentChildren; /** The reply's own buttons, first on the line. */ actions?: ComponentChildren }) {
+  const foot = useRef<HTMLDivElement>(null);
+  useAnswerEnds(foot, run.endedAt);
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const price = costNote(run.cost, run.costBudgetUsd);
@@ -1190,7 +1196,7 @@ function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: 
   // The price already on the line is not read a second time.
   const aloud = price ? meta.filter((m) => !m.startsWith("Cost ")) : meta;
   return (
-    <div class="run-foot">
+    <div ref={foot} class="run-foot">
       {(actions || menu) && <div class="msg-actions">{actions}{menu}</div>}
       {/* The steps, price, tokens and model are the facts' tooltip and are read aloud; the steps themselves wait behind See steps. */}
       <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{aloud.length > 0 && <span class="visually-hidden">{` · ${aloud.join(" · ")}`}</span>}</span>

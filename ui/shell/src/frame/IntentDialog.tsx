@@ -18,6 +18,10 @@ import { useIconLayers } from "./launcher/tileIcon";
 const FIND_ROWS = 5;
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
+/** An address this long can be taller than its box (intents.css `.ic-url`), and the keyboard has to reach the rest of it. */
+const SCROLLS_FROM = 300;
+const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"]);
+
 const ICON = 30;
 /** The icon as the dock and the launcher draw it: the person's icon pack, and its layers. */
 function LayeredIcon({ app }: { app: ShellApp }) { return <AppIcon src={api.iconUrl(app.id)} size={ICON} layers={useIconLayers(app)} />; }
@@ -40,7 +44,10 @@ function Line({ l }: { l: PreviewLine }) {
 
 /** What is being sent. A link about to be opened is shown whole, so what an app put into it can be read; any other send shows the start of it. */
 function Sent({ sent, whole, onCopy }: { sent: SentPreview; whole: string | null; onCopy?: () => void }) {
-  const address = sent.address && <p class={whole ? "ic-url" : "ic-url short"} title={whole ? undefined : sent.address}>{whole ?? sent.address}</p>;
+  const address = !sent.address ? null : whole && whole.length > SCROLLS_FROM
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+    ? <section class="ic-url" aria-label="The whole address" tabIndex={0}>{whole}</section>
+    : <p class={whole ? "ic-url" : "ic-url short"} title={whole ? undefined : sent.address}>{whole ?? sent.address}</p>;
   return (
     <div class={`ic-sent${sent.picture ? " with-picture" : ""}`}>
       {sent.picture && <img class="ic-picture" src={sent.picture} alt="" />}
@@ -114,6 +121,8 @@ export function IntentDialog({ ask }: { ask: Ask }) {
   const onKey = (e: JSX.TargetedKeyboardEvent<HTMLDivElement>) => {
     // An input method is choosing text with this press.
     if (e.isComposing || e.keyCode === 229) return;
+    // On the long address these keys read it; they pick no app.
+    if (SCROLL_KEYS.has(e.key) && (e.target as Element).closest(".ic-url")) return;
     const k = pickIndex(e);
     // Not the shell's own key for one, two or three panes as well.
     if (k !== null) { e.preventDefault(); e.stopPropagation(); const by = shown[k]; if (by) press(by); return; }

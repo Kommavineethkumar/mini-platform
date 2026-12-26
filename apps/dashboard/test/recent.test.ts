@@ -24,6 +24,7 @@ describe("what counts as something the person did", () => {
       invoke("You: Search notes", user, NOTES, "notes.search.v1", "none"),
       ev("retention.sweep", "Retention sweep", { kind: "system" }, 1),
       ev("worker.log", "Notes worker logged 1 line", user, 1),
+      ev("app.stopped", "Stopped Workouts", user, 1), // as every update of an app does
       sent("open.file", "dev.mini.files", "Files", "dev.mini.editor", "Editor"),
     ])).toEqual([]);
   });

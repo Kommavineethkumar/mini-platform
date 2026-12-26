@@ -23,9 +23,9 @@ describe("what is a tag", () => {
     const text = ["`#no` ``a #no b``", "[see #no](https://x.com/a#no)", "[top](#no)", "[[Plan #no]] and [[a|#no]]", "![#no](pic.png)", "https://x.com/?q=(#no) x.com/a?#no", "```", "#no", "```", "~~~js", "#no", "~~~", "#yes"].join("\n");
     expect([...noteTags(text).keys()]).toEqual(["yes"]);
   });
-  it("leaves a word alone that goes on in letters the rule does not know", () => {
-    expect(extractTags("#café")).toEqual(["caf"]);
-    expect(lineTags("#café #über é#x")).toEqual([]);
+  it("reads a tag in any letters whole", () => {
+    expect(extractTags("#café #घर")).toEqual(["café", "घर"]);
+    expect(lineTags("#café #über é#x").map((s) => s.tag)).toEqual(["café", "über"]);
     expect(rewrite("#café #caf", to("caf", "coffee"))?.text).toBe("#café #coffee");
   });
   it("keeps every way a tag is written", () => {
@@ -114,8 +114,8 @@ describe("the review", () => {
 });
 
 describe("a new name", () => {
-  it.each([["client work", "client-work"], ["##Q3", "Q3"], [" a/b- ", "a/b"]])("%s", (typed, name) => { expect(readName(typed)).toEqual({ name }); });
-  it.each(["3d", "café", "a.b", "日本", "x".repeat(61)])("not %s", (typed) => { expect(readName(typed)).toHaveProperty("error"); });
+  it.each([["client work", "client-work"], ["café", "café"], ["अम्मा का घर", "अम्मा-का-घर"], ["##Q3", "Q3"], [" a/b- ", "a/b"]])("%s", (typed, name) => { expect(readName(typed)).toEqual({ name }); });
+  it.each(["3d", "a.b", "घर?", "x".repeat(61)])("not %s", (typed) => { expect(readName(typed)).toHaveProperty("error"); });
   it("nothing typed is no mistake", () => { expect(readName(" # ")).toEqual({ error: "" }); });
 });
 

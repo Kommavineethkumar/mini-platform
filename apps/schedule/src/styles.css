@@ -40,12 +40,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @container sched-app (max-width: 360px) { .schedule-app .bar > .presence-stack:has(> li:nth-child(3)) { display: none; } }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
+/* Larger text: the week's number gives its room to New event, which was left alone on a second line. 81.6em is 1060px at the usual size. */
+@container sched-app (min-width: 1060.02px) and (max-width: 81.6em) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); min-width: 0; text-wrap: balance; text-align: start; }
 /* The days on screen are a button: a press goes to any date. It lines up as the plain title did. */
 .schedule-app .range button { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
 .schedule-app .range button:hover, .schedule-app .range button[aria-expanded="true"] { background: var(--hover); }
 .schedule-app .range svg { flex: none; color: var(--muted); }
+/* On a phone the dates stand on the line of the arrows, with Today beside them. The week's number is then said to a screen reader only: it took a line of its own. */
+@container sched-app (max-width: 420px) {
+  .schedule-app .bar { column-gap: var(--sp-1); }
+  .schedule-app .range { font-size: var(--fs-lg); }
+  .schedule-app .bar:has(> .group > .btn) > .range + :not(.grow) { position: absolute; clip-path: inset(50%); }
+}
 .go-to-date { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
 .schedule-app .notice { flex: none; }
 .schedule-app p.hint { flex: none; margin: 0; padding: var(--sp-2) var(--sp-35); color: var(--muted); font-size: var(--fs-sm); }
@@ -103,8 +111,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .day-head .dom { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .schedule-app .day-head.today .dom { min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); text-align: center; }
 .schedule-app .day-head.today { color: var(--ink); }
+/* In the week, the name of a day opens that day. */
+.schedule-app .day-head.opens { cursor: pointer; }
+.schedule-app .day-head.opens:hover { background: var(--hover); color: var(--ink); }
 .schedule-app .day-head .day-count { align-self: baseline; min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--hair); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 0; }
 .schedule-app .grid-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: var(--sp-6); isolation: isolate; }
+/* A stop for the keyboard only while no event is there to be one: the arrows then go through the hours. */
+.schedule-app .grid-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .schedule-app .grid-body { position: relative; display: flex; }
 .schedule-app .hour { position: absolute; right: 8px; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .schedule-app .cols { flex: 1; min-width: 0; display: grid; }
@@ -136,6 +149,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 var(--bw-md) var(--k); }
 .schedule-app .ev.dragging { z-index: 4; }
 .schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
+.schedule-app .drag-time { position: absolute; top: calc(100% + var(--sp-05)); left: 1px; padding: 1px var(--sp-15); border-radius: var(--r-sm); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.schedule-app .ev:has(> .drag-time) .ev-time { display: none; }
 .schedule-app .ev.from-before .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }
 .schedule-app .ev.runs-on .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Three at the same hour leave each about 40px: the title takes it, and the marks wait for a wider day (they are in the tooltip and the event). */
@@ -222,6 +237,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- dialog (rendered inside .schedule-app) */
 .event-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* The day and time the title says (TitleTime.tsx), close under it. With nothing to offer it takes no room, and the form's gap is given back. */
+.event-form .title-time { margin-top: calc(-1 * var(--sp-15)); }
+.event-form .title-time:empty { margin-top: 0; margin-bottom: calc(-1 * var(--sp-3)); }
+.event-form .title-time .btn { max-width: 100%; }
 .event-form .kind-row { display: flex; flex-direction: column; gap: var(--sp-1); }
 .event-form .kind-row > .mini-seg { align-self: flex-start; max-width: 100%; }
 /* Choices too wide for one row (a narrow window, large text) stand in two, all of them in sight. The kit's sliding mark knows one row
@@ -242,6 +261,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .known .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .kind-row .when-said { margin: 0; }
+/* Who can be added, close under the People field (teammates.tsx). */
+.event-form .people-here { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-05); margin-top: calc(-1 * var(--sp-15)); }
 /* What the person already has then, under the times. With nothing to say it takes no room, and the form's gap is given back. */
 .event-form .same-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin-top: calc(-1 * var(--sp-15)); color: var(--warn-ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .same-time > :first-child { display: flex; gap: var(--sp-15); margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -428,6 +449,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- dialog: repeat and live rows */
 /* Side by side while each has room for its words, at any text size; else one under the other. */
 .event-form .repeat-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(9em, 40%)), 1fr)); gap: var(--sp-2); align-items: start; }
+/* The weekdays of a weekly event: seven equal days, as in the kit's snooze picker. */
+.event-form .on-days { display: flex; flex-direction: column; gap: var(--sp-1); }
+.event-form .on-days > [role="group"] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-05); }
+.event-form .on-days .btn { min-width: 0; padding: 0; }
+.event-form .on-days .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
+.event-form .on-days .btn[aria-pressed="false"] { color: var(--muted); }
 .event-form .live-row { padding: var(--sp-05) 0; }
 .event-form .shared-agenda-notes {
   max-block-size: 10rem;
@@ -871,6 +898,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .known-fold :is(.talk, .who:not(:has(.who-answers))) > .who-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .event-form .when-lines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); margin-top: calc(-1 * var(--sp-1)); }
 .event-form .when-lines .when-said { margin: 0; }
+/* How long it is, one press each: quiet words, with the one it has now marked. */
+.event-form .lengths { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: var(--sp-05); margin-left: calc(-1 * var(--sp-15)); }
+.event-form .lengths > button { border: 0; border-radius: var(--r-sm); padding: var(--sp-05) var(--sp-15); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.event-form .lengths > button:hover { background: var(--hover); color: var(--ink); }
+.event-form .lengths > button[aria-pressed="true"] { background: var(--fill2); color: var(--ink); }
+.event-form .lengths > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .known .mn-bring { color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .known .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* "Open with Asha": the last folded line. */
@@ -1209,6 +1242,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .ev:is(.sm, .md) .ev-body .t { -webkit-line-clamp: var(--lines-narrow, 1); line-clamp: var(--lines-narrow, 1); hyphens: auto; }
   .schedule-app .ev .ev-title > svg, .schedule-app .ev .ev-title .marks > svg, .schedule-app .ev:is(.sm, .md) :is(.ev-time, .ev-meta) { display: none; }
 }
+/* Beside another event, one of an hour and a half or more has lines to spare under a short title: its hours stand there, and wrap
+   out of sight where a longer title needs those lines. */
+@container sched-ev (min-width: 56px) and (max-width: 112px) {
+  .schedule-app .ev.md .ev-body:not(.away) { flex-wrap: wrap; align-content: flex-start; }
+  .schedule-app .ev.md .ev-body:not(.away) > * { flex: none; width: 100%; }
+  .schedule-app .ev.md .ev-body:not(.away) > .ev-time { display: block; white-space: normal; text-overflow: clip; text-wrap: balance; }
+}
 .schedule-app .ev:is(.sm, .md) .ev-body .ev-ask .t { display: block; white-space: nowrap; }
 /* The ask keeps its envelope, whole, where its words would be cut in the middle of one. */
 @container sched-ev (max-width: 112px) { .schedule-app .ev:is(.sm, .md) .ev-body .ev-ask .t { display: none; } }
@@ -1343,3 +1383,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-channel .kept-band { --kept-word: var(--bank); align-items: flex-end; }
 .schedule-app .river-view.across .kept-band { --kept-word: 100%; inset-block: 0; inset-inline: auto; justify-content: flex-end; align-items: flex-start; border-block: 0; border-inline: 1px dashed var(--muted); }
 @container sched-app (max-width: 760px) { .schedule-app .river-view:not(.across) .kept-band .t { display: none; } }
+
+/* "Print or save a picture" (PrintDialog.tsx): the page as it will be, and what to choose beside it. */
+.print-body { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: var(--sp-5); align-items: start; }
+.print-page { display: grid; gap: var(--sp-2); min-width: 0; }
+.print-step { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+.print-step > strong { flex: 0 1 300px; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.print-step.small { color: var(--muted); font-size: var(--fs-meta); }
+/* Paper lies on a quiet ground, whole: the picture is as large as its shape lets it be. */
+.print-stage { display: grid; place-items: center; height: clamp(200px, calc(100vh - 372px), 470px); padding: var(--sp-4); border-radius: var(--r-md); background: var(--fill2); }
+.print-stage:not(:last-child) { height: clamp(200px, calc(100vh - 412px), 470px); }
+.print-stage > img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; box-shadow: var(--card-shadow); }
+.print-choices { display: grid; gap: var(--sp-4); min-width: 0; }
+.print-hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.print-said { color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 720px) {
+  .print-body { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+  .print-stage, .print-stage:not(:last-child) { height: clamp(180px, 38vh, 300px); padding: var(--sp-3); }
+}

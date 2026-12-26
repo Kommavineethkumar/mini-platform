@@ -56,7 +56,6 @@ import { signedAsk, startSigned } from "../signedWatch";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, backByThisView, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
-import { noteReturned } from "../startUpdates";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -217,7 +216,7 @@ import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { BlockedNote, EngineAskNote, FailedNote, LinkWarnNote, PageNote, SlowNote, StartingNote } from "./PageNotes";
 import { allowWarned, warnedTabs } from "../linkWarn";
 import { FrameRefusedNote } from "./FrameRefusedNote";
-import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused";
+import { openRefusedOutside, refusedFor, unsureFor } from "../frameRefused";
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { waitingHere } from "../sitesWait";
@@ -308,6 +307,7 @@ import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCom
 import { BOOKING_ITEM, DATES_ITEM } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
 import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, GROUP_BACK_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, OFFERS_ITEM, OFFERS_LABEL, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, backGroup, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { downloadsLabel } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { WATCHED_ITEM, WATCH_PAGE_ITEM } from "../core/toolbar";
 import { bandPressed, keyOnControl, occlusionHolders, postShell, setPageBack } from "../shell";
@@ -355,13 +355,13 @@ const activeBlocked = computed(() => { const t = activeTab.value; return t ? blo
 const activeWarned = computed(() => { const t = activeTab.value; return t && !blockedTabs.value[t.id] ? warnedTabs.value[t.id] : undefined; });
 const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
 
-// An opaque preview cannot distinguish a refusal from a working page. Offer an exit in the existing banner, never an overlay.
+// Nobody could say whether this framed page shows (frameRefused.ts). Offer an exit in the existing banner, never an overlay.
 function opaquePreviewSource() {
-  if (!frameRefusedOn.value || mode.value !== "iframe" || window.origin !== "null") return;
+  if (mode.value !== "iframe" || window.origin !== "null") return;
   const tab = activeTab.value, page = activeShellPage.value;
   if (!tab || tab.private || tab.agent || tab.profile || tab.sleeping || tab.snoozedUntil || activeReader.value || activeBlocked.value || activeWarned.value) return;
   if (!page?.loadCompletion || page.loading || page.wvId || page.failed || page.elsewhere || page.askEngine || page.starting) return;
-  if (!isWebUrl(tab.url) || iframeSrc.value[tab.id] !== tab.url || refusedFor(tab.id, tab.url) || blockFor(tab.url)) return;
+  if (!isWebUrl(tab.url) || iframeSrc.value[tab.id] !== tab.url || !unsureFor(tab.id, tab.url) || blockFor(tab.url)) return;
   return untracked(() => capturePageActionSource(tab.id));
 }
 
@@ -653,6 +653,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   // Labs, What Mini does instead of this extension: the dashed piece on a store listing (browse.html#extensions). Its panel closes
   // when the switch goes off or the tab leaves the listing.
   const offscreenTab = info?.adapter === "offscreen";
+  // A framed page whose site refused to be shown inside Mini: the note stands in its place, and the banner under it steps aside.
+  const refusedUrl = mode.value === "iframe" && web && !covered && !stopped && !offscreenTab && tab ? refusedFor(tab.id, iframeSrc.value[tab.id]) : undefined;
+  // The engine that shows pages in full where they would be framed (`mini serve`), downloaded or not.
+  const fullEngine = mode.value === "iframe" && !standalone ? engineList.value.find((e) => e.available && !e.builtIn) : undefined;
+  const toFullEngine = fullEngine && tab && (!tab.agent || tab.control === "person")
+    ? { label: usable(fullEngine) ? `Switch to ${shortName(fullEngine)}` : `Download ${shortName(fullEngine)}`, name: shortName(fullEngine), run: () => void requestEngine(tab.id, fullEngine.id).catch((e) => quietToast((e as Error).message)) }
+    : undefined;
   const preview = opaquePreviewSource();
   const previewAction = preview && (
     <Button size="sm" kind="ghost" title="If the page looks blank, try the original address in a new tab" onClick={() => {
@@ -900,7 +907,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       await refreshTabs();
       // However many come back together (a computer that was asleep, a Monday morning), it is one notice.
       const now = Date.now(), back = await wakeSnoozed(now), mine = backByThisView(back, now);
-      noteReturned(back); // the new tab page names them until they are looked at
       if (mine.length) mini.ui.toast(backWords(mine.map(titleOf)));
       saySetsReady(takeOpenedSets());
       loadAhead(back);
@@ -1263,12 +1269,16 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     tellBookmarked(ask, choice.title);
   }
 
+  /** What Reader last said over the page. It goes once Reader is asked again, whatever comes of that. */
+  const readerSaid = useRef("");
+  const readerSays = (text: string) => { readerSaid.current = text; setNote(text); };
   async function toggleReader() {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
     if (readerFor(t.id)) { setReader(t.id, null); closeRewrite(t.id); return; }
     const p = pages.value[t.id];
-    if (p?.loading) { setNote("Wait for the page to load before opening Reader."); return; }
+    if (p?.loading) { readerSays("Wait for the page to load before opening Reader."); return; }
+    setNote((n) => (n === readerSaid.current ? null : n));
     const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);
     try {
@@ -1279,7 +1289,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       if (!isReadable(article)) {
         setReader(t.id, null);
         // A background result can settle its own Reader request, not the notice on the tab in front.
-        if (activeTab.peek()?.id === t.id) setNote(NOT_ARTICLE);
+        if (activeTab.peek()?.id === t.id) readerSays(NOT_ARTICLE);
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
@@ -1287,7 +1297,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
-      if (activeTab.peek()?.id === t.id) setNote((e as Error).message);
+      if (activeTab.peek()?.id === t.id) readerSays((e as Error).message);
     }
   }
 
@@ -1508,6 +1518,14 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   // Explicit Find closure owns its own scoped restore. Do not run a second restore from this dialog/engine effect.
   useEffect(() => { if (!pageDialog && !auth && !findOpen.current && !agentDriving) focusSurface(info?.wvId, { passive: true }); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving]);
   useEffect(() => { setPageMenu(null); }, [tab?.id]);
+  // The Downloads list hears no press on the sidebar, so it would stay open over the next page. The More menu stays: a press
+  // there says that the page changed, and never shares the new one.
+  const putDownloadsAway = () => setMenu((m) => m?.kind === "downloads" ? null : m);
+  const shownTab = useRef(tab?.id);
+  useEffect(() => {
+    if (shownTab.current && shownTab.current !== tab?.id) putDownloadsAway();
+    shownTab.current = tab?.id;
+  }, [tab?.id]);
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
   const unseen = downloadsUnseen.value, busy = runningDownloads.value;
@@ -2012,7 +2030,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--accent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         {(unseen > 0 || busy > 0) && <span class="tb-dl">
-          <IconButton icon="download" label={busy ? `Downloads, ${busy} in progress` : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
+          <IconButton icon="download" label={downloadsLabel(busy, unseen)} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
           <span class={`tb-dot ${busy ? "busy" : ""}`} aria-hidden="true" />
         </span>}
         <IconButton icon="more" label="More" active={menu?.kind === "more"} onClick={(e) => open("more", e.currentTarget as Element, 272)} />
@@ -2164,8 +2182,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               onBack={() => void navigate(tab.id, warnedInfo.from ?? "mini://newtab").catch(toastErr)}
               onOpenAnyway={() => { allowWarned(tab.id, warnedInfo.host); void navigate(tab.id, warnedInfo.url).catch(toastErr); }} />
           )}
-          {/* This site does not allow embedding (Labs, SET-39): a framed page the site refused, in place of the blank frame. */}
-          {mode.value === "iframe" && web && !covered && tab && !stopped && (() => { const url = refusedFor(tab.id, iframeSrc.value[tab.id]); return url ? <FrameRefusedNote url={url} /> : null; })()}
+          {/* SET-39: a framed page whose site refused to be shown inside Mini, in place of the blank frame. */}
+          {refusedUrl && <FrameRefusedNote url={refusedUrl} engine={toFullEngine} />}
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !stopped && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
@@ -2205,13 +2223,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {/* A job given to Mini in the address field: what it is doing, then the answer and the pages it came from. */}
       {!onlyElement && <JobStrip onOpen={openAnswerPage} onShowTab={(id) => void activate(id).catch(toastErr)} onAll={() => void openInternal("answers").catch(toastErr)} onAway={focusAddress} />}
 
-      {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && !tabsNoteOffer.value && (() => {
-        const alt = engineList.value.find((e) => e.available && !e.builtIn);
-        const engineAction = alt && tab && (!tab.agent || tab.control === "person") ? (
-          <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
-            {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
-          </Button>
-        ) : undefined;
+      {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && !tabsNoteOffer.value && !refusedUrl && (() => {
+        const alt = fullEngine;
+        const engineAction = toFullEngine && <Button size="sm" kind="ghost" onClick={toFullEngine.run}>{toFullEngine.label}</Button>;
         return (
           <Banner class="br-note" layout="bleed" role="note" onDismiss={dismissPreviewNote} action={previewAction ? <>{previewAction}{engineAction}</> : engineAction}>
             Some sites may not open fully here, and pages can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
@@ -2260,7 +2274,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
 
       <SnoozeAsk onError={(e) => setNote((e as Error).message)} />
       {menu?.kind === "more" && (
-        <Popup label="More" x={menu.x} y={menu.y} width={272} onClose={() => setMenu(null)}>
+        <Popup label="More" x={menu.x} y={menu.y} width={284} onClose={() => setMenu(null)}>
           <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { setMenu(null); openBlank(false); }}>New tab</MenuItem>
           <MenuItem icon="eyeoff" shortcut={formatShortcut("Mod+Shift+N")} onClick={() => { setMenu(null); runCommand("browser.newPrivateTab"); }}>New private tab</MenuItem>
           <MenuSep />
@@ -2572,6 +2586,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   }
 
   async function openInternal(page: "history" | "bookmarks" | "readlater" | "collections" | "answers" | "updates") {
+    putDownloadsAway();
     const url = `mini://${page}`;
     // Opening the tool is not a request to bring a snoozed tab back early.
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
@@ -2719,7 +2734,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
           {read && "problem" in read && <div role="alert" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{read.problem}</div>}
           {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={fillingLogin} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
           <div role="status" aria-live="polite">{(fillingLogin || (listingLogins && !read)) && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)" }}>{fillingLogin ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
-          {msg && <div style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
+          {msg && <div role="alert" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
         </div>
       )}
       {!tab.private && !tab.agent && !!siteOf(tab.url) && engineList.value.filter((e) => e.available).length > 1 && (

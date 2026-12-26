@@ -40,9 +40,19 @@ export function sorted(text) {
 
 /** Every file in git with a marked list. */
 export function files(root = ROOT) {
-  let found = "";
-  try { found = execFileSync("git", ["grep", "-lE", "--untracked", "^\\s*(//|#|<!--)\\s*sorted:begin", "--", "*.ts", "*.tsx", "*.mjs", "*.md", "*.rs"], { cwd: root, encoding: "utf8" }); } catch { /* none */ }
-  return found.split("\n").filter(Boolean);
+  let listed = "";
+  try {
+    listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.ts", "*.tsx", "*.mjs", "*.md", "*.rs"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  } catch { return []; }
+  const found = [];
+  for (const rel of listed.split("\0")) {
+    if (!rel) continue;
+    let buf;
+    try { buf = readFileSync(join(root, rel)); } catch { continue; }
+    if (!buf.includes("sorted:begin")) continue;
+    if (BEGIN.test(buf.toString("utf8")) || buf.toString("utf8").split("\n").some((l) => BEGIN.test(l))) found.push(rel);
+  }
+  return found;
 }
 
 /** The files whose lists are out of order. With `write`, they are put in order. */

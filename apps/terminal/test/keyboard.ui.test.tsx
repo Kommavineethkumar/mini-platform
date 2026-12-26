@@ -12,6 +12,8 @@ const fixture = vi.hoisted(() => ({
   took: vi.fn<(id: string) => void>(),
   sessions: [] as { id: string; customName: string; status: string }[],
   layout: undefined as unknown,
+  /** Stands in for a host that will not start a shell. */
+  refuse: null as (() => Promise<void>) | null,
 }));
 vi.mock("@mini/sdk", () => ({
   mini: {
@@ -19,7 +21,7 @@ vi.mock("@mini/sdk", () => ({
     wsUrl: () => "ws://127.0.0.1:1", on: () => () => {}, handle: () => () => {},
     onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
     pty: {
-      snapshot: async () => ({ text: "" }), rename: async () => {}, spawn: async () => { fixture.sessions = [...fixture.sessions, { id: "new", customName: "Shell new", status: "running" }]; return { id: "new" }; }, list: async () => [...fixture.sessions],
+      snapshot: async () => ({ text: "" }), rename: async () => {}, spawn: async () => { if (fixture.refuse) { await fixture.refuse(); throw new Error("no shell"); } fixture.sessions = [...fixture.sessions, { id: "new", customName: "Shell new", status: "running" }]; return { id: "new" }; }, list: async () => [...fixture.sessions],
       kill: async (id: string) => { fixture.sessions = fixture.sessions.filter((s) => s.id !== id); },
       keep: async () => ({ mode: "off", available: true, forcedByEnvironment: false }), setKeep: async (mode: string) => ({ mode }),
     },
@@ -60,6 +62,7 @@ beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
   fixture.sessions = ["one", "two", "three"].map((id) => ({ id, customName: `Shell ${id}`, status: "running" }));
   fixture.layout = undefined;
+  fixture.refuse = null;
   // The kit's trap looks only at controls that are drawn; happy-dom draws none.
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
 });
@@ -170,6 +173,33 @@ describe("out of the terminal and along its tabs", () => {
   });
 });
 
+it("goes on to New session once the last session is closed", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  fixture.sessions = fixture.sessions.slice(0, 1);
+  await startApp();
+  expect(at().id).toBe("term-one");
+  await act(async () => { fixture.panes.get("one")?.onShortcut?.("closePane"); });
+  await settle();
+  expect(at()).toBe(text("New session", root));
+});
+
+it("keeps the keyboard on Try again when a shell will not start", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  fixture.sessions = [];
+  // A browser takes the keyboard from a button that is turned off; happy-dom leaves it there.
+  fixture.refuse = async () => { await new Promise((r) => setTimeout(r, 10)); const b = at(); if (b.matches("button:disabled")) { b.removeAttribute("disabled"); b.blur(); b.setAttribute("disabled", ""); expect(at()).toBe(document.body); } };
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeTruthy());
+  await settle();
+  for (let i = 0; i < 2; i++) {
+    const again = text("Try again", root);
+    expect(at()).toBe(again);
+    await act(async () => { again.click(); });
+    await settle();
+  }
+  expect(at()).toBe(text("Try again", root));
+});
+
 it("a divider is reached with Tab and moves with the arrows, keeping the keyboard", async () => {
   fixture.layout = { active: "t1", tabs: [{ key: "t1", name: "", focus: "one", layout: { kind: "split", dir: "row", ratio: 0.5, a: { kind: "pane", id: "one" }, b: { kind: "pane", id: "two" } } }] };
   await startApp();
@@ -205,6 +235,8 @@ describe("the pickers over the terminal", () => {
     await act(async () => { render(<SnippetPicker snippets={three} ended={false} onPick={() => {}} onSave={() => {}} onClose={onClose} />, root); });
     const row = root.querySelectorAll<HTMLElement>('[role="option"]')[0];
     if (!row) throw new Error("No snippet");
+    // Reached one by one, a button has to say which snippet it is about.
+    expect([...row.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Edit Snippet a", "Delete Snippet a"]);
     await act(async () => { text("Delete", row).focus(); at().click(); });
     expect(at().getAttribute("aria-label")).toBe("Search snippets");
     await press("Escape");
@@ -238,6 +270,7 @@ describe("the dialogs keep the keyboard", () => {
   it("Terminal profiles: into the form's name, back to the row, and on to the next row after Delete", async () => {
     await act(async () => { render(<ProfileDialog profiles={[profile("a"), profile("b")]} onSave={() => {}} onClose={() => {}} />, root); });
     const rows = () => [...document.querySelectorAll<HTMLElement>(".prow")].filter((r) => r.querySelector("button"));
+    expect([...(rows()[1]?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Edit Profile b", "Delete Profile b"]);
     await act(async () => { const edit = text("Edit", rows()[1]); edit.focus(); edit.click(); });
     expect((at() as HTMLInputElement).value).toBe("Profile b");
     await act(async () => { const back = text("Back"); back.focus(); back.click(); });
@@ -256,6 +289,7 @@ describe("the dialogs keep the keyboard", () => {
     await act(async () => { text("Add").focus(); document.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(at()).toBe(field());
     const removes = () => [...document.querySelectorAll<HTMLElement>(".prow button")];
+    expect(removes()[0]?.getAttribute("aria-label")).toBe("Remove one");
     await act(async () => { removes()[0]?.focus(); at().click(); });
     expect(at()).toBe(removes()[0]);
     await act(async () => { at().click(); });

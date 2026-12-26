@@ -9,8 +9,10 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/
 import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
 import { OtherModel, WaitWords } from "../run/ModelDown";
+import { onToNew, useScrollStop } from "../keyFocus";
 import { runFailure } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
+import { lazyModule } from "../lazy";
 import { AppsUsed } from "../AppsUsed";
 import { PageAfter } from "../pageafter/PageAfter";
 import { UseAnswer } from "../answerBack";
@@ -38,6 +40,8 @@ import { TogetherCard } from "../TogetherCard";
 import { PutBack } from "../PutBack";
 import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
+
+const LazyWorkDone = lazyModule(() => import("../work/WorkDone").then((m) => m.WorkDone));
 
 /** One exchange: what the person asked and the runs that answered it. */
 export interface Turn {
@@ -557,12 +561,14 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
 function Asked({ at, text }: { at: number; text: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useSentMotion(ref, at);
+  const words = useRef<HTMLDivElement>(null);
+  useScrollStop(words, { role: "group", label: "Your message" }, text);
   const when = new Date(at);
   return (
     <div ref={ref} class="pn-ask">
       <h2 class="visually-hidden">You said</h2>
       <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(at)}</time>
-      <div class="pn-prompt">{text}</div>
+      <div ref={words} class="pn-prompt">{text}</div>
     </div>
   );
 }
@@ -597,7 +603,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
     <>
       {past.length > 0 && (
         <div class="pn-earlier">
-          {start > 0 && <Button size="sm" kind="ghost" onClick={() => setExtra(extra + PAST_WINDOW)}>Show earlier turns ({start})</Button>}
+          {start > 0 && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".pn-earlier", ".pn-past-row", 0); setExtra(extra + PAST_WINDOW); }}>Show earlier turns ({start})</Button>}
           {/* biome-ignore lint/a11y/useSemanticElements: see PastTurn: a <ul> here would restyle the lists of an opened reply */}
           <div class="pn-past-list" role="list" aria-label="Earlier turns">
             {past.slice(start).map((t) => <PastTurn key={t.id} c={c} s={s} turn={t} conv={conv} loaded={loaded} />)}
@@ -611,6 +617,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
       {current.runIds.map((id) => <PageAfter key={id} run={id} />)}
+      {s.workPanel?.w.outcome && !s.session.running && current.runIds.includes(s.workPanel.w.outcome.run) && <LazyWorkDone key={s.workPanel.w.outcome.run} c={c} s={s} runId={s.workPanel.w.outcome.run} />}
       <AfterChanges c={c} s={s} runIds={current.runIds} />
       {run && runEnded(run) && current.runIds.includes(run.id) && <div class="run-foot"><AppsUsed c={c} run={run} /></div>}
       <UseAnswer c={c} s={s} runIds={current.runIds} />

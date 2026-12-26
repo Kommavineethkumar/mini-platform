@@ -2,7 +2,7 @@
 // hours of both, and an event in the workspace's Schedule. Nothing is written until "Invite", and the notice takes it back.
 import * as MINI from "@mini/types/appIds";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Radio, Segmented, Skeleton } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Radio, Segmented, Skeleton, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import type { Teammate } from "../state/aboutPeople";
 import { aboutOf } from "../state/aboutStore";
@@ -57,7 +57,7 @@ export function FindTimeDialog({ scope, m, onBack, onClose }: { scope: CollabSco
       <Button kind="primary" disabled={busy || !slot} onClick={() => { if (slot) void invite(slot); }}>{busy ? "Saving…" : `Invite ${m.name}`}</Button>
     </>}>
       {failed && !read ? <Empty icon="warn" title="Mini could not read the times" sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
-        : !times ? <div class="meet-team-wait" role="status" aria-label="Looking for times"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        : !times ? <Waiting class="meet-team-wait" role="status" aria-label="Looking for times"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
         : <div class="meet-team-form">
           <Field label="What it is about" value={about} placeholder={`${m.name} and ${me.name}`} disabled={busy} autoFocus onInput={(v) => { setAbout([...v].slice(0, TITLE_MAX).join("")); setError(undefined); }} />
           <Segmented kind="choice" label="How long" items={[...LENGTHS]} value={length} onChange={(v) => { if (!busy) { setLength(v); setStart(null); } }} />

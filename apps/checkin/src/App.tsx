@@ -14,8 +14,10 @@ import { boxesOf, changeOwn } from "./ownEdit";
 import { useDeleted } from "./Deleted";
 import { checkinsMarkdown, ownCheckins } from "./ownCheckins";
 import { useKeepFocus } from "./keepFocus";
-import { blank, useKeptDraft } from "./keptDraft";
+import { blank, UNREAD, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
+import { diaryWords } from "./spoken";
+import { deleteOwn } from "./deleteOwn";
 import { useLabs } from "./labs";
 import { parseCheckin, signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
@@ -56,6 +58,7 @@ import { useLooked } from "./useLooked";
 import { GONE, useWaitLink } from "./useWaitLink";
 import { waitId } from "./waits";
 import { DaysLine } from "./DaysLine";
+import { Earlier } from "./Earlier";
 import { useCheckinDays } from "./useCheckinDays";
 import { QuestionFields } from "./QuestionFields";
 import { QuestionsLine } from "./QuestionsLine";
@@ -75,7 +78,7 @@ import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client, signedIn } from "./service";
+import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, noBoardHere, key, makeDraft, type Gathered, milestones, post, readSigns, snapshot, updates, type Client, FEED_FIRST, FEED_MOST, signedIn } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -93,8 +96,12 @@ const NEWS_MS = 250;
 const empty: Form = { done: "", next: "", blockers: "", suggestedHealth: "on_track" };
 export const APP_NAME = "Check-ins";
 /** When a check-in was posted. On your own it is what tells one from the next, so it heads the card in place of "You" on every one. */
-const whenLine = (u: Update, heads = false) => <time class={heads ? undefined : "muted"} dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>;
+const whenLine = (u: Update, heads = false) => {
+  const own = heads ? diaryWords(u.createdAt) : null;
+  return <><time class={own ? undefined : "muted"} dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{own ? own.day : timeAgo(u.createdAt)}</time>{own?.ago && <span class="entry-ago muted">{own.ago}</span>}</>;
+};
 const POSTED = "Check-in posted.";
+const ASK_WORDS = "Write a line in one of the boxes, or choose how it is going. Nothing was posted.";
 /** The past check-ins drawn at first; half as many more come with each step further down. */
 const ENTRIES_FIRST = 20;
 /** How many of the newest check-ins say where they went. */
@@ -185,6 +192,8 @@ export function App() {
   const healthTouched = useRef(false);
   /** The check-in just posted, while its Up next lines can still go on the board (Labs). */
   const [posted, setPosted] = useState<Update | null>(null);
+  /** The same, with its words, on one's own: it can still be taken back. */
+  const [justPosted, setJustPosted] = useState<{ ctx: Context; update: Update; words: Kept } | null>(null);
   const setMoved = (next: Record<string, Bucket>) => { currentMoved.current = next; paintMoved(next); };
   const currentPicked = useRef(picked);
   const setPicked = (next: Set<string> | ((current: Set<string>) => Set<string>)) => {
@@ -250,12 +259,17 @@ export function App() {
   const confirmedMilestonesRead = useRef<number>();
   const addingMilestone = useRef(false);
   const confirmedGatesRead = useRef<number>();
+  /** One's own milestones, in a Mini without the Board: only what is checked off by hand counts. */
+  const [withoutBoard, setWithoutBoard] = useState(false);
   const [gatesReadError, setGatesReadError] = useState<string | null>(null);
   /** A teammate's release checklist that was asked for and is not open yet: it waits for the milestones to be read. */
   const wantedRelease = useRef<string | null>(null);
   const gatesReading = useRef<{ ctx: Context; seq: number }>();
   const [checkingGates, setCheckingGates] = useState(false);
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
+  /** Earlier check-ins were asked for, here; and how many were read, when that is as many as were asked for: there may be more. */
+  const [further, setFurther] = useState<Context | null>(null), [readTo, setReadTo] = useState(0);
+  const most = further === ctx ? FEED_MOST : undefined;
   const reload = useCallback(async () => {
     const seq = ++generation.current;
     if (mode === "check") { setError(null); return; }
@@ -263,12 +277,12 @@ export function App() {
       const writes = feedWrites.current;
       const current = () => activeContext.current === ctx && generation.current === seq && feedWrites.current === writes;
       try {
-        const u = await updates(client, ctx);
+        const u = await updates(client, ctx, most);
         if (!current()) return;
-        setFeed(u);
+        setFeed(u); setReadTo(u.length >= (most ?? FEED_FIRST) ? most ?? FEED_FIRST : 0);
         setFeedError(null);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
-        if (!personal(ctx) && ctx.project) for (const x of u) {
+        if (!personal(ctx) && ctx.project) for (const x of u.slice(0, FEED_FIRST)) {
           const receipt = JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project, x.id]);
           if (seenSent.current.has(receipt)) continue;
           seenSent.current.add(receipt);
@@ -294,11 +308,15 @@ export function App() {
     setMilestonesLoaded(fm.status === "fulfilled");
     if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => [wantedRelease.current, s].find(id => m.some(x => x.id === id)) ?? m[0]?.id ?? ""); }
     if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
-    const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
+    // On one's own a milestone is ready by hand too, so a Mini without the Board is no fault there and nothing to try again.
+    const alone = personal(ctx) && fm.status === "fulfilled" && fb.status === "rejected" && noBoardHere(fb.reason);
+    setWithoutBoard(alone);
+    if (alone) setTasks([]);
+    const failed = alone ? undefined : [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
     confirmedGatesRead.current = failed ? undefined : seq;
     setGatesLoaded(!failed);
     setGatesReadError(failed ? explain(failed.reason) || "Milestones are unavailable." : null);
-  }, [client, ctx, mode]);
+  }, [client, ctx, mode, most]);
   const retryFeed = async () => {
     if (activeContext.current !== ctx || mode !== "checkins" || feedRetry.current === ctx) return;
     feedRetry.current = ctx;
@@ -343,9 +361,16 @@ export function App() {
       clearTimeout(soon);
       soon = setTimeout(() => { if (visible.current) void reload(); }, NEWS_MS);
     });
+    // One's own check-ins are kept here, and the Agent, a shortcut or another window can add to them or change them.
+    const s = mini.on("storage.changed", (e: unknown) => {
+      const c = e as { workspace?: string; key?: string } | null, now = activeContext.current;
+      if (mode !== "checkins" || !personal(now) || c?.key !== key(now, "updates") || (c.workspace && c.workspace !== now.workspace)) return;
+      clearTimeout(soon);
+      soon = setTimeout(() => void reload(), NEWS_MS);
+    });
     // Mini lost the thread of what happened and starts again: so does the page.
     const r = mini.on("portal.resync", () => { if (visible.current) void reload(); });
-    return () => { a(); b(); d(); r(); clearTimeout(soon); };
+    return () => { a(); b(); d(); r(); s(); clearTimeout(soon); };
   }, [reload]);
   useEffect(() => {
     setSignsLoaded(false);
@@ -356,7 +381,7 @@ export function App() {
     setChecklist([]);
     setLoadingSigns(true);
     const k = key(ctx, `signoffs:${selected}`);
-    void client.get<Signoff[]>(k).then(snapshot => {
+    void client.get<unknown>(k).then(readSigns).then(snapshot => {
       if (!active) return;
       const entries = snapshot ?? [];
       loadedSigns.current = { key: k, snapshot, entries };
@@ -473,7 +498,7 @@ export function App() {
       if (!isCurrent()) return;
       if (result.swapped === false) {
         setSignsLoaded(false);
-        const snapshot = await client.get<Signoff[]>(k).catch(error => {
+        const snapshot = await client.get<unknown>(k).then(readSigns).catch(error => {
           if (isCurrent()) setSignReadError(explain(error));
           return undefined;
         });
@@ -585,7 +610,7 @@ export function App() {
   useKeepFocus(view, busy || checkingSigns);
   // One "today" for the counts and for the list of what is behind them.
   const today = dayString(Date.now());
-  const ready = readiness(milestoneTasks, counted, doneColumn, today);
+  const byBoard = readiness(milestoneTasks, counted, doneColumn, today), ready = withoutBoard ? { ...byBoard, ready: counted.length > 0 && !byBoard.unsigned } : byBoard;
   const gatesKnown = gatesLoaded && signsKnown && (sharedSigns || loadedSigns.current?.key === key(ctx, `signoffs:${selected}`));
   const reviewedGatesRead = confirmedGatesRead.current;
   const edit = (change: (draft: Form) => Form) => {
@@ -718,6 +743,25 @@ export function App() {
     edited.current = null;
     [...(view.current?.querySelectorAll<HTMLElement>("[data-edit]") ?? [])].find(e => e.dataset.edit === id)?.querySelector("button")?.focus();
   }, [editing]);
+  /** Takes back the check-in just posted on one's own, and puts its words in the form again. Only while nothing new is written there. */
+  const unpost = () => {
+    const last = justPosted;
+    if (!last || last.ctx !== ctx || !blank(currentForm.current) || composingDraft.current.size > 0) return;
+    return run(async () => {
+      await deleteOwn(client, ctx, last.update);
+      if (activeContext.current !== ctx) return;
+      feedWrites.current++;
+      setFeed(f => f?.filter(u => u.id !== last.update.id) ?? f);
+      setJustPosted(null); setPosted(null);
+      if (blank(currentForm.current)) {
+        draftRevision.current++;
+        setForm(f => ({ ...f, ...wordsOf(last.words) })); setHealth(last.words.health);
+        healthTouched.current = true;
+      }
+      setNotice("Taken back. Your words are in the form.");
+      firstBox();
+    });
+  };
   const saveEdit = async (was: Update, words: Pick<Draft, "done" | "next" | "blockers">, next: Health) => {
     // Refused: the list is read again, so what is there now shows once the editor is closed.
     const saved = await changeOwn(client, ctx, was, words, next).catch(e => { void reload(); throw e; });
@@ -780,6 +824,7 @@ export function App() {
   };
   /** The open tasks a draft did not list, while the check-in still does not say them. */
   const rest = unsaid(step?.more ?? [], form);
+  const askNow = askWords && blank(form) && !healthTouched.current;
   const addRest = () => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0 || !step) return;
     const { words, added } = addLines(currentForm.current, { ...wordsOf(empty), next: rest.join("\n") }, true);
@@ -842,7 +887,7 @@ export function App() {
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
     <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { wantedRelease.current = null; setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={MODES.filter(m => m.value !== "check" || mode === "check" || !personal(ctx))} /></div>
-    {mode !== "check" && <><ErrorNote error={errorAtPost && mode === "checkins" && !lookOnly ? null : error} /><p aria-live="polite" class="muted">{notice}</p></>}
+    {mode !== "check" && <><ErrorNote error={errorAtPost && mode === "checkins" && !lookOnly ? null : error} /><p class="muted"><span aria-live="polite">{notice}</span>{mode === "checkins" && notice === POSTED && justPosted?.ctx === ctx && blank(form) && <> <LinkButton onClick={() => void unpost()}>Undo</LinkButton></>}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
@@ -905,7 +950,8 @@ export function App() {
         applyStep("cleared", { ...wordsOf(empty), health: "on_track" }, "Your words were cleared.");
         firstBox();
       }}>Start over</LinkButton></p>}
-      {step && <p class="muted kept-draft"><span role="status">{step.said}</span>{!sameText(step.before, step.after) && <> <LinkButton onClick={undoStep}>Undo</LinkButton></>}{rest.length > 0
+      {kept.unread && <p class="muted kept-draft" role="status">{UNREAD} <LinkButton onClick={() => void kept.unread?.().catch(() => {})}>Remove the old one</LinkButton></p>}
+      {step && <p class="muted kept-draft"><span>{step.said}</span>{!sameText(step.before, step.after) && <> <LinkButton onClick={undoStep}>Undo</LinkButton></>}{rest.length > 0
         && <span class="draft-rest"> {rest.length} more open {rest.length === 1 ? "task" : "tasks"}. <LinkButton onClick={addRest}>{rest.length === 1 ? "Add it" : "Add them"}</LinkButton></span>}</p>}
       <MovedOffer moved={movedOffer} form={form} busy={busy} onAdd={addMoved} />
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
@@ -944,10 +990,10 @@ export function App() {
       {firstCheckin && personal(ctx) && <p class="muted kept-draft">{ONLY_YOU}</p>}
       {!personal(ctx) && !sharedFeed && !share && <p class="muted kept-draft">{ONLY_YOU_HERE}</p>}
       <div class="actions composer-foot">
-      {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(Boolean).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
+      {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
       <Select<Health> label="How is it going?" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && mayShareHere(mini) && <Checkbox checked={share} onChange={setShare} label="Also share with my organisation" />}
-      <Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
+      <div class="post-end"><Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
         if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
         // Like a change to one, a check-in says something: an empty one would only tell everyone "None". A health somebody chose is something.
         if (blank(currentForm.current) && !healthTouched.current) { setAskWords(true); firstBox(); return; }
@@ -1023,13 +1069,16 @@ export function App() {
               try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }
               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
             }
-            if (isCurrent()) setNotice(POSTED);
+            if (isCurrent()) { setNotice(POSTED); setJustPosted(personal(ctx) ? { ctx, update: u, words: { done: submitted.done, next: submitted.next, blockers: submitted.blockers, health: submitted.health } } : null); }
           } catch (e) {
             if (isCurrent()) { setPostError(explain(e)); throw e; }
           } finally { posting.current = false; }
         }).finally(() => setSending(false));
-      }}>{sending ? "Posting…" : "Post check-in"}</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
-      {askWords && blank(form) && !healthTouched.current && <p class="muted" role="status">Write a line in one of the boxes, or choose how it is going. Nothing was posted.</p>}
+      }}>{sending ? "Posting…" : "Post check-in"}</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div></div>
+      {askNow && <p class="muted">{ASK_WORDS}</p>}
+      {/* What a press did comes on the page with its words, which is not read out: these two lines are always here. */}
+      <span class="sr-only" role="status">{gathered && `${gathered.items.length || "No"} ${gathered.items.length === 1 ? "thing" : "things"} to pick from, above the boxes.`}</span>
+      <span class="sr-only" role="status">{askNow ? ASK_WORDS : step?.said}</span>
       {errorAtPost && <ErrorNote error={error} />}
       </div>}
       {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => setNotice(text => (text === POSTED ? "" : text))} onClose={() => {
@@ -1064,6 +1113,8 @@ export function App() {
       {feed && feed.length > 3 && (
         // biome-ignore lint/a11y/noStaticElementInteractions: watches Escape from the box and button inside, which stay the keyboard path
         <div class="feed-search" ref={searchBox} onKeyDown={e => { if (e.key !== "Escape" || !search || e.isComposing) return; e.preventDefault(); e.stopPropagation(); setSearch(""); }}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={clearSearch} /> : <Kbd>/</Kbd>} /></div>)}
+      {/* Always here: the list below changes while the keyboard stays in the box or on a chip, and nothing said so. */}
+      {feed && feed.length > 3 && <span class="sr-only" role="status">{!found || !(search.trim() || health1) ? "" : found.length ? `${found.length} ${found.length === 1 ? "check-in" : "check-ins"} found` : "No check-ins match"}</span>}
       {feed && feed.length > 3 && healthChips.length > 0 && <ChipGroup label="Show check-ins by health">
         <Chip pressed={!health1} onClick={() => setOnlyHealth(null)}>All</Chip>
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
@@ -1073,6 +1124,8 @@ export function App() {
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
         : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}<EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
+      {sharedFeed && feed && readTo > 0 && !chunk.hasMore && <Earlier readTo={readTo} asked={!!most} failed={!!feedError} searching={!!(search.trim() || health1)}
+        onAsk={() => { if (most) void retryFeed(); else setFurther(ctx); }} />}
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />
@@ -1080,6 +1133,7 @@ export function App() {
           if (activeContext.current === ctx && signView.current.mode === "gates" && gatesReading.current?.ctx !== ctx) void reload();
         }}>{checkingGates ? "Checking milestones…" : "Retry milestones"}</Button>
       </div>}
+      {withoutBoard && <p class="muted">Only what you check off by hand counts here: the Board app isn't in Mini, so there are no tasks to count. You can add it from the Library.</p>}
       {!gatesReadError && !milestonesLoaded && <p role="status">Checking active milestones…</p>}
       {list.length ? <Select label="Milestone" value={selected} onChange={value => {
         wantedRelease.current = null;
@@ -1093,7 +1147,9 @@ export function App() {
         }}>Add a milestone on the Board</Button>} /> : null}
       {gone?.kind === "milestone" && <GateGone gone={gone} busy={busy} onUndo={undoGone} />}
       {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsKnown && ready.ready ? "ok" : "warn"}>{checkingSigns ? "Checking sign-offs" : !gatesLoaded || !signsKnown ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
-        <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked {ready.blocked === 1 ? "task" : "tasks"}</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue {ready.overdue === 1 ? "task" : "tasks"}</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk {ready.unapproved === 1 ? "task" : "tasks"}</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
+        {/* A sign-off can make the release ready while the keyboard is further down, on its button. */}
+        <span class="sr-only" role="status">{gatesLoaded && signsKnown && !checkingSigns ? ready.ready ? "Ready for release" : "Not ready for release" : ""}</span>
+        <ul class="checks">{withoutBoard ? counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> signed off</li> : <li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>}{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked {ready.blocked === 1 ? "task" : "tasks"}</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue {ready.overdue === 1 ? "task" : "tasks"}</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk {ready.unapproved === 1 ? "task" : "tasks"}</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
         {!personal(ctx) && <p class="muted">{sharedSigns ? `This counts the checklist everyone in ${signs.place} shares.` : "This counts the sign-offs kept only on this computer."}</p>}
         {ready.unapproved > 0 && <p class="muted">High-risk tasks require human approval on the Board before release.</p>}
         {labs.whatHolds && <HoldingList key={`${milestoneScope}:${selected}`} known={gatesKnown} checking={!gatesReadError && (sharedSigns ? !signs.problem : signReadError === null) && (checkingGates || checkingSigns)}
@@ -1155,7 +1211,7 @@ export function App() {
         }}>Capture release snapshot</Button>}
       </>}
       {personal(ctx) && chosen && <div class="actions"><Button size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void dropMilestone(chosen)}>Remove this milestone</Button></div>}
-      {personal(ctx) && <Disclosure title="Add a milestone" sub="Kept on this computer. It counts every task on your personal board." open={milestoneOpen || !list.length || !!newMilestone.trim()} onToggle={setMilestoneOpen}>{milestoneForm(!list.length)}</Disclosure>}
+      {personal(ctx) && <Disclosure title="Add a milestone" sub={withoutBoard ? "Kept on this computer." : "Kept on this computer. It counts every task on your personal board."} open={milestoneOpen || !list.length || !!newMilestone.trim()} onToggle={setMilestoneOpen}>{milestoneForm(!list.length)}</Disclosure>}
     </section>}
     </div>
     <RoundPage round={round} talk={talk} feed={feed} visible={onScreen} onNotice={setNotice} />

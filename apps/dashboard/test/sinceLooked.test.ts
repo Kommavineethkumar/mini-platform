@@ -5,9 +5,10 @@ import { goalId, goalsNow, stepId } from "../src/core/goals";
 import { noticeId, noticesNow } from "../src/core/notices";
 import { answerId, askId, questionsNow } from "../src/core/questions";
 import {
-  AWAY_MS, SOURCES, allSeen, dateThings, dutyThings, firstLook, forgotten, gist, goalThings, inOrder, lineWords, linkThings, missed, noticeThings, offScreen, onScreen, parseLook, questionThings, readNow, sinceWords,
+  AWAY_MS, SOURCES, allSeen, dateThings, dutyThings, firstLook, forgotten, gist, goalThings, inOrder, lineWords, linkThings, missed, noticeThings, offScreen, onScreen, parseLook, questionThings, readNow,
   type Look, type Source, type Thing,
 } from "../src/core/sinceLooked";
+import { sinceWords } from "../src/core/sinceWords";
 import type { RoomEntry, TeamLink } from "../src/core/teamLinks";
 
 const FRI = new Date(2026, 0, 9, 17, 0).getTime(), MON = new Date(2026, 0, 12, 9, 0).getTime(), MIN = 60_000, DAY = 24 * 60 * MIN;

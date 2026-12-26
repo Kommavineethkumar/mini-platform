@@ -5,7 +5,7 @@ export const TEXT_MAX = 200_000;
 export const STEPS_MAX = 20;
 export const FIND_MAX = 500;
 
-export const STEP_NAMES = ["spaces", "blank", "join", "straight", "curly", "sort", "unique", "number", "unmark", "comma", "split", "keep", "sentence", "title", "upper", "lower", "replace"] as const;
+export const STEP_NAMES = ["spaces", "blank", "join", "straight", "curly", "sort", "flip", "unique", "number", "unmark", "comma", "split", "keep", "sentence", "title", "upper", "lower", "replace"] as const;
 export type StepName = (typeof STEP_NAMES)[number];
 export interface Step { do: StepName; /** What to look for, for `keep` and `replace`. */ find?: string; with?: string; wholeWords?: boolean }
 export type Group = "Tidy" | "Lines" | "Letters";
@@ -21,6 +21,7 @@ export const TOOLS: Record<Group, Tool[]> = {
   ],
   Lines: [
     { do: "sort", title: "Sort A to Z", sub: "Numbers in order too, so 9 is before 10" },
+    { do: "flip", title: "Last line first", sub: "Turns the order around: after a sort, Z to A" },
     { do: "unique", title: "Remove repeated lines", sub: "Keeps the first of each, whatever its capitals" },
     { do: "number", title: "Number the lines", sub: "1. 2. 3. in front of each line" },
     { do: "unmark", title: "Remove numbers and bullets", sub: "Boxes to tick too, off the front of each line" },
@@ -115,6 +116,8 @@ function sort(t: string, lang?: string): string {
   const by = order(lang);
   return filled(t).map((l) => ({ l, k: l.trim() })).sort((a, b) => by(a.k, b.k)).map((x) => x.l).join("\n");
 }
+/** Spare empty lines around the text stay out, or the last of them would stand first. */
+const flip = (t: string): string => linesOf(t.replace(/^(?:[^\S\n]*\n)+|(?:\n[^\S\n]*)+$/g, "")).reverse().join("\n");
 /** "Milk" repeats "milk", as it does for finding and sorting. A link is the same only letter for letter. */
 function unique(t: string, lang?: string): string {
   const seen = new Set<string>();
@@ -185,6 +188,7 @@ export function applyStep(t: string, s: Step, lang?: string): string {
     case "straight": return straight(t);
     case "curly": return curly(t);
     case "sort": return sort(t, lang);
+    case "flip": return flip(t);
     case "unique": return unique(t, lang);
     case "number": return number(t);
     case "unmark": return mapLines(t, (l) => (MARK.test(l) ? l.replace(MARK, "").replace(TICK, "") : l));

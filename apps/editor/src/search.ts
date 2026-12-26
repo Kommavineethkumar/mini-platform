@@ -5,7 +5,7 @@
 
 export interface LineHit { /** 1-based. */ line: number; /** 1-based column of the first match. */ col: number; /** The line, trimmed and shortened around the match. */ text: string; /** Matches inside `text`, as [start, end). */ ranges: [number, number][] }
 export interface FileGroup { path: string; hits: LineHit[]; /** The file's name matches but no line does. */ nameOnly: boolean; /** The file has more matches than are listed. */ more: boolean }
-export interface SearchOptions { caseSensitive?: boolean; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean; /** Look in this folder only (a project's, ./desk/finding.ts): the walk itself keeps to it, so a large folder elsewhere takes none of the limits. */ within?: string }
+export interface SearchOptions { caseSensitive?: boolean; /** Only where it stands as a word of its own: "cat" and not "category". */ wholeWord?: boolean; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean; /** Look in this folder only (a project's, ./desk/finding.ts): the walk itself keeps to it, so a large folder elsewhere takes none of the limits. */ within?: string }
 export interface SearchResult { groups: FileGroup[]; /** Matching lines listed. */ total: number; truncated: boolean; source: "files" | "scan"; /** With `keepTexts`: each listed file as it was searched. */ texts?: Map<string, string> }
 
 export const MIN_QUERY = 2;
@@ -41,6 +41,13 @@ export function matchInSight(text: string, ranges: [number, number][], room: num
 }
 /** Where `needle` (from `needleOf`) stands in one line, as [start, end) in the line's own characters. */
 export function matchesInLine(line: string, needle: string, opts: SearchOptions = {}): [number, number][] {
+  const found = placesInLine(line, needle, opts);
+  return opts.wholeWord ? found.filter(([from, to]) => !(joined(line, from) || joined(line, to))) : found;
+}
+const LETTER_BEFORE = /[\p{L}\p{N}\p{M}_]$/u, LETTER_AFTER = /^[\p{L}\p{N}\p{M}_]/u;
+/** Whether a word goes on across this place. What was typed may begin or end with a sign ("$cost", "f("): that end is always a whole one. */
+const joined = (line: string, at: number): boolean => LETTER_BEFORE.test(line.slice(Math.max(0, at - 2), at)) && LETTER_AFTER.test(line.slice(at, at + 2));
+function placesInLine(line: string, needle: string, opts: SearchOptions): [number, number][] {
   const hay = opts.caseSensitive ? line : foldCase(line);
   const starts: number[] = [];
   for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
@@ -75,10 +82,7 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
   return { hits, more: false };
 }
 
-const nameMatches = (path: string, query: string, caseSensitive: boolean): boolean => {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  return caseSensitive ? name.includes(query) : foldCase(name).includes(foldCase(query));
-};
+const nameMatches = (path: string, query: string, opts: SearchOptions): boolean => matchesInLine(path.slice(path.lastIndexOf("/") + 1), needleOf(query, opts), opts).length > 0;
 
 /** Matches grouped by file, files in path order, lines in file order. A file whose name matches is listed even without a matching line. */
 export function groupResults(files: { path: string; text: string | null }[], query: string, opts: SearchOptions = {}): { groups: FileGroup[]; total: number; truncated: boolean } {
@@ -92,15 +96,23 @@ export function groupResults(files: { path: string; text: string | null }[], que
     const r = f.text === null || f.text.includes("\0") ? { hits: [], more: false } : findInText(f.text, query, opts, Math.min(MAX_HITS_PER_FILE, Math.max(0, room)));
     if (r.more && room <= MAX_HITS_PER_FILE) truncated = true;
     if (r.hits.length) { groups.push({ path: f.path, hits: r.hits, nameOnly: false, more: r.more }); total += r.hits.length; }
-    else if (!r.more && nameMatches(f.path, query, opts.caseSensitive === true)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
+    else if (!r.more && nameMatches(f.path, query, opts)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
   }
   return { groups, total, truncated };
 }
 
 export interface ResultTarget { path: string; line: number; column: number }
-/** One entry per row a person can move to with the arrow keys: each matching line, or the file itself for a name-only match. */
-export function flatten(groups: FileGroup[]): ResultTarget[] {
-  return groups.flatMap((g) => (g.nameOnly ? [{ path: g.path, line: 1, column: 1 }] : g.hits.map((h) => ({ path: g.path, line: h.line, column: h.col }))));
+const NONE_CLOSED: ReadonlySet<string> = new Set();
+/** One entry per row a person can move to with the arrow keys: each matching line, or the file itself for a name-only match. A file whose lines are put away (`closed`) is one row, which goes to its first line. */
+export function flatten(groups: FileGroup[], closed: ReadonlySet<string> = NONE_CLOSED): ResultTarget[] {
+  return groups.flatMap((g) => (g.nameOnly ? [{ path: g.path, line: 1, column: 1 }] : (closed.has(g.path) ? g.hits.slice(0, 1) : g.hits).map((h) => ({ path: g.path, line: h.line, column: h.col }))));
+}
+/** The first row of the next file (`by` 1) or of the one before; from the middle of a file the way back is first to its own top. */
+export function fileStep(targets: readonly ResultTarget[], at: number, by: 1 | -1): number {
+  const top = (i: number) => { while (i > 0 && targets[i - 1]?.path === targets[i]?.path) i--; return i; };
+  if (by > 0) { const next = targets.findIndex((t, i) => i > at && t.path !== targets[at]?.path); return next < 0 ? at : next; }
+  const mine = top(at);
+  return mine < at || mine === 0 ? mine : top(mine - 1);
 }
 
 export interface SearchDeps {

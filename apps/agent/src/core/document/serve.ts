@@ -4,6 +4,7 @@ import type { ActionInfo, KvStore } from "../types";
 import {
   type Again, NOTE_GET, NOTE_UPDATE, prepareDocument, type Reader, readRecord, refreshed, refreshedWords, saveRecord, writtenWords,
 } from "./index";
+import { isLinkedRead, type Where } from "./places";
 import type { Trouble } from "./work";
 
 const NOTES_APP = "dev.mini.notes";
@@ -20,6 +21,7 @@ export interface DocumentHost {
   readAsAgent(action: string, input: unknown): Promise<unknown>;
   now: number;
   tz: number;
+  where?: Where;
 }
 
 const fail = (message: string, code = "invalid_input") => Object.assign(new Error(message), { code });
@@ -27,10 +29,12 @@ const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 const why = (e: unknown): string => String((e as Error)?.message ?? e).replace(/^Error:\s*/, "").slice(0, 300) || "It could not be read.";
 
 const reader = async (h: DocumentHost, call: (action: string, input: unknown) => Promise<unknown>, attended = false): Promise<Reader> => ({
-  actions: await h.actions(), now: h.now, tz: h.tz,
+  actions: await h.actions(), now: h.now, tz: h.tz, ...(h.where ? { where: h.where } : {}),
   read: async (a, input) => {
     const takes = attended && !!rec(rec(a.input).properties).unattended;
-    try { return { output: await call(a.id, takes ? { ...input, unattended: false } : input) }; } catch (e) { return { why: why(e) }; }
+    // For the person, a call goes out as from this app, and an app never tells another what its things are called. The Agent may ask.
+    const by = h.actor?.kind === "user" && isLinkedRead(a.id) ? h.readAsAgent : call;
+    try { return { output: await by(a.id, takes ? { ...input, unattended: false } : input) }; } catch (e) { return { why: why(e) }; }
   },
 });
 

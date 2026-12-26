@@ -160,6 +160,7 @@ it("will not start on a name that is taken or empty, says which, and one press p
   expect(go()?.disabled).toBe(true);
   await type("scan0012.txt", " ");
   expect(row("scan0012.txt")?.textContent).toContain("Leaves no name before the ending.");
+  expect(document.getElementById(field("scan0012.txt").getAttribute("aria-describedby") ?? "")?.textContent).toContain("Leaves no name before the ending.");
   await type("scan0012.txt", "a/b");
   expect(go()?.disabled).toBe(true);
   await press(buttonIn(row("scan0012.txt") ?? null, "Put back the suggestion for scan0012.txt"));

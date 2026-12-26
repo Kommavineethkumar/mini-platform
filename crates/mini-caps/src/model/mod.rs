@@ -28,6 +28,10 @@
 //!   tool result says which it loaded with `tools: [name]`, and `tools` holds what is loaded by now. Anthropic's own API
 //!   (Claude 4.5 and later) gets them with `defer_loading` and a `tool_reference` in that result, so loading one does not
 //!   change the start of the request and the cache holds. Every other provider gets `tools` alone.
+//! * `toolDrafts?`: names of `tools` whose arguments the caller wants to show while they are written. Each piece comes as
+//!   `{type: "tool_draft", id, name, text}` (the first one empty: the call has begun), before the whole call comes as
+//!   `tool_use`. Anthropic's own API is asked not to hold the arguments back (`eager_input_streaming`), and asked again
+//!   without that when it refuses. Ollama sends calls whole, so there are none. Arguments that turn out not to be JSON come as `{_unparsed}`.
 //! * Retries (PAR8): a request that gets 408, 429, 5xx (529 `overloaded` included), a dropped connection or an
 //!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
 //!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
@@ -410,6 +414,8 @@ struct Plan {
     headers: Vec<(String, String)>,
     body: Value,
     fallback: FallbackPlan,
+    /// The tools whose arguments the caller wants to see as they are written (`toolDrafts`).
+    drafts: Vec<String>,
 }
 
 fn plan_for(p: &Provider, model: &str, mut req: Request, env: &dyn HostEnv, allow_fallbacks: bool) -> MiniResult<Plan> {
@@ -417,6 +423,7 @@ fn plan_for(p: &Provider, model: &str, mut req: Request, env: &dyn HostEnv, allo
     let mut headers: Vec<(String, String)> = vec![("content-type".into(), "application/json".into())];
     let mut push = |k: &str, v: String| headers.push((k.to_string(), v));
     let mut fallback = FallbackPlan::None;
+    let drafts = req.tool_drafts.clone();
     let (url, body) = match p.kind {
         Kind::LocalAgent => return Err(MiniError::internal("Local agents do not support HTTP completion.")),
         Kind::Anthropic => {
@@ -429,7 +436,9 @@ fn plan_for(p: &Provider, model: &str, mut req: Request, env: &dyn HostEnv, allo
             push("anthropic-version", ANTHROPIC_VERSION.into());
             push("accept", "text/event-stream".into());
             // Only Anthropic's own address: a gateway or another server may not know these fields.
-            req.defer = !p.gateway && !req.later_tools.is_empty() && p.base_url.as_deref().is_none_or(|u| u.trim_end_matches('/') == ANTHROPIC_URL) && wire::anthropic_takes_later_tools(model);
+            let own = !p.gateway && p.base_url.as_deref().is_none_or(|u| u.trim_end_matches('/') == ANTHROPIC_URL);
+            req.eager = own && !req.tool_drafts.is_empty();
+            req.defer = own && !req.later_tools.is_empty() && wire::anthropic_takes_later_tools(model);
             let body = anthropic_body(&req, model);
             if allow_fallbacks {
                 fallback = FallbackPlan::Anthropic { req: Box::new(req), model: model.to_string() };
@@ -494,6 +503,7 @@ fn plan_for(p: &Provider, model: &str, mut req: Request, env: &dyn HostEnv, allo
         headers,
         body,
         fallback,
+        drafts,
     })
 }
 
@@ -578,17 +588,22 @@ fn about_later_tools(msg: &str) -> bool {
     ["defer_loading", "tool_reference", "tool reference"].iter().any(|k| m.contains(k))
 }
 
-/// What to try after a 400: always without the tools that load on the way, and first with nothing else changed when the
-/// refusal names them.
-pub fn anthropic_retries(mut req: Request, model: &str, msg: &str) -> Vec<Value> {
-    let deferred = std::mem::take(&mut req.defer) && about_later_tools(msg);
-    deferred.then(|| anthropic_body(&req, model)).into_iter().chain(anthropic_fallbacks(&req, model)).collect()
+fn about_drafts(msg: &str) -> bool {
+    msg.to_ascii_lowercase().contains("eager_input_streaming")
 }
 
-/// Does a 400 look like it is about an optional field we added (thinking, caching, tools that load on the way)? Then another body is tried.
+/// What to try after a 400: always without the tools that load on the way and without asking for arguments as they are
+/// written, and first with nothing else changed when the refusal names one of them.
+pub fn anthropic_retries(mut req: Request, model: &str, msg: &str) -> Vec<Value> {
+    let deferred = std::mem::take(&mut req.defer) && about_later_tools(msg);
+    let drafted = std::mem::take(&mut req.eager) && about_drafts(msg);
+    (deferred || drafted).then(|| anthropic_body(&req, model)).into_iter().chain(anthropic_fallbacks(&req, model)).collect()
+}
+
+/// Does a 400 look like it is about an optional field we added (thinking, caching, tools that load on the way, drafts)? Then another body is tried.
 fn about_optional_fields(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
-    about_later_tools(msg) || ["thinking", "think", "budget_tokens", "adaptive", "effort", "reasoning", "prompt_cache_key", "cache_control", "signature"].iter().any(|k| m.contains(k))
+    about_later_tools(msg) || about_drafts(msg) || ["thinking", "think", "budget_tokens", "adaptive", "effort", "reasoning", "prompt_cache_key", "cache_control", "signature"].iter().any(|k| m.contains(k))
 }
 
 enum StreamEnd {
@@ -599,15 +614,16 @@ enum StreamEnd {
 }
 
 /// Read the response body into `tx` until it ends. A busy-error chunk before the first output asks for a retry.
-fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, tx: &mpsc::Sender<Value>) -> StreamEnd {
+/// `drafts`: the tools whose arguments are told as they are written.
+fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, drafts: &[String], tx: &mpsc::Sender<Value>) -> StreamEnd {
     enum P {
         A(AnthropicParser, SseDecoder),
         O(OpenAiParser, SseDecoder),
         L(OllamaParser, LineDecoder),
     }
     let mut p = match kind {
-        Kind::Anthropic => P::A(Default::default(), Default::default()),
-        Kind::OpenAi | Kind::OpenAiCompatible => P::O(Default::default(), Default::default()),
+        Kind::Anthropic => P::A(AnthropicParser::drafting(drafts), Default::default()),
+        Kind::OpenAi | Kind::OpenAiCompatible => P::O(OpenAiParser::drafting(drafts), Default::default()),
         Kind::Ollama => P::L(Default::default(), Default::default()),
         Kind::LocalAgent => return StreamEnd::Done,
     };
@@ -818,7 +834,7 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tell: bo
         if let Some(r) = ready.take() {
             let _ = r.send(Ok(()));
         }
-        match stream_body(&mut resp, plan.kind, &tx) {
+        match stream_body(&mut resp, plan.kind, &plan.drafts, &tx) {
             StreamEnd::Done => return,
             StreamEnd::Busy(msg, code) => {
                 if wait(None, if code == "rate_limit" { "rate_limit" } else { "busy" }, &mut ready) {

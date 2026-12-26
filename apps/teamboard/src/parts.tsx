@@ -1,11 +1,18 @@
-import type { ComponentChildren } from "preact";
-import { Avatar, Button, EmptyPanel, Icon, Pill } from "@mini/kit";
+import type { ComponentChildren, JSX, RefObject } from "preact";
+import { Avatar, Button, EmptyPanel, Icon, Pill, toneOf, useKeepFocus } from "@mini/kit";
+import "@mini/kit/src/parts/homeApp.css";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
-import { assigneeKind, assigneeName, workLabel, workTone } from "./core";
+import { assigneeKind, assigneeName, labelKind, workLabel, workTone } from "./core";
 import type { Task, TaskWork } from "./core";
 import { callInstalled } from "./installed";
 import { blockedByServer, openBlockers } from "./triage";
+
+/** A label of a task. One that means something (Bug, Waiting, Done) has that colour; any other has one of its own, the same everywhere. */
+export function LabelPill({ label }: { label: string }) {
+  const kind = labelKind(label);
+  return kind === "neutral" ? <span class="t-tag mini-tone" data-tone={toneOf(label)}>{label}</span> : <Pill kind={kind}>{label}</Pill>;
+}
 
 export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" | "assigneeLabel">; size?: number }) {
   const kind = assigneeKind(task);
@@ -159,4 +166,10 @@ export function MentionText({ text, people, mark }: { text: string; people: read
     const id = /^@\{(?:user:)?([^}]+)\}$/.exec(part)?.[1];
     return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : mark ? mark(part) : part;
   })}</>;
+}
+
+/** A box that keeps the keyboard when the control it was on goes: on to the one beside it. Not around a dialog, which looks after its own. */
+export function KeepsFocus({ box, ...rest }: Omit<JSX.HTMLAttributes<HTMLDivElement>, "ref"> & { box: RefObject<HTMLDivElement> }) {
+  useKeepFocus(box);
+  return <div {...rest} ref={box} />;
 }

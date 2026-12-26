@@ -436,6 +436,7 @@ describe("Schedule's bounded shared Portfolio read", () => {
 
 describe("choosing what a widget shows", () => {
   const mine = worker["teamboard.widget.mine.v1"], due = worker["teamboard.widget.due.v1"];
+  const OWN = { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } as never;
 
   it("shows the board of the chosen project, and finishes and adds a task there", async () => {
     const p = fakePortal();
@@ -455,6 +456,29 @@ describe("choosing what a widget shows", () => {
     const w = await mine({ project: "prj_9" }, p.ctxFor());
     expect(w.chosen).toEqual({ gone: "project" });
     expect(w.add?.input).not.toHaveProperty("project");
+  });
+
+  it("a workspace's own board shows this person's tasks on its projects too, with the project's name, and opens them there", async () => {
+    const on = (id: string, due: string | null, more: Record<string, unknown> = {}) => ({ id, title: id, due, labels: [], column: "todo", columnName: "To do", done: false, order: 0,
+      scope: { workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_2", name: "Borealis" } }, ...more }) as never;
+    const orgTasks = [on("late", "2020-01-02"), on("undated", null), on("finished", "2020-01-02", { done: true }),
+      on("other", "2020-01-02", { scope: { workspace: { id: "ws_2", name: "Finance" }, project: { id: "prj_7", name: "Audit" } } })];
+    const p = fakePortal({ orgTasks });
+    const soonDue = await due({}, p.ctxFor({ kind: "user" }, OWN));
+    expect(soonDue).toMatchObject({ value: 1, subtitle: "due, 1 overdue", items: [{ id: "late", tint: "danger", open: { params: { task: "late", project: "prj_2" } } }] });
+    expect(soonDue.items?.[0]?.subtitle).toMatch(/^Overdue .* · Borealis$/);
+    // Finished on its own board, which knows what that takes.
+    expect(soonDue.items?.[0]?.action).toBeUndefined();
+    expect((await mine({}, p.ctxFor({ kind: "user" }, OWN))).items?.map((i) => [i.id, i.subtitle?.replace(/^.* · /, "")])).toEqual([["undated", "Borealis"], ["late", "Borealis"]]);
+    // A label that was chosen holds for them as well, and a project that was chosen is shown alone.
+    expect((await mine({ label: "home" }, p.ctxFor({ kind: "user" }, OWN))).kind).toBe("empty");
+    expect((await mine({ project: "prj_1" }, p.ctxFor({ kind: "user" }, OWN))).kind).toBe("empty");
+  });
+
+  it("without an answer about the projects the board is shown alone", async () => {
+    const p = fakePortal({ orgTasks: [], fails: { "orgs/": 503 } });
+    await create({ title: "Here", assignee: "me" }, p.ctxFor({ kind: "user" }, OWN));
+    expect((await mine({}, p.ctxFor({ kind: "user" }, OWN))).items).toHaveLength(1);
   });
 
   it("a portal that does not answer is a failure, not a board that is gone", async () => {

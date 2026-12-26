@@ -1,6 +1,7 @@
 // Reminders, timers and the stopwatch: what the actions do with the host's timer and this app's own storage. The rules are pure, in
 // reminderKeep.ts. A reminder is a row of the host's timer (`schedule`), which says when, and a record in storage, which says what.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import { minutesAhead, wallAt, type InZone } from "@mini/types/reminderDays";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { readWidgetWhen } from "@mini/types/widgetWhen";
@@ -16,7 +17,7 @@ export type Reminder = {
 };
 export type SetInput = { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; timer?: number; /** Leave out only its next time. */ skip?: boolean; about?: ReminderAbout };
 /** What takes a change back, as the bar and a widget's notice offer it. */
-export interface Undo { action: "platform.reminder.restore.v1"; input: { id: string; kept?: Kept | null; came?: Came | null }; /** What it does, in a line. */ title: string }
+export interface Undo { action: "platform.reminder.restore.v1"; input: { id: string; kept?: Kept | null; came?: Came | null; /** What the change left. Changed again since: it stays as it is. */ expected?: Record<string, unknown> }; /** What it does, in a line. */ title: string }
 
 const text = (v: unknown, what: string, max: number): string => {
   if (typeof v !== "string" || !v.trim()) throw coded("invalid_input", `${what} is required.`);
@@ -111,6 +112,8 @@ async function find(ctx: WorkerCtx, id: string): Promise<{ k: Kept; at: number }
 }
 /** Whether it can be brought back as it was. A daily one from before its zone was kept would come at another time. */
 const sure = (k: Kept): boolean => !unknown(k) && !(k.daily && k.at === undefined && k.zone === undefined);
+/** What a person sets of one. The next time of one that repeats moves by itself. */
+const chosen = (k: Kept | null): Record<string, unknown> => ({ text: k?.text ?? null, at: k && !repeating(k) ? k.at ?? null : null, every: k?.every ?? null, daily: k?.daily ?? null, days: k?.days ?? null, again: k?.again ?? null, about: k?.about ?? null });
 /** As it stands, for Undo: one that the host counts from its last time also keeps when that was to be. */
 const asIs = (k: Kept, at: number): Kept => (k.every && k.at === undefined ? { ...k, at, from: at } : k);
 
@@ -169,7 +172,7 @@ export async function changeReminder(ctx: WorkerCtx, input: SetInput): Promise<R
   const kept = was && sure(was) ? asIs(was, was.every && was.at === undefined ? (await find(ctx, reminderId(input.id, 0))).at : 0) : null;
   const made = await setReminder(ctx, input);
   if (!was) return { ...made, undo: { action: "platform.reminder.remove.v1", input: { id: made.id }, title: `Take off “${nameOf(made.text)}”` } };
-  return { ...made, ...(kept ? { undo: undoTo(made.id, kept.text, { kept }) } : {}) };
+  return { ...made, ...(kept ? { undo: undoTo(made.id, kept.text, { kept, expected: chosen(await keptOf(ctx, made.id)) }) } : {}) };
 }
 
 export async function removeReminder(ctx: WorkerCtx, input: { id: string }): Promise<{ removed: boolean; undo?: Undo }> {
@@ -213,13 +216,14 @@ export async function moveReminder(ctx: WorkerCtx, input: { id: string; to: stri
   const found = await find(ctx, id);
   if (unknown(found.k)) throw coded("invalid_input", "Set this reminder again to change when it comes.");
   await keep(ctx, id, moved(found.k, found.at, to));
-  return { next: { at: to }, undo: undoTo(id, found.k.text, { kept: asIs(found.k, found.at) }) };
+  return { next: { at: to }, undo: undoTo(id, found.k.text, { kept: asIs(found.k, found.at), expected: chosen(await keptOf(ctx, id)) }) };
 }
 
 /** Undo: exactly what was kept, and what was waiting. */
-export async function restoreReminder(ctx: WorkerCtx, input: { id: string; kept?: unknown; came?: unknown }): Promise<{ restored: boolean }> {
+export async function restoreReminder(ctx: WorkerCtx, input: { id: string; kept?: unknown; came?: unknown; expected?: unknown }): Promise<{ restored: boolean }> {
   const id = idOf(input.id), kept = input.kept == null ? null : readKept(input.kept), came = input.came == null ? null : readCame([input.came], Date.now())[0] ?? null;
   if (input.kept != null && !kept) throw coded("invalid_input", "That is not a reminder Mini kept.");
+  if (input.expected != null && !isStill(input.expected, chosen(await keptOf(ctx, id)))) throw coded("conflict", "This reminder was changed again since, so it was left as it is.");
   if (kept) await keep(ctx, id, kept);
   else if (input.kept === null) await drop(ctx, id);
   if (came || input.came === null) await putCame(ctx, id, came && { ...came, id });

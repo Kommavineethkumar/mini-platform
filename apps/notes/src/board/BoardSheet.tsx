@@ -68,7 +68,7 @@ export function BoardSheet(p: BoardSheetProps) {
       const sent = await settleOpen(p.deps, p.noteId, before, now_.tasks);
       if (!mine()) return;
       seen.current = new Set(sent.map((s) => s.key));
-      const next = rowsOf(now.current.text, now_, sent, { me: p.me, today });
+      const next = rowsOf(now.current.text, now_, sent, { me: p.me, today, made: p.createdAt ? dayOf(new Date(p.createdAt)) : undefined });
       const day = decidedDay(now.current.text, { id: p.noteId, createdAt: p.createdAt, updatedAt: p.updatedAt }, meetings, today);
       setReady((was) => ({ ...next, board: now_, decided: decidedWords(day, p.personal ? from : null, today), rows: keepEdits(was?.rows, next.rows) }));
       // What was added here stays where it was pressed; the rest is as Board and the note say now.

@@ -77,13 +77,13 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
   };
   const all = items.map(asPressed), back = all.filter((t) => t.done && away.has(t.id)), front = all.filter((t) => !back.includes(t)), done = all.filter((t) => t.done).length;
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  const list = (some: readonly TodoOut[]) => some.length > 0 && <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{some.map(row)}</ul>;
+  const list = (some: readonly TodoOut[]) => some.length > 0 && <ul role="list" class="tr-card mini-home-list tr-pack" onKeyDown={moveRows}>{some.map(row)}</ul>;
   // As it is now: a teammate may have changed it since the menu opened.
   const at = menu ? items.find((t) => t.id === menu.id) : undefined, ask = (run: () => void) => () => { setMenu(null); run(); };
   return <>
     {/* Once the trip is on there is no before: it waits, folded away. */}
     {trip.status === "now" || trip.status === "past" ? items.length > 0 && <Disclosure title={done < all.length ? `${TITLE} (${all.length - done} not done)` : TITLE}>{list(all)}</Disclosure>
-      : <AddSection key={opened} title={TITLE} open={opened > 0} add="Add something to do" placeholder="Get a visa" reads={(typed) => dayRead(read(typed).day, today)} onAdd={fixed ? undefined : add}
+      : <AddSection key={opened} title={TITLE} open={opened > 0} add="Add something to do" placeholder="Get a visa" keep={`${data.trip.id} to do`} reads={(typed) => dayRead(read(typed).day, today)} onAdd={fixed ? undefined : add}
         aside={all.length > 0 && <span class="tr-aside num">{`${done} of ${all.length} done`}</span>}>
         {list(front)}
         {back.length > 0 && <Disclosure title={`Done before (${back.length})`}>{list(back)}</Disclosure>}

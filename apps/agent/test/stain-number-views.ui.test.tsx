@@ -755,6 +755,8 @@ describe("Stain · thread", () => {
       await act(() => view.click());
       await vi.waitFor(() => expect(document.querySelector(".out-text")).not.toBeNull(), { timeout: 5_000 });
       expect(document.querySelector(".out-text")?.textContent).toBe(MASKED);
+      // The output scrolls in its own box, so the keyboard can reach it.
+      expect(must(document.querySelector<HTMLElement>('.out-body[role="region"][aria-label="The output"]'), "output").tabIndex).toBe(0);
       noneShown(document.body, "thread viewer");
       const copy = must(document.querySelector<HTMLButtonElement>('button[aria-label="Copy output"], button[aria-label="Copy what is loaded"]'), "copy");
       await act(() => copy.click());

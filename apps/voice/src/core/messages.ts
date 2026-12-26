@@ -4,6 +4,8 @@
 // retention class. The view, the session and the worker all write it, so every change goes through compare-and-swap.
 import { firstChars } from "./recent";
 
+import { oddRows } from "./unread";
+
 export const MESSAGES_KEY = "voice.messages";
 export const MESSAGES_MAX = 30;
 export const MESSAGE_TEXT_MAX = 4000;
@@ -112,8 +114,10 @@ export async function updateMessages(store: BoxStore, change: (list: VoiceMessag
     const next = change(list);
     if (!next) return list;
     const kept = cap(next);
-    const swapped = await store.compareExchange?.(MESSAGES_KEY, raw, kept);
-    if (swapped === undefined) await store.set(MESSAGES_KEY, kept);
+    // One that cannot be read stays behind the others. A list that cannot be is begun again: a new message must always have a place.
+    const all = [...kept, ...(Array.isArray(raw) ? oddRows(raw, (row) => messageOf(row) !== null, "") : [])];
+    const swapped = await store.compareExchange?.(MESSAGES_KEY, raw, all);
+    if (swapped === undefined) await store.set(MESSAGES_KEY, all);
     if (swapped !== false) return kept;
   }
   throw new Error("Voice messages are being changed elsewhere. Try again.");

@@ -2,9 +2,10 @@
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
 import { Component, isValidElement, type ComponentChildren, type VNode } from "preact";
 import { Checkbox, Icon } from "@mini/kit";
+import { appWords } from "@mini/types/itemDiscussion";
 import { TASK_LINE, safeUrl } from "./core";
 import { INLINE_RE, trimBareLinkTail } from "./inline";
-import { appOfLink, footnotesOf, type Footnote, type Footnotes } from "./facts/footnotes";
+import { footnotesOf, type Footnote, type Footnotes, type Place, placeOfLink } from "./facts/footnotes";
 import { FoldMark, foldId } from "./parts/FoldMark";
 import type { FoldView } from "./parts/folds";
 import { linkedFile } from "./files/model";
@@ -47,7 +48,7 @@ export interface MarkdownProps {
   /** A quote's source was pressed (sources/): open the page or PDF again. Without it a source line is drawn as any other text. */
   onSource?: OpenSource;
   /** The name of an app was pressed where a footnote says which one a fact is from. Without it, its name alone is drawn. */
-  onApp?: (app: string) => void;
+  onApp?: (place: Place) => void;
   /** A link to a file of this workspace was pressed (files/, Labs). Without it such a link is its words alone, as it always was. */
   onFile?: (path: string) => void;
   /** Code kept from the Editor (code/) is drawn as a card, beside its file. Without it, as the quote it is. Keep it the same object between renders. */
@@ -152,9 +153,9 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     } else if (m[5] !== undefined) {
       const picture = c.pictures && m[0].startsWith("!") ? c.pictures.inline(m[5], m[6] ?? "") : null;
       if (picture) { out.push(picture); continue; }
-      const app = appOfLink(m[6]);
-      if (app && m[5]) {
-        out.push(c.onApp ? <button type="button" class="md-wiki" title={`Open ${m[5]}`} onClick={() => c.onApp?.(app)}>{m[5]}</button> : <span>{m[5]}</span>);
+      const place = placeOfLink(m[6]);
+      if (place && m[5]) {
+        out.push(c.onApp ? <button type="button" class="md-wiki" title={place.item ? `Open ${m[5]} in ${appWords(place.app)}` : `Open ${m[5]}`} onClick={() => c.onApp?.(place)}>{m[5]}</button> : <span>{m[5]}</span>);
         continue;
       }
       const url = safeUrl(m[6]);

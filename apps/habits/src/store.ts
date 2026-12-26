@@ -2,10 +2,13 @@
 // every day there ever was. A change is a compare-and-swap, so quick presses and two windows never undo each other.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { conflict, notFound } from "./edits";
-import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, readHabit, readPage, storeHabit, withMark, type YearPage } from "./core";
+import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, pageUnread, readHabit, readPage, storeHabit, withMark, type YearPage } from "./core";
 import { dateText, yearOf } from "./days";
 
 const HABIT = "habit:", TICKS = "ticks:", GONE = "gone:", ORDER = "order";
+/** The day this person's weeks begin on, as the view last saw it (useHabits.ts): a worker cannot ask where the person is. */
+export const WEEK = "week";
+export const weekIn = (stored: unknown): number => { const first = (stored as { first?: unknown } | null | undefined)?.first; return first === 6 || first === 7 ? first : 1; };
 /** How long a deleted habit can still be brought back. */
 const KEEP_DELETED_MS = 30 * 24 * 60 * 60 * 1000;
 export const habitKey = (id: string) => `${HABIT}${id}`;
@@ -84,8 +87,7 @@ export function yearOver(stored: unknown, next: YearPage): Row {
 
 /** A year that is about to be written. One that cannot be read is left as it is: writing it would lose every tick in it. `name` is the habit, so nobody thinks all of them are gone. */
 export function pageToChange(stored: unknown, name?: string): YearPage {
-  const days = (stored as { days?: unknown } | undefined)?.days;
-  if (stored !== undefined && stored !== null && (typeof days !== "object" || days === null || Array.isArray(days))) throw lost(name ? `The ticks of “${name}” this year` : "The ticks of this year");
+  if (pageUnread(stored)) throw lost(name ? `The ticks of “${name}” this year` : "The ticks of this year");
   return readPage(stored);
 }
 
@@ -115,14 +117,15 @@ export async function claim(ctx: WorkerCtx, ids: readonly string[], found: reado
 
 /** What each habit is like today. Older years are read only for the habits whose run reaches back into them. */
 export async function viewsOf(ctx: WorkerCtx, habits: readonly Habit[], today: number): Promise<HabitView[]> {
-  const all = habits.map((h) => ({ h, marks: new Marks(), view: undefined as HabitView | undefined }));
+  const week = weekIn(await get(ctx, WEEK));
+  const all = habits.map((h) => ({ h, marks: new Marks(week), view: undefined as HabitView | undefined }));
   let waiting = all, year = yearOf(today);
   for (let years = 1; waiting.length; years = Math.min(4, years * 2)) {
     const read = Array.from({ length: years }, (_, i) => year - i);
     year -= years;
     const { values } = await kv<{ values: Record<string, unknown> }>(ctx, "getMany", { keys: waiting.flatMap(({ h }) => read.map((y) => ticksKey(h.id, y))) });
     for (const one of waiting) {
-      for (const y of read) one.marks.add(y, readPage(values[ticksKey(one.h.id, y)]));
+      for (const y of read) { const v = values[ticksKey(one.h.id, y)]; one.marks.add(y, readPage(v), pageUnread(v)); }
       one.view = habitView(one.h, one.marks, today);
     }
     waiting = waiting.filter((one) => one.marks.short);
@@ -139,10 +142,10 @@ export async function pagesOf(ctx: WorkerCtx, id: string): Promise<Map<number, Y
 /** Every mark of one habit there ever was. */
 export async function allMarks(ctx: WorkerCtx, h: Habit, today: number): Promise<Marks> {
   const prefix = `${TICKS}${h.id}:`;
-  const pages = new Map((await getPrefix(ctx, prefix)).map((e) => [Number(e.key.slice(prefix.length)), readPage(e.value)] as const));
+  const pages = new Map((await getPrefix(ctx, prefix)).map((e) => [Number(e.key.slice(prefix.length)), e.value] as const));
   const start = Math.min(firstYear(h, today), ...[...pages.keys()].filter(Number.isInteger));
-  const marks = new Marks();
-  for (let year = yearOf(today); year >= start; year--) marks.add(year, pages.get(year) ?? readPage(undefined));
+  const marks = new Marks(weekIn(await get(ctx, WEEK)));
+  for (let year = yearOf(today); year >= start; year--) marks.add(year, readPage(pages.get(year)), pageUnread(pages.get(year)));
   return marks;
 }
 

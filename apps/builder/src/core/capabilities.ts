@@ -97,7 +97,8 @@ export function toManifestCapability(c: CapDraft): Record<string, unknown> {
 
 // ---- which capabilities does the code use?
 
-const USES: Record<string, RegExp> = {
+// Every id of the shared table is here: with one missing the checks stop, and no app that is made as code opens.
+const USES: Record<(typeof CAPABILITY_IDS)[number], RegExp> = {
   "storage.kv": /["']storage\.kv["']|\bmini\.kv\b/,
   "storage.docs": /["']storage\.docs["']|\bindexedSearchKeys\s*\(/,
   "storage.person": /["']storage\.person["']/,
@@ -130,6 +131,7 @@ const USES: Record<string, RegExp> = {
   "channels.send": /["']channels\.send["']|\bmini\.channels\.send\b/,
   "skills.write": /["']skills\.write["']/,
   "shell.launcher": /["']shell\.launcher["']/,
+  "shell.settings": /["']shell\.settings["']/,
   "net.listen": /["']net\.listen["']/,
 };
 

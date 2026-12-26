@@ -68,7 +68,7 @@ export interface ToolProblem {
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const ID_RE = /^[a-z][a-z0-9-]{0,23}$/;
 /** Ids of actions other parts of an app make (surfaces.ts, jobs.ts). */
-const TAKEN = /^(?:widget|add|reminders|job-.*)$/;
+const TAKEN = /^(?:widget|add|reminders|agent-setup|job-.*)$/;
 
 /** The tools an app's page declares, and what is wrong with the ones that cannot run (each written for the model). */
 export function readTools(html: string): { tools: AppTool[]; problems: ToolProblem[] } {

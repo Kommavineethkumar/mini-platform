@@ -6,7 +6,7 @@ import { AppIcon, Button, Empty, ErrorNote, Icon, ListRow, MenuItem, Popover, Ra
 import type { Message } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
-import { closeDiscussions } from "../state/itemDiscussions";
+import { closeDiscussions, entryOf, loadIndex } from "../state/itemDiscussions";
 import { decidedRows, decidedText, findDecided, type Actor, type DecidedRow, type Decision, type DiscussedItem, type DiscussionEntry, type TaskFrom } from "../state/itemDiscussionsLogic";
 import { linkOf } from "../state/itemLinks";
 import { answeredLine } from "../state/itemQuestions";
@@ -15,6 +15,7 @@ import { decide, lookFor, noteTask, undecide, type Thread } from "../state/itemT
 import { NO_WORDS, dayAt, lineOf, shownDecisions, taskNotes, viaWords, type Looked } from "../state/itemThreadLogic";
 import { appById, toast } from "../state/store";
 import { useFirstNew } from "../pages/common/firstNew";
+import { useMoreRows } from "../pages/common/hooks";
 
 export type NameOf = (address: string) => string;
 export const placeOf = (t: Thread): string => (t.item.scope.kind === "project" ? t.item.scope.label.project : undefined) ?? t.item.scope.label.workspace;
@@ -97,7 +98,8 @@ const markedBy = (d: Decision, me: string | undefined, now: number, you = "You")
 const everyUnread = (list: readonly Decision[]): Looked => Object.fromEntries(list.map((d) => [d.id, "unread"]));
 
 export function Decisions({ t, decided, nameOf, onGo }: { t: Thread; decided: readonly Decision[]; nameOf: NameOf; onGo: (d: Decision) => void }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, SHOWN);
   const readable = t.status === "ready" && !!t.conversation;
   const { shown, look } = shownDecisions(decided, readable ? t.messages : [], readable ? t.looked : everyUnread(decided), nameOf);
   const want = look.map((d) => d.id).join(" ");
@@ -106,7 +108,7 @@ export function Decisions({ t, decided, nameOf, onGo }: { t: Thread; decided: re
   const now = Date.now(), rows = all ? shown : shown.slice(0, SHOWN);
   return (
     <div class="idisc-decs">
-      <ul aria-label="Decisions">
+      <ul ref={list} aria-label="Decisions">
         {rows.map(({ d, line, from, before }) => {
           const by = markedBy(d, t.item.scope.self?.id, now), was = d.was && before && <span class="sheet-line idisc-quiet">{`Before: ${before} (${markedBy(d.was, t.item.scope.self?.id, now)})`}</span>;
           return (
@@ -137,6 +139,9 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
   const [failed, setFailed] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const id = useId(), scope = item.scope;
+  // The tasks made of this comment since the form was opened, by a teammate or in another window: nobody makes the same one twice without knowing.
+  const ofIt = () => entryOf(item)?.tasks?.filter((x) => x.id === m.id) ?? [], [before] = useState(() => new Set(ofIt().map((x) => x.task)));
+  const since = () => ofIt().filter((x) => !before.has(x.task)), by = (x: TaskFrom) => (x.by.id === scope.self?.id ? "You" : x.by.name), theirs = since().at(0);
   const load = () => { setPeople("busy"); taskPeople(scope).then(setPeople, () => setPeople("failed")); };
   // After the menu that opened this has given the keyboard back.
   useEffect(() => { load(); const wait = setTimeout(() => { field.current?.focus(); field.current?.select(); }, 0); return () => clearTimeout(wait); }, []);
@@ -146,12 +151,16 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
     const words = title.trim();
     if (busy || !words) return;
     setBusy(true); setFailed(null);
+    if (!theirs) { await loadIndex(scope); if (since().length) { setBusy(false); return; } }
+    const had = new Set(since().map((x) => x.task));
     const via = viaWords(m.via), where = `From a comment by ${nameOf(m.from)}${via ? ` via ${via}` : ""} on ${name} in ${appById.peek().get(item.appId)?.manifest.name ?? "Mini"}.`;
     const made = await makeTask(scope, { title: words, to, notes: taskNotes(m, nameOf, { title: words, where, link: linkOf({ appId: item.appId, viewId: item.viewId ?? "", key: item.key, scope }) }) });
     if ("why" in made) { setBusy(false); setFailed(made.why); return; }
     const noted = await noteTask(t, m.id, made.id), done = to ? `Task made for ${to.name}.` : "Task made.";
     setBusy(false);
-    if (noted) announce(done);
+    const same = since().find((x) => x.task !== made.id && !had.has(x.task));
+    if (noted && same) toast(`${by(same)} made a task from this comment at the same moment. Both are on the board.`, { icon: "info" });
+    else if (noted) announce(done);
     else toast(`${done} Mini could not show it under the comment.`, { icon: "warn", action: "Open the task", onAction: () => { if (openTask(scope, made.id)) closeDiscussions(); } });
     onDone();
   };
@@ -169,11 +178,12 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
               {found.map((p) => <Radio key={p.id} name={`${id}-to`} checked={to?.id === p.id} onChange={() => setTo(p)} label={p.id === scope.self?.id ? `${p.name} (you)` : p.name} />)}
             </div>
           </>}
+      {theirs && <p class="idisc-quiet" role="status">{`${by(theirs)} made a task from this comment just now.`}</p>}
       {failed && <ErrorNote error={`Not made. ${failed}`} />}
       <p class="idisc-quiet">{`It goes on the board of ${placeOf(t)}, with a link back to ${name}.`}</p>
       <div class="idisc-send">
         <Button size="sm" onClick={onDone}>Cancel</Button>
-        <Button type="submit" kind="primary" size="sm" busy={busy} disabled={busy || !title.trim()}>Make task</Button>
+        <Button type="submit" kind="primary" size="sm" busy={busy} disabled={busy || !title.trim()}>{theirs ? "Make another" : "Make task"}</Button>
       </div>
     </form>
   );
@@ -200,15 +210,17 @@ export function DecidedList({ entries, place, me, now, appName, max, box, onOpen
       </div>
       {canFind && <span class="sr-only" role="status">{some ? `${words} found` : ""}</span>}
       {!found.length ? <Empty icon="search" title="No decision has those words" sub="Try another word, a teammate's name or the name of the item." />
-        : <DecidedRows rows={all ? found : found.slice(0, max)} me={me} now={now} appName={appName} onOpen={onOpen} />}
+        : <DecidedRows more={all} first={max} rows={all ? found : found.slice(0, max)} me={me} now={now} appName={appName} onOpen={onOpen} />}
       {!all && found.length > max && <Button size="sm" kind="ghost" onClick={() => { toNew(); setAll(true); }}>{`Show all ${found.length}`}</Button>}
     </>
   );
 }
 
-function DecidedRows({ rows, me, now, appName, onOpen }: { rows: readonly DecidedRow[]; me: string | undefined; now: number; appName: (id: string) => string; onOpen: (e: DiscussionEntry) => void }) {
+function DecidedRows({ rows, more, first, me, now, appName, onOpen }: { rows: readonly DecidedRow[]; /** All of them are shown, where `first` were. */ more: boolean; first: number; me: string | undefined; now: number; appName: (id: string) => string; onOpen: (e: DiscussionEntry) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, more, first);
   return (
-    <ul class="team-list">
+    <ul ref={list} class="team-list">
       {rows.map((e) => (
         <li key={e.id}>
           <ListRow size="lg" wrap lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback="chat" />} title={e.title} onClick={() => onOpen(e)}

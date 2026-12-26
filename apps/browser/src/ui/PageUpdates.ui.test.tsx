@@ -74,6 +74,15 @@ describe("what is new", () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
     expect(titles()).toEqual(["Page b"]);
   });
+  it("says when there may be more new posts, and opens the site for them", async () => {
+    list = [update("a", { ask: "new posts", quote: "Letter 5", now: "8 or more new posts, the newest “Letter 5”", posts: { n: 8, more: true, list: [{ title: "Letter 5", url: "https://a.example/5" }] } })];
+    await show();
+    expect(need(root.querySelector(".pu-now")).textContent).toBe("8 or more new posts");
+    await press("There may be more. Open the site");
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "a", url: "https://a.example/" }));
+    expect(onOpen.mock.calls[0]?.[0]).not.toHaveProperty("quote");
+    expect(titles()).toEqual(["Page a"]);
+  });
   it("names several new posts, each a press away, and leaves the others when one is opened", async () => {
     const list_ = [{ title: "Letter 5", url: "https://a.example/5" }, { title: "Letter 4", url: "https://a.example/4" }];
     list = [update("a", { ask: "new posts", quote: "Letter 5", now: "8 new posts, the newest “Letter 5”", posts: { n: 8, list: list_ } }), update("b", { url: "https://b.example/1", now: "New post: “Only one”", posts: { n: 1, list: [{ title: "Only one", url: "https://b.example/1" }] } })];
@@ -103,6 +112,26 @@ describe("what is new", () => {
     expect(calls).toContainEqual(["browser.watch.edit.v1", { id: "a", tell: "notice" }]);
     expect(await bell()).toBe("true");
     expect(root.querySelector('[aria-label="More for Page b"]')).toBeNull();
+  });
+  it("goes on to the next page's button when one is seen, and to the heading after the last", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    await show();
+    button("Mark Page a as seen").focus();
+    await press("Mark Page a as seen");
+    expect(document.activeElement).toBe(button("Mark Page b as seen"));
+    await press("Mark Page b as seen");
+    expect(document.activeElement?.textContent).toBe("Page updates");
+  });
+  it("walks the pages with Up and Down", async () => {
+    await show();
+    const links = [...root.querySelectorAll<HTMLElement>(".pu-row .lnk")], key = (k: string) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    need(links[0]).focus();
+    key("ArrowDown");
+    expect(document.activeElement).toBe(links[1]);
+    key("ArrowDown");
+    expect(document.activeElement).toBe(links[1]);
+    key("ArrowUp");
+    expect(document.activeElement).toBe(links[0]);
   });
   it("says when it can not be read or saved", async () => {
     broken = "browser.watch.seen.v1";

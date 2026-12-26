@@ -87,6 +87,8 @@ export function undoTrash(item: Pick<TrashItem, "id" | "name">): FilesUndo {
   return { action: "files.trash.restore.v1", input: { id: item.id }, title: `Put ${quoted(item.name)} back from Trash` };
 }
 
+export const undoFromTrash = (path: string): FilesUndo => ({ action: "files.trash.v1", input: { path }, title: `Move ${quoted(path)} to Trash again` });
+
 /** Move `to` back into the folder it came from, only when it kept its name (a clash renamed it, and moving back would rename it again). */
 export function undoMove(from: string, to: string): FilesUndo | undefined {
   if (!from || !to || from === to || (from.split("/").at(-1) ?? from) !== (to.split("/").at(-1) ?? to)) return undefined;

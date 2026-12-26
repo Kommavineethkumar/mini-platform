@@ -254,3 +254,21 @@ it("a row that asks something next hands the keyboard to the app's frame; a row 
   await settle();
   expect(document.activeElement).toBe(frame);
 });
+
+it("the star pops when the page it was pressed for is saved, and never for a page that was saved before", () => {
+  const played: Element[] = [];
+  HTMLElement.prototype.animate = function (this: HTMLElement) { played.push(this); return {} as Animation; } as never;
+  try {
+    const draw = (url: string, saved: boolean) => h(BandRight, { view: viewOf({ url, items: [{ id: "bookmark", title: "Bookmark", icon: "star", default: "band", active: saved }] }), fit: null, hidden: false, pane: null });
+    const star = () => must(document.querySelector<HTMLElement>('[data-item="bookmark"]'));
+    const to = (url: string, saved: boolean) => act(() => render(draw(url, saved), must(root)));
+    mount(draw("https://a.example/", false));
+    act(() => star().click()); // the Browser asks for a name first, and it is given up
+    to("https://b.example/", true);
+    expect(played).toEqual([]);
+    to("https://c.example/", false);
+    act(() => star().click());
+    to("https://c.example/", true);
+    expect(played).toEqual([star().querySelector(".bb-ii")]);
+  } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; }
+});

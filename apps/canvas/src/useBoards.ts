@@ -31,6 +31,8 @@ export interface BoardsHost {
   team: TeamBoards;
   /** What the board on screen would put on a new team board, or null when it is not one to share. */
   shareOps(): CanvasOp[] | null;
+  /** Whether the board on screen has speaker notes. */
+  notes(): boolean;
   openBoard(board: string | null): void;
   /** Open a board's room on this device; the caller closes it. */
   openRoom(name: string): Promise<CanvasRoom>;
@@ -67,8 +69,8 @@ export interface BoardsApi {
   create(): Promise<void>;
   /** A board of the person's own with these shapes on it, opened once `before` is done (a project laid out, useProjectBoard.tsx). Answers its id. */
   lay(title: string, ops: CanvasOp[], before: (board: string) => Promise<unknown>): Promise<string>;
-  /** Show one of the person's own boards, as a press on its row in the sidebar does. One that is not on the list is left alone. */
-  open(board: string): void;
+  /** Show one of the person's own boards, as a press on its row in the sidebar does. One that is not on the list is left alone (`missing` hears it). */
+  open(board: string, missing?: () => void): void;
   /** Ask for a new team board's name; absent where there is no team, or the person may only look. */
   createForTeam?: () => void;
   /** Ask to share this board of the person's own with the team; absent where it cannot be. */
@@ -292,10 +294,10 @@ export function useBoards(host: BoardsHost): BoardsApi {
     },
     title, several: boards.boards.length > 0, naming: naming !== null && naming === copyBoard, named: () => setNaming(null), can: !!real() && !!host.kvApi(),
     lay,
-    open: (board) => { if (isOwnBoard(board)) quietly(answer("activate", { id: board })); },
+    open: (board, missing) => { if (isOwnBoard(board)) quietly(answer("activate", { id: board }).then((r) => { if ((r as { opened?: boolean }).opened === false) missing?.(); })); else missing?.(); },
     canRename: !isTeamBoard(copyBoard) || (!!theirs && !theirs.gone && team.canWrite),
     ...(real() && team.team && team.canWrite ? { createForTeam: () => askNew(true) } : {}),
-    ...(real() && team.team && team.canWrite && title && isOwnBoard(copyBoard) && !isChatBoard(copyBoard) ? { share: () => setAsking({ kind: "share", team: true, title, given: title, where: h.current.team.where }) } : {}),
+    ...(real() && team.team && team.canWrite && title && isOwnBoard(copyBoard) && !isChatBoard(copyBoard) ? { share: () => setAsking({ kind: "share", team: true, title, given: title, where: h.current.team.where, notes: h.current.notes() }) } : {}),
     asking: asking && { ask: asking, busy, make: (name, forTeam) => void made(asking, name, forTeam), close: () => setAsking(null) },
     removed: theirs?.gone ? { text: goneWords(theirs.gone, team.me), ...(team.canWrite ? { putBack: () => quietly(putBack(theirs.id)) } : {}) } : null,
     create: () => createHere().catch((e) => h.current.setToast(h.current.explain(e))),

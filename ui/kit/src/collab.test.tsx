@@ -166,13 +166,21 @@ describe("CollabStatusPill", () => {
     expect(d.querySelector(".collab-pop-actions")).toBeNull(); // no callbacks given, no buttons drawn
   });
 
+  it("says that somebody is editing when what they edit has no name here, and never its id", () => {
+    mount(<CollabStatusPill scope={team} peers={three} />);
+    act(() => { pill().click(); });
+    const people = [...pop()!.querySelectorAll(".collab-pop-people > li")].map((li) => li.lastElementChild!.textContent);
+    expect(people[0]).toBe("Asha, manager, editing");
+    expect(pop()!.textContent).not.toContain("card-7");
+  });
+
   it("traps focus, closes on Escape and gives focus back to the pill", () => {
     mount(<CollabStatusPill scope={team} peers={three} onPersonalCopy={() => {}} onFork={() => {}} />);
     pill().focus();
     act(() => { pill().click(); });
     const d = pop()!;
     const buttons = [...d.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Switch to my personal copy", "Fork to Personal"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Switch to my personal copy", "Start a new personal copy"]);
     expect(document.activeElement).toBe(buttons[0]);
     buttons[1].focus();
     key("Tab");

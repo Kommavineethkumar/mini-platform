@@ -7,13 +7,14 @@ const D = (date: string): number => { const n = parseDate(date); if (n === null)
 /** Thursday 24 December 2026. */
 const TODAY = D("2026-12-24");
 /** The marks of a habit from a list of days: "2026-12-01" is one, "2026-12-01=5" an amount, "2026-12-01-" a skipped day. */
-function marks(...days: string[]): Marks {
+function marks(...days: string[]): Marks { return marksFrom(1, ...days); }
+function marksFrom(week: number, ...days: string[]): Marks {
   const pages = new Map<number, YearPage>();
   for (const d of days) {
     const day = D(d.slice(0, 10)), y = yearOf(day);
     pages.set(y, withMark(pages.get(y) ?? readPage(null), day, d.endsWith("-") ? { n: 0, skip: true } : { n: Number(d.slice(11)) || 1, skip: false }));
   }
-  const out = new Marks();
+  const out = new Marks(week);
   for (let y = 2026; y >= Math.min(2019, ...pages.keys()); y--) out.add(y, pages.get(y) ?? readPage(null));
   return out;
 }
@@ -241,6 +242,19 @@ describe("in words", () => {
 });
 
 describe("history", () => {
+  it("goes from the person's own first day, and keeps a run that was longer in weeks from Monday", () => {
+    const h = habit({ times: 2, from: "2026-11-30" });
+    expect(historyView(h, marksFrom(7), TODAY, 2)).toMatchObject({ from: "2026-12-13" });
+    expect(historyView(h, marksFrom(6), TODAY, 1)).toMatchObject({ from: "2026-12-19" });
+    // Twice in each week from Monday; from Sunday, the week of 6 December has only one.
+    const days = ["2026-12-01", "2026-12-06", "2026-12-08", "2026-12-13", "2026-12-15", "2026-12-20"];
+    expect(runNow(h, marks(...days), TODAY).count).toBe(3);
+    expect(runNow(h, marksFrom(7, ...days), TODAY).count).toBe(3);
+    expect(bestRun(h, marksFrom(7, ...days), TODAY).count).toBe(3);
+    // And one that is longer from Sunday counts too.
+    const sundays = ["2026-12-06", "2026-12-07", "2026-12-13", "2026-12-14", "2026-12-20", "2026-12-21"];
+    expect([runNow(h, marks(...sundays), TODAY).count, runNow(h, marksFrom(7, ...sundays), TODAY).count]).toEqual([2, 3]);
+  });
   it("is whole weeks from a Monday to today, with a sentence for the picture", () => {
     const h = habit({ from: "2026-12-01" }), out = historyView(h, marks("2026-12-01", "2026-12-02", "2026-12-23-"), TODAY, 13);
     expect(out.from).toBe("2026-09-28");

@@ -23,8 +23,9 @@ const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.start-cl
 const names = () => rows().map((b) => b.querySelector(".n")?.textContent);
 const page = (n: number, minsAgo: number) => ({ url: `https://s${n}.example/p`, title: `Page ${n}`, closedAt: Date.now() - minsAgo * 60_000 });
 
-beforeEach(() => { closedList.value = []; reopenClosed.mockClear(); toast.mockClear(); toastError.mockClear(); root = document.createElement("div"); document.body.append(root); });
-afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+// Midday, so a page closed two hours ago is one of today's at whatever hour the tests run.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 25, 12) }); closedList.value = []; reopenClosed.mockClear(); toast.mockClear(); toastError.mockClear(); root = document.createElement("div"); document.body.append(root); });
+afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.useRealTimers(); });
 
 describe("StartClosed", () => {
   it("has nothing to show when nothing was closed", () => {

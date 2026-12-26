@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useLayoutEffect } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, Popover } from "@mini/kit";
+import { Icon, Popover, toneOf } from "@mini/kit";
 import { fallbackIcon, siteLetter, tileColor } from "../core/icon";
 import { hostOf, pageTitle, parseUrl } from "../core/url";
 import { siteIcons } from "../icons";
@@ -24,14 +24,14 @@ export const SiteTile = memo(function SiteTile({ url, title, size = 16 }: { url:
 });
 
 /**
- * Monochrome badge for a site on the start page: holds the page's favicon when cached, else its initial on --fill2.
+ * Badge for a site on the start page: holds the page's favicon when cached, else its initial in a colour of its own.
  */
 export const SiteBadge = memo(function SiteBadge({ url, title, initial }: { url: string; title?: string; /** The letter to show until the site gives an icon, when its name does not start like its address. */ initial?: string }) {
   const isInternalUrl = url.startsWith("mini://");
   const host = isInternalUrl ? "" : (hostOf(url) || title || "?");
   const real = useComputed(() => (host ? siteIcons.value[host] : undefined)).value;
   return (
-    <span class="site-badge" aria-hidden="true">
+    <span class={`site-badge${host && !real ? " mini-tone lettered" : ""}`} data-tone={host && !real ? toneOf(host) : undefined} aria-hidden="true">
       {real ? <img alt="" src={real} width={16} height={16} /> : isInternalUrl ? <Icon name={url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("collections") ? "layers" : url === "mini://answers" ? "agent" : url === "mini://watched" ? "eye" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://updates") ? "eye" : url.startsWith("mini://compare") ? "columns" : "globe"} size={14} /> : initial ?? siteLetter(host)}
     </span>
   );

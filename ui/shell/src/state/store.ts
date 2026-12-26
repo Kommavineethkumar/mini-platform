@@ -28,7 +28,7 @@ import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
-  CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
+  CORE, absorb, closeSlot, closeView as lClose, columnSlots, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
   applyPreset, insertView, setDockSpan, swapColumns, type Preset,
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
@@ -53,7 +53,7 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
-import { withoutHandoff } from "./agentHandoff";
+import { restingParams, withoutHandoff } from "./agentHandoff";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
@@ -253,7 +253,11 @@ export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
 /** What there is to do here ("Plan my week"): the goals whose apps are installed or come with Mini. The choice offers these before app names. */
-export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : []));
+export const firstRunGoals = computed(() => {
+  const goals = firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : [];
+  // Asking the Agent is one choice among goals. With no other goal to start, the apps themselves say more.
+  return goals.some((g) => g.id !== "ask") ? goals : [];
+});
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
 export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && (firstRunGoals.value.length > 0 || firstRunOffer.value.length > 0));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
@@ -986,6 +990,8 @@ export function openView(req: OpenRequest): string | null {
   }
   let viewId = req.viewId;
   let slot = req.slot;
+  /** A view opened with what an app sent it: with no room for one more pane it takes the place of a neighbour, never of the one sent from. */
+  let sheet = false;
   if (req.appId !== CORE) {
     const app = appById.value.get(req.appId);
     if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
@@ -1003,7 +1009,7 @@ export function openView(req: OpenRequest): string | null {
     }
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
-    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) { sheet = true; req = { ...req, placement: "beside" }; }
     // A pane that arrives with the light (state/glowOpen.ts) was opened by an app, not by the person: it comes beside what they
     // are looking at, never in its place (the Agent's own chat, when that is the one pane open).
     if (req.arrive && slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined) req = { ...req, placement: "beside" };
@@ -1090,7 +1096,7 @@ export function openView(req: OpenRequest): string | null {
   const r = lOpen(
     layout.value,
     { appId: req.appId, viewId: viewId, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
+    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive || sheet ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
@@ -1259,6 +1265,7 @@ export function closeView(id: string) {
   const r = lClose(layout.value, id);
   // The last view of a runtime window takes the window with it.
   if (isRuntimeWindow && r.closed.length && !r.layout.items.length) { closeRuntimeWindow(); return; }
+  noteClosed(layout.peek(), r.closed);
   viewsClosed(r.closed);
   commit(r.layout, r.closed);
 }
@@ -1307,10 +1314,43 @@ function stopApp(appId: string) {
 export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
 }
+/** A pane the person closed: what it showed, the workspace and column it was in, and whether another pane showed the same. */
+interface ClosedPane { ws: string; item: ViewItem; index: number; twin: boolean }
+/** The panes closed in this window, the newest last, for `reopenPane`. Not kept: the next start brings its own layout back. */
+export const closedPanes = signal<readonly ClosedPane[]>([]);
+const CLOSED_MAX = 10;
+const showsSame = (l: ShellLayout, i: ViewItem) => l.items.some((x) => x.id !== i.id && x.appId === i.appId && x.viewId === i.viewId);
+function noteClosed(before: ShellLayout, closed: readonly ViewItem[]) {
+  const ws = activeWorkspaceId.peek(), slots = columnSlots(before);
+  const fresh = closed.filter((i) => !isOtherItem(i) && !(i.appId === CORE && i.viewId === "onboarding"))
+    .map((item) => ({ ws, item, index: Math.max(0, slots.findIndex((s) => s?.id === item.id)), twin: showsSame(before, item) }));
+  if (fresh.length) closedPanes.value = [...closedPanes.peek(), ...fresh].slice(-CLOSED_MAX);
+}
+/** The closed pane `reopenPane` would bring back now: of this workspace, its app still here, and not back already some other way. */
+export const closedPane = computed<ClosedPane | null>(() => {
+  const l = layout.value, ws = activeWorkspaceId.value;
+  return closedPanes.value.filter((c) => c.ws === ws && available(c.item) && (c.twin || !showsSame(l, c.item))).at(-1) ?? null;
+});
+/** Bring back the pane closed last, in the column it had when there is room for it. Its name, or null when there is none. */
+export function reopenPane(): string | null {
+  const c = closedPane.peek();
+  if (!c) return null;
+  closedPanes.value = closedPanes.peek().filter((x) => x !== c);
+  const { item, index } = c, l = layout.peek();
+  const params = restingParams(item.appId, item.params), what = { appId: item.appId, viewId: item.viewId, ...(params === undefined ? {} : { params }) };
+  const newInstance = showsSame(l, item);
+  if (item.slot !== "pane") return openView({ ...what, slot: item.slot, newInstance }) && itemTitle(item).app;
+  const slots = columnSlots(l), n = columns(l).length;
+  const at = slots.includes(null) ? { column: slots[index] === null ? index : slots.indexOf(null) } : n && n < maxPanes.peek() ? { index: Math.min(index, n) } : {};
+  return openView({ ...what, slot: "pane", newInstance, ...at }) && itemTitle(item).app;
+}
 export function setMode(mode: Mode) {
   const r = lSetMode(layout.value, mode, focusedId.peek());
+  noteClosed(layout.peek(), r.closed);
   commit(r.layout, r.closed);
 }
+/** The empty column `index` goes, and the panes beside it take its room. */
+export function closeEmptyPane(index: number) { commit(closeSlot(layout.value, index)); }
 /** A swap must not put the displaced view in a slot it does not declare. */
 const canHold = (i: ViewItem, s: ViewItem["slot"]) => slotsOf(i).includes(s);
 export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to, canHold)); }
@@ -2387,6 +2427,8 @@ export function handleEvent(ev: MiniEvent) {
       }
       toast(text, {
         action: label,
+        // An app that tells of its own accord ("1 bill is due today") may do so while the person looks elsewhere: it waits as long as a reminder.
+        ...(ev.deliver === true && !undo ? { icon: "bell", ttl: NOTICE_MS } : {}),
         ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
@@ -2653,7 +2695,9 @@ export async function init() {
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");
-    if (!isRuntimeWindow) {
+    // Apps left side by side come back as they were: a start page would take the place of one of them. One the organisation set still opens.
+    const split = columns(layout.peek()).length > 1 && layout.peek().mode > 1 && readSetting<boolean>(settings, "general.startPageLocked", false) !== true;
+    if (!isRuntimeWindow && !split) {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });

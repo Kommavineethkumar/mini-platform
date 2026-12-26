@@ -52,7 +52,8 @@ export function clock(now: number): { time: string; date: string; part: "morning
   return {
     time: d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
     date: d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }),
-    part: h < 12 ? "morning" : h < 18 ? "afternoon" : "evening",
+    // The same hours as Mini's own greeting (ui/shell state/home.ts), so the two never wish a different time of day side by side.
+    part: h >= 5 && h < 12 ? "morning" : h >= 12 && h < 17 ? "afternoon" : "evening",
   };
 }
 

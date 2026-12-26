@@ -147,6 +147,20 @@ describe("Enter in the forms", () => {
   });
 });
 
+it("brings the focus to the box that something is wrong with", async () => {
+  await mount(); await press("Add trip");
+  // Asked from the last box, so the first thing missing is far from where the keyboard is.
+  await act(async () => { field("Places (optional)").focus(); }); await key(field("Places (optional)"), "Enter");
+  await settle(20);
+  expect(text() + document.body.textContent).toContain("Give the trip a name"); expect(document.activeElement).toBe(field("Name"));
+  await act(async () => { field("Places (optional)").focus(); }); await key(field("Places (optional)"), "Enter"); await settle(20);
+  expect(document.activeElement).toBe(field("Name"));
+  await type("Name", "Tuscany"); await key(field("Name"), "Enter"); await settle(20);
+  expect(document.body.textContent).toContain("Give the first day");
+  expect(document.activeElement?.closest("[aria-invalid=true]") ?? document.activeElement).not.toBe(field("Name")); expect(document.activeElement?.closest("[role=dialog]")).not.toBeNull();
+  expect((document.activeElement?.getAttribute("aria-label") ?? "") + (document.activeElement?.parentElement?.closest("[aria-label]")?.getAttribute("aria-label") ?? "") + [...((document.activeElement as HTMLInputElement).labels ?? [])].map((l) => l.textContent).join()).toContain("First day");
+});
+
 it("shows Alt and the arrows beside the moves they make", async () => {
   const id = await tuscany();
   await run("trips.plan.add.v1", { trip: id, text: "Uffizi", day: "2027-05-15" });

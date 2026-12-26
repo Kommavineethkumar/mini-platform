@@ -7,11 +7,13 @@ import { MAIL_MAX, cleanMail, cleanName, keptFor, whatWords, type Coming } from 
 import { closeComing, comingSheet, dropComing, keepComing, keyFor, readComing, undoComing, type ComingRead, type Kept } from "../state/comingStore";
 import { WORDS_MAX, cleanWords } from "../state/firstDay";
 import { openHelp } from "../state/firstDayStore";
+import { canInvite, openInvite } from "../state/inviteStore";
 import type { Member } from "../state/newHere";
 import { dayFromKey } from "../state/starterSets";
 import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { toast } from "../state/store";
+import { WRITE, WriteTask, taskName } from "./WriteTask";
 import "./firstDay.css";
 import "./coming.css";
 
@@ -23,11 +25,13 @@ export function ComingDialog() {
 const due = (key: string | null): string => dayFromKey(key ?? "")?.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) ?? "";
 /** In the list of who was invited: somebody who is not on it. */
 const OTHER = "-";
+/** The notice that offers an invite waits longer: it is the next step, and it says two things. */
+const ASK_MS = 12_000;
 
 function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
   const place = placeName(scope), word = placeWord(scope), me = scope.self?.id ?? "", board = starterAppHere(STARTER_APPS.task.id);
   const [read, setRead] = useState<ComingRead | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
-  const [mail, setMail] = useState(first), [typing, setTyping] = useState(false), [name, setName] = useState(""), [taskId, setTask] = useState(""), [words, setWords] = useState("");
+  const [mail, setMail] = useState(first), [typing, setTyping] = useState(false), [name, setName] = useState(""), [taskId, setTask] = useState(""), [words, setWords] = useState(""), [title, setTitle] = useState("");
   /** What is being changed; its address is not known, only its key. */
   const [edit, setEdit] = useState<Coming | null>(null), [here, setHere] = useState<Member | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [wrong, setWrong] = useState<{ name?: string; mail?: string }>({});
@@ -38,11 +42,14 @@ function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
     readComing(scope).then((r) => { if (!live.current) return; if (mail && !r.invited.some((i) => i.mail === mail)) setTyping(true); setRead(r); }, () => { if (live.current) setFailed(true); });
   }, [turn]);
 
-  const kept = keptFor(read?.waiting ?? [], edit?.id), task = board ? read?.tasks.shown.find((t) => t.id === taskId) : undefined, left = cleanWords(words), any = !!task || !!left;
+  const kept = keptFor(read?.waiting ?? [], edit?.id), task = board ? read?.tasks.shown.find((t) => t.id === taskId) : undefined, left = cleanWords(words);
+  // With none to choose from, the field for a new one is there at once.
+  const writes = board && !!read && (taskId === WRITE || !read.tasks.shown.length), written = writes ? taskName(title) : "", any = !!task || !!written || !!left;
   const invited = read?.invited ?? [], list = !edit && invited.length > 0;
-  const change = (c: Coming) => { setEdit(c); setName(c.name); setWords(c.words); setTask(c.task?.id ?? ""); setHere(null); setWrong({}); setError(undefined); top.current?.querySelector("input")?.focus(); };
-  const fresh = () => { setEdit(null); setName(""); setMail(""); setTyping(false); setWords(""); setTask(""); setHere(null); };
-  const undoable = (said: string, k: Kept) => toast(said, { action: "Undo", undo: true, onAction: () => { void undoComing(scope, k); } });
+  const change = (c: Coming) => { setEdit(c); setName(c.name); setWords(c.words); setTask(c.task?.id ?? ""); setTitle(""); setHere(null); setWrong({}); setError(undefined); top.current?.querySelector("input")?.focus(); };
+  const fresh = () => { setEdit(null); setName(""); setMail(""); setTyping(false); setWords(""); setTask(""); setTitle(""); setHere(null); };
+  /** `ask`: the address of somebody who has no invite yet, so the notice offers it. */
+  const undoable = (said: string, k: Kept, ask?: string | null) => toast(said, { action: "Undo", undo: true, onAction: () => { void undoComing(scope, k); }, ...(ask ? { ttl: ASK_MS, second: { label: "Invite them…", run: () => { openInvite(ask); } } } : {}) });
 
   const keep = async () => {
     if (busy || !read || !any) return;
@@ -54,9 +61,10 @@ function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
     try {
       const key = edit?.key ?? await keyFor(scope, address ?? ""), member = read.here.get(key);
       if (member) { if (live.current) { setHere(member); setBusy(false); } return; }
-      const k = await keepComing(scope, { key, name: called }, { words: left, task: task ? { id: task.id, title: task.title } : null });
+      const k = await keepComing(scope, { key, name: called }, { words: left, task: task ? { id: task.id, title: task.title } : null, ...(written ? { write: written } : {}) });
       if (live.current) closeComing();
-      undoable(`Ready for ${called}. They find it on Home here`, k);
+      const ask = address && canInvite.peek() && !read.invited.some((i) => i.mail === address) ? address : null;
+      undoable(`Ready for ${called}. They find it on Home ${ask ? "once they join" : "here"}`, k, ask);
     } catch (e) {
       const why = (e as Error).message;
       if (live.current) { setError(why); setBusy(false); setTurn(turn + 1); } else toast(why, { icon: "warn" });
@@ -68,6 +76,8 @@ function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
     catch (e) { if (live.current) setError((e as Error).message); }
     if (live.current) { setBusy(false); setTurn(turn + 1); top.current?.querySelector("input")?.focus(); }
   };
+
+  const none = !read?.tasks.shown.length, field = <WriteTask value={title} onInput={setTitle} none={none} goes={`This one goes on ${none ? "it, and stays free until they take it" : "the board"}.`} busy={busy} />;
 
   return (
     <Dialog title={edit ? `Change what is ready for ${edit.name}` : `Get ready for someone who is coming to ${place}`} sub={`They see it on Home the first time they open this ${word}. Nothing is sent to them.`} width={560} onClose={busy ? undefined : closeComing} footer={<>
@@ -95,10 +105,12 @@ function Ready({ scope, mail: first }: { scope: CollabScope; mail: string }) {
             <legend class="lbl">A first task</legend>
             {read.tasks.shown.length ? <>
               {read.tasks.shown.map((t) => <Radio key={t.id} name="coming-task" checked={t.id === task?.id} onChange={() => setTask(t.id)} label={t.title} sub={[t.due ? `Due ${due(t.due)}` : "No due date", kept.has(t.id) ? `kept for ${kept.get(t.id)}` : ""].filter(Boolean).join(", ")} disabled={busy} />)}
-              <Radio name="coming-task" checked={!task} onChange={() => setTask("")} label="No task" disabled={busy} />
+              <Radio name="coming-task" checked={writes} onChange={() => setTask(WRITE)} label="A new task" disabled={busy} />
+              {writes && field}
+              <Radio name="coming-task" checked={!task && !writes} onChange={() => setTask("")} label="No task" disabled={busy} />
               {read.tasks.more > 0 && <p>{read.tasks.more} more on the board {read.tasks.more === 1 ? "has" : "have"} nobody on {read.tasks.more === 1 ? "it" : "them"}.</p>}
               <p>It stays free on the board until they take it. If a teammate takes it before that, only your words are left.</p>
-            </> : <p>Every open task on the board has someone, or there are none yet.</p>}
+            </> : field}
           </fieldset>
         )}
         <TextArea label="A few words" rows={2} value={words} maxLength={WORDS_MAX} disabled={busy} onInput={setWords} placeholder="What to look at first, or who will show them around" hint={`Everyone in this ${word} can read them.`} />

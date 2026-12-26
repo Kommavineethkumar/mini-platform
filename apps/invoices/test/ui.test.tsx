@@ -1,20 +1,23 @@
 // @vitest-environment happy-dom
 // The view on the real worker and a stand-in host: what a person sees and does, from the first invoice to the year's file.
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const shell = vi.hoisted(() => ({ call: null as null | ((action: string, input: unknown) => Promise<unknown>), heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, ask: null as null | ((p: Record<string, unknown>) => void), title: [] as unknown[] }));
+const shell = vi.hoisted(() => ({ linkable: [] as unknown[], intents: [] as unknown[], answer: { ok: true } as object, open: undefined as ((key: string) => void) | undefined, call: null as null | ((action: string, input: unknown) => Promise<unknown>), heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, ask: null as null | ((p: Record<string, unknown>) => void), title: [] as unknown[], place: { workspace: "local:dev" } as Record<string, string> }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      app: { id: "dev.mini.invoices" }, context: { workspace: "local:dev" }, call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, activeInterval: () => () => {},
+      app: { id: "dev.mini.invoices" }, get context() { return shell.place; }, call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, activeInterval: () => () => {},
+      shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
+      intents: { send: (i: unknown) => { shell.intents.push(i); return Promise.resolve(shell.answer); } },
       onViewParams: (f: (p: Record<string, unknown>) => void) => { shell.ask = f; f(shell.params); return () => {}; },
     },
   };
@@ -56,7 +59,7 @@ beforeEach(() => {
   vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
-  shell.heard.clear();
+  shell.heard.clear(); shell.linkable.length = 0; shell.intents.length = 0; shell.answer = { ok: true };
   root = document.createElement("div");
   document.body.append(root);
 });
@@ -95,6 +98,25 @@ describe("the first invoice", () => {
     expect(page()).toContain("From Rowan & Reed.");
     expect(page()).not.toContain("Your name or business");
   });
+  it("says in a team's place that nobody else sees them, and not in a personal one", async () => {
+    const said = () => document.body.textContent?.includes("Only you see these invoices, on this device.");
+    await open(); expect(said()).toBe(false);
+    act(() => render(null, root));
+    shell.place = { account: "a", org: "o", workspace: "a/ws_1" };
+    try {
+      await open(); expect(said()).toBe(true);
+      await run("invoices.create.v1", { client: "Northwind", lines: [{ description: "Launch page", price: "1200" }] });
+      act(() => render(null, root)); await open();
+      expect(document.body.textContent).toContain("Northwind"); expect(said()).toBe(true);
+    } finally { shell.place = { workspace: "local:dev" }; }
+  });
+  it("counts an emptied quantity as one in the total, as it is saved", async () => {
+    await open({ new: true });
+    await type("Client", "A"); await type("Line 1, description", "Design"); await type("Line 1, price of one in euros", "500"); await type("Line 1, quantity", "");
+    expect(document.querySelector(".total b")?.textContent).toBe("€500.00");
+    await submit();
+    expect(paper()).toContain("Total (EUR)€500.00");
+  });
   it("can be saved with nothing about the person, and says what is missing where it matters", async () => {
     await open({ new: true });
     await type("Client", "A"); await type("Line 1, description", "x"); await type("Line 1, price of one in euros", "5");
@@ -114,6 +136,16 @@ describe("the first invoice", () => {
     shell.call = works;
     await press("Try again");
     expect(page()).toContain("Write an invoice in a minute");
+  });
+  it("keeps the keyboard in the list when Try again went with the list that came", async () => {
+    await sent("Tern Films", "2026-12-10", 10);
+    const works = shell.call;
+    shell.call = () => Promise.reject(new Error("Mini is locked."));
+    await open();
+    shell.call = works;
+    await press("Try again");
+    expect(rows()).toHaveLength(1);
+    expect(at()).toBe("New invoice");
   });
 });
 
@@ -205,6 +237,23 @@ describe("the form", () => {
   });
 });
 
+describe("an invoice that is changed in two places", () => {
+  it("keeps what was changed elsewhere while its form was open", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Blue Door", date: "2026-12-20", lines: [{ what: "Work", price: 90 }] });
+    await open({ invoice: invoice.id });
+    await press("Edit");
+    await run("invoices.update.v1", { id: invoice.id, set: { lines: [{ what: "Work", price: 120 }] } });
+    await type(/^Note/, "Thank you");
+    await press("Save changes");
+    expect(await run("invoices.get.v1", { id: invoice.id })).toMatchObject({ note: "Thank you", total: 120 });
+    await press("Edit");
+    await run("invoices.update.v1", { id: invoice.id, set: { note: "See you soon" } });
+    await type("Line 1, price of one in euros", "130");
+    await press("Save changes");
+    expect(await run("invoices.get.v1", { id: invoice.id })).toMatchObject({ note: "See you soon", total: 130 });
+  });
+});
+
 describe("a late invoice", () => {
   it("offers a reminder to paste, which one that is not due yet does not", async () => {
     const copied: string[] = [];
@@ -255,11 +304,15 @@ describe("the list", () => {
     expect(at()).toMatch(/^Client 1/);
     await key("End");
     expect(at()).toMatch(/^Client 6/);
+    const said = document.querySelector("p[role=status]");
+    expect(said?.textContent).toBe("");
     await type("Find by client or number", "tern"); await settle(220);
     expect(rows()).toHaveLength(1);
+    expect(said?.textContent).toBe("1 invoice, €13 to be paid");
     await type("Find by client or number", "zzz"); await settle(220);
-    expect(page()).toContain("No invoice has those words");
+    expect(said?.textContent).toBe("No invoice has those words");
     await press("Show all"); await settle(60);
+    expect(at()).toBe("Find by client or number");
     expect(rows()).toHaveLength(7);
   });
   it("follows what is changed elsewhere", async () => {
@@ -371,6 +424,24 @@ describe("behind More", () => {
   });
 });
 
+describe("linked to something in another app", () => {
+  it("opens an invoice from its link, tells Mini which one is on screen, and leaves alone what is being written", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Tern", lines: [{ what: "Work", price: 90 }] }), key = `mine:${invoice.id}`;
+    await open();
+    const go = async (k: string): Promise<void> => { await act(async () => { shell.open?.(k); }); await settle(); };
+    for (const k of ["mine:gone", invoice.id]) { await go(k); expect(told()).toContain("That invoice is not there any more."); }
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
+    await go(key);
+    expect(paper()).toContain("Tern");
+    expect(shell.linkable.at(-1)).toEqual({ key, title: "2026-001" });
+    await press("All invoices");
+    expect(shell.linkable.at(-1)).toBeNull();
+    await press("New invoice"); await type("Client", "Lindgren"); await go(key);
+    expect(told()).toContain("Finish or close what is open in Invoices first.");
+    expect((control("Client") as HTMLInputElement).value).toBe("Lindgren");
+  });
+});
+
 describe("an invoice that went out without a name", () => {
   it("says so and takes the name when it is added, and keeps it from then on", async () => {
     const id = await sent("Tern", "2026-12-20", 100);
@@ -411,4 +482,204 @@ describe("a print window that says nothing until Print is pressed, as on Linux",
     await settle(5100);
     expect(document.querySelector(".invoice-print")).toBeNull();
   }, 15_000);
+});
+
+describe("sent from elsewhere while it is being changed", () => {
+  it("says so in the person's words, keeps what was typed, and saves on a second press", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Blue Door", lines: [{ what: "Work", price: 100 }] });
+    await run("invoices.setup.save.v1", { name: "Ada Studio" });
+    await open();
+    await act(async () => { all<HTMLButtonElement>(".card button").find((b) => nameOf(b).startsWith("Blue Door"))?.click(); }); await settle();
+    await press("Edit");
+    await type("Line 1, description", "Work and travel");
+    await run("invoices.sent.v1", { id: invoice.id });
+    await press("Save changes");
+    expect(page()).toContain("2026-001 was marked as sent while you were changing it, so Blue Door may have it as it was. Press Save changes again to do it anyway.");
+    expect(page()).not.toContain("changeSent");
+    await press("Save changes");
+    expect((await run<{ lines: { what: string }[] }>("invoices.get.v1", { id: invoice.id })).lines[0]?.what).toBe("Work and travel");
+  });
+});
+
+describe("a freelancer's week", () => {
+  const paste = async (text: string): Promise<void> => {
+    const e = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(e, { clipboardData: { getData: () => text } });
+    await act(async () => { document.activeElement?.dispatchEvent(e); });
+    await settle();
+  };
+  const boxes = (): string[][] => all("li.line").map((li) => [...li.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value));
+
+  it("makes several lines of what is pasted at once, goes on to the price that is missing, and takes them out again", async () => {
+    await open({ new: true });
+    await type("Client", "Blue Door");
+    control("Line 1, description").focus();
+    await paste("- Logo design: 400\n- Flyers 3 x 80\n- Two rounds of changes");
+    expect(boxes()).toEqual([["Logo design", "1", "400"], ["Flyers", "3", "80"], ["Two rounds of changes", "1", ""]]);
+    expect(at()).toBe("Line 3, price of one in euros");
+    expect(page()).toContain("€640.00");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("3 lines added");
+    await press("Take out the 3 pasted lines");
+    expect(boxes()).toEqual([["", "1", ""]]);
+    expect(at()).toBe("Line 1, description");
+  });
+
+  it("puts pasted lines after a line that is written, and leaves one line of words to the box", async () => {
+    await open({ new: true });
+    await type("Line 1, description", "Menu"); await type("Line 1, price of one in euros", "90");
+    control("Line 1, description").focus();
+    await paste("Hosting for a year");
+    expect(boxes()).toEqual([["Menu", "1", "90"]]);
+    await paste("Hosting\t12\t5\t60\nDomain\t1\t11\t11");
+    expect(boxes()).toEqual([["Menu", "1", "90"], ["Hosting", "12", "5"], ["Domain", "1", "11"]]);
+    await press("Save invoice");
+    expect(paper()).toContain("€161.00");
+  });
+
+  it("starts an invoice from words another app hands over, and never over one that is being written", async () => {
+    await open({ intent: "share.text", data: { title: "Acme", text: "Agreed on Friday.\nLogo design: 400\nFlyers 3 x 80" } });
+    expect(boxes()).toEqual([["Logo design", "1", "400"], ["Flyers", "3", "80"]]);
+    expect(at()).toBe("Client");
+    await act(async () => { shell.ask?.({ intent: "share.text", data: { text: "Something else" } }); });
+    await settle();
+    expect(told()).toContain("Finish or close what is open in Invoices first");
+    expect(boxes()).toHaveLength(2);
+    await press("Cancel");
+    await act(async () => { shell.ask?.({ intent: "share.text", data: { title: "Workshop with Acme", text: "Tuesday, 2 to 4 PM" } }); });
+    await settle();
+    expect(boxes()).toEqual([["Workshop with Acme", "1", ""]]);
+  });
+
+  it("hands the due day to Schedule without the amount, and says so when Schedule is not here", async () => {
+    const id = await sent("Blue Door", "2026-12-18", 400);
+    await open({ invoice: id });
+    await press(/^More for/); await press("Put the due day in Schedule");
+    expect(shell.intents).toEqual([{ intent: "create.event", data: { title: "Invoice 2026-001 is due: Blue Door", start: "2027-01-01", back: { view: "main", params: { invoice: id } } } }]);
+    shell.answer = { ok: false, status: "none" };
+    await press(/^More for/); await press("Put the due day in Schedule");
+    expect(told()).toContain("Schedule is not here.");
+  });
+
+  it("offers no due day for a draft, or one that has passed", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Blue Door", lines: [{ what: "Work", price: 4 }] }), late = await sent("Late Ltd", "2026-10-01", 50);
+    for (const id of [invoice.id, late]) {
+      await open({ invoice: id });
+      await press(/^More for/);
+      expect(all(".mini-menu button").map(nameOf)).not.toContain("Put the due day in Schedule");
+      await act(async () => { render(null, root); });
+    }
+  });
+});
+
+describe("a list that could not be read again", () => {
+  it("stays, says so and tries again at once", async () => {
+    await sent("Tern Films", "2026-12-10", 10);
+    await open();
+    const { call } = shell, changed = async () => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.invoices", workspace: "local:dev", key: "month:2026-12" }); await new Promise((r) => setTimeout(r, 120)); }); };
+    shell.call = () => Promise.reject(new Error("Mini did not answer."));
+    await changed();
+    expect(page()).toContain("Mini did not answer.");
+    expect(page()).toContain("Tern Films");
+    shell.call = call;
+    await press("Try again");
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(page()).not.toContain("Mini did not answer.");
+    expect(page()).toContain("Tern Films");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  it("the list and one invoice settle in each other's place, and what was done to it is followed", async () => {
+    await run("invoices.setup.save.v1", { name: "Vetri", howToPay: "UPI" });
+    await run("invoices.create.v1", { client: "Tern Films", lines: [{ what: "Film", price: 250 }] });
+    await open(); applyMotion("full"); const seen = watchMoves();
+    await press(/^Tern Films/); expect(seen.filter((s) => s.startsWith("comes"))).toHaveLength(1);
+    seen.length = 0; await press("Mark as sent"); expect(seen).toContain("goes Mark as sent"); expect(seen).toContain("comes Mark as paid"); expect(seen.some((s) => s.startsWith("goes Print"))).toBe(false);
+    await press("Mark as paid"); await type(/^Amount/, "100"); seen.length = 0; await press("Save part payment");
+    expect(seen).toContain("comes Payments"); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
+    seen.length = 0; await press("All invoices"); expect(seen.filter((s) => s.startsWith("comes"))).toHaveLength(1);
+    seen.length = 0; applyMotion("off"); await press(/^Tern Films/); await press("All invoices"); expect(seen).toEqual([]);
+  });
+  it("a line of the form comes and goes, and the total rolls for a press, not while a price is typed", async () => {
+    await open(); applyMotion("full"); const seen = watchMoves();
+    await press("New invoice"); await type("Line 1, description", "Poster"); typedLast(); seen.length = 0;
+    await type(/^Line 1, price/, "80"); expect(seen).toEqual([]);
+    await press("Add line"); expect(seen).toContainEqual(expect.stringMatching(/^slides Dates and number/)); expect(document.activeElement).toBe(control("Line 2, description"));
+    seen.length = 0; await press("Remove line 1"); expect(seen).toContainEqual(expect.stringMatching(/^goes .*80/)); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
+  });
+});
+
+describe("the next invoice for the same client", () => {
+  const first = async (): Promise<string> => {
+    const { invoice } = await run("invoices.create.v1", { client: "Blue Door", clientAddress: "2 Quay Street", clientTaxNumber: "GB 1", date: "2026-11-20", currency: "GBP", taxes: [{ name: "VAT", rate: 20 }], lines: [{ what: "Menu design", quantity: 1.5, price: 80.25 }, { what: "Printing", price: 40 }] });
+    await run("invoices.sent.v1", { id: invoice.id, date: "2026-11-20" });
+    return invoice.id;
+  };
+  it("takes the client's details along when the name is typed in full, and leaves alone what was typed", async () => {
+    await first(); await open();
+    await press("New invoice");
+    await type("Client", "blue door"); await type("Line 1, description", "");
+    await settle();
+    expect([(control("Client") as HTMLInputElement).value, (control("Their address") as HTMLInputElement).value]).toEqual(["Blue Door", "2 Quay Street"]);
+    await press("All invoices"); await press("Discard");
+    await press("New invoice");
+    await type("Their address", "Somewhere new"); await type("Client", "Blue Door"); await type("Line 1, description", "");
+    expect((control("Their address") as HTMLInputElement).value).toBe("Somewhere new");
+  });
+  it("puts in the lines of the last one with a press, to the penny, and takes them out again", async () => {
+    await first(); await open();
+    await press("New invoice"); await press("Blue Door");
+    await press("Same lines as 2026-001, 20 Nov");
+    expect(["Line 1, description", "Line 1, quantity", "Line 1, price of one in British pounds", "Line 2, price of one in British pounds"].map((n) => (control(n) as HTMLInputElement).value)).toEqual(["Menu design", "1.5", "80.25", "40"]);
+    expect(all(".total b")[0]?.textContent).toBe("£192.46"); // 120.38 + 40, and 20% of it
+    expect(page()).not.toContain("Same lines as");
+    await press("Take out the lines of 2026-001");
+    expect((control("Line 1, description") as HTMLInputElement).value).toBe("");
+    expect(page()).toContain("Same lines as 2026-001");
+  });
+  it("chooses the days to pay in with a press", async () => {
+    await open(); await press("New invoice");
+    expect(all('[aria-label="Days to pay in"] button').map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["The same day", "false"], ["7 days", "false"], ["14 days", "true"], ["30 days", "false"]]);
+    await press("30 days");
+    await type("Client", "Ana"); await type("Line 1, description", "Work"); await type("Line 1, price of one in euros", "10");
+    await press("Save invoice");
+    expect((await run<{ invoices: { due: string }[] }>("invoices.list.v1", {})).invoices[0]?.due).toBe("2027-01-19");
+  });
+});
+
+it("says what a search found comes to, and Down goes on to the first of them", async () => {
+  for (let i = 0; i < 6; i++) await sent(i < 2 ? "Ana" : `Client ${i}`, "2026-12-10", 10.1 + i);
+  await open();
+  await type("Find by client or number", "ana"); await settle(200);
+  expect(document.querySelector(".found")?.textContent).toBe("2 invoices, €21.20 to be paid");
+  control("Find by client or number").focus(); await key("ArrowDown");
+  expect(at()).toMatch(/^Ana, /);
+});
+
+it("tries again when one invoice could not be read", async () => {
+  await sent("Ana", "2026-12-10", 10);
+  const { call } = shell; let down = true;
+  shell.call = async (action, input) => { if (down && action === "invoices.get.v1") throw new Error("Mini did not answer."); return call?.(action, input); };
+  await open(); await press(/^Ana, /);
+  expect(page()).toContain("This invoice could not be read");
+  down = false; await press("Try again");
+  expect(paper()).toContain("Work");
 });

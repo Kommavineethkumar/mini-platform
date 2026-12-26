@@ -173,14 +173,14 @@ export function Members() {
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts">
-      {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" onClick={() => setResetting(m)}>Reset password</Button>}
-      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" label={`Reset password of ${m.name || m.email}`} onClick={() => setResetting(m)}>Reset password</Button>}
+      {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={() => void removeNow(m)} />
     </span>);
   /** A narrow row has room for one: Offboard, which moves the person's work on. The rest is in its menu. */
   const narrowActions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts mem-acts">
-      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
       <MoreMenu label={`More for ${m.name || m.email}`} items={[
         ...(m.status === "active" && canResetPasswords(s.role, s.isOperator) ? [{ label: "Reset password", icon: "lock", onClick: () => setResetting(m) }] : []),
         { label: "Remove now…", icon: "trash", danger: true, onClick: () => void removeNow(m) },
@@ -341,7 +341,7 @@ export function Members() {
       {(tab === "active" || removedTab) && pager}
       </Panel>
 
-      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} workspace={s.nav.params.inviteTo} onClose={() => setInviting(false)} onSent={(made) => { keepLinks(made); pickTab("invited"); void refresh(); }} />}
+      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} workspace={s.nav.params.inviteTo} mail={s.nav.params.inviteMail} onClose={() => setInviting(false)} onSent={(made) => { keepLinks(made); pickTab("invited"); void refresh(); }} />}
       {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }}
         manage={manage ? { rowOf: (id) => rows.find((m) => m.userId === id), selfId: s.me.user.id, busy,
           onRole: changeRole, onOffboard: (m) => { setOpened(null); setOffboard(m); }, onDevices: () => { setOpened(null); s.go("devices"); }, onDecided: s.refreshBadges,
@@ -414,13 +414,13 @@ export const inviteGives = (o: { people: number; org: string; role: OrgRole; wor
   return `${o.people > 1 ? `${o.people} people join` : "They join"} ${o.org} as ${/^[AEIOU]/.test(ROLE_LABEL[o.role]) ? "an" : "a"} ${ROLE_LABEL[o.role].toLowerCase()}${where}. ${o.people > 1 ? "Each link works" : "The link works"} for ${plural(o.days, "day")}.`;
 };
 
-type InviteFlowCallbacks = { onClose: () => void; onSent: (made: InviteCreated[]) => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string };
+type InviteFlowCallbacks = { onClose: () => void; onSent: (made: InviteCreated[]) => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string; /** The one it is for, already in the list. */ mail?: string };
 export function InviteDialog(props: InviteFlowCallbacks) {
   const s = useSession();
   return <InviteFlow s={s} {...props} />;
 }
 
-export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }: InviteFlowCallbacks & {
+export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, mail }: InviteFlowCallbacks & {
   s: Pick<Session, "account" | "org" | "me" | "portalOrigin">;
   checkOnly?: boolean;
 }) {
@@ -428,9 +428,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
   const wsRes = useResource(() => api.workspaces(org, s.account), [org, s.account], checkOnly);
   const retryWorkspaceError = useRef(wsRes.error);
   retryWorkspaceError.current = wsRes.error;
-  const [emails, paintEmails] = useState<string[]>([]);
+  const [emails, paintEmails] = useState<string[]>(() => parseEmails(mail ?? "").emails);
   const [draft, paintDraft] = useState("");
-  const currentEmails = useRef<string[]>([]);
+  const currentEmails = useRef<string[]>(emails);
   const currentDraft = useRef("");
   const setEmails = (next: string[]) => { currentEmails.current = next; paintEmails(next); };
   const setDraft = (next: string) => { currentDraft.current = next; paintDraft(next); };

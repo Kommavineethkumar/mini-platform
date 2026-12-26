@@ -218,7 +218,7 @@ talked" and no widget of days, and Keep in touch knows nothing of People. What j
   exactly `keepintouch.undo.v1`, for this person and with a change; any other action named there is never run. The way back from an
   add is `keepintouch.person.delete.v1`, which can delete anyone there, so People does not ask for it: after "Add them" there is
   "Open", where the person can be taken away, and no Undo.
-- **Bring in from Keep in touch**, under More above the list and on the empty page, only while someone is there. On that press
+- **Import from Keep in touch**, under More above the list and on the empty page, only while someone is there. On that press
   it reads everyone (200 at most, a few at a time) and opens the look of an import: people are matched with the cards that are
   here, nothing is written before the button, and one Undo takes all of it back. Name, birthday, yearly days, phone number, email,
   address and circles (as tags) come; notes, gift ideas, talks, how the person knows them and dates of one day only stay. Past 200

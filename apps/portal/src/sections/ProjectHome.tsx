@@ -6,7 +6,7 @@
 // only lists snapshots the caller may see in this project.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
+import { Button, LinkButton, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -71,7 +71,10 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
       <Section title="Next up" sub={firstOf(home.nextTotal)} right={pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
-          : <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />}
+          : <>
+            <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />
+            {home.nextTotal > HOME_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" onClick={() => openBoard(s, row)}>{`See all ${home.nextTotal} on the board`}</LinkButton></div>}
+          </>}
       </Section>
 
       <NeedHelp key={JSON.stringify([s.account, s.me.user.id, org, pid])} row={row} tasks={tasks} onOpen={openTask} />
@@ -83,13 +86,13 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
 
       <ProjectItems row={row} />
 
-      <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
-        {tasks === undefined ? <div class="muted">Review list unavailable.</div> : reviews.rows.length === 0
-          ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is waiting for review in this project.</div>
+      {/* Here while something waits: an empty queue is nothing to read past. */}
+      {(tasks === undefined || reviews.rows.length > 0) && <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
+        {tasks === undefined ? <div class="muted">Review list unavailable.</div>
           : <List class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
             ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
             : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</List>}
-      </Section>
+      </Section>}
 
       <ProjectChanges row={row} tasks={tasks} shared={evidence.items} onTab={onTab} />
 
@@ -277,7 +280,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
                     <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {ago(m.createdAt)}</span>
                   </span>
                 </button>
-                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
+                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} label={`Unpin ${m.title}`} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
               </li>
             ))}
           </Rows>

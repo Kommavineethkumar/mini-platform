@@ -5,14 +5,14 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
-import { mineId, mineKey } from "@mini/sdk/linked";
-import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
+import { mineId } from "@mini/sdk/linked";
+import { asksFirstStep, askTheAgent, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
 import { PAGE_INTENT } from "./fromPage";
 import { PageBooking, type Keep } from "./PageBooking";
-import { isAhead, plural, type TripRow } from "./core";
+import { isAhead, linkKey, plural, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import type { FirstTripValues } from "./FirstTrip";
 import { ImportTrip } from "./ImportTrip";
@@ -88,8 +88,8 @@ export function App() {
         return r;
       } catch (e) { quiet.current = false; throw e; }
     },
-    tell: (text, undo, sub) => {
-      const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
+    tell: (text, undo, sub, see) => {
+      const id: number = say({ text, ...(sub ? { sub } : {}), ...(see || undo ? { actions: [...(see ? [{ label: see.label, run: () => { drop(id); see.run(); } }] : []), ...(undo ? [{ label: "Undo", run: async () => {
         drop(id);
         if (typeof undo === "function") {
           await attempt(desk, async () => { const left = await undo(); if (left) say({ text: left }); });
@@ -105,7 +105,7 @@ export function App() {
           // An import says what it left, because the person had changed it.
           if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });
         } catch (e) { fail(e); }
-      } }] } : {}) });
+      } }] : [])] } : {}) });
       if (typeof undo === "object" && undo.action === "trips.import.undo.v1") imported.current = id;
     },
   };
@@ -114,26 +114,24 @@ export function App() {
     if (asksFirstStep(p)) setFirst((n) => n + 1);
     if (typeof p.trip === "string") setPlace({ trip: p.trip, tab: TABS.includes(p.tab) ? (p.tab as Tab) : "plan" });
   }), []);
-  /** One of the person's own trips, from what it is linked to in another app: it waits for the list. */
-  const [wanted, setWanted] = useState<string | null>(null);
-  useEffect(() => {
-    if (!wanted || !list) return;
-    setWanted(null);
-    if (list.trips.some((t) => t.id === wanted && !t.shared)) setPlace({ trip: wanted, tab: "plan" });
-    else fail("That trip is not there any more.");
-  }, [wanted, list]);
-  const own = trip && !trip.trip.shared ? trip.trip : null;
-  useEffect(() => { mini.shared?.linkable?.(own ? { key: mineKey(own.id), title: own.name } : null); }, [own?.id, own?.name]);
   // A press on the island's entry about a booking's page.
   useEffect(() => mini.activities.onOpen(({ id }) => { const trip = tripOfCard(id); if (trip) setPlace({ trip, tab: "bookings" }); return { ok: true }; }), []);
-  // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
-  const linked = useRef<(id: string) => void>(() => {});
-  linked.current = (to) => void (async () => {
-    const there = list?.trips.some((t) => t.id === to && t.shared) || (team ? await team.has(to) : false);
-    if (there) { await reload(); setPlace({ trip: to, tab: "plan" }); }
-    else fail(there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
-  })();
-  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setWanted(id); else linked.current(key); }), []);
+  // A link to a trip, from a teammate or from something in another app, and which one is on screen. The team only hears of a shared one.
+  const linked = useRef<(key: string) => void>(() => {});
+  linked.current = (key) => void (async () => {
+    const id = mineId(key) ?? key, mine = id !== key;
+    // Read anew, and by whose trip it is: a link can come from a stranger, so a bare key opens none of the person's own that they do not share.
+    const find = async () => (await trips.call("trips.list.v1", {})).trips.some((t) => t.id === id && (t.shared ? !!team && !team.personal && (!mine || t.shared.mine) : mine));
+    // The team's list may still be on its way.
+    let there: boolean | null = await find();
+    if (!there) { there = team ? await team.has(id) : false; if (there) there = await find(); }
+    if (windowOpen()) say({ text: "Finish or close what is open in Trips first." });
+    else if (there) { await reload(); setPlace({ trip: id, tab: "plan" }); }
+    else fail(mine ? "That trip is not there any more." : there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
+  })().catch(fail);
+  useEffect(() => mini.shared?.onOpen((key) => linked.current(key)), []);
+  const key = trip ? linkKey(trip.trip) : null;
+  useEffect(() => { mini.shared?.linkable?.(key && trip ? { key, title: trip.trip.name } : null); }, [key, trip?.trip.name]);
   useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
   // "Add to a trip", from text in another app or a page in the Browser. It is read here only once the person presses, and saved only by them.
   useEffect(() => mini.on("intent", ({ intent, data }) => {
@@ -158,8 +156,13 @@ export function App() {
   useKeepFocus(column);
   useScreenSettles(column, screen);
   useEffect(() => { if (place) quiet.current = false; }, [place?.trip]);
-  // Each page and each tab starts at its top.
-  useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);
+  // Each page and each tab starts at its top. The list is found again where it was left, with its past trips open if they were.
+  const down = useRef(0), [past, setPast] = useState<boolean | null>(null), [query, setQuery] = useState("");
+  useLayoutEffect(() => {
+    if (!page.current) return;
+    page.current.scrollTop = screen === "trips" ? down.current : 0;
+    if (screen === "trips") down.current = 0;
+  }, [screen, tab]);
   // Back in the list, the keyboard is on the trip that was open.
   useEffect(() => {
     if (place) { came.current = place.trip; return; }
@@ -203,8 +206,8 @@ export function App() {
     open(r.trip.id);
     desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
   }
-  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
+  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} at={place.at} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} past={past} onPast={setPast} query={query} onQuery={setQuery} onOpen={(id, tab) => { down.current = page.current?.scrollTop ?? 0; open(id, tab); }} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onAsk={() => void askTheAgent((ask) => mini.intents.send(ask), "set-up-trip", fail)} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
       <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>
@@ -226,7 +229,7 @@ export function App() {
       }} />}
       {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onTakenBack={() => drop(imported.current)} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
-      {offered && list && <PageBooking key={offered.n} page={offered.page} today={list.today} trips={mine} onClose={() => settled({})} onOpen={(id) => { settled({ trip: id, tab: "bookings" }); open(id, "bookings"); }}
+      {offered && list && <PageBooking key={offered.n} page={offered.page} today={list.today} trips={mine} onClose={() => settled({})} onOpen={(id, booking) => { settled({ trip: id, tab: "bookings" }); setPlace({ trip: id, tab: "bookings", at: { booking } }); }}
         read={async (id) => (await trips.call("trips.get.v1", { trip: id, bookings: true })).bookings} canWatch={async () => (await trips.call("trips.pages.list.v1", {})).can} onSave={(k) => keepFromPage(k, offered.n)} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {

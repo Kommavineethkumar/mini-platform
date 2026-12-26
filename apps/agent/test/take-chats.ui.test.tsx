@@ -38,5 +38,14 @@ it("the window reads what it was opened with and shows it before anything is add
   await vi.waitFor(() => expect(document.body.textContent).toContain("1 chat you can add from Claude"));
   expect(document.body.textContent).toContain("Add 1 chat");
   expect(kv.set).not.toHaveBeenCalled();
+  // What the file holds and what a search finds are said by lines that were there before.
+  const said = () => [...document.querySelectorAll('.ag-imp [role="status"].sr-only')].map((el) => el.textContent);
+  expect(said()).toEqual(["1 chat you can add from Claude", ""]);
+  const lines = [...document.querySelectorAll('.ag-imp [role="status"].sr-only')], search = document.querySelector<HTMLInputElement>('.ag-imp input[type="search"]');
+  if (!search) throw new Error("no search");
+  await act(async () => { search.value = "stew"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(lines[1]?.textContent).toBe("No chat is named “stew”.");
+  await act(async () => { search.value = "soup"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(lines[1]?.textContent).toBe("1 chat found");
   render(null, host);
 });

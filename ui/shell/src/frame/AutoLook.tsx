@@ -61,6 +61,8 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
   const [err, setErr] = useState("");
   const displaysKnown = autoStatus.value.displaysKnown;
   const id = (s: string) => `${idPrefix}-${s}`;
+  /** What is wrong is about when the rule applies: it is said with those fields too. */
+  const why = err ? id("err") : undefined;
 
   const save = () => {
     let when: Condition;
@@ -113,7 +115,7 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
             <label for={id("to")}>to</label>
             <TimeField ariaLabel="To" step={60} required value={to} onInput={(v) => { setTo(v); setErr(""); }} />
           </div>
-          <div class="al-days" role="group" aria-label="Days">
+          <div class="al-days" role="group" aria-label="Days" aria-describedby={why}>
             {DAY_ORDER.map((d) => (
               <button key={d} type="button" class={`al-day${days.includes(d) ? " on" : ""}`} aria-pressed={days.includes(d)} aria-label={DAY_NAMES[d]} title={DAY_NAMES[d]} onClick={() => toggleDay(d)}>
                 {DAY_SHORT[d].slice(0, 2)}
@@ -161,9 +163,9 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
       {kind === "width" && (
         <div class="al-f al-times">
           <label for={id("min")}>From</label>
-          <input id={id("min")} class="al-in num" type="number" inputMode="numeric" min={0} step={10} placeholder="any" value={min} onInput={(e) => { setMin(e.currentTarget.value); setErr(""); }} />
+          <input id={id("min")} class="al-in num" type="number" inputMode="numeric" min={0} step={10} placeholder="any" aria-invalid={!!err} aria-describedby={why} value={min} onInput={(e) => { setMin(e.currentTarget.value); setErr(""); }} />
           <label for={id("max")}>to</label>
-          <input id={id("max")} class="al-in num" type="number" inputMode="numeric" min={0} step={10} placeholder="any" value={max} onInput={(e) => { setMax(e.currentTarget.value); setErr(""); }} />
+          <input id={id("max")} class="al-in num" type="number" inputMode="numeric" min={0} step={10} placeholder="any" aria-invalid={!!err} aria-describedby={why} value={max} onInput={(e) => { setMax(e.currentTarget.value); setErr(""); }} />
           <span class="al-unit">px</span>
         </div>
       )}
@@ -187,7 +189,7 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
         <button type="submit" class="al-btn primary">{rule ? "Save" : "Add"}</button>
         <button type="button" class="al-btn" onClick={onDone}>Cancel</button>
       </div>
-      {err && <div class="al-err" role="alert">{err}</div>}
+      {err && <div class="al-err" id={why} role="alert">{err}</div>}
     </form>
   );
 }

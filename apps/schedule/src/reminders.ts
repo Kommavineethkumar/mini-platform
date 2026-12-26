@@ -9,7 +9,7 @@ import { pickJoinable } from "./joinAction";
 import { isWholeDays } from "./wholeDays";
 
 /** The setting that turns reminders on. Off by default. The same key is declared in manifest.json (a test checks they match). */
-const REMINDER_KEY = "meetingReminders";
+export const REMINDER_KEY = "meetingReminders";
 /** How many minutes before an event it is told. */
 export const LEAD_MIN = 5;
 const LINE_MAX = 150;

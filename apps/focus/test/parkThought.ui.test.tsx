@@ -42,6 +42,19 @@ it("off: no field, no list, nothing read and no app asked", async () => {
 describe("while a block runs", () => {
   beforeEach(async () => { host.state.settings = { [LAB]: true }; await running(); });
 
+  it("a thought a newer Focus parked stays when another is put aside, and a list that cannot be read is not written over", async () => {
+    const newer = { id: "z", at: 1, words: [{ say: "Ask Priya" }] };
+    host.store().set(KEY, [newer]);
+    await mount();
+    await park("Call the bank");
+    expect(host.store().get(KEY)).toEqual([newer, expect.objectContaining({ text: "Call the bank" })]);
+    const whole = { v: 2, thoughts: [newer] };
+    host.store().set(KEY, whole);
+    await park("Water the plants");
+    expect(host.store().get(KEY)).toEqual(whole);
+    expect(root.textContent).toContain("could not be read, so nothing was changed");
+  });
+
   it("puts a line aside on Enter, clears, says Parked once and shows only a count", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await mount();

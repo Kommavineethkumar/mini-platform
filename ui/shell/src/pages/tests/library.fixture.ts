@@ -10,6 +10,7 @@ import { apps, contexts, toasts } from "../../state/store";
 import { usageInfo } from "../../state/usage";
 import { resetPutBacksForTest } from "../common/touchPutBack";
 import { resetAskedForTest } from "../library/askFirstPutBack";
+import { forgetLeftOff } from "../library/leftOff";
 
 export { must };
 
@@ -42,6 +43,7 @@ export function useLibraryEnv({ clearStorage = true }: { clearStorage?: boolean 
     if (clearStorage) localStorage.clear();
     resetLabsForTest();
     resetAskedForTest();
+    forgetLeftOff();
     resetPutBacksForTest();
     resetProbationForTest();
     __resetGrowForTests();

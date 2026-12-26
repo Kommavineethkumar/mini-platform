@@ -19,6 +19,8 @@ const unlistedActionErrors = new WeakSet<Error>();
 export function isUnlistedAction(error: unknown): boolean {
   return error instanceof Error && unlistedActionErrors.has(error);
 }
+/** Whether a read of the Board failed because this Mini has no Board. */
+export const noBoardHere = (error: unknown): boolean => isUnlistedAction(error) || /^No installed app provides teamboard\./.test((error as { message?: string } | null)?.message ?? "");
 /**
  * Another app's action, called only when an installed app provides it. Calling one nobody provides is a failed request (a 404 the
  * host logs as an error), so the installed actions are asked first (kept for a few seconds) and a missing one is refused up front
@@ -115,7 +117,9 @@ export function savedHistory(value: unknown, message = "The saved check-in histo
   }
   return value;
 }
-/** `most`: ask a project for up to this many (the portal sends 50 by itself, and never more than 200). */
+/** How many of a project's check-ins the portal sends by itself, and the most it ever sends. */
+export const FEED_FIRST = 50, FEED_MOST = 200;
+/** `most`: ask a project for up to this many. */
 export async function updates(client: Client, c: Context, most?: number): Promise<Update[]> {
   if (!personal(c) && c.project) {
     const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates${most ? `?limit=${most}` : ""}`);
@@ -192,7 +196,13 @@ export async function milestones(client: Client, c: Context): Promise<Milestone[
   return (await client.request<{ milestones: Milestone[] }>("GET", `${base(c)}/milestones`)).milestones.filter(m => m.status !== "closed");
 }
 /** The sign-offs this person keeps for themselves. A shared project has its own (signoffs.ts). */
-export async function signs(client: Client, c: Context, id: string): Promise<Signoff[]> { return (await client.get<Signoff[]>(key(c, `signoffs:${id}`))) ?? []; }
+export async function signs(client: Client, c: Context, id: string): Promise<Signoff[]> { return readSigns(await client.get(key(c, `signoffs:${id}`))) ?? []; }
+/** As they are stored, null for none. A list that cannot be read throws: shown as an empty one, the next tick would write over it. */
+export function readSigns(value: unknown): Signoff[] | null {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || !value.every(s => s && typeof s.id === "string" && typeof s.title === "string")) throw new Error("The saved sign-offs could not be read. Nothing was changed, and what was kept is still there.");
+  return value;
+}
 export async function snapshot(client: Client, c: Context, kind: "note" | "report", title: string, content: string) {
   const org = bare(c.org), workspaceId = bare(c.workspace), projectId = bare(c.project);
   if (personal(c) || !org || !workspaceId || (c.project && !projectId)) throw new Error("Choose a workspace or project before sharing a snapshot.");

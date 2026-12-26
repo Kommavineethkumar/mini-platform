@@ -56,6 +56,21 @@ describe("a spreadsheet on Start", { timeout: 30_000 }, () => {
     expect(rows.records[1]).toEqual({ name: "Person 1", joined: "2026-03-02" });
     expect(s.onSend).not.toHaveBeenCalled();
   });
+  it.each([["MacIntel", "Drop a file here"], ["Win32", "Drop a file here"], ["Linux x86_64", "Choose a file"]])("offers a drop only where a dropped file arrives: %s", (platform, words) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("");
+    const s = start({ model: { access: "none" } as StartScreenProps["model"] });
+    vi.restoreAllMocks();
+    expect(s.container.querySelector(".bd-sheet-in[data-prominent]")?.textContent).toContain(words);
+  });
+  it("says how to choose a file that the window hears of and is not given, as on Linux", async () => {
+    const s = start(), letGo = (held: Record<string, string>) => send(s.container, "drop", { dataTransfer: { types: Object.keys(held), files: [], getData: (type: string) => held[type] ?? "" } });
+    letGo({ "text/uri-list": "https://mini.test" });
+    letGo({ "text/plain": "words" });
+    expect(document.querySelector(".mini-banner")).toBeNull();
+    letGo({ "text/uri-list": "", "text/html": "" });
+    await screen.findByText("Linux doesn't hand Builder a dropped file. Press the button to choose a spreadsheet.");
+  });
   it("says what is wrong with a file, and with an app that could not be made", async () => {
     const s = start({ onUseSheet: async () => { throw new Error("Storage is full."); } });
     s.give(file("%PDF-1.7 \u0000\u0001", "a.pdf"));

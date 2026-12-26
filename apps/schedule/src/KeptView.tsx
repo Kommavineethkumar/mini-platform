@@ -272,13 +272,13 @@ export function KeptDialog({ kept, place, weekStart, now, hour12, onShared, onCl
             </div>
             <Field label="A few words (optional)" value={form.draft.words} disabled={working} placeholder="Time to think" error={wrong("words")} onInput={(words) => patch({ words })} />
             <p class="which-say" role="status">{time ? `${whenSaid(time, hour12)}. ${elsewhere}`.trim() : ""}</p>
-            <p class="which-say">{why || `Everyone in ${place} sees this in the schedule, on their own clock (${elsewhere ? "the hours above are on the one in" : "yours is"} ${zoneOf(zone).city}), and can change it. It is an agreement: meetings can still be planned then, and whoever does is told. Nobody is notified now.`}</p>
+            <p class="which-say" data-tells>{why || `Everyone in ${place} sees this in the schedule, on their own clock (${elsewhere ? "the hours above are on the one in" : "yours is"} ${zoneOf(zone).city}), and can change it. It is an agreement: meetings can still be planned then, and whoever does is told. Nobody is notified now.`}</p>
             {newer && !problem && <p class="which-say" role="status"><bdi>{newer}</bdi> changed the times a moment ago. Look at them under “All times” before you save.</p>}
             {/* Enter in a field saves, as the button does. */}
             <button type="submit" hidden disabled={cannot} />
           </form>
         ) : <>
-          <p class="which-say">Everyone in {place} sees this. Meetings can still be planned then, and whoever does is told.{why ? ` ${why}` : ""}</p>
+          <p class="which-say" data-tells>Everyone in {place} sees this. Meetings can still be planned then, and whoever does is told.{why ? ` ${why}` : ""}</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           {kept.times.length > 0 ? <ul role="list" class="team-list away-own">
             {kept.times.map((t, i) => {

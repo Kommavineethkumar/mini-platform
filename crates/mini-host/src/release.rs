@@ -14,7 +14,7 @@ use mini_contract::{ActionDef, Actor, ApprovalRequest, Context, ErrorCode, MiniE
 use serde_json::{json, Value};
 
 /// First-party actions that return the person's sealed content.
-pub const BUILTIN_SEALED: &[&str] = &["agent.memory.recall.v1", "terminal.output.v1", "browser.history.search.v1", "agent.conversation.read.v1"];
+pub const BUILTIN_SEALED: &[&str] = &["agent.memory.recall.v1", "terminal.output.v1", "browser.history.search.v1", "agent.conversations.read.v1"];
 
 /// First-party actions that only the person may run, and only from Mini's own window: they carry things between two of the
 /// person's workspaces (docs/design/pages-across-workspaces.md). An app, an agent, a guest agent and the host itself are refused,

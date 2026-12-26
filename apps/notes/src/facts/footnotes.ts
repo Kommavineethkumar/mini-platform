@@ -2,12 +2,18 @@
 // writes a report from facts this way (docs/design/agent-reports.md), so each figure says which app it came from; a person can
 // write one by hand just as well. Pure: used by the preview and by the web page a note is exported as.
 
+import { type ItemLink, parseItemLink } from "@mini/types/itemLink";
+
 export const NOTE_LINE = /^\[\^([A-Za-z0-9_-]{1,60})\]:[ \t]+(\S.*)$/;
 const REF = /\[\^([A-Za-z0-9_-]{1,60})\](?!:)/g;
 const FENCE = /^\s*(`{3,}|~{3,})/;
-/** `[Spending](mini://open?app=dev.mini.spending)`: the app a fact is from. Only that; a link to a thing in it is not read here. */
+/** `[Spending](mini://open?app=dev.mini.spending)`: the app a fact is from. With an item in it, the very thing: `[Rent](mini://open?app=…&item=…)`. */
 const APP_LINK = /^mini:\/\/open\?app=([a-z0-9]+(?:[.-][a-z0-9]+)+)$/;
-export const appOfLink = (url: string | undefined): string | null => APP_LINK.exec(url ?? "")?.[1] ?? null;
+export interface Place { app: string; item?: ItemLink }
+export function placeOfLink(url: string | undefined): Place | null {
+  const app = APP_LINK.exec(url ?? "")?.[1], item = app ? null : parseItemLink(url);
+  return app ? { app } : item ? { app: item.app, item } : null;
+}
 
 export interface Footnote { name: string; text: string; /** Its line in the note, from 0. */ line: number; /** As it is numbered, from 1. */ no: number }
 export interface Footnotes { list: Footnote[]; of: ReadonlyMap<string, Footnote>; /** The lines that are drawn at the end instead of where they stand. */ lines: ReadonlySet<number> }

@@ -49,10 +49,10 @@ export const WORKSPACE_DEPS = {
   "mini-caps": ["mini-contract", "mini-seal"],
   "mini-runtime": ["mini-contract"],
   "mini-mcp": ["mini-contract"],
-  "mini-portal": ["mini-contract"],
+  "mini-portal": ["mini-contract", "mini-caps"],
   "mini-host": ["mini-contract", "mini-store", "mini-caps", "mini-seal", "mini-trust"],
   "mini-desktop": ["mini-contract", "mini-host"],
-  mini: ["mini-assets", "mini-contract", "mini-host", "mini-portal", "mini-mcp", "mini-runtime", "mini-desktop", "mini-caps"],
+  mini: ["mini-assets", "mini-contract", "mini-host", "mini-portal", "mini-mcp", "mini-runtime", "mini-desktop", "mini-caps", "mini-trust"],
 };
 
 function isMainModule(metaUrl) {

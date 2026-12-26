@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { CopyRoom, OpenRoom } from "../src/core/team/copy";
 import { type DeviceKv, deviceFor } from "../src/core/team/device";
-import { askMate, cantDo, type Desk, dropWant, type ListRoom, shareChat, stopSharing, sweepWants } from "../src/core/team/jobs";
+import { askMate, cantDo, type Desk, dropWant, hush, type ListRoom, shareChat, stopSharing, sweepWants } from "../src/core/team/jobs";
 import type { Part } from "../src/core/team/parts";
 import { chatRows, CHATS_ROOM, checkChat, type Row, type SharedChat } from "../src/core/team/shared";
 import { askedOf, checkWant, matesIn, staleWants, type Want, wantId, WANTS_ROOM, wantsOf } from "../src/core/team/wants";
@@ -76,6 +76,27 @@ it("lets the owner ask one after the other, and only the one who is asked say no
   expect(c.seen(shared.id)).toMatchObject({ is: "asked", to: CY });
   await stopSharing(a.desk, shared);
   await sweepWants(a.desk, a.wants);
+  expect(team.held(WANTS_ROOM)).toEqual([]);
+});
+
+it("does not clear, once the connection is back, an ask the owner made in the meantime", async () => {
+  const ben = team.person("usr_ben", "Ben"), a = await seat(team.person("usr_amy", "Amy")), b = await seat(ben), c = await seat(team.person("usr_cy", "Cy"));
+  const shared = await shareChat(a.desk, { title: "Launch plan", note: "", turns: [{ who: "person", text: "Is Tuesday right?" }], mine: { chat: "c1", sent: ["t0"], kept: [] } });
+  await calm();
+  await askMate(a.desk, a.wants, shared.id, HALL, BEN);
+  await calm();
+  // Ben took it on, and what clears the ask waits on his device.
+  ben.online(false);
+  void hush(b.wants, [wantId(shared.id, HALL)]).catch(() => {});
+  await calm();
+  await askMate(a.desk, a.wants, shared.id, HALL, CY);
+  ben.online(true);
+  await calm(); await calm();
+  expect(b.wants.status).toBe("live");
+  expect(c.seen(shared.id)).toMatchObject({ is: "asked", to: CY });
+  // One that nobody changed goes.
+  await hush(b.wants, [wantId(shared.id, HALL)]);
+  await calm();
   expect(team.held(WANTS_ROOM)).toEqual([]);
 });
 

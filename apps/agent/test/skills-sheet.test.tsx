@@ -8,7 +8,8 @@ import { AgentSession } from "../src/core/session";
 import type { SkillInfo } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
-import { SkillsSheet, skillWords } from "../src/ui/SkillsSheet";
+import { SkillsSheet } from "../src/ui/SkillsSheet";
+import { skillWords } from "../src/ui/SkillKeep";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -111,7 +112,10 @@ describe("a long list", () => {
     expect(all).toBeTruthy();
     await act(async () => { all?.click(); });
     expect(buttons().filter((b) => b.getAttribute("aria-label")?.startsWith("Try /")).length).toBe(11);
-    expect(root.querySelector("input[type=text], input:not([type])")).toBeTruthy();
+    const filter = root.querySelector<HTMLInputElement>("input[type=text], input:not([type])");
+    expect(filter).toBeTruthy();
+    await act(async () => { if (filter) { filter.value = "needle"; filter.dispatchEvent(new Event("input", { bubbles: true })); } });
+    expect([...root.querySelectorAll('[role="status"]')].map((x) => x.textContent)).toContain("1 skill found");
   });
 
   it("has no filter field for eight or fewer", async () => {

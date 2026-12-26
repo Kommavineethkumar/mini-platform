@@ -2,15 +2,15 @@
 // fetched as text goes through the same bounded reader Articles uses; one opened out of sight answers READ_SCRIPT. Pure.
 import { parseXml, type XmlNode } from "../../../../articles/src/core/xml";
 import { isInline, withoutSilent } from "../../../../articles/src/core/pageTree";
-import { normalisePageUrl, wordCount } from "../../core/lookAgain";
+import { wordCount } from "../../core/lookAgain";
+import { normalisePageUrl } from "../../core/neverList";
 import { shopBits } from "./shopHtml";
+import { clean, cut } from "./text";
 import { MEMORY_CHARS, type Reading, TITLE_MAX, URL_MAX, type Via } from "./types";
 
-const LINE_CHARS = 1200, LINES = 6000, DATA_CHARS = 60_000, DATA_BLOCKS = 6;
+export { clean, cut, hostName } from "./text";
 
-/** One line of plain words: no control characters, none that turn text around, white space folded. */
-export const clean = (s: string): string => s.replace(/[\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
-export const cut = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max - 1).replace(/[\ud800-\udbff]$/, "").trimEnd()}…`);
+const LINE_CHARS = 1200, LINES = 6000, DATA_CHARS = 60_000, DATA_BLOCKS = 6;
 
 /** Hosts of the person's own computer or network, by name or number. The host refuses what a name leads to; this refuses the plain ones first. */
 function ownNetwork(host: string): boolean {
@@ -148,5 +148,3 @@ export function wordsOn(lines: readonly string[], max = 1000): number {
 }
 /** Characters of the page's own lines. */
 export const sizeOf = (lines: readonly string[]): number => lines.reduce((n, l) => n + l.length, 0);
-/** "shop.example.com" for an address: what a page is called until it says its name. */
-export const hostName = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return "The page"; } };

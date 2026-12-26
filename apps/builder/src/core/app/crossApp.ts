@@ -10,6 +10,7 @@
 //     what Mini's install review shows the person;
 //   - what to put to the person before the app is kept (`addedUses`, `usesSentence`).
 // Pure: no DOM, no Preact.
+import { AGENT_WORK_IDS, agentSetupOf, WORK_USE } from "./agentSetup";
 import { frontDoors, rankFor } from "./crossRank";
 import { isPagelessType } from "./jobs";
 import { scriptType } from "./sanitize";
@@ -195,6 +196,11 @@ export function usedActions(html: string): UsedActions {
   return { ids, dynamic };
 }
 
+/** What an app with a setup for the Agent (agentSetup.ts) may ask of it when its page calls `mini.work`: the work of its own setup. */
+export const agentActions = (html: string): readonly string[] => (WORK_USE.test(html) && agentSetupOf(html) ? AGENT_WORK_IDS : []);
+/** Every action of another app the page may call, as the manifest and the installed page name them. */
+export const reachedActions = (html: string): string[] => [...usedActions(html).ids.filter(actionIdOk).slice(0, MAX_USES), ...agentActions(html)];
+
 /** True when the app's script calls or mentions `mini.use` or `mini.watch`, so the page must be given them. */
 export function usesActions(html: string): boolean {
   for (const script of html.matchAll(SCRIPT_RE)) if (USE_ONCE_RE.test(script[2] ?? "")) return true;
@@ -242,6 +248,9 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
 /** Why the app asks, in the install review's "reason" line. */
 export const INVOKE_REASON = "Read what you already keep in your other apps, to show it here. It cannot change anything there.";
 
+/** The same for an app that also has a setup for the Agent. */
+export const AGENT_REASON = "Show the Agent's work panel when it works by this app's setup, and fill in its boxes there.";
+
 /**
  * The `actions.invoke` capability for an app's manifest: the exact ids its script names, and nothing when it names
  * none. The host refuses any other action of another app (`action_not_declared`), and Mini's install review reads
@@ -249,8 +258,8 @@ export const INVOKE_REASON = "Read what you already keep in your other apps, to 
  * make the manifest invalid; `useProblems` has already refused them at build time.
  */
 export function invokeCapability(html: string): Record<string, unknown>[] {
-  const ids = usedActions(html).ids.filter(actionIdOk).slice(0, MAX_USES);
-  return ids.length === 0 ? [] : [{ id: "actions.invoke", actions: ids, reason: INVOKE_REASON }];
+  const ids = reachedActions(html), agent = agentActions(html).length;
+  return ids.length === 0 ? [] : [{ id: "actions.invoke", actions: ids, reason: !agent ? INVOKE_REASON : ids.length === agent ? AGENT_REASON : `${AGENT_REASON} Read what you already keep in your other apps, to show it here.` }];
 }
 
 // ---- consent -----------------------------------------------------------------------------------------------------
@@ -267,12 +276,14 @@ export interface AskedUse {
 /** The actions `next` reads from that `prev` (the app's page before this turn; absent for a new app) did not. */
 export function addedUses(prev: string | undefined, next: string, catalog: readonly CatalogAction[] | undefined): AskedUse[] {
   const before = new Set(prev === undefined ? [] : usedActions(prev).ids);
-  return usedActions(next)
+  const asked = usedActions(next)
     .ids.filter((id) => !before.has(id))
     .map((id) => {
       const known = catalog?.find((a) => a.id === id);
       return { id, title: known?.title ?? id, app: known?.app ?? "" };
     });
+  const agent = agentActions(next).length && !(prev !== undefined && agentActions(prev).length);
+  return agent ? [...asked, { id: AGENT_WORK_IDS[1]!, title: "its setup's work", app: "Agent" }] : asked;
 }
 
 /** "read List notes from Notes and List reminders from Platform": the words after "lets the app" in the thread's question. */
@@ -280,6 +291,15 @@ export function usesSentence(asked: readonly AskedUse[]): string {
   const parts = asked.map((u) => (u.app ? `"${u.title}" from ${u.app}` : `"${u.title}"`));
   const list = parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   return `read ${list}`;
+}
+
+/** The whole question before the app is kept: what it may read, and what an app with a setup for the Agent does there. */
+export function usesLine(asked: readonly AskedUse[]): string {
+  const reads = asked.filter((u) => !AGENT_WORK_IDS.includes(u.id)), agent = reads.length < asked.length;
+  return [
+    reads.length ? `This lets the app ${usesSentence(reads)}. It can only read, never change anything there.` : "",
+    agent ? `This lets the app show the Agent's work panel when it works by ${reads.length ? "the app's" : "this app's"} setup, with what you fill in and what came out, and fill in its boxes. It does not see the chat itself.` : "",
+  ].filter(Boolean).join(" ");
 }
 
 /** The row for the planner's platform table (core/app/platform.ts), for whoever keeps that table. */

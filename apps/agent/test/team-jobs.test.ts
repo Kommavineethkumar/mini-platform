@@ -119,7 +119,7 @@ it("leaves nothing of a chat that was read, also when Mini puts words down after
 });
 
 it("ends by itself: off every list at its time, and gone once its owner's device is there", async () => {
-  const mine = await deskOf(amy), his = await deskOf(ben), until = Date.now() + 86_400_000;
+  const mine = await deskOf(amy), his = await deskOf(ben), until = Date.now() + 86_400_000, gone: string[] = [];
   const chat = await shareChat(mine, parcel(says("Hi", "Hello")));
   const kept = await updateChat(mine, chat.id, parcel(says("Hi", "Hello"), { until }));
   // Only the end differed, so the words stay where they are.
@@ -129,12 +129,14 @@ it("ends by itself: off every list at its time, and gone once its owner's device
   const rows = his.list.entries();
   expect(chatRows(rows, until - 1)).toMatchObject([{ until }]);
   expect(chatRows(rows, until)).toEqual([]);
-  await endShares(mine);
+  await endShares(mine, (id) => { gone.push(id); });
   // A teammate's device never takes down what someone else shared.
-  await endShares({ ...his, now: () => until });
+  await endShares({ ...his, now: () => until }, (id) => { gone.push(id); });
+  expect(gone).toEqual([]);
   expect(chatRows(his.list.entries())).toHaveLength(1);
-  await endShares({ ...mine, now: () => until });
+  await endShares({ ...mine, now: () => until }, (id) => { gone.push(id); });
   await calm();
+  expect(gone).toEqual([chat.id]);
   expect(team.names()).toEqual([]);
   expect(await mine.device.read("mine")).toEqual({});
 });

@@ -9,6 +9,7 @@
 import { botAddress } from "@mini/types";
 import { MAX_COMMENT, MAX_NAME, newReply, noteId, type Author, type Note, type Reply, type ThreadId } from "./feedback";
 import { kindName } from "./kinds";
+import { leftOut } from "./stored";
 import { FILLS, isConnector, textOf, type BoxKind, type Fill, type OpaqueKind, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 
 /** The Canvas app's own Labs switch (manifest setting `labsTagBots`, off by default). */
@@ -380,6 +381,8 @@ export class BoardBotsEngine {
   private fired = new Set<string>();
   private replyWrites = new Map<string, { note: Reply; label: string; at: (s: NewStatus) => void }>();
   private loaded = false;
+  /** The roster as it was stored when loaded, or false when it could not be loaded: nothing may be written over it then. */
+  private stored: unknown;
   private listeners = new Set<() => void>();
   private closed = false;
 
@@ -392,7 +395,8 @@ export class BoardBotsEngine {
   async load(): Promise<void> {
     const kv = this.deps.kv;
     if (kv) {
-      const [b, f] = await Promise.all([kv.get(this.keys.bots).catch(() => null), kv.get(this.keys.fired).catch(() => null)]);
+      const [b, f] = await Promise.all([kv.get(this.keys.bots).catch(() => false), kv.get(this.keys.fired).catch(() => null)]);
+      this.stored = b;
       this.bots = readBoardBots(b);
       if (Array.isArray(f)) for (const k of f) if (typeof k === "string") this.fired.add(k);
     }
@@ -401,9 +405,10 @@ export class BoardBotsEngine {
   }
 
   async setBots(next: BoardBot[]): Promise<void> {
-    const saved = readBoardBots(next);
+    const saved = readBoardBots(next), kv = this.deps.kv;
+    const odd = kv ? leftOut(this.stored, (row) => readBoardBots([row]).length > 0, "The bots on this board") : [];
     // Keep the saved roster, including mention choices, until the device accepts the change.
-    await this.deps.kv?.set(this.keys.bots, saved);
+    await kv?.set(this.keys.bots, [...saved, ...odd]);
     if (this.closed) return;
     this.bots = saved;
     this.changed();

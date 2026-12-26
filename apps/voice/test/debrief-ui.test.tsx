@@ -34,6 +34,25 @@ const type = async (el: HTMLTextAreaElement, v: string) => { await act(() => { e
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes(label)) as HTMLButtonElement | undefined;
 
 describe("debrief view", () => {
+  it("opens a long draft and its preview at their first line, when the button was far down", async () => {
+    const root = await mount(fake().p), shown: string[] = [];
+    // What stands above the page is what was scrolled past.
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return { top: this.classList.contains("deb-step") ? -900 : 0 } as DOMRect; });
+    const into = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement, o) { shown.push(`${this.getAttribute("aria-label")} ${(o as ScrollIntoViewOptions).block}`); });
+    try {
+      await type(root.querySelector("textarea")!, TEXT);
+      await act(() => button(root, "Make a draft")!.click());
+      await flush();
+      expect(shown).toEqual(["Draft debrief start"]);
+      rect.mockReturnValue({ top: 0 } as DOMRect);
+      const project = root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
+      await act(() => { project.value = "prj_1"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+      await flush();
+      await act(() => button(root, "Preview what will be shared")!.click());
+      // In sight already: nothing moves.
+      expect(shown).toEqual(["Draft debrief start"]);
+    } finally { rect.mockRestore(); into.mockRestore(); root.remove(); }
+  });
   it("goes from pasted text to a draft, a preview and a share, and never shows the recording as shared", async () => {
     const { p, created } = fake();
     const root = await mount(p);
@@ -211,6 +230,72 @@ describe("debrief draft, calm by default", () => {
     expect(must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')).disabled).toBe(false);
     expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Preview what will be shared"]);
     expect(button(root, "Send to…")).toBeTruthy();
+    root.remove();
+  });
+
+  it("the keyboard goes to the step a press led to, never to its Share or to the page", async () => {
+    const { p } = fake({ members: async () => [] });
+    const root = await mount(p);
+    const push = async (label: string) => { const b = must([...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === label)); b.focus(); await act(() => b.click()); await flush(); };
+    const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+    await type(must(root.querySelector("textarea")), TEXT);
+    await push("Make a draft from this text");
+    expect(at()).toBe("Draft debrief");
+    const project = must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]'));
+    await act(() => { project.value = "prj_1"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    await push("Preview what will be shared");
+    expect(at()).toBe("Preview");
+    await push("Back to the draft");
+    expect(at()).toBe("Draft debrief");
+    await push("Discard draft");
+    expect(at()).toBe("Undo");
+    root.remove();
+  });
+
+  it("replacing a name says so, and goes back to the first box", async () => {
+    const { root } = await draft();
+    await act(() => head(root).click());
+    const box = (label: string) => must(root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`));
+    for (const [label, v] of [["Heard as", "Priya"], ["Should be", "Pria"]] as const) await act(() => { box(label).value = v; box(label).dispatchEvent(new Event("input", { bubbles: true })); });
+    must(button(root, "Replace everywhere")).focus();
+    await act(() => { must(root.querySelector("form.deb-fix")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(box("Heard as"));
+    expect(must(root.querySelector('.deb-fix + [role="status"]')).textContent).toBe("“Priya” is now “Pria” in 1 place.");
+    root.remove();
+  });
+
+  it("says when a name to replace is not there, and leaves it to be put right", async () => {
+    const { root } = await draft();
+    await act(() => head(root).click());
+    const box = (label: string) => must(root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`));
+    for (const [label, v] of [["Heard as", "Prya"], ["Should be", "Priya"]] as const) await act(() => { box(label).value = v; box(label).dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { must(root.querySelector("form.deb-fix")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    const said = must(root.querySelector('.deb-fix + [role="status"]'));
+    expect(said.textContent).toContain("“Prya” is not in this draft"); expect(said.classList.contains("sr-only")).toBe(false); expect(box("Heard as").value).toBe("Prya");
+    root.remove();
+  });
+
+  it("takes a task, a question and a line that were not said, by hand", async () => {
+    const { root } = await draft();
+    const lines = (group: string) => [...root.querySelectorAll<HTMLTextAreaElement>(`[data-group="${group}"] textarea`)].map((x) => x.value);
+    const was = lines("tasks").length;
+    const press = async (label: string) => { await act(async () => { must(button(root, label)).click(); }); await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); }); };
+    await press("Add a task");
+    const box = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Add a task"]'));
+    expect(document.activeElement).toBe(box);
+    const key = (k: string) => act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await type(box, "Book the room"); await key("Enter");
+    expect(lines("tasks").slice(was)).toEqual(["Book the room"]);
+    // Ready for the next, and one left in the box when a button is pressed is added too.
+    expect(box.value).toBe(""); await type(box, "Tell Sam"); await act(async () => { box.blur(); });
+    expect(lines("tasks").slice(was)).toEqual(["Book the room", "Tell Sam"]);
+    expect(root.querySelector('[aria-label="Add a task"]')).toBeNull();
+    // Escape puts an empty or unwanted one away.
+    await press("Add a question");
+    const q = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Add a question"]')), had = lines("questions").length;
+    await type(q, "Who"); await act(async () => { q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(lines("questions")).toHaveLength(had); expect(root.querySelector('[aria-label="Add a question"]')).toBeNull();
     root.remove();
   });
 

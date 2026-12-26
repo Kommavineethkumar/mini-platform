@@ -3,6 +3,7 @@
 // counts finished blocks, by the minutes really focused, so a pause never counts. It never looks back at an earlier week to judge it.
 import { dayOf, sameName, taskIdOf } from "./planned";
 import { KEPT_BLOCKS, NO_TITLE, weekStart, type Spent } from "./spentTime";
+import { NOT_READ } from "./store";
 
 /** The `storage.kv` key that holds the goal. */
 export const GOAL_KEY = "focus.weekGoal";
@@ -40,6 +41,16 @@ export function parseGoal(v: unknown): Goal | null {
   return { minutes, things: things.slice(0, THINGS_MAX) };
 }
 
+/** What to store in place of `stored`. A thing in it that cannot be read stays with the goal; a goal that cannot be read is never written over. */
+export function packGoal(goal: Goal | null, stored: unknown): unknown {
+  const was = parseGoal(stored);
+  if (!was && stored !== undefined && stored !== null) throw new Error(NOT_READ);
+  if (!goal) return undefined;
+  const things = rec(stored)?.things, known = new Set([...(was?.things ?? []), ...goal.things].map((t) => t.key));
+  const odd = (Array.isArray(things) ? things : []).filter((x) => x !== null && !known.has(String(rec(x)?.key)));
+  return odd.length ? { ...goal, things: [...goal.things, ...odd] } : goal;
+}
+
 // ------------------------------------------------------------------ the days the person works
 
 /** Schedule's own answer about the person's working hours, when it can give one. */
@@ -48,7 +59,7 @@ export const HOURS_ACTION = "schedule.hours.read.v1";
 export type WorkDays = ReadonlyMap<string, { works: boolean; ends?: number }>;
 export const MONDAY_TO_FRIDAY: WorkDays = new Map();
 
-/** Monday to Sunday of the week `now` is in, to ask Schedule about. */
+/** The first and the last day of the week `now` is in, to ask Schedule about. */
 export function weekToAsk(now: number): { from: string; to: string } {
   const m = new Date(weekStart(now));
   return { from: dayOf(m.getTime()), to: dayOf(new Date(m.getFullYear(), m.getMonth(), m.getDate() + 6).getTime()) };

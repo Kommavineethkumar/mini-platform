@@ -1,7 +1,7 @@
 // Save the shape of a workspace or project as a set for the next one (docs/design/project-starters.md). Every item is listed with
 // exactly what is kept of it, and can be left out; where the project's name stands, the next one's will. Nothing here is changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Icon, Skeleton } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Icon, Skeleton, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { AppIcon } from "../pages/common/ui";
 import { newSetId, readShape, removeSet, saveSet, savedSets } from "../state/savedSets";
@@ -66,7 +66,7 @@ function Keep({ scope }: { scope: CollabScope }) {
       {failed ? (
         <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
       ) : !shape ? (
-        <div class="starter-sets" role="status" aria-label={`Reading what is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        <Waiting class="starter-sets" role="status" aria-label={`Reading what is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : !items.length ? (
         <Empty icon="bookmark" title={`Nothing is in ${place} yet`} sub="A set is made from tasks, notes, events, named frames on the canvas, first steps and who to ask." />
       ) : <>

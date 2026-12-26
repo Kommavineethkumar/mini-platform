@@ -91,7 +91,8 @@ describe("trips", () => {
     await run("trips.plan.add.v1", { trip: trip.id, text: "09:30 ferry", day: "2027-06-02" }); await run("trips.plan.add.v1", { trip: trip.id, text: "A sauna" });
     await run("trips.booking.add.v1", { trip: trip.id, title: "Hotel Fjord", from: "2027-06-01" });
     const before = await run("trips.get.v1", { trip: trip.id });
-    const { undo } = await run("trips.update.v1", { trip: trip.id, from: "2027-06-29", to: "2027-07-01", movePlan: true });
+    const { undo, outside } = await run("trips.update.v1", { trip: trip.id, from: "2027-06-29", to: "2027-07-01", movePlan: true });
+    expect(outside).toEqual(["Hotel Fjord, 1 Jun"]);
     const after = await run("trips.get.v1", { trip: trip.id });
     expect(after.days.map((d: { entries: unknown[] }) => d.entries.length)).toEqual([0, 1, 0]);
     expect(after.days[1].day).toBe("2027-06-30");
@@ -227,6 +228,9 @@ describe("the packing list", () => {
     expect((await get()).packing.packed).toBe(2);
     await expect(run("trips.packing.tick.v1", { item: "boat" })).rejects.toThrow("There is no thing on the packing list called “boat”.");
     await expect(run("trips.packing.tick.v1", {})).rejects.toThrow("Say which thing");
+    // Several by name too, and what fits nothing is said.
+    await expect(run("trips.packing.tick.v1", { items: ["boat", "oars"] })).rejects.toThrow("There is no thing on the packing list called “boat”.");
+    expect(await run("trips.packing.tick.v1", { items: ["Hat", "boat"], packed: false })).toMatchObject({ missing: ["boat"] });
   });
   it("starts from questions, with the nights and the flight taken from the trip", async () => {
     await add();
@@ -361,6 +365,20 @@ describe("the launcher", () => {
     expect(item?.actions?.[0]).toMatchObject({ params: { trip: id } });
     for (const a of item?.actions ?? []) expect(launcherActionAllowed(manifest, a as LauncherAction), a.title).toBe(true);
   });
+  it("finds a trip of long ago and a booking by its name or code, and opens the trip where that is", async () => {
+    const { id } = await add();
+    await run("trips.booking.add.v1", hotel);
+    await run("trips.plan.add.v1", { trip: id, text: "Uffizi gallery" });
+    for (let i = 0; i < 45; i++) await add(`Walk ${i}`, { from: "2020-05-01", to: "2020-05-02" });
+    const s = await run("trips.launcher.find.v1", { query: "walk" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    const all = (s as { items: LauncherItem[] }).items, of = (t: string) => all.find((i) => i.title === t);
+    expect(all.filter((i) => i.title.startsWith("Walk"))).toHaveLength(45);
+    expect(of("Hotel Giotto")).toMatchObject({ subtitle: "Tuscany · Fri 14 May, 15:00", keywords: expect.arrayContaining(["HX7K2P"]), actions: [{ do: "open", params: { trip: id, tab: "bookings" } }, { do: "copy", text: "HX7K2P" }] });
+    expect(of("Uffizi gallery")).toMatchObject({ subtitle: "Tuscany · Idea", actions: [{ params: { trip: id, tab: "plan" } }] });
+    const asked = await worker["trips.launcher.find.v1"]({ query: "giotto" }, host.ctxFor({ actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }));
+    expect(JSON.stringify(asked)).not.toContain("HX7K2P");
+  });
   it("hands no code to an agent that asks for the screen", async () => {
     await add();
     await run("trips.booking.add.v1", hotel);
@@ -439,4 +457,21 @@ describe("trips.linked.items.v1", () => {
     expect(await ask({ keys: [`mine:${id}`] }, PERSON)).toEqual({ items: [] });
   });
   it("refuses another app", async () => { await expect(ask({ query: "tuscany" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
+it("takes changes to one trip back newest first, and makes them again", async () => {
+  const { id } = await add(), all = async () => ({ ...(await get(id)), deleted: (await run("trips.list.v1", {})).deleted });
+  const stands = [await all()], undos: Undo[] = [];
+  const keep = async (r: { undo?: Undo | null }) => { if (r.undo) undos.unshift(r.undo); stands.push(await all()); };
+  const { booking, undo: booked } = await run("trips.booking.add.v1", { trip: id, ...hotel });
+  await keep({ undo: booked });
+  await keep(await run("trips.booking.update.v1", { trip: id, item: booking.id, toTime: "10:00" }));
+  await keep(await run("trips.booking.update.v1", { trip: id, item: booking.id, toTime: "09:00", note: "Early" }));
+  await keep(await run("trips.plan.add.v1", { trip: id, text: "Boboli gardens" }));
+  await keep(await run("trips.remove.v1", { trip: id, items: [booking.id] }));
+  await keep(await run("trips.delete.v1", { trip: id }).then(async (r) => { await undo(r.undo); return {}; }));
+  stands.pop();
+  const turn = async (u: Undo) => (await undo(u) as { undo: Undo }).undo, again: Undo[] = [];
+  for (const [i, u] of undos.entries()) { again.unshift(await turn(u)); expect(await all()).toEqual(stands[stands.length - 2 - i]); }
+  for (const [i, u] of again.entries()) { await turn(u); expect(await all()).toEqual(stands[i + 1]); }
 });

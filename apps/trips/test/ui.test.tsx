@@ -164,6 +164,22 @@ describe("the trips", () => {
     expect(text()).toContain("Some time in May");
     expect(text()).toContain("Add the dates to plan day by day.");
   });
+  it("finds the list as it was left on the way back from a past trip", async () => {
+    await tuscany();
+    await run("trips.add.v1", { name: "Kyoto", from: "2025-04-01", to: "2025-04-09" });
+    await mount();
+    await press("Past trips (1)");
+    const page = root.querySelector("main") as HTMLElement;
+    page.scrollTop = 900;
+    await press("Kyoto");
+    expect(page.scrollTop).toBe(0);
+    await press("All trips");
+    expect([button("Past trips (1)").getAttribute("aria-expanded"), page.scrollTop, focused()]).toEqual(["true", 900, expect.stringMatching(/^Kyoto/)]);
+    // The next page starts at its top, as each one does.
+    await press("In 9 days"); await press("All trips");
+    expect(button("Past trips (1)").getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("shows the next one large, and folds past ones away", async () => {
     const id = await tuscany();
     await run("trips.add.v1", { name: "Lisbon", from: "2027-08-01", to: "2027-08-03" });
@@ -586,7 +602,11 @@ describe("the morning reminder", () => {
   it("is turned on from the trips' own menu", async () => {
     await tuscany();
     await mount();
-    await press("More"); await press("Remind me in the morning"); await press("Morning reminder"); await type("Time", "07:30"); await save();
+    await press("More"); await press("Remind me in the morning");
+    await type("Time", ""); await save();
+    const time = document.querySelector('[role="dialog"] input[type="time"]');
+    expect([time?.getAttribute("aria-invalid"), document.getElementById(time?.getAttribute("aria-describedby") ?? "")?.textContent]).toEqual(["true", "Give a time, like 09:00."]);
+    await type("Time", "07:30"); await save();
     expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
     expect(shell.settings).toEqual({ remind: true, remindAt: "07:30" });
   });
@@ -602,7 +622,7 @@ describe("Schedule", () => {
     expect(has("Add to Schedule")).toBe(false);
   });
   it("takes a plan item that has a time, by this computer's time, and says so", async () => {
-    answer({ created: true });
+    answer({ created: true, id: "e9" });
     await mount({ trip: id });
     await press("More for Dinner"); expect(has("Add to Schedule")).toBe(false);
     await key(document.activeElement, "Escape");
@@ -612,6 +632,8 @@ describe("Schedule", () => {
     await save();
     expect(asked).toEqual([{ title: "Uffizi", date: "2027-05-15", time: "09:30", minutes: 60 }]);
     expect(text()).toContain("Added to Schedule: Uffizi");
+    await press("Show"); expect(shell.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "e9", day: "2027-05-15" } });
+    expect(text()).not.toContain("Added to Schedule: Uffizi");
   });
   it("takes a booking without its code, and says why when it could not", async () => {
     await run("trips.booking.add.v1", { trip: id, type: "train", title: "Train to Florence", from: "2027-05-14", fromTime: "10:15", toTime: "12:40", code: "HX7K2P" });
@@ -627,6 +649,7 @@ describe("Schedule", () => {
     shell.call = async (action, input) => (Object.hasOwn(calendar.actions, action) ? calendar.actions[action as keyof typeof calendar.actions](input) : own(action, input));
     await mount({ trip: id }); await press("More"); await press("Add to Schedule");
     expect([calendar.days, text()]).toEqual([["Tuscany 2027-05-14..2027-05-21"], expect.stringContaining("On your Schedule")]);
+    await press("Show"); expect(shell.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "e1", day: "2027-05-14" } });
     // The dates change somewhere that does not reach Schedule, as a teammate's change would.
     await run("trips.update.v1", { trip: id, to: "2027-05-23" }); await act(async () => send("visibility", true)); await settle(80);
     await press("More"); await press("Update on Schedule");
@@ -781,5 +804,70 @@ describe("what moves", () => {
     expect(root.querySelector("h1")?.textContent).toBe("Tuscany");
     expect(played).toContain(root.querySelector(".tr-trip-head"));
     vi.restoreAllMocks();
+  });
+});
+
+describe("a long list, a typed line, and the way back", () => {
+  const search = () => root.querySelector<HTMLInputElement>('.tr-search input') as HTMLInputElement;
+  const many = async () => { for (const [i, name] of ["Goa", "Munnar", "Paris", "Berlin", "Hampi", "Ooty", "Zürich"].entries()) await run("trips.add.v1", { name, from: `202${i}-03-10`, to: `202${i}-03-12`, ...(name === "Paris" ? { places: "Montmartre" } : {}) }); };
+  it("finds a trip by its name, a place or its year, and has no search box for a few", async () => {
+    await many(); await mount();
+    expect(search()).toBeNull();
+    await act(async () => { render(null, root); });
+    await tuscany(); await mount();
+    await type("Search your trips", "zurich");
+    expect([...root.querySelectorAll("li[data-id]")].map((l) => l.textContent)).toEqual([expect.stringContaining("Zürich")]);
+    await type("Search your trips", "montmartre");
+    expect(text()).toContain("Paris"); expect(text()).not.toContain("Tuscany");
+    await type("Search your trips", "nowhere"); expect(text()).toContain("No trip fits “nowhere”");
+    await press("Show all trips"); expect(text()).toContain("Past trips (7)");
+    await type("Search your trips", "goa"); await key(search(), "ArrowDown"); expect(document.activeElement?.textContent).toContain("Goa");
+    await key(search(), "Enter"); expect(root.querySelector("h1")?.textContent).toBe("Goa");
+    await press("All trips"); expect(search().value).toBe("goa");
+  });
+  it("goes back to the trips with Escape, but not from a box or an open menu", async () => {
+    const id = await tuscany(); await mount({ trip: id });
+    await press("Add an idea"); await key(field("Add an idea"), "Escape");
+    expect(root.querySelector("h1")?.textContent).toBe("Tuscany");
+    await press("More"); await key(document.activeElement, "Escape");
+    expect(root.querySelector("h1")?.textContent).toBe("Tuscany");
+    await key(document.activeElement, "Escape");
+    expect(root.querySelector("h1")?.textContent).toBe("Trips");
+  });
+  it("keeps a line that was typed and not added while another tab is looked at, without taking the keyboard", async () => {
+    const id = await tuscany(); await mount({ trip: id });
+    await press("Add an idea"); await type("Add an idea", "Boat to Capri");
+    await press("Packing"); await press("Plan");
+    expect(field("Add an idea").value).toBe("Boat to Capri");
+    expect(document.activeElement).not.toBe(field("Add an idea"));
+    await key(field("Add an idea"), "Enter"); expect(part("Ideas")).toContain("Boat to Capri");
+    await press("Packing"); await press("Plan");
+    expect(document.querySelector('input[aria-label="Add an idea"]')).toBeNull();
+  });
+  it("packs several things from one line, and says first which", async () => {
+    const id = await tuscany(); await run("trips.packing.add.v1", { trip: id, item: "hat", group: "Clothes" }); await mount({ trip: id, tab: "packing" });
+    await press("Add to Clothes"); await type("Add to Clothes", "3 socks, sun hat, Hat");
+    expect(text()).toContain("3 things: 3 socks · sun hat · Hat");
+    await press("Add 3");
+    expect(part("Clothes")).toContain("Socks"); expect(part("Clothes")).toContain("Sun hat");
+    // What did not go stays, with why.
+    expect(field("Add to Clothes").value).toBe("Hat"); expect(text()).toContain("“Hat” is on the list already.");
+  });
+  it("shows the time it reads in a plan line", async () => {
+    await mount({ trip: await tuscany() });
+    await press("Add an idea"); await key(field("Add an idea"), "Escape");
+    const day = buttons().map(nameOf).find((n) => /^Add to .*14/.test(n)) ?? "";
+    await press(day); await type(day, "lunch at 1pm");
+    expect(root.querySelector(".tr-read")?.textContent).toBe("13:00, Lunch");
+    await type(day, "a walk"); expect(root.querySelector(".tr-read")).toBeNull();
+  });
+  it("copies the packing list with what is packed", async () => {
+    const id = await tuscany();
+    await run("trips.packing.add.v1", { trip: id, items: ["3 socks", "hat"], group: "Clothes" }); await run("trips.packing.add.v1", { trip: id, item: "passport", group: "Papers and money" });
+    await run("trips.packing.tick.v1", { trip: id, item: "hat" });
+    await mount({ trip: id, tab: "packing" });
+    await press("More"); await press("Copy the packing list");
+    expect(copied).toEqual(["Clothes\n[ ] Socks × 3\n[x] Hat\n\nPapers and money\n[ ] Passport"]);
+    expect(text()).toContain("Copied the packing list");
   });
 });

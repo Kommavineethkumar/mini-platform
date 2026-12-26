@@ -75,7 +75,7 @@ it("keeps a quiet task calm: empty optional fields and blockers folded, the foot
   const blockers = must(details("Add a blocker"), "Add a blocker fold");
   expect(blockers.open).toBe(false);
   expect(blockers.querySelector<HTMLInputElement>('[aria-label="Find a task that blocks this one"]')?.disabled).toBe(true);
-  expect(blockers.textContent).toContain("Nothing is holding this task up.");
+  expect(blockers.textContent).toContain("Nothing is holding this task up");
   expect(root.querySelector('[aria-label="Blocked by"] .cap')).toBeNull();
   expect(button("Insert decision template")).toBeUndefined();
   expect(more.contains(blockers)).toBe(true);

@@ -1,6 +1,6 @@
 // A timeline (timeline.ts): a thing's days are read from where it stands, in calendar days. Days, columns, settling, resizing the frame
 // and changing its days, all without a clock or a time zone.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyOp, buildTree, transact, validShape, type BoxShape, type Connector, type Doc, type DocOp, type ShapeId } from "../src/model";
 import {
   columnOf, columnsAt, columnsFor, columnStart, covers, dateOps, dayAt, daysOf, daysOps, daysPhrase, daysSaid, daysSentence, makeOps, plusDays, RULER, settle, settleOps, showOf, sizeFor, spanDays, spanOf, startOf, stepOps, stretchOps,
@@ -62,7 +62,7 @@ describe("days", () => {
         process.env.TZ = zone;
         expect(covers(year60)).toEqual({ day: "2027-03-01", until: "2027-04-29" });
         expect([columnOf(year60, "2027-03-14"), columnOf(year60, "2027-03-15"), columnOf(year60, "2027-03-28"), columnOf(year60, "2027-03-29")]).toEqual([13, 14, 27, 28]);
-        expect(daysSaid({ day: "2027-03-14", until: "2027-03-14" }, "2027-03-14")).toBe("Sun, Mar 14");
+        expect(daysSaid({ day: "2027-03-14", until: "2027-03-14" }, "2027-03-14")).toBe("Sun 14 Mar");
         expect(todayKey(new Date(2027, 2, 14, 23, 59))).toBe("2027-03-14");
       }
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
@@ -223,12 +223,20 @@ describe("a frame made a timeline", () => {
 });
 
 describe("words", () => {
+  const here = globalThis as { miniHome?: { country: string } };
+  beforeEach(() => { here.miniHome = { country: "US" }; });
+  afterEach(() => { delete here.miniHome; });
   const said = (day: string, until = day) => daysSaid({ day, until }, "2027-06-01");
   it("name the days as short as they can be read", () => {
     expect([said("2027-01-14"), said("2027-01-12", "2027-01-16"), said("2027-01-28", "2027-02-03"), said("2027-01-01", "2027-01-31"), said("2027-01-01", "2027-03-31")])
       .toEqual(["Thu, Jan 14", "Jan 12 to 16", "Jan 28 to Feb 3", "January", "January to March"]);
     expect([said("2028-01-14"), said("2028-01-12", "2028-01-16"), said("2027-12-28", "2028-01-03"), said("2028-01-01", "2028-01-31"), said("2027-12-01", "2028-01-31")])
       .toEqual(["Fri, Jan 14, 2028", "Jan 12 to 16, 2028", "Dec 28, 2027 to Jan 3, 2028", "January 2028", "December 2027 to January 2028"]);
+  });
+  it("put the day first where the person writes it so", () => {
+    here.miniHome = { country: "IN" };
+    expect([said("2027-01-14"), said("2027-01-12", "2027-01-16"), said("2027-01-28", "2027-02-03"), said("2027-01-01", "2027-03-31"), said("2028-01-12", "2028-01-16"), said("2027-12-28", "2028-01-03"), said("2028-01-01", "2028-01-31")])
+      .toEqual(["Thu 14 Jan", "12 to 16 Jan", "28 Jan to 3 Feb", "January to March", "12 to 16 Jan 2028", "28 Dec 2027 to 3 Jan 2028", "January 2028"]);
   });
   it("fit in a sentence", () => {
     const p = (day: string, until = day) => daysPhrase({ day, until }, "2027-06-01");

@@ -85,6 +85,7 @@ it("typing filters with the app's own match, says what a match is under, and Ent
   expect(caretLine()).toBe("## Rooms");
   await list(); await type("zzz");
   expect(panel()?.textContent).toContain("No heading matches “zzz”.");
+  expect(panel()?.querySelector('[role="status"]')?.textContent).toBe("No heading matches “zzz”."); // read out too
 });
 
 it("opens from the More menu, reads code by its syntax, and says so when a file has no parts", async () => {

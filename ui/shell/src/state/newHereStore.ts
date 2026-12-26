@@ -9,7 +9,7 @@ import { bundledApps, loadBundledApps } from "./bundledApps";
 import { COMING_MS } from "./coming";
 import { readTeamRoom } from "./coreRooms";
 import { HELLO_MS, type Hello } from "./firstDay";
-import { peopleOf, readHellos } from "./firstDayStore";
+import { crewChanged, peopleOf, readHellos } from "./firstDayStore";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { begin, faces, greeted, heard, helloKey, isNews, known, parseBoard, parseBook, thingsFirst, type Book, type Face, type Member, type Mine, type OnBoard, type Thing } from "./newHere";
@@ -76,7 +76,7 @@ async function joinedAt(scope: CollabScope, me: string): Promise<number | null> 
   return typeof it?.joinedAt === "number" ? it.joinedAt : null;
 }
 
-let looking = "";
+let looking = "", looks = 0;
 /** When a place that is no news was last asked for a hello. */
 const askedHello = new Map<string, number>();
 const HELLO_AGAIN_MS = 10 * 60_000;
@@ -118,6 +118,19 @@ export async function lookIfNew(again = false): Promise<void> {
 export function helloCame(ev: MiniEvent): void {
   const scope = activeTeamScope.peek();
   if (scope && ev.type === "portal.collab.ops" && isObj(ev.target) && ev.target.id === `${CORE}/starters` && eventIn(ev, scope)) void lookIfNew(true);
+}
+
+/** Somebody joined or left while the welcome is up: it names who is here now. */
+export function crewCameHere(ev: MiniEvent): void {
+  const scope = activeTeamScope.peek(), me = scope?.self?.id;
+  if (!scope || !me || found.peek()?.key !== scope.key || !crewChanged(ev, scope)) return;
+  const mine = ++looks;
+  void peopleOf(scope, me).then((members) => {
+    const f = found.peek();
+    if (mine !== looks || f?.key !== scope.key) return;
+    // The last teammate left: there is nobody to welcome them any more, as when Home comes up.
+    if (f.hellos.length || members.some((m) => m.userId !== me)) found.value = { ...f, members }; else gotIt();
+  }, () => { /* asked again with the next change */ });
 }
 
 export interface NewHere { scope: CollabScope; /** A guest of the organisation, who is told what that means. */ guest: boolean; description: string; past: boolean; started: Started | null; people: { shown: Face[]; more: number }; /** What teammates wrote to them. */ words: { key: string; by: string; words: string }[]; things: Thing[]; /** The one thing to do first, of those not opened yet. */ first: Thing | null; /** Somebody to join, when there is nothing to open. */ join: { id: string; name: string } | null }

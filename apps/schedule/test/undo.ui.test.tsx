@@ -77,6 +77,23 @@ it("never puts an Only me event back where others see it", async () => {
   expect(lab.shared.get("dentist")).toBeUndefined();
 });
 
+it("tells Mini to let go of an event's name once it is moved to Only me, and not the other way round", async () => {
+  await start();
+  const move = async (id: string, to: string) => {
+    await click(card(id), id);
+    await press(to);
+    await press("Save");
+  };
+  await move("plan", "Only me");
+  await vi.waitFor(() => expect(kept(lab.mine, "plan")?.title).toBe("Planning"));
+  await vi.waitFor(() => expect(lab.sharedGone).toEqual(["plan"]));
+  expect(lab.shared.get("plan")).toBeUndefined();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await move("dentist", "Everyone here");
+  await vi.waitFor(() => expect(kept(lab.shared, "dentist")?.title).toBe("Dentist"));
+  expect(lab.sharedGone).toEqual(["plan"]);
+});
+
 it("puts back the one date of a series that was deleted", async () => {
   await start();
   await remove("daily", "This one");

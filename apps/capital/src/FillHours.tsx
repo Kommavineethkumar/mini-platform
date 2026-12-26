@@ -68,7 +68,7 @@ export function FillHours({ hours, links = {}, today, now, actAll, quiet, open, 
   return <section ref={line} data-flip-key="fill-list" class="fill-hours" aria-labelledby="fill-h" onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); if (changing) setChanging(""); else close(); } }}>
     <div class="card-head"><h2 id="fill-h" ref={heading} tabIndex={-1}>Fill in {dayWord}</h2><LinkButton tone="muted" onClick={close}>Close</LinkButton></div>
     <p class="quiet">Tick what belongs here. A value, 1 low to 5 high, is up to you.</p>
-    {!!read?.missed.length && <p class="quiet">{read.missed.join(" and ")} could not be read, so this may not be all of it. <LinkButton size="inline" onClick={again}>Try again</LinkButton></p>}
+    {!!read?.missed.length && <p class="quiet">{read.missed.join(" and ")} could not be read, so this may not be all of it. <LinkButton size="inline" onClick={() => { heading.current?.focus(); /* The line goes once all is read. */ again(); }}>Try again</LinkButton></p>}
     <ol>{offers.map(o => <Line key={o.key} offer={o} edit={edits[o.key]} changing={changing === o.key} setChanging={on => setChanging(on ? o.key : "")} onEdit={e => edit(o, e)}/>)}</ol>
     <div class="form-acts">
       <button type="button" class={quiet ? undefined : "primary"} disabled={ticked.length === 0} onClick={() => void add()}>{ticked.length ? pressWords(ticked) : "Add hours"}</button>

@@ -235,6 +235,9 @@ export const editTeamPage = (row: TeamRow): void => {
 export const teamHere = () => (room && room.status !== "closed" && !room.readOnly ? { room, self: me() } : null);
 export const TEAM_CLOSED = "The team reading list is not open. Try again in a moment.";
 
+/** When the Portal took an entry of the list away, for the clean-up of what was on it. */
+export const goneAt = (at: Room) => (id: string): number | undefined => at.removedBy?.(id)?.at;
+
 /** Said by the shell: the dialog it was done in has closed, and a page the system draws would cover the Browser's own corner. */
 export const said = (at: Room, id: string, words: string) => { mini.ui.toast(at.get(id)?.pending ? `${words} The team sees it when you’re back online.` : words); };
 
@@ -270,7 +273,8 @@ export async function removeTeamPage(id: string): Promise<string | null> {
   if (!was) return null;
   // Two people who added one page at the same moment have an entry each, drawn as one row: with only the first gone, the row would be back.
   const same = "url" in was ? at.room.entries().filter((e) => e.id.startsWith("p:") && "url" in e.value && laterKey(e.value.url) === laterKey(was.url)).map((e) => e.id) : [id];
-  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
+  // Mini lets go of the page's name in what it keeps for the team.
+  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); for (const x of same) mini.shared?.gone?.(x); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
 }
 
 /** Put a page the person took off back as it was: theirs only, so it is in their own name again. */

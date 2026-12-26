@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { useRef } from "preact/hooks";
+import { ToastStack } from "./toasts";
 import { useFootClear, useKeepAllClear, useKeepClear, type KeepClearUi } from "./keepClear";
 
 let root: HTMLElement, frames: FrameRequestCallback[];
@@ -69,6 +70,17 @@ it("asks for the whole view while a show is on, and does without a host that is 
   act(() => render(null, root));
   expect(m.keepClear.mock.lastCall).toEqual([null]);
   expect(() => act(() => render(<Show of={() => { throw new Error("not ready"); }} />, root))).not.toThrow();
+});
+
+it("a message in an app is said, so Mini's own notice does not lie over its Undo, and is let go with it", () => {
+  const say = vi.fn();
+  vi.stubGlobal("parent", { postMessage: say });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return (this.matches(".mini-toast") ? { left: 300, top: 740, width: 420, height: 44 } : { left: 0, top: 0, width: 0, height: 0 }) as DOMRect; });
+  const items = [{ id: 1, text: "Added 2 people", actions: [{ label: "Undo", run: () => {} }] }];
+  act(() => render(<ToastStack items={items} onDismiss={() => {}} center />, root)); flush();
+  expect(say.mock.lastCall?.[0]).toEqual({ mini: 1, type: "keepClear", rects: [{ x: 300, y: 740, w: 420, h: 44 }] });
+  act(() => render(null, root)); flush();
+  expect(say.mock.lastCall?.[0]).toMatchObject({ rects: [] });
 });
 
 it("the foot of a kit sheet in an app is said too, beside the app's own box, and is let go when the sheet closes", () => {

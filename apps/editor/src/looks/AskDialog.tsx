@@ -62,7 +62,7 @@ export function AskDialog({ looks, people: desk, path, rows, ready, none, from, 
     </>}>
       <div class="ed-lk-ask">
         {parts.length === 0 ? <p class="ed-cm-formnote" role="status">{none ? `There is no earlier version of ${name} to compare with yet. You can share edits before you save them, or what changed since the last commit in a folder with Git.` : ready ? `There is nothing to share. Diff shows no change between ${name} and ${BASE_WORDS[from]}.` : "There is nothing to share until Diff shows the change."}</p>
-          : <p class="ed-lk-first">Everyone in {team} will be able to see this file's path (<bdi>{drawn(path)}</bdi>) and {chosen.length ? sharedWords(chosen) : "the parts you choose"}. Nobody can change your file from there.</p>}
+          : <p class="ed-lk-first" data-tells>Everyone in {team} will be able to see this file's path (<bdi>{drawn(path)}</bdi>) and {chosen.length ? sharedWords(chosen) : "the parts you choose"}. Nobody can change your file from there.</p>}
         {unsaved && parts.length > 0 && <p class="ed-cm-formnote">Your unsaved edits are not in it.</p>}
         {was && missed && parts.length > 0 && <p class="ed-cm-formnote">{was.from === "saved" ? `Edits you saved since version ${was.n} are not in it.` : "Edits you have already saved are not in it."}</p>}
         {was && parts.length > 0 && <p class="ed-cm-formnote">It takes the place of version {was.n}. Answers to that one stay, marked as for version {was.n}.{same ? ` The lines are the same as in version ${was.n}.` : ""}</p>}

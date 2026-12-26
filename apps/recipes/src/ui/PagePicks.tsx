@@ -25,7 +25,7 @@ export function PagePicks({ watch, actions, catalogue, installed, recipes, routi
         {PAGE_PICKS.map((p) => {
           const missing = catalogue === "checked" && p.recipe.actions.some((a) => !here.has(a)), app = appInfo(p.app).name;
           const on = onFor(p);
-          const title = recipes.find((r) => r.id === p.id)?.title ?? p.recipe.title;
+          const kept = recipes.find((r) => r.id === p.id), title = kept?.title ?? p.recipe.title;
           if (missing) return (
             <li key={p.id} class="pk-row pk-gone">
               <span class="pk-what"><span class="pk-t">{title}</span><span class="pk-d">{`Needs ${app}, which is not installed or is off here.`}</span></span>
@@ -36,7 +36,7 @@ export function PagePicks({ watch, actions, catalogue, installed, recipes, routi
             <li key={p.id}>
               <button type="button" class="pk-row" onClick={() => (on ? onOpen(on) : onPick(p))}>
                 <span class="pk-what"><span class="pk-t">{title}</span>
-                  <span class="pk-d pk-say" dir="auto">{on ? (on.enabled ? "It does this already. Open it to change it." : "It is set up, and turned off. Open it to turn it on.") : page === undefined ? "\u00a0" : pickLine(p, page ?? { title: watch.title, url: "" }, now, tz)}</span></span>
+                  <span class="pk-d pk-say" dir="auto">{on ? (on.enabled ? "It does this already. Open it to change it." : "It is set up, and turned off. Open it to turn it on.") : page === undefined ? "\u00a0" : pickLine(p, page ?? { title: watch.title, url: "" }, now, tz, kept)}</span></span>
                 <AppTiles recipe={p.recipe} installed={installed} catalogue={catalogue} size={20} />
                 <Icon name="right" size={14} />
               </button>

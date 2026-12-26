@@ -1,6 +1,6 @@
 // How a watched page's history is kept and told: which versions stay, how large they get, and the words for what changed.
 import { describe, expect, it } from "vitest";
-import { changesOf, changesSay, priceChange } from "./changes";
+import { changesOf, changesSay, changeText, priceChange } from "./changes";
 import { keepFitting, HISTORY_BYTES, HISTORY_DAYS, joined, pack, unpack, type Version, VERSIONS_KEPT } from "./history";
 import { DAY, HOUR, MEMORY_CHARS, type Watch } from "./types";
 
@@ -106,6 +106,15 @@ describe("what changed, in words", () => {
     expect(priceChange(eur(59), { at: 2, n: 60, u: "USD" })).toMatch(/^The price is .*60.* now. It was €59/);
     expect(priceChange(eur(59), eur(59))).toBeUndefined();
     expect(priceChange(undefined, eur(59))).toBeUndefined();
+  });
+  it("is plain text to paste: the page, its address, the time and every line whole", () => {
+    const at = new Date(2026, 11, 24, 18, 33).getTime(), page = { title: "Winter concerts", url: "https://hall.example/winter" }, long = `The hall is closed for repairs ${"and more repairs ".repeat(12)}until spring`;
+    const [title, url, when, gap, ...rest] = changeText(page, changesOf(any, { lines: [...text, "Sold out", "Free parking is behind the hall this winter"] }, { lines: [...text, "Buy tickets", long] }), { at }).split("\n");
+    expect([title, url, gap]).toEqual([page.title, page.url, ""]);
+    for (const part of ["2026", "24", "33"]) expect(when).toContain(part);
+    expect(rest).toEqual(["“Sold out” became “Buy tickets”", `New: “${long}”`, "Gone: “Free parking is behind the hall this winter”"]);
+    const eur = (n: number) => ({ at: 1, n, u: "EUR" });
+    expect(changeText(page, changesOf(any, { lines: [...text, "€59"], price: eur(59) }, { lines: [...text, "€49"], price: eur(49) }), { at, price: eur(49) }).split("\n").slice(4)).toEqual([expect.stringMatching(/^The price went down to €49.*, from €59/)]);
   });
   it("compares two long pages that share nothing quickly", () => {
     const a = Array.from({ length: 2000 }, (_, i) => `First edition, item ${i}, ${"abcdefgh"[i % 8]}`), b = Array.from({ length: 2000 }, (_, i) => `Later issue number ${i} and ${"stuvwxyz"[i % 8]} besides`);

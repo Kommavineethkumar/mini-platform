@@ -10,9 +10,10 @@ import { offSkills, waitingSkills } from "../core/skillChoices";
 import { OWN_SKILLS_SOURCE, editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
 import type { Controller, UiState } from "./controller";
-import { dragHasFiles } from "./images";
+import { SKILL_ADD_WORDS } from "./controllerSkillAdd";
+import { dragHasFiles, fileNotHanded } from "./images";
 import { firstControl, keepFocus } from "./keyFocus";
-import { OffSkills, RemoveQuestion, SkillMore, SkillReader, WaitingSkills } from "./SkillKeep";
+import { OffSkills, RemoveQuestion, SkillMore, SkillReader, WaitingSkills, skillWords } from "./SkillKeep";
 import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
 import type { PackedSkill } from "../core/skillPackage";
 import type { SkillAddState, SkillEditState } from "./uiState";
@@ -170,12 +171,6 @@ function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
   );
 }
 
-/** A skill's name as words: "draft-reply" is "Draft reply". What a person types stays in the line under it. */
-export const skillWords = (name: string): string => {
-  const words = name.replace(/[-_]+/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
-};
-
 export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   const sheet = s.skillsSheet;
   const [all, setAll] = useState(false);
@@ -193,12 +188,15 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     if (!el) return;
     let depth = 0;
     const enter = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); depth++; setOver(true); } };
-    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
+    // While it is dragged, a file that will not be handed over looks like a link, so either may be let go here. A text box takes a drop by itself.
+    const maybe = (e: DragEvent) => c.state.skillsSheet.canEdit === true && Array.from(e.dataTransfer?.types ?? []).includes("text/uri-list") && !(e.target instanceof Element && e.target.closest("input, textarea"));
+    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer) || maybe(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
     const leave = () => { depth = Math.max(0, depth - 1); if (!depth) setOver(false); };
     const drop = (e: DragEvent) => {
       depth = 0;
       setOver(false);
-      if (!dragHasFiles(e.dataTransfer)) return;
+      if (fileNotHanded(e.dataTransfer)) { e.preventDefault(); c.set({ skillsSheet: { ...c.state.skillsSheet, error: SKILL_ADD_WORDS.notHanded } }); return; }
+      if (!dragHasFiles(e.dataTransfer)) { if (maybe(e)) e.preventDefault(); return; }
       e.preventDefault();
       void c.addSkillFile(takeSkillDrop(e.dataTransfer));
     };
@@ -257,7 +255,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     </>
   ) : undefined;
   return (
-    <Sheet title="Skills" sub="Pick one to try. It starts a new chat." width={520} onClose={close} label="Agent skills" footer={footer}>
+    <Sheet title="Skills" sub={skills.length || !waiting.length ? "Pick one to try. It starts a new chat." : "Read one and turn it on, then it is ready to try."} width={520} onClose={close} label="Agent skills" footer={footer}>
       <div ref={area} hidden />
       {over && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Drop a skill file, its folder or a package, to read it before you add it.</div>}
       {sheet.page && (
@@ -274,6 +272,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
       <WaitingSkills c={c} skills={waiting} read={sheet.read} busy={busy} />
       {waiting.length > 0 && skills.length > 0 && <div class="skill-head">Ready to use</div>}
       {skills.length > FIRST_ROWS && <Field label="Filter skills" value={filter} onInput={(v: string) => setFilter(v)} placeholder="Type a name or a word" />}
+      <span class="visually-hidden" role="status">{q ? `${found.length} skill${found.length === 1 ? "" : "s"} found` : ""}</span>
       {sheet.loading && !skills.length ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : !skills.length && !waiting.length && !off.length ? (

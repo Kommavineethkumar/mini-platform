@@ -1,11 +1,12 @@
 // The app's one screen: the entry line, a month (its numbers and its entries), and search in place of the month. App holds
 // what is on screen; every change goes through the worker's actions, and what the worker answers is what is shown.
-import { useBrought } from "@mini/bring/brought";
+import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { asksFirstStep, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
-import type { ComponentChildren, RefObject } from "preact";
+import { mineKey } from "@mini/sdk/linked";
+import { asksFirstStep, askTheAgent, Banner, Button, Chip, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
+import { type ComponentChildren, Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
 import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
@@ -32,6 +33,8 @@ import { moneyIn, spokenMoney } from "@mini/sdk/view-money";
 const TOAST_MS = 8000;
 /** How long the entry just added stays marked. */
 const MARK_MS = 4000;
+/** With more months than this, one is chosen from a list and not only stepped to. */
+const A_FEW = 2;
 /** Several stored values change together: they are read once. */
 const SETTLE_MS = 120;
 
@@ -72,9 +75,12 @@ export function App() {
   const [setup, setSetup] = useState<SetupOut | null>(null);
   const [data, setData] = useState<MonthOut | null>(null);
   const [version, setVersion] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null), retried = useRef(false);
+  // Try again goes with the error it stood beside: the keyboard goes on to the line.
+  useEffect(() => { if (!error && retried.current) { retried.current = false; if (document.activeElement === document.body) line.current?.focus(); } }, [error]);
   const [text, setText] = useState("");
-  const [filter, setFilter] = useState<string | null>(null);
+  const [filter, setFilterTo] = useState<string | null>(null), [stepped, setStepped] = useState(false);
+  const setFilter = (name: string | null): void => { setFilterTo(name); setStepped(false); };
   const [newest, setNewest] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -88,6 +94,8 @@ export function App() {
   });
   const [asked, setAsked] = useState<string | null>(null), [copies, setCopies] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** The list of months under the month's name. */
+  const [months, setMonths] = useState<{ x: number; y: number } | null>(null);
   const [told, setTold] = useState<Told | null>(null);
   const [said, setSaid] = useState("");
   /** How often Mini asked for the first step (`startWith: "first"`). */
@@ -149,6 +157,26 @@ export function App() {
     const entry = data?.entries.find((e) => e.id === asked);
     if (entry) { setEditing(entry); setAsked(null); }
   }, [data, asked]);
+  // One that is linked to something in another app. It can be of any month, so they are looked through, the latest first.
+  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false), onForm = useRef(false);
+  onForm.current = !!editing;
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !setup) return;
+    setLinked(null);
+    const problem = (text: string): void => setTold({ id: ++messages.current, text, bad: true });
+    const inTheWay = (): boolean => { const on = onForm.current ? typed.current : windowOpen(); if (on) problem("Finish or close what is open in Spending first."); return on; };
+    if (inTheWay()) return;
+    void (async () => {
+      for (const m of setup.months) {
+        const entry = (await spending.call("spending.month.v1", { month: m, limit: MONTH_MAX })).entries.find((e) => mineKey(e.id) === linked);
+        // The person may have begun something while the months were read.
+        if (entry) { if (!inTheWay()) setEditing(entry); return; }
+      }
+      problem("That entry is not there any more.");
+    })().catch((e) => problem(messageOf(e)));
+  }, [linked, setup]);
+  useEffect(() => { mini.shared?.linkable?.(editing ? { key: mineKey(editing.id), title: nameOf(editing) } : null); }, [editing?.id]);
 
   useEffect(() => {
     if (!newest) return;
@@ -164,7 +192,8 @@ export function App() {
   useEffect(() => { if (panel) setSaid(""); }, [panel]);
 
   const blank = setup?.months.length === 0;
-  const only = filter !== null && data?.byCategory.some((c) => c.name === filter && c.count > 0) ? filter : null;
+  // A category stays chosen from month to month, so its months can be compared. One with nothing in it is only said so where a step led there.
+  const only = filter !== null && (data?.byCategory.some((c) => c.name === filter && c.count > 0) || (stepped && setup?.categories.some((c) => c.name === filter))) ? filter : null;
   const whole = useRef<HTMLDivElement>(null), monthBox = useRef<HTMLDivElement>(null), entriesBox = useRef<HTMLDivElement>(null);
   useSettled({ mode: !setup || !data ? "" : searching ? "search" : blank ? "first" : "month", month: data ? `${data.month} ${data.count > 0}` : "", filter: only ?? "" }, whole, monthBox, entriesBox);
 
@@ -180,7 +209,9 @@ export function App() {
   const tell: Desk["tell"] = (message, undo, show) => setTold({ id: ++messages.current, text: message, undo, show });
   const seeCopies = { label: "See copies", run: () => { setTold(null); setPanel("copies"); } };
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
-  const showMonth = (m: string): void => { setChosen(m === thisMonth ? null : m); setFilter(null); setNewest(null); };
+  const goTo = (m: string): void => { setChosen(m === thisMonth ? null : m); setNewest(null); };
+  const showMonth = (m: string): void => { goTo(m); setFilter(null); };
+  const step = (m: string): void => { goTo(m); setStepped(true); };
   const amountOf = (e: EntryOut): string => money.say(minorOf(e.amount, money));
   const desk: Desk = {
     setup, money, today, tell, say: setSaid, fail, refresh, edit: setEditing,
@@ -216,6 +247,8 @@ export function App() {
   const pick = (run: () => void) => (): void => { setMenu(null); run(); };
 
   const oldest = setup.months[setup.months.length - 1] ?? thisMonth, latest = setup.months[0] && setup.months[0] > thisMonth ? setup.months[0] : thisMonth;
+  /** The months to go to: those with entries, and the one it is. */
+  const every = [...new Set([thisMonth, month, ...setup.months])].sort().reverse();
   const entries = only ? data.entries.filter((e) => e.category === only) : data.entries;
   const onlyMinor = entries.reduce((n, e) => n + signedOf(e, money), 0), onlySum = only ? money.say(onlyMinor) : "", onlySaid = spokenMoney(money, onlyMinor);
 
@@ -224,8 +257,8 @@ export function App() {
     <main ref={page} class="page mini-root"><div class="column">
       <h1 class="sr-only">Spending</h1>
       {blank && !searching && <First page={page} asked={first} />}
-      <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} showMonth={showMonth} onAdded={setNewest} />
-      <ErrorNote error={error} />
+      <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} entries={data.month === month ? data.entries : []} showMonth={showMonth} onAdded={setNewest} />
+      {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => { retried.current = true; void refresh(); }}>Try again</Button>}>{error}</Banner>}
       <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
       <Under box={whole}>
       {searching ? <SearchView desk={desk} version={version} shown={data.entries} onClose={closeSearch} /> : blank ? (
@@ -242,10 +275,10 @@ export function App() {
       ) : (
         <>
           <div class="month-bar">
-            <IconButton icon="left" label="Previous month" disabled={month <= oldest} onClick={() => showMonth(addMonths(month, -1))} />
-            <h2 aria-live="polite">{monthTitle(month)}</h2>
-            <IconButton icon="right" label="Next month" disabled={month >= latest} onClick={() => showMonth(addMonths(month, 1))} />
-            {month !== thisMonth && <Button size="sm" kind="ghost" onClick={() => showMonth(thisMonth)}>This month</Button>}
+            <IconButton icon="left" label="Previous month" disabled={month <= oldest} onClick={() => step(addMonths(month, -1))} />
+            <h2 aria-live="polite">{every.length > A_FEW ? <button type="button" class="month-pick" title="Go to another month" aria-haspopup="menu" aria-expanded={!!months} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMonths({ x: r.left, y: r.bottom + 4 }); }}>{monthTitle(month)}<Icon name="down" size={14} /></button> : monthTitle(month)}</h2>
+            <IconButton icon="right" label="Next month" disabled={month >= latest} onClick={() => step(addMonths(month, 1))} />
+            {month !== thisMonth && <Button size="sm" kind="ghost" onClick={() => step(thisMonth)}>This month</Button>}
             <span class="grow" />
             <span ref={searchButton}><IconButton icon="search" label="Search all months" onClick={() => setSearching(true)} /></span>
             {more}
@@ -255,7 +288,7 @@ export function App() {
             <div ref={entriesBox} class="list">
               {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num"><RollingFigures key={`${data.month} ${only}`} text={`${entriesWord(entries.length)}, ${onlySum}`} /></span></p>}
               {data.count > 0
-                ? <EntryList key={`${data.month} ${only ?? ""}`} desk={desk} entries={entries} newest={newest} plainCategory={only !== null} />
+                ? only && !entries.length ? <EmptyPanel size="compact" icon="note" title={`Nothing under ${only} in ${monthName(data.month, today)}`} /> : <EntryList key={`${data.month} ${only ?? ""}`} desk={desk} entries={entries} newest={newest} plainCategory={only !== null} />
                 : <EmptyPanel size="compact" icon="note" title={`Nothing written down in ${monthName(month, today)}`} body={month === thisMonth ? "Type an amount and what it was for in the line at the top." : undefined} />}
             </div>
           </div>
@@ -263,12 +296,18 @@ export function App() {
       )}
       </Under>
 
+      {months && (
+        <Popover label="Months" x={months.x} y={months.y} width={200} onClose={() => setMonths(null)}>
+          {every.map((m, i) => <Fragment key={m}>{i > 0 && every[i - 1]?.slice(0, 4) !== m.slice(0, 4) && <MenuSep />}<MenuItem check={m === month} onClick={() => { setMonths(null); step(m); }}>{monthTitle(m)}</MenuItem></Fragment>)}
+        </Popover>
+      )}
       {menu && (
         <Popover label="More" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
           <MenuItem icon="chart" onClick={pick(() => setPanel("limits"))}>Monthly limit</MenuItem>
           <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
           <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
           <MenuSep />
+          {data.count > 0 && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), "left-to-spend", (m) => fail(new Error(m))))}>Ask the Agent what is left</MenuItem>}
           <MenuItem icon="image" onClick={pick(fromReceipt)}>Add from a receipt</MenuItem>
           <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
           {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
@@ -282,7 +321,7 @@ export function App() {
       {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "copies" && <CopiesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "import" && <ImportDialog desk={desk} brought={brought} onClose={() => { setPanel(null); setBrought(undefined); }} />}
-      {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onClose={() => setEditing(null)} />}
+      {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onTyped={(on) => { typed.current = on; }} onClose={() => setEditing(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
         id: told.id, text: told.text, duration: TOAST_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : {}),
         actions: [...(told.show ? [{ label: told.show.label, run: told.show.run }] : []), ...(told.undo ? [{ label: "Undo", run: () => takeBack(told.undo as Undo | Undo[]) }] : [])],
