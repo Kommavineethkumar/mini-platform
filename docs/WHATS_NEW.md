@@ -33,6 +33,8 @@ This page says what you can do in Mini after the changes that reached `main` on 
 
 ### Inbox
 
+- **Go through your inbox one at a time:** Press "Go through them" for one large card after another, answer, mark read or snooze with a key, and take any of it back.
+- **Find a row and handle several at once:** Search your inbox by person, title, place or words, and mark read, snooze or mute the rows you tick.
 - **What waits on you comes first:** Tasks and work given to you stand at the top of the inbox under "Waiting on you", with the due date, and what is late or due today leads.
 - **Snooze or mute a row:** Put a row away for an hour, until tonight, tomorrow or next week, or mute a whole conversation, task or project.
 - **Answer in the row:** Press "Looks good", "On track", "Stuck…", "I have this" or a question's answer right in the inbox, without opening the task.
