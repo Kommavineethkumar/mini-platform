@@ -30,6 +30,7 @@ import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { CODING_COMMANDS, CODING_PALETTE_COMMANDS } from "./codingCommands";
 import { BARS_COMMANDS, BARS_PALETTE_COMMANDS } from "./bars/barsCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
+import { COLLECTION_PREFIX, collectionPaletteCommands, runCollectionCommand } from "./collectionCommands";
 import { runSpaceCommand, SPACE_PREFIX, SPACES_COMMANDS, SPACES_PALETTE_COMMANDS, spacePaletteCommands } from "./spacesCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
@@ -51,6 +52,7 @@ import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 import { runWidgetShow, WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGET_SHOW_PREFIX, widgetPaletteCommands } from "./widgetGlanceCommands";
 import { KEEP_PREFIX, keptPaletteCommands, runKeptCommand, UNKEEP_PREFIX } from "./keptCommands";
+import { PROFILE_PREFIX, profilePaletteCommands, runProfileCommand } from "./profileCommands";
 import { runWidgetSetCommand, WIDGET_SET_KEEP, WIDGET_SET_PREFIX, widgetSetPaletteCommands } from "./widgetSetCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
@@ -127,6 +129,7 @@ import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, dis
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
 import { NOW_COMMANDS, NOW_PALETTE_COMMANDS } from "./nowCommands";
 import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
+import { ACTIVITY_PREFIX, activityPagePaletteCommands, runActivityCommand } from "./activityPageCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { TEAM_PREFIX, runTeamCommand } from "./teamFindCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
@@ -592,6 +595,10 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...nextThingPaletteCommands(),
     // Who is here (frame/peopleCommands.ts): go to or follow a teammate who has something open.
     ...peoplePaletteCommands(),
+    // The Activity page (frame/activityPageCommands.ts): one day, one week beside the last, and each saved view.
+    ...activityPagePaletteCommands(),
+    // Collections of apps in the Library (frame/collectionCommands.ts).
+    ...collectionPaletteCommands(),
     // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts): the one step to take now, and Not now.
     ...firstWeekPaletteCommands(),
     // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
@@ -613,6 +620,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...spacePaletteCommands(),
     // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
     ...widgetSetPaletteCommands(),
+    // Settings profiles (frame/profileCommands.ts): switch to one by its name, the next one, undo, and make one.
+    ...profilePaletteCommands(),
     // Each of the person's own widgets, its card beside the list (frame/widgetGlanceCommands.ts).
     ...widgetPaletteCommands(),
     // Keep a widget on screen (labs.keepwidget; frame/keptCommands.ts).
@@ -682,6 +691,8 @@ export function runCommand(name: string): boolean {
   if (name === NEXT_DO || name === NEXT_NOT_NOW) return runNextThingCommand(name);
   // Who is here (frame/peopleCommands.ts): go to a teammate, follow them, or stop.
   if (name.startsWith(PEOPLE_PREFIX)) return runPeopleCommand(name);
+  if (name.startsWith(ACTIVITY_PREFIX)) return runActivityCommand(name);
+  if (name.startsWith(COLLECTION_PREFIX)) return runCollectionCommand(name);
   // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
   if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
   // Start by goal (frame/goalCommands.ts): the goal's apps, side by side.
@@ -704,6 +715,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(WIDGET_SHOW_PREFIX)) return runWidgetShow(name);
   if (name.startsWith(KEEP_PREFIX) || name.startsWith(UNKEEP_PREFIX)) return runKeptCommand(name);
   if (name.startsWith(SPACE_PREFIX)) return runSpaceCommand(name);
+  // Settings profiles (frame/profileCommands.ts).
+  if (name.startsWith(PROFILE_PREFIX)) return runProfileCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);

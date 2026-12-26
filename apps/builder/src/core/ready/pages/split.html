@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared costs</title>
+<style>
+body { --plus: #2c7a4b; --minus: #b4552d; --off: color-mix(in srgb, var(--text) 8%, transparent); --p0: #0e6d78; --p1: #b0482e; --p2: #6a4bb0; --p3: #8a6600; --p4: #a63d64; --p5: #35713b; --p6: #2f5fb0; --p7: #7a4a2b; }
+:root.dark body, :root[data-theme="dark"] body { --plus: #63c088; --minus: #e59a73; }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.example { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.example span { flex: 1 1 200px; }
+.sides { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+#form { display: grid; gap: 14px; }
+.how-much { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 10px; }
+.how-much .field { min-height: 46px; font-size: 16px; }
+#amount { text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
+.faces { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; max-width: 100%; padding: 4px 14px 4px 5px; border: 1px solid var(--border); border-radius: 99px; background: var(--card); cursor: pointer; }
+.pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pick span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick:not(:has(:checked)) .face { filter: grayscale(1); opacity: .45; }
+.pick:has(:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.pick:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.face { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--me); color: #fff; font-size: 12px; font-weight: 700; }
+.face.large { width: 40px; height: 40px; font-size: 16px; }
+
+/* The costs, day by day. */
+.day { padding: 14px 0 4px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.day:first-child { padding-top: 0; }
+.cost { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); }
+.cost b, .cost .sub { display: block; overflow-wrap: anywhere; }
+.cost b { font-weight: 600; }
+.cost .sum { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cost[data-paid] b, .cost[data-paid] .sum { color: var(--muted); font-weight: 500; }
+.cost .button { width: 34px; min-height: 34px; padding: 0; color: var(--muted); }
+
+/* Who is ahead and who is behind: bars from the middle. */
+.scale { display: grid; gap: 12px; }
+.who { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
+.who .track { grid-column: 2 / -1; position: relative; height: 10px; border-radius: 5px; background: var(--off); }
+.who .track::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1.5px; background: var(--muted); }
+.who .track i { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: var(--plus); transition: width .3s, left .3s; }
+.who[data-minus] .track i { background: var(--minus); }
+.who .sum { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--plus); }
+.who[data-minus] .sum { color: var(--minus); }
+.who[data-even] .sum { color: var(--muted); }
+.who .name { overflow-wrap: anywhere; }
+.total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 4px 16px; padding: 18px 20px; border-radius: 16px; background: var(--accent); color: var(--on-accent); }
+.total strong { display: block; font-size: clamp(30px, 8vw, 40px); line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Who gives what to whom. */
+.gives { display: grid; gap: 12px; }
+.give { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; gap: 8px 14px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.give .way { display: grid; justify-items: center; gap: 2px; min-width: 0; }
+.give .way strong { font-size: 19px; font-variant-numeric: tabular-nums; }
+.give .way svg { width: 100%; height: 12px; color: var(--muted); }
+.give .end { display: grid; justify-items: center; gap: 4px; max-width: 120px; text-align: center; overflow-wrap: anywhere; }
+.give .button { grid-column: 1 / -1; justify-self: center; }
+.even { display: grid; justify-items: center; gap: 6px; padding: 34px 20px; text-align: center; }
+.even svg { width: 46px; height: 46px; color: var(--plus); }
+.person { display: grid; grid-template-columns: 28px minmax(0, 1fr) 34px; gap: 10px; align-items: center; padding: 5px 0; }
+.person .button { width: 34px; min-height: 34px; padding: 0; color: var(--muted); }
+#add-person { display: flex; gap: 8px; margin-top: 8px; }
+#add-person .field { flex: 1; min-width: 0; }
+@media (min-width: 860px) { .sides { grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 20px; } }
+@media (prefers-reduced-motion: reduce) { .who .track i { transition: none; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar">
+    <div class="grow"><h1>Shared costs</h1><p class="sub" id="headline"></p></div>
+    <select class="field" id="group" aria-label="Which trip or home" style="width:auto;max-width:200px"></select>
+    <button class="button" type="button" id="new-group">New</button>
+  </header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="costs" aria-selected="true">Costs</button>
+    <button type="button" role="tab" data-view="even" aria-selected="false">Get even</button>
+    <button type="button" role="tab" data-view="people" aria-selected="false">People</button>
+  </nav>
+
+  <section data-tab="costs">
+    <p class="example" id="example" hidden><span>This is an example. Look around, then start with your own.</span><button class="button" type="button" id="own">Start my own</button></p>
+    <div class="sides">
+      <div class="side">
+        <form class="panel" id="form" autocomplete="off" novalidate>
+          <h2 id="form-title">Add a cost</h2>
+          <div class="how-much"><input class="field" id="what" maxlength="80" placeholder="Dinner, tickets, petrol" aria-label="What it was for"><input class="field" id="amount" inputmode="decimal" placeholder="0" aria-label="How much it was"></div>
+          <fieldset><legend>Paid by</legend><div class="faces" id="by"></div></fieldset>
+          <fieldset><legend id="for-words">Shared by</legend><div class="faces" id="for"></div></fieldset>
+          <p class="form-error" id="error" role="alert" hidden></p>
+          <div class="toolbar"><input class="field" type="date" id="date" aria-label="Which day" style="width:auto"><span class="grow sub" id="each" aria-live="polite"></span><button class="button quiet" type="button" id="leave" hidden>Cancel</button><button class="button primary" id="save-cost">Add</button></div>
+        </form>
+        <div class="panel" id="costs"></div>
+      </div>
+      <div class="side">
+        <div class="total"><div><span>All together</span><strong id="all"></strong></div><span id="all-more"></span></div>
+        <section class="panel" aria-labelledby="scale-title"><h2 id="scale-title">Who is ahead</h2><p class="sub" style="margin-bottom:14px">To the right: gets money back. To the left: still owes.</p><div class="scale" id="scale"></div></section>
+      </div>
+    </div>
+  </section>
+
+  <section data-tab="even" hidden>
+    <p class="sub" id="even-words"></p>
+    <div class="gives" id="gives"></div>
+    <div class="toolbar"><button class="button" type="button" id="copy">Copy as text</button></div>
+  </section>
+
+  <section data-tab="people" hidden>
+    <div class="panel"><h2>People</h2><div id="people"></div>
+      <form id="add-person" autocomplete="off"><input class="field" id="person" maxlength="40" placeholder="Name" aria-label="Name of a person"><button class="button">Add</button></form></div>
+    <div class="panel"><h2>This one</h2><div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:12px"><label class="label">Name<input class="field" id="title" maxlength="60"></label><label class="label">Currency<select class="field" id="currency"></select></label></div>
+      <button class="button quiet" type="button" id="drop" style="margin-top:12px">Remove this one</button></div>
+  </section>
+  <p class="unseen" id="said" aria-live="polite"></p>
+</main>
+<dialog class="dialog" id="text-out" aria-labelledby="text-title"><h2 id="text-title">Copy this text</h2><textarea class="field" id="text-box" rows="8" readonly aria-label="Who gives what to whom"></textarea><button class="button" type="button" id="text-close">Close</button></dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const VIEWS = ["costs", "even", "people"];
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "TRY", "BRL", "MXN", "NGN", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR" };
+const here = REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
+const today = () => inDays(0);
+const dayWords = (date) => (date === today() ? "Today" : date === inDays(-1) ? "Yesterday" : new Date(`${date}T12:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
+
+// ---- What is kept ----------------------------------------------------------------------------
+// An amount is kept in the smallest coin, so shares always add up to the whole.
+function example() {
+  const [ana, ben, caro, dev] = ["Ana", "Ben", "Caro", "Dev"].map((name, i) => ({ id: `p${i}`, name, tone: i }));
+  const all = ["p0", "p1", "p2", "p3"], c = (id, what, amount, by, who, back) => ({ id, what, amount: amount * unitOf(here), by, for: who, date: inDays(-back) });
+  return { id: "example", demo: true, name: "Weekend by the lake", cur: here, people: [ana, ben, caro, dev], costs: [c("c1", "Cabin for two nights", 320, "p0", all, 2), c("c2", "Petrol", 64, "p1", all, 2), c("c3", "Groceries", 92, "p2", all, 1), c("c4", "Boat for an afternoon", 75, "p3", ["p0", "p2", "p3"], 1), c("c5", "Breakfast", 38, "p1", all, 0)] };
+}
+const unitOf = (cur) => 10 ** new Intl.NumberFormat("en", { style: "currency", currency: cur }).resolvedOptions().maximumFractionDigits;
+let groups = load("groups", null);
+if (!Array.isArray(groups)) groups = [example()];
+let groupId = load("group", null), view = load("view", "costs"), changing = null;
+const blank = (name) => ({ id: uid(), name, cur: now() ? now().cur : here, people: [], costs: [] });
+const now = () => groups.find((g) => g.id === groupId) || groups[0];
+if (!groups.length) groups.push({ id: uid(), name: "Our trip", cur: here, people: [], costs: [] });
+const personOf = (g, id) => g.people.find((p) => p.id === id) || { id, name: "Someone", tone: 0 };
+const money = (n, g = now()) => new Intl.NumberFormat(undefined, { style: "currency", currency: g.cur, ...(n % unitOf(g.cur) ? {} : { maximumFractionDigits: 0 }) }).format(n / unitOf(g.cur));
+
+// ---- The sums ---------------------------------------------------------------------------------
+/** What each one's part of a cost is. Coins that cannot be shared go to the first ones, another first for each cost. */
+function shares(g, c) {
+  const n = c.for.length, base = Math.floor(c.amount / n), rest = c.amount - base * n, from = g.costs.indexOf(c) % n;
+  return Object.fromEntries(c.for.map((id, i) => [id, base + ((i - from + n) % n < rest ? 1 : 0)]));
+}
+/** How far each one is ahead (more than 0) or behind. All of them add up to 0. */
+function standing(g) {
+  const at = Object.fromEntries(g.people.map((p) => [p.id, 0]));
+  for (const c of g.costs) {
+    if (!c.for.length) continue;
+    at[c.by] = (at[c.by] || 0) + c.amount;
+    for (const [id, part] of Object.entries(shares(g, c))) at[id] = (at[id] || 0) - part;
+  }
+  return at;
+}
+/** Few payments that make all even: who owes most gives to who is ahead most, until none is left. */
+function payments(g) {
+  const at = Object.entries(standing(g)), plus = at.filter(([, n]) => n > 0).map(([id, n]) => ({ id, n })), minus = at.filter(([, n]) => n < 0).map(([id, n]) => ({ id, n: -n })), out = [];
+  // Two that fit exactly are settled between them first.
+  for (const m of minus) { const fit = plus.find((p) => p.n === m.n && p.n > 0); if (fit) { out.push({ from: m.id, to: fit.id, n: m.n }); m.n = fit.n = 0; } }
+  const most = (list) => list.reduce((a, b) => (b.n > a.n ? b : a), { n: 0 });
+  for (let m = most(minus), p = most(plus); m.n > 0 && p.n > 0; m = most(minus), p = most(plus)) {
+    const n = Math.min(m.n, p.n);
+    out.push({ from: m.id, to: p.id, n });
+    m.n -= n;
+    p.n -= n;
+  }
+  return out;
+}
+const spent = (g) => g.costs.filter((c) => !c.back).reduce((n, c) => n + c.amount, 0);
+function read(text) {
+  let t = String(text).replace(/[^\d.,-]/g, "");
+  if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else t = t.replace(",", ".");
+  const n = Math.round(Number(t) * unitOf(now().cur));
+  return t && Number.isFinite(n) && n > 0 && n < 1e12 ? n : null;
+}
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false && k !== ""));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+const CROSS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
+function cross(words, press) { const b = el("button", { class: "button quiet", type: "button", title: "Remove", "aria-label": words, onclick: press }); b.innerHTML = CROSS; return b; }
+const face = (p, large) => el("span", { class: large ? "face large" : "face", style: `--me:var(--p${p.tone % 8})`, "aria-hidden": "true" }, [...p.name.trim()][0] ? [...p.name.trim()][0].toUpperCase() : "?");
+
+function keep() {
+  save("groups", groups);
+  save("group", groupId);
+  const g = now(), list = g.demo ? [] : payments(g);
+  save("widget", g.demo || !g.costs.length ? null : { value: money(spent(g)), label: g.name, caption: list.length ? `${count(list.length, "payment", "payments")} and all is even` : "All is even", items: list.slice(0, 5).map((p) => ({ title: `${personOf(g, p.from).name} to ${personOf(g, p.to).name}`, badge: money(p.n) })) });
+}
+function before() { const was = JSON.stringify([groups, groupId]); return () => { [groups, groupId] = JSON.parse(was); keep(); draw(); clearForm(); }; }
+function touched() { delete now().demo; keep(); draw(); }
+
+// ---- Adding a cost -----------------------------------------------------------------------------
+function drawPicks(by, who) {
+  const g = now(), pick = (p, type, name, on) => el("label", { class: "pick" }, el("input", { type, name, value: p.id, checked: on, onchange: eachWords }), face(p), el("span", null, p.name));
+  $("by").replaceChildren(...g.people.map((p) => pick(p, "radio", "by", p.id === by)));
+  $("for").replaceChildren(...g.people.map((p) => pick(p, "checkbox", "for", who.includes(p.id))));
+}
+const picked = (name) => [...document.querySelectorAll(`[name="${name}"]`)].filter((x) => x.checked).map((x) => x.value);
+function eachWords() {
+  const n = read($("amount").value), who = picked("for").length, all = now().people.length;
+  $("for-words").textContent = who === all ? "Shared by everyone" : `Shared by ${count(who, "person", "people")}`;
+  $("each").textContent = n && who ? `${money(Math.round(n / who))} each` : "";
+}
+function clearForm() {
+  const g = now(), last = g.costs[g.costs.length - 1];
+  changing = null;
+  $("what").value = $("amount").value = "";
+  $("date").value = today();
+  $("form-title").textContent = "Add a cost";
+  $("save-cost").textContent = "Add";
+  $("leave").hidden = true;
+  $("error").hidden = true;
+  for (const f of [$("what"), $("amount")]) f.removeAttribute("aria-invalid");
+  drawPicks(g.people.some((p) => last && p.id === last.by) ? last.by : g.people[0] && g.people[0].id, g.people.map((p) => p.id));
+  eachWords();
+}
+function change(c) {
+  changing = c.id;
+  $("what").value = c.what;
+  $("amount").value = String(c.amount / unitOf(now().cur));
+  $("date").value = c.date;
+  $("form-title").textContent = "Change this cost";
+  $("save-cost").textContent = "Save";
+  $("leave").hidden = false;
+  drawPicks(c.by, c.for);
+  eachWords();
+  $("what").focus();
+}
+$("amount").addEventListener("input", eachWords);
+$("leave").addEventListener("click", () => { clearForm(); $("what").focus(); });
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const g = now(), what = $("what").value.trim(), amount = read($("amount").value), by = picked("by")[0], who = picked("for");
+  const wrong = g.people.length < 2 ? [null, "Add at least two people first, under People."] : !what ? [$("what"), "Say what it was for."] : !amount ? [$("amount"), "Type how much it was, like 24 or 24.50."] : !by ? [null, "Pick who paid."] : !who.length ? [null, "Pick who shares it."] : null;
+  for (const f of [$("what"), $("amount")]) f.toggleAttribute("aria-invalid", !!wrong && wrong[0] === f);
+  $("error").hidden = !wrong;
+  $("error").textContent = wrong ? wrong[1] : "";
+  if (wrong) { if (wrong[0]) wrong[0].focus(); return; }
+  const undo = before(), was = g.costs.find((c) => c.id === changing), next = { what, amount, by, for: who, date: $("date").value || today() };
+  if (was) Object.assign(was, next); else g.costs.push({ id: uid(), ...next });
+  touched();
+  clearForm();
+  $("what").focus();
+  undoToast(was ? `${what} changed` : `${what} added, ${money(amount)}`, undo);
+});
+
+// ---- Drawing ------------------------------------------------------------------------------------
+function forWords(g, c) {
+  if (c.for.length === g.people.length) return "for everyone";
+  return `for ${c.for.map((id) => personOf(g, id).name).join(", ")}`;
+}
+function drawCosts() {
+  const g = now(), days = [...new Set(g.costs.map((c) => c.date))].sort().reverse();
+  $("example").hidden = !g.demo;
+  $("costs").replaceChildren(...(g.costs.length ? days.flatMap((d) => [el("p", { class: "day" }, dayWords(d)), ...g.costs.filter((c) => c.date === d).reverse().map((c) => {
+    const p = personOf(g, c.by), name = c.back ? `${p.name} gave ${personOf(g, c.for[0]).name}` : c.what;
+    return el("div", { class: "cost", "data-paid": !!c.back }, face(p), el("div", null, el("b", null, name), el("span", { class: "sub" }, c.back ? "Paid back" : `${p.name} paid, ${forWords(g, c)}`)), el("span", { class: "sum" }, money(c.amount)),
+      el("div", { class: "toolbar" }, c.back ? "" : el("button", { class: "button quiet", type: "button", style: "width:auto;padding:0 8px", "aria-label": `Change ${name}`, onclick: () => change(c) }, "Change"), cross(`Remove ${name}`, () => { const undo = before(); g.costs = g.costs.filter((x) => x !== c); if (changing === c.id) clearForm(); touched(); undoToast(`${name} removed`, undo); })));
+  })]) : [el("div", { class: "empty" }, el("h2", null, g.people.length < 2 ? "Who is in?" : "No costs yet"), el("p", null, g.people.length < 2 ? "Add the people who share, then every cost as it comes." : "Add the first one above. It says at once who is ahead."), g.people.length < 2 ? el("button", { class: "button primary", type: "button", onclick: () => { openView("people"); $("person").focus(); } }, "Add people") : "")]));
+}
+function drawScale() {
+  const g = now(), at = standing(g), most = Math.max(1, ...Object.values(at).map(Math.abs)), whole = spent(g), n = g.costs.filter((c) => !c.back).length;
+  $("all").textContent = money(whole);
+  $("all-more").textContent = n && g.people.length ? `${count(n, "cost", "costs")}, about ${money(Math.round(whole / g.people.length))} each` : "";
+  $("scale").replaceChildren(...(g.people.length ? [...g.people].sort((a, b) => at[b.id] - at[a.id]).map((p) => {
+    const v = at[p.id], wide = Math.abs(v) / most * 50;
+    return el("div", { class: "who", "data-minus": v < 0, "data-even": v === 0 }, face(p), el("span", { class: "name" }, p.name), el("span", { class: "sum" }, v === 0 ? "even" : v > 0 ? `gets ${money(v)}` : `owes ${money(-v)}`),
+      el("div", { class: "track", "aria-hidden": "true" }, el("i", { style: `width:${wide.toFixed(1)}%;left:${(v < 0 ? 50 - wide : 50).toFixed(1)}%` })));
+  }) : [el("p", { class: "sub" }, "The people show here.")]));
+}
+function drawEven() {
+  const g = now(), list = payments(g), started = g.costs.length > 0;
+  $("even-words").textContent = list.length ? `${count(list.length, "payment makes", "payments make")} all of you even. Press Paid when the money has been given.` : "";
+  $("copy").hidden = !list.length;
+  $("gives").replaceChildren(...(list.length ? list.map((p) => {
+    const from = personOf(g, p.from), to = personOf(g, p.to), way = el("div", { class: "way" }, el("strong", null, money(p.n)));
+    way.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 100 12" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M0 6h98M93 1l6 5-6 5"></path></svg>');
+    return el("div", { class: "give" }, el("div", { class: "end" }, face(from, true), from.name), way, el("div", { class: "end" }, face(to, true), to.name),
+      el("button", { class: "button", type: "button", "aria-label": `${from.name} has paid ${to.name} ${money(p.n)}`, onclick: () => {
+        const undo = before();
+        g.costs.push({ id: uid(), what: "Paid back", back: true, amount: p.n, by: p.from, for: [p.to], date: today() });
+        touched();
+        undoToast(`${from.name} gave ${to.name} ${money(p.n)}`, undo);
+        ($("gives").querySelector("button") || document.querySelector('[data-view="even"]')).focus();
+      } }, "Paid"));
+  }) : [(() => { const box = el("div", { class: "panel even" }); box.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12.5 2.7 2.7L16 9.5"></path></svg>'; box.append(el("h2", null, started ? "All is even" : "Nothing to pay back yet"), el("p", { class: "sub" }, started ? "Nobody owes anybody anything." : "Add costs, and this says who gives what to whom.")); return box; })()]));
+}
+function drawPeople() {
+  const g = now();
+  $("title").value = g.name;
+  $("currency").value = g.cur;
+  $("people").replaceChildren(...(g.people.length ? g.people.map((p) => el("div", { class: "person" }, face(p), el("input", { class: "field", value: p.name, maxlength: 40, "aria-label": `Name of ${p.name}`, onchange: (e) => { const name = e.target.value.trim(); if (name) { p.name = name; touched(); clearForm(); } else e.target.value = p.name; } }), cross(`Remove ${p.name}`, () => {
+    if (g.costs.some((c) => c.by === p.id || c.for.includes(p.id))) { undoToast(`${p.name} is part of a cost. Change or remove those first.`); return; }
+    const undo = before();
+    g.people = g.people.filter((x) => x !== p);
+    touched();
+    clearForm();
+    $("person").focus();
+    undoToast(`${p.name} removed`, undo);
+  }))) : [el("p", { class: "sub" }, "Nobody yet. Add yourself first.")]));
+}
+function draw() {
+  const g = now(), list = payments(g);
+  $("group").replaceChildren(...groups.map((x) => el("option", { value: x.id }, x.name + (x.demo ? " (example)" : ""))));
+  $("group").value = g.id;
+  $("headline").textContent = !g.costs.length ? "Who paid what, and who gives what to whom" : list.length ? `${count(list.length, "payment", "payments")}, and all of you are even` : "All of you are even";
+  drawCosts();
+  drawScale();
+  drawEven();
+  drawPeople();
+}
+$("add-person").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const g = now(), names = $("person").value.split(",").map((n) => n.trim()).filter(Boolean);
+  if (!names.length) { $("person").focus(); return; }
+  for (const name of names) g.people.push({ id: uid(), name: name.slice(0, 40), tone: Math.max(-1, ...g.people.map((p) => p.tone)) + 1 });
+  $("person").value = "";
+  touched();
+  clearForm();
+  $("person").focus();
+  $("said").textContent = `${names.join(", ")} added`;
+});
+$("title").addEventListener("change", (e) => { const name = e.target.value.trim(); if (!name) { e.target.value = now().name; return; } now().name = name; touched(); });
+$("currency").append(...CURRENCIES.map((c) => { let word = c; try { word = `${c}, ${new Intl.DisplayNames(undefined, { type: "currency" }).of(c)}`; } catch { /* The code says it too. */ } return el("option", { value: c }, word); }));
+$("currency").addEventListener("change", (e) => { const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value); g.cur = e.target.value; for (const c of g.costs) c.amount = Math.max(1, Math.round(c.amount / was * is)); touched(); });
+function start(name) {
+  const g = blank(name);
+  groups.push(g);
+  groupId = g.id;
+  keep();
+  draw();
+  clearForm();
+  openView("people");
+  $("person").focus();
+}
+$("new-group").addEventListener("click", () => start(`Trip ${groups.length + 1}`));
+$("own").addEventListener("click", () => { const undo = before(); groups = groups.filter((g) => !g.demo); if (groups.length) { groupId = groups[0].id; keep(); draw(); clearForm(); } else start("Our trip"); undoToast("Example removed", undo); });
+$("drop").addEventListener("click", () => { const undo = before(), g = now(); groups = groups.filter((x) => x !== g); if (!groups.length) groups = [{ id: uid(), name: "Our trip", cur: g.cur, people: [], costs: [] }]; groupId = groups[0].id; keep(); draw(); clearForm(); undoToast(`${g.name} removed`, () => { undo(); clearForm(); }); });
+$("group").addEventListener("change", (e) => { groupId = e.target.value; keep(); draw(); clearForm(); });
+$("copy").addEventListener("click", async () => {
+  const g = now(), text = `${g.name}: ${money(spent(g))} all together\n${payments(g).map((p) => `${personOf(g, p.from).name} gives ${personOf(g, p.to).name} ${money(p.n)}`).join("\n")}`;
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch { done = false; }
+  if (done) { undoToast("Copied"); return; }
+  $("text-box").value = text;
+  if ($("text-out").showModal) $("text-out").showModal(); else $("text-out").setAttribute("open", "");
+  $("text-box").select();
+});
+$("text-close").addEventListener("click", () => $("text-out").close());
+
+function openView(name, focus) {
+  view = VIEWS.includes(name) ? name : "costs";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focus) tab.focus();
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => { const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (by) { e.preventDefault(); openView(VIEWS[(VIEWS.indexOf(view) + by + VIEWS.length) % VIEWS.length], true); } });
+}
+groupId = now().id;
+draw();
+clearForm();
+openView(view);
+</script>
+</body>
+</html>

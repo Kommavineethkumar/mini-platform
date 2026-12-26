@@ -61,11 +61,10 @@ try {
     await act("countdowns.add.v1", { name: "Keep this one", date: `${year}-05-05` });
     await act("countdowns.delete.v1", { id: c.id });
     const dark = await t.open(APP, { w: 1100, h: 760, theme: "dark", fresh: true });
-    await dark.frame.getByRole("button", { name: "Recently deleted" }).click();
-    await dark.frame.getByRole("button", { name: "Bring back Launch party" }).waitFor();
-    await snap(dark.page, "deleted-dark");
+    await dark.frame.getByRole("button", { name: "More" }).click();
+    await dark.frame.getByRole("menuitem", { name: "Deleted countdowns" }).click();
     await dark.frame.getByRole("button", { name: "Bring back Launch party" }).click();
-    await dark.frame.getByText("Nothing to bring back").waitFor();
+    await dark.frame.getByRole("button", { name: "Bring back Launch party" }).waitFor({ state: "detached" });
     assert.equal((await list()).length, 2);
     await dark.page.keyboard.press("Escape");
     await dark.frame.getByRole("button", { name: /Launch party/ }).click();
@@ -94,6 +93,13 @@ try {
     await v.frame.getByRole("button", { name: "History" }).click();
     await v.frame.getByText("You changed how much").waitFor();
     await snap(v.page, "history-fill-light");
+    await act("vehicles.delete.v1", { id: car.id });
+    const gone = await t.open(CAR, { w: 900, h: 760, theme: "dark", fresh: true });
+    await gone.frame.getByRole("button", { name: "Recently deleted" }).click();
+    await gone.frame.getByRole("button", { name: "Bring back Swift" }).waitFor();
+    await snap(gone.page, "deleted-dark");
+    await gone.frame.getByRole("button", { name: "Bring back Swift" }).click();
+    await gone.frame.getByRole("button", { name: /35 L/ }).waitFor();
   });
   done(t.errors);
 } finally { await t.close(); }

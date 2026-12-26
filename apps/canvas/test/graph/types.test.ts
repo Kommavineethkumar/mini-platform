@@ -33,7 +33,7 @@ describe("valid graph", () => {
     expect(bad((g) => { g.nodes[0].id = ""; })).toBe("a node has no id");
     expect(bad((g) => { g.nodes[1].id = "a"; })).toBe('duplicate id "a"');
     expect(bad((g) => { g.nodes[1].id = "g"; })).toBe('duplicate id "g"');
-    expect(bad((g) => { g.nodes[0].shape = "star"; })).toBe("unknown node shape");
+    expect(bad((g) => { g.nodes[0].shape = "blob"; })).toBe("unknown node shape");
     expect(bad((g) => { g.nodes[0].color = "pink"; })).toBe("unknown node colour");
     expect(bad((g) => { g.nodes[0].label = "x".repeat(4001); })).toContain("too long");
     expect(bad((g) => { g.nodes[1].size = { w: 0, h: 10 }; })).toContain("size");

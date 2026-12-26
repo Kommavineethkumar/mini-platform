@@ -11,6 +11,7 @@ import { bookCsv } from "./fromFile";
 import { type FileInput, type Hands, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack } from "./importActions";
 import { localDay } from "./days";
 import { past } from "./past";
+import { type CostsOut, costsOut } from "./overAnswer";
 import { findScreen } from "./launcher";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
@@ -32,6 +33,7 @@ export type Actions = {
   "vehicles.paper.v1": { input: PaperIn; output: Added };
   "vehicles.list.v1": { input: Record<string, never>; output: { today: string; vehicles: VehicleRow[]; coming: Coming[] } };
   "vehicles.get.v1": { input: { vehicle?: string }; output: { today: string } & Book };
+  "vehicles.costs.v1": { input: { vehicle?: string; year?: number }; output: CostsOut };
   "vehicles.delete.v1": { input: { id: string }; output: Changed };
   "vehicles.restore.v1": { input: { id: string }; output: { id: string } };
   "vehicles.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
@@ -172,6 +174,10 @@ export default defineWorker<Actions>({
   async "vehicles.get.v1"(i, ctx) {
     const v = findVehicle(await vehiclesIn(ctx), i?.vehicle), day = today();
     return { today: day, ...bookOf(v, await fillsOf(ctx, v), await worksOf(ctx, v), await papersOf(ctx, v), day) };
+  },
+  async "vehicles.costs.v1"(i, ctx) {
+    const v = findVehicle(await vehiclesIn(ctx), i?.vehicle), day = today();
+    return costsOut(bookOf(v, await fillsOf(ctx, v), await worksOf(ctx, v), [], day), i?.year, day);
   },
   async "vehicles.delete.v1"(i, ctx) {
     const id = typeof i?.id === "string" ? i.id : "", car = `${CAR}${id.split(":")[1] ?? ""}`;

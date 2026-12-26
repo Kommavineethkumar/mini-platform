@@ -6,20 +6,36 @@ import { MARK_COLORS, type MarkColor } from "../../core/marks";
 /** Ends every paragraph, cell and list item. No text holds it. */
 const END = "\ufffc";
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,th,td,pre,blockquote,.md-task-body,.md-math-block";
-const NOT_TEXT = ".md-pre-tools,.md-table-copy,.visually-hidden,.sr-only,[aria-hidden='true'],.ag-live,textarea,select";
+const NOT_TEXT = ".md-pre-tools,.md-table-copy,.pc-off,.visually-hidden,.sr-only,[aria-hidden='true'],.ag-live,textarea,select";
 
 export interface PageText { text: string; rangeOf: (m: { from: number; to: number }) => Range | null; placeOf: (node: Node, offset: number) => number }
 
 /** An answer's own words: what the agent said, not its steps, its cards or the row under it. */
 export const wordsIn = (row: Element): Element[] => [...row.querySelectorAll(".msg-agent")].filter((x) => !x.parentElement?.closest(".msg-agent"));
 
+const SORTED = ".md-table-box[data-sorted]";
+/** The words of a table that the person put in order, back in the order of the answer: a highlight is found by what stands around it. */
+function asWritten(nodes: Text[]): void {
+  const rowOf = (n: Text): HTMLElement | null => n.parentElement?.closest<HTMLElement>(`${SORTED} tr[data-row]`) ?? null;
+  for (let i = 0; i < nodes.length; i++) {
+    const body = rowOf(nodes[i] as Text)?.parentElement;
+    if (!body) continue;
+    let end = i;
+    while (end < nodes.length && rowOf(nodes[end] as Text)?.parentElement === body) end++;
+    const part = nodes.slice(i, end).map((n) => ({ n, row: Number(rowOf(n)?.dataset.row) }));
+    nodes.splice(i, part.length, ...part.sort((a, b) => a.row - b.row).map((p) => p.n));
+    i = end - 1;
+  }
+}
+
 export function readWords(roots: readonly Element[]): PageText {
   const nodes: Text[] = [], starts: number[] = [];
-  let text = "", block: Element | null = null;
+  let text = "", block: Element | null = null, moved = false;
   for (const root of roots) {
-    const walk = document.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
-    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
-      if (!n.data || n.parentElement?.closest(NOT_TEXT)) continue;
+    const walk = document.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */), found: Text[] = [];
+    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) if (n.data && !n.parentElement?.closest(NOT_TEXT)) found.push(n);
+    if (root.querySelector(SORTED)) { moved = true; asWritten(found); }
+    for (const n of found) {
       const now = n.parentElement?.closest(BLOCK) ?? root;
       if (block && now !== block) text += END;
       block = now;
@@ -35,11 +51,14 @@ export function readWords(roots: readonly Element[]): PageText {
     if (!start?.isConnected || !end?.isConnected) return null;
     const r = document.createRange();
     try { r.setStart(start, from - (starts[a] ?? 0)); r.setEnd(end, to - (starts[b] ?? 0)); } catch { return null; }
-    return r;
+    // Over rows that were put in another order there is no one stretch to paint.
+    return moved && r.toString().length !== nodes.slice(a, b + 1).reduce((n, x) => n + x.data.length, 0) - (from - (starts[a] ?? 0)) - (end.data.length - (to - (starts[b] ?? 0))) ? null : r;
   };
   const placeOf = (node: Node, offset: number): number => {
     const point = document.createRange();
     try { point.setStart(node, offset); } catch { return 0; }
+    const own = moved ? nodes.indexOf(node as Text) : -1;
+    if (own >= 0) return (starts[own] ?? 0) + offset;
     const i = first((k) => { const n = nodes[k]; return !!n && point.comparePoint(n, n.length) >= 0; }), n = nodes[i];
     return !n ? text.length : (starts[i] ?? 0) + (n === node ? offset : 0);
   };

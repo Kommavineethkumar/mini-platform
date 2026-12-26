@@ -320,7 +320,7 @@ async fn opening_and_ending_a_view_are_in_the_activity_log() {
     r.pty.end();
     frames.until("event: end").await;
     let logged = || {
-        let q = mini_store::ActivityQuery { actor_kind: None, app_id: Some(REMOTE_APP_ID.into()), q: Some("terminal".into()), since: None, before: None, limit: 50 };
+        let q = mini_store::ActivityQuery { app_id: Some(REMOTE_APP_ID.into()), q: Some("terminal".into()), limit: 50, ..Default::default() };
         serde_json::to_string(&r.state().store.activity_query(&q).unwrap()).unwrap()
     };
     let mut seen = logged();

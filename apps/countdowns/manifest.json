@@ -224,11 +224,16 @@
                 "text"
               ]
             }
+          },
+          "deleted": {
+            "type": "integer",
+            "description": "How many deleted ones can still be brought back"
           }
         },
         "required": [
           "today",
-          "countdowns"
+          "countdowns",
+          "deleted"
         ]
       },
       "sideEffect": "none",
@@ -1466,6 +1471,48 @@
       }
     },
     {
+      "id": "countdowns.deleted.v1",
+      "title": "List deleted countdowns",
+      "description": "Lists the countdowns deleted in the last 30 days, which can still be brought back. Use this when they look for one that is gone.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “Deleted today”"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "when"
+              ]
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "countdowns.restore.v1",
       "title": "Bring back a deleted countdown",
       "description": "Brings back a countdown deleted in the last 30 days, as it was.",
@@ -2410,6 +2457,13 @@
     {
       "id": "storage.kv",
       "reason": "Keep your countdowns on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Set the reminders you choose for a countdown, only when you press Remind me",
+      "actions": [
+        "platform.reminder.set.v1"
+      ]
     }
   ],
   "roles": [

@@ -1,6 +1,6 @@
 /** biome-ignore-all lint/a11y/noStaticElementInteractions: the panel hears the keys of the fields in it, which take the focus themselves */
 // One row as a form, beside the table, or over all of it where the view is narrow. It goes through the rows as they stand on screen
-// (Find, the conditions and the order are in `view.rows`) and hands every change to the desk. Which row it is, and that it stays the same
+// (Find, the conditions and the order are in `view.rows`, groups in `rows`) and hands every change to the desk. Which row it is, and that it stays the same
 // one while others come and go, is useOpenRow.ts; what stands in a field is Fields.tsx.
 import { formatShortcut, IconButton, MenuItem, MenuSep, personActed, Popover, SETTLE_SM, settle } from "@mini/kit";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -16,6 +16,8 @@ import "./row.css";
 const MENU = 224;
 export interface RowPanelProps {
   desk: Desk; view: SheetView; at: OpenRow;
+  /** The rows as they stand on screen, where that is not `view.rows`: a table in groups. */
+  rows?: readonly number[];
   /** Where the row stands in the sheet now. */
   row: number;
   /** Another row in its place. The view behind it goes along. */
@@ -28,8 +30,8 @@ export interface RowPanelProps {
   say: { toast: (text: string) => void; error: (text: string) => void };
 }
 
-export function RowPanel({ desk, view, at, row, onRow, onTable, onClose, kept, say }: RowPanelProps) {
-  const { shown, rows } = view, { file, sheet, id } = at, uid = useId(), canType = desk.canType(file);
+export function RowPanel({ desk, view, at, row, rows = view.rows, onRow, onTable, onClose, kept, say }: RowPanelProps) {
+  const { shown } = view, { file, sheet, id } = at, uid = useId(), canType = desk.canType(file);
   const root = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null), [menu, setMenu] = useState<{ x: number; y: number }>(), [note, setNote] = useState<{ id: number; words: string }>();
   // Which column names a row does not change while one is being filled in.
   const names = JSON.stringify(shown.columns.map((c) => [c.name, c.kind])), title = useMemo(() => guess(shown, -1).title, [names]), long = useMemo(() => longOnes(shown), [names]);
@@ -50,6 +52,10 @@ export function RowPanel({ desk, view, at, row, onRow, onTable, onClose, kept, s
   };
   // Whatever closes the panel or puts another row in it, what was typed is kept first: these run with the row it was typed for.
   useEffect(() => { const mine = keep; return () => mine(); }, [id]);
+  // So it is before another file or sheet takes the place of this one, or the file is read anew (desk.ts).
+  const latest = useRef(keep);
+  latest.current = keep;
+  useEffect(() => { const mine = () => latest.current(); desk.finish = mine; return () => { if (desk.finish === mine) desk.finish = null; }; }, [desk]);
   const fields = () => [...(body.current?.querySelectorAll<HTMLElement>("[data-field]") ?? [])];
   const acts: FieldActs = {
     draft: (col, text) => { drafts.current = text === null ? null : { col, text }; }, keep,

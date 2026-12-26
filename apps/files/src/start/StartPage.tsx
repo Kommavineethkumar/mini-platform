@@ -23,10 +23,12 @@ import { splitName } from "../previews/pictures";
 import { Bookmarks } from "./Bookmarks";
 import type { Count } from "./count";
 import { FirstScreen } from "./FirstScreen";
+import { itemData, useHold } from "./Hold";
 import { KindPage } from "./KindPage";
 import { byDay, headline, totalWords, iconOf, KIND_TONE, leafOf, PARTS, placeWords, togglePart, type Fact, type PartId, type Pin, type Prefs, type TopEntry } from "./model";
 import { Peek } from "./Peek";
 import { Space } from "./Space";
+import { CollectionsPart, RulesPart } from "./Together";
 import type { StartActs } from "./useStart";
 import "../flags/flags.css";
 
@@ -116,8 +118,8 @@ export function Name({ path }: { path: string }) {
   return <bdi class="start-name"><span>{head}</span>{tail && <span>{tail}</span>}</bdi>;
 }
 /** One line for a file or a folder: what it is, its name, and what is said about it. */
-export function FileLine({ path, kind = "file", words, end, lead, onOpen, title }: { path: string; kind?: "dir" | "file"; words?: ComponentChildren; end?: ComponentChildren; lead?: ComponentChildren; onOpen: () => void; title?: string }) {
-  return <button type="button" class="start-line" title={title ?? path} onClick={onOpen}>
+export function FileLine({ path, kind = "file", words, end, lead, onOpen, title, fact }: { path: string; fact?: Fact; kind?: "dir" | "file"; words?: ComponentChildren; end?: ComponentChildren; lead?: ComponentChildren; onOpen: () => void; title?: string }) {
+  return <button type="button" class="start-line" title={title ?? path} {...itemData(path, kind, fact)} onClick={onOpen}>
     {lead ?? <KindTile icon={iconOf({ path, kind })} tone={kind === "dir" ? undefined : KIND_TONE[kindOf(leafOf(path))]} />}
     <span class="start-line-words"><Name path={path} /><span>{words ?? placeWords(path)}</span></span>
     {end && <span class="start-line-end">{end}</span>}
@@ -145,6 +147,7 @@ export function StartPage({ host }: { host: PageHost }) {
   const flags = useLabSwitch(FLAGS_KEY), finder = useLabSwitch(FINDER_KEY), news = useLabSwitch(NEW_KEY);
   const shows = (id: PartId) => !prefs.hidden.includes(id);
   const held = useHeld(host.workspace, flags, finder, shows("checkpoints")), clock = useClock(), state = useCount(count), { counted } = state;
+  const hold = useHold({ look: acts.look, open: host.open, show: acts.showIn, more: acts.more }), keys = { onKeyDown: hold.onKeyDown, onContextMenu: hold.onContextMenu };
   const [menu, setMenu] = useState<{ x: number; y: number }>(), heading = useRef<HTMLHeadingElement>(null), box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (document.hasFocus()) heading.current?.focus({ preventScroll: true }); if (box.current) box.current.scrollTop = 0; }, [host.of]);
   // Counting waits until the page has been drawn, and begins again when the top folder changes while it is on screen.
@@ -156,14 +159,14 @@ export function StartPage({ host }: { host: PageHost }) {
   const days = useMemo(() => byDay((counted?.newest ?? []).slice(0, narrow ? 5 : 7), clock), [counted, clock, narrow]);
   const marks = useMemo(() => [...held.marks ?? []].sort((a, b) => (a.day ?? "9") < (b.day ?? "9") ? -1 : (a.day ?? "9") > (b.day ?? "9") ? 1 : b.at - a.at), [held.marks]);
 
-  if (host.of) return <div ref={box} class="start mini-home" data-tone="blue" data-mini-region="start" data-mini-region-label="Start page"><KindPage key={host.of} host={host} of={host.of} state={state} clock={clock} heading={heading} /></div>;
+  if (host.of) return <div ref={box} class="start mini-home" data-tone="blue" data-mini-region="start" data-mini-region-label="Start page" {...keys}><KindPage key={host.of} host={host} of={host.of} state={state} clock={clock} heading={heading} />{hold.layer}</div>;
 
-  const parts = PARTS.map((p) => p.id).filter((id) => id !== "searches" || finder);
+  const parts = PARTS.map((p) => p.id).filter((id) => id === "searches" ? finder : id === "collections" ? acts.collections : id === "rules" ? acts.rules : true);
   const drafts = held.drafts ?? [], waiting = drafts.length + marks.length, MOST = 5;
   const openChoices = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? undefined : { x: Math.max(8, r.right - 300), y: r.bottom + 4 }); };
   const left = [
     shows("changes") && (days.length > 0 || state.counting || !counted) && <Part key="changes" id="changes" title="Changed lately" action={<span class="start-acts">{news && acts.fresh && <LinkButton onClick={acts.fresh}>What is new here</LinkButton>}{!!counted?.files && <LinkButton onClick={() => host.show("all")}>All files</LinkButton>}</span>}>
-      {days.length ? <div class="start-card">{days.map((day) => <div key={day.key} class="start-day"><h3>{day.label}</h3>{day.files.map((f) => <FileLine key={f.path} path={f.path} onOpen={() => host.open(f.path, "file")}
+      {days.length ? <div class="start-card">{days.map((day) => <div key={day.key} class="start-day"><h3>{day.label}</h3>{day.files.map((f) => <FileLine key={f.path} path={f.path} fact={f} onOpen={() => host.open(f.path, "file")}
         end={<time dateTime={new Date(f.mtime).toISOString()}>{new Date(f.mtime).toLocaleTimeString(clock.locale, { hour: "numeric", minute: "2-digit" })}</time>} />)}</div>)}</div>
         : <div class="start-card start-quiet" role="status">{state.failed ? "Files could not look through this workspace." : "Looking for the newest files…"}</div>}
     </Part>,
@@ -179,6 +182,7 @@ export function StartPage({ host }: { host: PageHost }) {
         })}
       </div>
     </Part>,
+    shows("rules") && acts.rules && <RulesPart key="rules" of={acts.rules} clock={clock} />,
     shows("searches") && finder && !!held.searches?.length && acts.search && <Part key="searches" id="searches" title="Kept searches">
       <div class="start-card">{held.searches.slice(0, 5).map((k) => <button key={k.id} type="button" class="start-line" onClick={() => acts.search?.(k)}>
         <KindTile icon="search" tone="violet" /><span class="start-line-words"><bdi>{k.name}</bdi><span>{[summaryOf(k, clock), k.root ? `in ${leafOf(k.root)}` : ""].filter(Boolean).join(", ")}</span></span></button>)}</div>
@@ -190,9 +194,9 @@ export function StartPage({ host }: { host: PageHost }) {
   // Whole rows of four; the page itself shows fewer beside each other where it is narrow (start.css).
   const recent = held.recent?.slice(0, held.recent.length >= 8 && !narrow ? 8 : 4);
   const carry = shows("recent") && (held.recent === undefined || held.recent.length > 0);
-  const nothing = !carry && !left.length && !right.length && !shows("bookmarks") && !shows("space");
+  const nothing = !carry && !left.length && !right.length && !shows("bookmarks") && !shows("space") && !(shows("collections") && acts.collections);
 
-  return <div ref={box} class="start mini-home" data-tone="blue" data-mini-region="start" data-mini-region-label="Start page">
+  return <div ref={box} class="start mini-home" data-tone="blue" data-mini-region="start" data-mini-region-label="Start page" {...keys}>
     <div class="start-in">
       <header class="start-top">
         <div><h1 ref={heading} tabIndex={-1} class="mini-home-figure">{empty ? "Nothing here yet" : headline(counted, clock)}</h1>
@@ -203,17 +207,19 @@ export function StartPage({ host }: { host: PageHost }) {
       </header>
       {empty ? <FirstScreen acts={acts} /> : <>
         {carry && <Part id="recent" title="Carry on" wide>
-          <ul class="start-recent" data-few={recent && recent.length < 8 ? "" : undefined}>{recent ? recent.map((f) => <li key={f.path}><button type="button" class="start-file" title={f.path} onClick={() => host.open(f.path, "file")}>
+          <ul class="start-recent" data-few={recent && recent.length < 8 ? "" : undefined}>{recent ? recent.map((f) => <li key={f.path}><button type="button" class="start-file" title={f.path} {...itemData(f.path, "file", f)} onClick={() => host.open(f.path, "file")}>
             <Peek file={f} />
             <span class="start-file-words"><Name path={f.path} /><span>{[relativeTime(f.mtime, clock.now), placeWords(f.path)].filter(Boolean).join(" · ")}</span></span>
           </button></li>) : [0, 1, 2, 3].map((i) => <li key={i} class="start-wait" aria-hidden="true" />)}</ul>
         </Part>}
         {shows("bookmarks") && <Bookmarks host={host} />}
+        {shows("collections") && acts.collections && <CollectionsPart of={acts.collections} />}
         {(left.length > 0 || right.length > 0) && <div class={`start-two${left.length && right.length ? "" : " one"}`}>{left.length > 0 && <div>{left}</div>}{right.length > 0 && <div>{right}</div>}</div>}
-        {shows("space") && <Space state={state} clock={clock} onKind={host.show} onAgain={() => void count.run()} />}
+        {shows("space") && <Space state={state} clock={clock} onKind={host.show} onAgain={() => void count.run()} onOverTime={acts.overTime} />}
         {nothing && <div class="start-card start-quiet"><p>Every part of this page is hidden.</p><Button size="sm" onClick={openChoices}>Choose what shows</Button></div>}
       </>}
     </div>
+    {hold.layer}
     {menu && <Choices host={host} parts={parts} at={menu} onClose={() => setMenu(undefined)} />}
   </div>;
 }

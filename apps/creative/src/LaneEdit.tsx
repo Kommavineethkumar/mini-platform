@@ -219,6 +219,50 @@ function NameInput({ lane, onName }: { lane: Lane; onName: (title: string) => vo
   );
 }
 
+/** How much of a tall lane goes along under the pointer. */
+const CARRY_HEIGHT = 320;
+
+/** The picture under the pointer while a lane is carried: the lane itself, tilted a little, as something picked up by its head. */
+function carryPicture(lane: HTMLElement, e: DragEvent) {
+  const root = lane.closest(".creative-app"), r = lane.getBoundingClientRect();
+  if (!root || !e.dataTransfer?.setDragImage || r.width === 0) return;
+  const frame = document.createElement("div"), copy = lane.cloneNode(true) as HTMLElement;
+  frame.className = "lane-carried";
+  frame.setAttribute("aria-hidden", "true");
+  for (const el of [copy, ...copy.querySelectorAll("[id]")]) el.removeAttribute("id");
+  copy.style.width = `${r.width}px`;
+  copy.style.height = `${Math.min(r.height, CARRY_HEIGHT)}px`;
+  frame.append(copy);
+  root.append(frame);
+  const pad = Number.parseFloat(getComputedStyle(frame).paddingTop) || 0;
+  e.dataTransfer.setDragImage(frame, e.clientX - r.left + pad, e.clientY - r.top + pad);
+  requestAnimationFrame(() => frame.remove());
+}
+
+const SLIDE_MS = 260;
+/**
+ * Lanes that change places glide to where they now stand, on every screen that has the session, and a new one grows into its place.
+ * `order` is the lanes shown, in order; nothing moves when a window is resized or a session has just been opened.
+ */
+export function useLaneSlide(box: { readonly current: HTMLElement | null }, order: string) {
+  const was = useRef("");
+  useLayoutEffect(() => {
+    const before = was.current === "" ? [] : was.current.split(" ");
+    was.current = order;
+    if (before.length === 0 || order === "" || motionLevel() !== "full") return;
+    const all = [...(box.current?.querySelectorAll<HTMLElement>(":scope > section.lane[data-lane]") ?? [])];
+    const left = all.map((l) => l.offsetLeft);
+    all.forEach((l, i) => {
+      const from = before.indexOf(l.dataset.lane ?? "");
+      // From the place in the row it had, measured as the row is now, so a window resized since does not matter.
+      const dx = (left[Math.min(from, left.length - 1)] ?? 0) - (left[i] ?? 0);
+      if (from >= 0 && dx === 0) return;
+      l.animate?.(from < 0 ? [{ transform: "scale(.96)", opacity: 0 }, { transform: "none", opacity: 1 }] : [{ transform: `translateX(${dx}px)` }, { transform: "none" }],
+        { duration: SLIDE_MS, easing: "cubic-bezier(.2,.8,.2,1)" });
+    });
+  }, [box, order]);
+}
+
 /** The type a lane's heading is dragged as, so a lane being moved is never taken for a card or a file. */
 export const LANE_DRAG = "application/x-mini-lane";
 
@@ -251,7 +295,10 @@ export function useLaneDrag(tools: LaneTools | undefined) {
         if (!lifted) return;
         e.dataTransfer?.setData(LANE_DRAG, lifted.dataset.lane ?? "");
         if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-        lifted.setAttribute("data-lifted", "");
+        carryPicture(lifted, e);
+        // The browser takes its picture first; the lane then turns into the slot it left.
+        const lane = lifted;
+        requestAnimationFrame(() => { if (lifted === lane) lane.setAttribute("data-lifted", ""); });
       },
       onDragOver: (e: DragEvent) => {
         if (!lifted) return;

@@ -26,6 +26,7 @@
     "@mini/kit": "workspace:*",
     "@mini/moldscript": "workspace:*",
     "@mini/sdk": "workspace:*",
+    "@mini/tables": "workspace:*",
     "@mini/types": "workspace:*"
   },
   "devDependencies": {

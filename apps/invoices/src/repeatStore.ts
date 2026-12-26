@@ -2,7 +2,6 @@
 // (`Draft.beside` in store.ts). A date is noted on it in the very write that makes the draft of that date, so a date cannot become
 // two drafts, whichever window or Agent asks and wherever a run was broken off.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { numberKey } from "./numbers";
 import { type Draft, over, type Pair, refuse, type Undoable, under } from "./store";
 import { readRepeat, type Repeat } from "./repeat";
 
@@ -46,19 +45,14 @@ export class Repeats {
   }
 }
 
-/** Puts repeating invoices back as they were before a change, unless something came after it. */
-export async function undoRepeats(d: Draft, back: Undoable): Promise<void> {
-  if (!back.repeats?.length) return;
+/** Puts repeating invoices back as they were before a change, unless something came after it. Answers with the clients of those there are now. */
+export async function undoRepeats(d: Draft, back: Undoable): Promise<string[]> {
   const repeats = await Repeats.of(d);
-  for (const { id, was, rev } of back.repeats) {
+  for (const { id, was, rev } of back.repeats ?? []) {
     const now = repeats.get(id), before = readRepeat(was);
     if ((now?.rev ?? null) !== rev) throw refuse("The repeating invoice was changed since, so this can no longer be taken back.", "conflict");
     if (before) repeats.put(before, before.rev);
-    else if (now) {
-      repeats.drop(now);
-      // Its client was kept with it, as with an invoice.
-      const name = numberKey(now.template.client.name);
-      if (![...d.rows().map((r) => r.client), ...repeats.all.map((r) => r.template.client.name)].some((c) => numberKey(c) === name)) d.clients = d.clients.filter((c) => numberKey(c.name) !== name);
-    }
+    else if (now) repeats.drop(now);
   }
+  return repeats.all.map((r) => r.template.client.name);
 }

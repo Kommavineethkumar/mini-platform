@@ -90,6 +90,12 @@ export function useCover(id: string, photos: number, version: number): string {
   return photos ? url : "";
 }
 
+/** The small pictures of several things at once, by thing. One that cannot be read is left out. */
+export async function coversOf(rows: readonly { id: string; photos: number }[]): Promise<Map<string, string>> {
+  const all = await Promise.all(rows.filter((r) => r.photos > 0).map(async ({ id }) => [id, (await read<Cover>(COVER + id).catch(() => undefined))?.url ?? ""] as const));
+  return new Map(all.filter(([, url]) => url));
+}
+
 export interface Shown { id: string; url: string }
 /** The photos of one thing, read from this app's own storage only while its page is open. `photos` is null until then; `lost`: some could not be read. */
 export function usePhotos(thing: string, count: number, version: number): { photos: Shown[] | null; lost: boolean } {

@@ -705,6 +705,63 @@
       "handler": "worker"
     },
     {
+      "id": "vehicles.costs.v1",
+      "title": "See what a vehicle cost over time",
+      "description": "Adds up what a vehicle cost in one year or in all of them, by month or by year: fuel, work, how far it went and what a litre cost. Use this when the person asks “what did the car cost me this year?”. For its single entries, use vehicles.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "vehicle": {
+            "type": "string",
+            "description": "Its name or id. Not needed when there is only one",
+            "maxLength": 200
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 1900,
+            "maximum": 2199,
+            "description": "The year, like 2026. All years together when left out"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "vehicle": {"type": "string", "description": "The vehicle's id"},
+          "name": {"type": "string"},
+          "currency": {"type": "string", "description": "The currency of every amount, as its three letters"},
+          "year": {"type": "integer", "description": "The year this is about. Left out for all years"},
+          "years": {"type": "array", "items": {"type": "integer"}, "description": "The years with something written down, newest first"},
+          "answer": {"type": "string", "description": "The answer in a sentence"},
+          "total": {"type": "number", "description": "Fuel and work together"},
+          "fuel": {"type": "number"},
+          "work": {"type": "number"},
+          "withoutCost": {"type": "integer", "description": "How many entries have no cost, so they are not in the sums"},
+          "distance": {"type": "number", "description": "How far it was driven, in the vehicle's own unit, where that is known"},
+          "economy": {"type": "number", "description": "Distance for each litre, gallon, kg or kWh"},
+          "pricePerUnit": {"type": "number", "description": "What one litre, gallon, kg or kWh cost on average"},
+          "costPerDistance": {"type": "number", "description": "Fuel and work together for each km or mile, where every cost is known"},
+          "parts": {
+            "type": "array",
+            "description": "The months of the year, or the years, that have something in them, oldest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "when": {"type": "string", "description": "The month as YYYY-MM, or the year"},
+                "fuel": {"type": "number"},
+                "work": {"type": "number"},
+                "entries": {"type": "integer"}
+              },
+              "required": ["when", "fuel", "work", "entries"]
+            }
+          }
+        },
+        "required": ["vehicle", "name", "currency", "years", "answer", "total", "fuel", "work", "withoutCost", "parts"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "vehicles.vehicle.v1",
       "title": "Add or change a vehicle",
       "description": "Adds a car, scooter or bike, or changes one when an id is given. Numbers already written down are never converted to another unit.",

@@ -34,6 +34,8 @@ export interface KeyActs {
   makePart?(): void;
   /** Mod+G puts a new frame round the selection. */
   frame?(): void;
+  /** Shift+A makes the selection a stack; false when it can't be one. */
+  stack?(): boolean;
   /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
   textStep?(by: 1 | -1): boolean;
   /** Mod+B, I and U, Mod+Shift+X, 7 and 8 change how the words of the selection look; false when nothing selected has words of its own. */
@@ -42,8 +44,8 @@ export interface KeyActs {
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
   sayKey?(): boolean;
-  /** Laser (Labs): K turns the laser on or off, and Escape turns it off; true when the key was the laser's. */
-  laserKey?(what?: "off"): boolean;
+  /** Laser (Labs): K tapped takes the laser up or puts it down, held it draws (useLaser.ts; `"again"` is the keyboard repeating it), and Escape turns it off; true when the key was the laser's. */
+  laserKey?(what?: "off" | "again"): boolean;
   /** Quick reactions (Labs): E opens the row of reactions at the pointer; false when the switch is off. */
   cheerKey?(): boolean;
   /** Peek (Labs): Z held draws the view back to the whole board. True when it took the key. */
@@ -183,7 +185,7 @@ export function useBoardKeys(host: KeyHost): void {
       // Cursor chat (Labs): ' (a speech mark; / is the command menu) on the board opens a bubble beside the pointer.
       if (e.key === "'" && !mod && !e.altKey && onStage && a.sayKey?.()) { e.preventDefault(); return; }
       // Laser (Labs): K, on a board I can only read too, since the laser changes nothing.
-      if (k === "k" && !mod && !e.altKey && a.laserKey?.()) { e.preventDefault(); return; }
+      if (k === "k" && !mod && !e.altKey && (e.repeat ? a.laserKey?.("again") : a.laserKey?.())) { e.preventDefault(); return; }
       // Quick reactions (Labs): E, on a board I can only read too, since a reaction changes nothing.
       if (k === "e" && !mod && !e.altKey && onStage && a.cheerKey?.()) { e.preventDefault(); return; }
       // Peek (Labs): Z held, on a board I can only read too, since looking changes nothing.
@@ -196,6 +198,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       if (mod && e.altKey && !e.shiftKey && (e.code ? e.code === "KeyK" : k === "k")) { e.preventDefault(); if (writes && selRef.current.length) a.makePart?.(); return; }
       if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
+      if (k === "a" && e.shiftKey && !mod && !e.altKey && onStage && writes && selRef.current.length && a.stack?.()) { e.preventDefault(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
