@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { installShortcuts } from "../src/ui/shortcuts";
-import { answered, chat, chatView, labelled, run, said } from "./chatView";
+import { answered, chat, chatView, run, said } from "./chatView";
+import { pickMore } from "./headerMore";
 
 let root: HTMLElement;
 let end: () => void = () => undefined;
@@ -27,8 +28,7 @@ const start = async () => {
   return v;
 };
 const toBots = async () => {
-  await act(() => labelled("More", root).click());
-  await act(() => { [...document.querySelectorAll<HTMLElement>("[role^='menuitem']")].find((b) => b.textContent?.trim() === "Bots")?.click(); });
+  await pickMore("Bots");
   await vi.waitFor(() => expect(thread()).toBeNull());
 };
 
