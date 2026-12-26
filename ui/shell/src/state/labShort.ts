@@ -12,7 +12,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   afterpull: "After a git pull: see what came in and what to do before the project runs again.",
   afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",
   agentids: "Gives each agent its own short-lived ID when it uses an outside tool server.",
-  allsizes: "See your app on a phone, a tablet and a wide screen at once.",
   annotate: "Comment on a shape and send the comment to the Agent.",
   another: "Copy your app to try another direction. The first one stays as it was.",
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",

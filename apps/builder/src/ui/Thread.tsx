@@ -140,6 +140,8 @@ export interface ThreadProps {
    */
   docked?: boolean;
   /** A narrow window shows the app and not the chat's lines: what a new version did is said in one line over the box. */
+  /** What a change did is said beside the app just now (Test and fix), so the box does not open over it to say so too. */
+  told?: boolean;
   apart?: boolean;
 }
 
@@ -473,7 +475,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false, told = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -505,6 +507,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const stop = () => {
     if (!running) return;
     onStop();
+    if (told) return; // Words the person did not write.
     // The words only: what was pointed at stays pinned above the box.
     const said = splitPointed(running.ask).said;
     setText(text.trim() ? `${said}\n${text}` : said);
@@ -637,9 +640,9 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => { if (!apart && !docked) setFresh(false); }, [apart, docked]);
   const failedNow = last !== undefined && head === lastIndex && last.status === "failed" && !running;
   const wasStopped = stopped === true && !running && !unsent && !planQuestion;
-  const held = running !== undefined || wasStopped || planQuestion !== undefined || unsent !== undefined || failedNow || pinned.length > 0 || text.trim() !== ""
+  const held = ((running !== undefined || wasStopped || failedNow || unsent !== undefined) && !told) || running?.uses !== undefined || (running?.approval?.length ?? 0) > 0 || planQuestion !== undefined || pinned.length > 0 || text.trim() !== ""
     || ask?.answering !== undefined || ask?.problem !== undefined || (lineUp?.waiting.length ?? 0) > 0;
-  const open = !docked || held || inside || fresh;
+  const open = !docked || held || inside || (fresh && !told);
   const close = () => {
     setFresh(false);
     setInside(false);

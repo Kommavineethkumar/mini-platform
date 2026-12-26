@@ -16,7 +16,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [BUILDER_APP]: [
     ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends", "appopens", "appsources", "apprealpreview", "makeapp", "boardkits"]],
     ["Making a change", ["nocode", "pointat", "words", "look", "askabout", "lineup", "ideas", "pourbuilder"]],
-    ["Seeing what changed", ["watchwork", "plansteps", "wherechanged", "compare", "allsizes", "firstlook"]],
+    ["Seeing what changed", ["watchwork", "plansteps", "wherechanged", "compare", "firstlook"]],
     ["Versions and keeping track", ["versions", "another", "otherways", "carryapp", "apppics", "appnotes", "trailbuilder"]],
   ],
   [CANVAS_APP]: [

@@ -1,0 +1,109 @@
+/* Test (TestFix.tsx): the live copies on a calm ground, each in the frame of a device, with what was found beside them. The frames
+   are drawn to the copies' own scale (--s), so a phone's edge is as thin beside a wide screen as it is in the hand. */
+.bd-tf { flex: 1; min-height: 0; display: flex; outline: none; overflow: hidden; border-radius: var(--r-2xl); background: var(--ground); box-shadow: var(--win-shadow); container-type: inline-size; animation: bd-tf-in var(--dur-enter) var(--ease) backwards; }
+@keyframes bd-tf-in { from { opacity: 0; } }
+/* The test has the whole width: its own Screen choice does what the pictures at the side do. */
+.bd-work:has(.bd-tf) > .bd-rail { display: none; }
+.bd-tf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: radial-gradient(80% 90% at 50% 0, color-mix(in srgb, var(--bd-tint, var(--accent)) 12%, transparent), transparent), var(--fill); }
+.bd-tf-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); }
+.bd-tf-bar .inp { min-height: var(--hit-sm); }
+.bd-tf-ground { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); overflow: hidden; }
+.bd-tf-ground.dragging { cursor: ew-resize; user-select: none; }
+.bd-tf-row { display: flex; align-items: flex-end; justify-content: center; gap: 28px; } /* style-ok: GAP in TestFix.tsx, which the scale is worked out from */
+
+/* The devices. Hardware is dark in light and in dark, as a phone on a desk is. */
+.bd-dev { --metal: #17181c; --rim: #3a3c44; /* style-ok: the colour of a device, not of Mini's own surfaces */ flex: none; display: flex; flex-direction: column; align-items: center; gap: var(--sp-25); margin: 0; }
+.bd-dev-body { position: relative; }
+.bd-dev-glass { position: relative; overflow: hidden; background: var(--ground); }
+.bd-dev-glass > iframe { display: block; border: 0; transform-origin: 0 0; background: var(--ground); }
+.bd-dev:is(.phone, .tablet) > .bd-dev-body { padding: max(4px, calc(12px * var(--s))); background: var(--metal); box-shadow: inset 0 0 0 1px var(--rim), var(--win-shadow); } /* style-ok: part of a drawn device, which grows with its scale */
+.bd-dev.phone > .bd-dev-body { border-radius: calc(52px * var(--s) + 4px); } /* style-ok: part of a drawn device, which grows with its scale */
+.bd-dev.phone .bd-dev-glass { border-radius: calc(42px * var(--s) + 1px); } /* style-ok: part of a drawn device, which grows with its scale */
+.bd-dev.tablet > .bd-dev-body { padding: max(5px, calc(18px * var(--s))); border-radius: calc(38px * var(--s) + 4px); } /* style-ok: part of a drawn device, which grows with its scale */
+.bd-dev.tablet .bd-dev-glass { border-radius: calc(20px * var(--s) + 1px); } /* style-ok: part of a drawn device, which grows with its scale */
+.bd-dev:is(.wide, .own) > .bd-dev-body { border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--win-shadow); }
+.bd-dev:is(.wide, .own) .bd-dev-glass { border-radius: 0 0 var(--r-xl) var(--r-xl); }
+.bd-dev-top { display: flex; align-items: center; gap: var(--sp-1); height: 22px; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-micro); }
+.bd-dev-top > i { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--hair2); }
+.bd-dev-top > span { flex: 1; min-width: 0; padding-right: 33px; text-align: center; } /* style-ok: the width of the three dots, so the name stands in the middle */
+.bd-dev > figcaption { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); height: 24px; white-space: nowrap; font-size: var(--fs-sm); }
+.bd-dev-name { padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); }
+button.bd-dev-name { cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+@media (hover: hover) { button.bd-dev-name:hover { background: var(--hover); } }
+.bd-dev-px { color: var(--muted); }
+.bd-dev.small > figcaption { flex-wrap: wrap; row-gap: 0; column-gap: var(--sp-1); height: 40px; align-content: start; }
+.bd-dev.small .bd-dev-px { flex-basis: 100%; order: 1; text-align: center; font-size: var(--fs-micro); }
+.bd-dev-ok { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); background: var(--ok-wash); color: var(--ok-ink); }
+.bd-dev-bad { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--warn-wash); color: var(--warn-ink); font-weight: var(--fw-semibold); }
+/* The edge to drag, for any other width. */
+.bd-tf-edge { position: absolute; top: 0; bottom: 0; right: -20px; width: 20px; cursor: ew-resize; touch-action: none; outline: none; }
+.bd-tf-edge::before { content: ""; position: absolute; top: 50%; left: 8px; width: 4px; height: 44px; margin-top: -22px; border-radius: var(--r-pill); background: var(--muted); opacity: .55; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-base) var(--ease); } /* style-ok: half its height */
+.bd-tf-edge:hover::before, .bd-tf-ground.dragging .bd-tf-edge::before { opacity: 1; transform: scaleY(1.25); }
+.bd-tf-edge:focus-visible::before { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* What was found. */
+.bd-tf-panel { flex: none; display: flex; flex-direction: column; width: 340px; min-height: 0; border-left: 1px solid var(--hair); background: var(--raised); }
+.bd-tf-head { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-35) var(--sp-2) var(--sp-3) var(--sp-35); }
+.bd-tf-title, .bd-tf-pull { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); text-align: start; }
+.bd-tf-pull { min-height: 44px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.bd-tf-face { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--r-xl); background: var(--fill); }
+.bd-tf-face.good { background: var(--ok-wash); color: var(--ok-ink); }
+.bd-tf-face.bad { background: var(--warn-wash); color: var(--warn-ink); }
+.bd-tf-sum { flex: 1; min-width: 0; display: grid; line-height: var(--lh); }
+.bd-tf-sum > b { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.bd-tf-meter { flex: none; height: 2px; overflow: hidden; background: var(--hair); }
+.bd-tf-meter > i { display: block; height: 100%; background: var(--accent); transform-origin: 0 0; opacity: 0; transition: transform var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease); }
+.bd-tf-meter[data-on] > i { opacity: 1; }
+.bd-tf-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2) var(--sp-2) var(--sp-4); }
+.bd-tf-list[hidden] { display: none; }
+.bd-tf-all { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-15) var(--sp-25); }
+.bd-tf-h { margin: var(--sp-4) var(--sp-15) var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.bd-tf-items { display: grid; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.bd-tf-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); padding: 0 var(--sp-15) 0 0; border-radius: var(--r-lg); transition: background-color var(--dur-fast) var(--ease); animation: bd-tf-row var(--dur-enter) var(--ease) backwards; }
+@keyframes bd-tf-row { from { opacity: 0; transform: translateY(4px); } }
+@media (hover: hover) { .bd-tf-item:has(> .bd-tf-pick:hover) { background: var(--hover); } }
+.bd-tf-item[data-on] { background: var(--sel, var(--fill)); }
+.bd-tf-pick { min-width: 0; display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-25) var(--sp-15); border: 0; border-radius: var(--r-lg); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.bd-tf-pick:focus-visible, .bd-tf-pull:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.bd-tf-sev { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-md); background: var(--fill); color: var(--muted); }
+.bd-tf-sev.broken { background: var(--danger-wash); color: var(--danger-ink); }
+.bd-tf-sev.hard { background: var(--warn-wash); color: var(--warn-ink); }
+.bd-tf-sev.ok { background: var(--ok-wash); color: var(--ok-ink); }
+.bd-tf-words { min-width: 0; display: grid; gap: var(--sp-05); line-height: var(--lh); overflow-wrap: anywhere; }
+.bd-tf-words > b { font-weight: var(--fw-semibold); }
+.bd-tf-word.broken { color: var(--danger-ink); }
+.bd-tf-word.hard { color: var(--warn-ink); }
+.bd-tf-doing, .bd-tf-still, .bd-tf-more { grid-column: 1 / -1; margin: 0; padding: 0 var(--sp-15) var(--sp-25) 40px; line-height: var(--lh); } /* style-ok: in line with the words beside the sign */
+.bd-tf-doing { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
+.bd-tf-still { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.bd-tf-still > span { flex: 1; }
+.bd-tf-more > p { margin: 0 0 var(--sp-15); }
+.bd-tf-more summary { width: fit-content; color: var(--muted); cursor: pointer; }
+.bd-tf-more pre { margin: var(--sp-15) 0 0; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill); font-family: var(--mono); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bd-tf-items.done .bd-tf-item { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; column-gap: var(--sp-25); padding: var(--sp-2) var(--sp-15); }
+.bd-tf-note { display: flex; gap: var(--sp-15); margin: var(--sp-3) var(--sp-15) 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.bd-tf-note.bad { color: var(--warn-ink); }
+.bd-tf-note > svg { flex: none; margin-top: var(--sp-05); }
+.bd-tf-good { display: grid; justify-items: center; gap: var(--sp-4); padding: var(--sp-8) var(--sp-3) var(--sp-4); }
+.bd-tf-good > svg .halo { fill: var(--ok-wash); transform-origin: 50% 50%; animation: bd-tf-pop var(--dur-slow) var(--ease-pop) backwards; }
+.bd-tf-good > svg .disc { fill: var(--ok-fill); }
+.bd-tf-good > svg path { fill: none; stroke: var(--on-accent); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 44; animation: bd-tf-tick calc(2 * var(--dur-slow)) var(--ease) var(--dur-layout) backwards; }
+@keyframes bd-tf-pop { from { transform: scale(.7); opacity: 0; } }
+@keyframes bd-tf-tick { from { stroke-dashoffset: 44; } }
+.bd-tf-good > ul { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.bd-tf-good li { display: flex; align-items: center; gap: var(--sp-2); }
+.bd-tf-good li > svg { flex: none; color: var(--ok-ink); }
+
+/* The button under the app. */
+.bd-tf-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: var(--sp-1); padding: 0 var(--sp-1); box-sizing: border-box; border-radius: var(--r-pill); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+
+/* A narrow window: the findings are a sheet over the copies, pulled up by its own line. */
+.bd-tf.narrow { position: relative; flex-direction: column; }
+.bd-tf.narrow .bd-tf-bar { padding: var(--sp-2); gap: var(--sp-15); }
+.bd-tf.narrow .bd-tf-main { padding-bottom: 72px; } /* style-ok: the height of the closed sheet */
+.bd-tf.narrow .bd-tf-panel { position: absolute; inset: auto 0 0; width: auto; max-height: 78%; border-left: 0; border-radius: var(--r-2xl) var(--r-2xl) 0 0; background: linear-gradient(var(--raised) 0 0) var(--ground-solid); box-shadow: var(--pop-shadow); }
+.bd-tf.narrow .bd-tf-head { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); }
+
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.bd-tf, .bd-tf-item, .bd-tf-good *) { animation: none; } }
+:root[data-motion="reduced"] :is(.bd-tf, .bd-tf-item, .bd-tf-good *) { animation: none; }
+@media (forced-colors: active) { .bd-tf, .bd-dev-body, .bd-tf-panel, .bd-tf-n { border: 1px solid CanvasText; } }
