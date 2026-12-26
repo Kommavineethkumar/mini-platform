@@ -8,7 +8,7 @@ import { cardName, cardOf } from "./cards";
 import { thingName, thingOf } from "./things";
 import { kindName } from "./kinds";
 import { isLocked } from "./layerFlags";
-import { MAX_TEXT, FILLS, hasField, isConnector, isKnown, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type Tree, textOf } from "./model";
+import { MAX_TEXT, FILLS, hasField, isConnector, isKnown, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Shape, type ShapeId, type Tree, textOf } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
 
 /** The Canvas app's own Labs switch (manifest setting `labsReviewRound`, off by default; also in Settings › Labs). */
@@ -142,21 +142,6 @@ export function shared<S extends Shape, K extends keyof S>(shapes: readonly S[],
   const first = (shapes[0] as S)[key];
   return shapes.every((s) => s[key] === first) ? first : "mixed";
 }
-
-/** What a connector's line style is called in Inspect: `plain` is the absence of `line`, never a stored value. */
-export type LineChoice = "plain" | Line;
-export const LINE_CHOICES: { value: LineChoice; label: string }[] = [
-  { value: "plain", label: "Plain" }, { value: "dashed", label: "Dashed" }, { value: "thick", label: "Thick" },
-];
-
-/** The style every connector shares, or `mixed` when they differ. */
-export const lineChoice = (lines: readonly Connector[]): LineChoice | "mixed" | undefined => {
-  const v = shared(lines, "line");
-  return v === undefined ? (lines.length ? "plain" : undefined) : v;
-};
-
-/** The patch for a chosen style: Plain sets `line` to `undefined`, which `applyOp` stores as no `line` key at all. */
-export const linePatch = (choice: LineChoice): ShapePatch => ({ line: choice === "plain" ? undefined : choice });
 
 /** Anything Inspect can write: a box's fields, or a connector's. */
 export type ShapePatch = Partial<Omit<BoxShape, "kind">> & Partial<Omit<Connector, "kind">>;
