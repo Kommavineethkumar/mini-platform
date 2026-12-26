@@ -2040,7 +2040,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const buttons = buttonsOf(await allRecipes(ctx));
     if (!buttons.length) return { buttons: [] };
     const host = await hostActions(ctx), here = appsIn(host), appOf = new Map(host.flatMap((a) => (typeof a.appId === "string" ? [[a.id, a.appId] as const] : [])));
-    return { buttons: buttons.map((r) => buttonInfo(r, stepName, (id) => appOf.get(id) ?? (OWN[id] ? RECIPES_ID : undefined), missingApps(r, here))) };
+    return { buttons: buttons.map((r) => buttonInfo(r, stepName, (id) => appOf.get(id) ?? (OWN[id] ? RECIPES_ID : undefined), missingApps(r, here), r.apps.find((a) => !here.has(a)))) };
   },
 
   async "recipes.save.v1"(input, ctx) {

@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { RECIPES_HERE_ID, RECIPES_HERE_NAME } from "../../frame/palette/recipesHereId";
 import { shellAppActions } from "../../state/nativeAppMenu";
 import { launcherApps } from "../../state/launcher";
+import { buttons, followButtons } from "../../state/buttons";
 import { launcherSettings } from "../../state/launcherSettings";
 
 const NONE: ReadonlyMap<string, string> = new Map();
@@ -19,9 +20,10 @@ export function useLauncherTitles(on = true): ReadonlyMap<string, string> {
   const [titles, setTitles] = useState(NONE);
   useEffect(() => {
     if (!on) return;
+    followButtons();
     let live = true;
     loadTitles().then((t) => { if (live) setTitles(t); }, () => { /* the ids stand in for the names */ });
     return () => { live = false; };
-  }, [on, shellAppActions.value, launcherApps.value, launcherSettings.value.commands]);
+  }, [on, shellAppActions.value, launcherApps.value, launcherSettings.value.commands, buttons.value]);
   return titles;
 }

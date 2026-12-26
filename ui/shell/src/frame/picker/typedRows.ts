@@ -14,7 +14,7 @@ export const TYPED_MAX = 6;
 export type TypedData = { text: string; action?: ActionInfo; input?: Record<string, unknown> } & ({ launch: LaunchData } | { look: AppSearch });
 export const typedOf = (it: PaletteItem | undefined): TypedData | null => (it?.kind === "typed" ? (it.data as TypedData) : null);
 
-const takesTyped = (d: LaunchData): boolean => (d.from === "own" ? ownHasInput(d.own) : d.command.fallback === true && !!d.command.arguments?.length);
+const takesTyped = (d: LaunchData): boolean => (d.from === "button" ? false : d.from === "own" ? ownHasInput(d.own) : d.command.fallback === true && !!d.command.arguments?.length);
 
 /** `rows`: every row the launcher may list now. `listed`: those it lists for `query` anyway, which are not offered twice. */
 export function typedRows({ query, rows, listed, aliases, searches, actions, usage }: {

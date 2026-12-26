@@ -12,7 +12,7 @@ import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { recordingChord, shortcutOs, shortcutPrefs } from "../state/shortcuts";
 import { LAST_APP, SIDEBAR_GO, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } from "../state/shortcutsModel";
 import { visibleFrames } from "../state/frames";
-import { paletteOpen } from "../state/store";
+import { paletteOpen, palettePress } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
 import { pageKeysOn, runPageRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
 
@@ -188,6 +188,19 @@ describe("which run keys a frame forwards", () => {
 });
 
 describe("a forwarded run key", () => {
+  it("presses a button the person gave a key, from inside an app; a key of any other row stays the app's", () => {
+    const row = "launch:dev.mini.recipes/button.plan", o = { os: shortcutOs, hyper: false } as const;
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign(assign({}, `row:${row}`, "key", "Mod+Shift+Y", o), "row:launch:dev.mini.notes/new", "key", "Mod+Shift+J", o) };
+    expect(runChordsFor(NOTES).map((c) => c.key)).toContain("Mod+Shift+Y");
+    expect(runChordsFor(NOTES).map((c) => c.key)).not.toContain("Mod+Shift+J");
+    const f = recorder(NOTES);
+    f.press("Mod+Shift+Y");
+    expect(paletteOpen.value).toBe(true);
+    expect(palettePress.value).toBe(row);
+    expect(run).not.toHaveBeenCalled();
+    paletteOpen.value = false;
+  });
+
   it("goes back to the last app from inside the Terminal", () => {
     const f = recorder(TERMINAL);
     f.press(LAST.key);

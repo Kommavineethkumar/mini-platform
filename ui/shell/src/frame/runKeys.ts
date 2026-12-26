@@ -14,9 +14,10 @@ import { computed, effect } from "@preact/signals";
 import * as MINI from "@mini/types/appIds";
 import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullScreen";
+import { BUTTON_ROW } from "../state/buttonRows";
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
-import { activeBindings, isReopenKey, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
+import { activeBindings, isReopenKey, recordingChord, runBinding, shortcutOs, tapKeyRun } from "../state/shortcuts";
 import { LAST_APP, NEXT_APP, PREV_APP, REOPEN_PANE, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
@@ -77,12 +78,14 @@ const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMAND
  * its action now, not another action's. A command still on its default key is not here: that key goes by name (`runKeysOn`), save
  * for the ones that always go as one (CHORD_COMMANDS).
  */
+/** The key of a button the person made (state/buttons.ts) works from inside an app too: it is one of theirs, not the app's. */
+const BUTTON_KEY = `row:${BUTTON_ROW}`;
 const boundChords = computed<(RunChord & { cmd: string })[]>(() => {
   const list = activeBindings.value;
   const defaults = platformKeys(shortcutOs);
   const out: (RunChord & { cmd: string })[] = [];
   for (const b of list) {
-    if (b.slot !== "key" || !RUN_COMMANDS.has(b.cmd)) continue;
+    if (b.slot !== "key" || (!RUN_COMMANDS.has(b.cmd) && !b.cmd.startsWith(BUTTON_KEY))) continue;
     if (!CHORD_COMMANDS.includes(b.cmd) && b.chord === canonical(defaults[b.cmd] ?? "", shortcutOs)) continue;
     const d = dispatchFor(b.chord, list, shortcutOs);
     const chord = d.kind === "run" && d.cmd === b.cmd ? runChordOf(b.chord, shortcutOs) : null;
@@ -146,7 +149,7 @@ function commandOfName(key: string): string | null {
   if (key === "F11") return "toggleFullScreen";
   const chord = canonical(key, shortcutOs);
   const d = chord ? dispatchFor(chord, activeBindings.peek(), shortcutOs) : null;
-  return d?.kind === "run" && RUN_COMMANDS.has(d.cmd) ? d.cmd : null;
+  return d?.kind === "run" && (RUN_COMMANDS.has(d.cmd) || d.cmd.startsWith(BUTTON_KEY)) ? d.cmd : null;
 }
 
 /** A forwarded run key: run its command, as the shell's own handler does for the same press. False when it waits or is not ours to run. */
@@ -159,7 +162,7 @@ export function runRunKey(key: string): boolean {
   const cmd = commandOfName(key);
   if (!cmd) return false;
   markActed();
-  runCommandSoon(cmd);
+  if (cmd.startsWith(BUTTON_KEY)) runBinding(cmd); else runCommandSoon(cmd);
   tapKeyRun(cmd);
   return true;
 }

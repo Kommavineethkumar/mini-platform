@@ -134,6 +134,7 @@ import { heldLine } from "../state/clipKeep";
 import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
 import { mayRun, runnable, usableAppActions } from "../state/teamWrites";
 import { isDesktop } from "../state/popWindows";
+import { buttons, followButtons } from "../state/buttons";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, loadLauncherSettings, wireLauncherSettings } from "../state/launcherSettings";
 import { foundWords, reloadFoundWords } from "../state/foundWords";
 import { checkWord, foundByWord, hitOfRow, hitWordActions, OWN_WORD_TITLE, wordHitOf, wordOfRow, type WordMenu } from "./palette/ownWords";
@@ -160,7 +161,7 @@ import { appSearches, splitThings, thingsInstead, useAppThings } from "./picker/
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingChanges, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, doubled, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, buttonRows, doubled, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
 import { Peek, lineOverPeek, scrollPeek, usePeekMemory } from "./palette/Peek";
 import { GlanceDetail } from "./palette/GlanceDetail";
@@ -381,7 +382,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   const phone = phoneMode.value;
   const needs = (appId: string) => needsComputerApp(appId);
   const commandApps = offeredHere(apps.value, (x) => x.id, needs, phone);
-  out.push(...appCommandRows(commandApps), ...ownCommandRows(launcherSettings.value.commands));
+  out.push(...appCommandRows(commandApps), ...ownCommandRows(launcherSettings.value.commands), ...buttonRows(buttons.value));
   const screens = screenActions(commandApps);
   for (const a of offeredHere(actions, (x) => x.appId, needs, phone)) {
     if (screens.has(`action:${a.id}`) || isWayBack(a)) continue;
@@ -460,6 +461,8 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   const app = (it.kind === "app" || it.kind === "view" || it.kind === "shared") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
   if (app) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={api.iconUrl(app)} size={size} fallback="box" /></span>;
   if (it.kind === "sysapp") return <SystemAppMark path={(it.data as SystemApp | undefined)?.path ?? ""} size={size} radius={radius} />;
+  const pressed = launchOf(it);
+  if (pressed?.from === "button") return <span class="pal-button-mark mini-tone" data-tone={pressed.button.tone} style={{ width: size, height: size, borderRadius: radius }} aria-hidden="true"><Icon name={pressed.button.icon} size={Math.round(size * 0.58)} /></span>;
   const mark = thingMark(it, size);
   if (mark) return mark;
   const colour = textRowOf(it)?.colour;
@@ -676,6 +679,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const mine = foundWords.value;
   useEffect(() => { reloadFoundWords(); }, [session.seq]);
   useEffect(() => { if (!standalone) wireLauncherSettings(); }, [standalone]);
+  useEffect(followButtons, []);
   // The floating palette's window hears no settings change, so it reads the person's set-up each time it is shown.
   useEffect(() => { if (standalone) { setPlaces([]); setRowActions(null); void loadLauncherSettings(true); } }, [standalone, session.seq, locked]);
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
@@ -974,7 +978,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Recipes' lab "Recipes for the app you're in" (palette/recipesHere.ts): one row for the app the launcher is open over; null with it off.
   const front = standalone || focused.value?.appId === CORE ? null : focused.value;
   const recipesHere = useRecipesHere({ on: !standalone, appId: front?.appId, name: paneApp, actions, before: () => { follow.current ??= searchSelection.current; } });
-  const built = useMemo(() => [...buildItems(actions).filter((it) => { const d = launchOf(it); return d?.from !== "app" || !d.command.action || mayRun({ id: d.command.action }); }), ...(recipesHere ? [recipesHere] : [])], [recipesHere, custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
+  const built = useMemo(() => [...buildItems(actions).filter((it) => { const d = launchOf(it); return d?.from !== "app" || !d.command.action || mayRun({ id: d.command.action }); }), ...(recipesHere ? [recipesHere] : [])], [recipesHere, custom.commands, buttons.value, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   // Settings that change right here, each with its present value (palette/settingRows.ts).
   const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
   const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);

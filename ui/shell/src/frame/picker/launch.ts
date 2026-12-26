@@ -4,6 +4,7 @@ import type { ActionInfo } from "@mini/types";
 import { launcherActionAllowed } from "@mini/types/launcher";
 import type { LauncherChange, LauncherOwnCommand, LauncherSettings, LauncherStep } from "@mini/types/launcherSettings";
 import { coerceInput, initialValues, schemaToFields, type Field, type FormValues } from "../../state/schema";
+import { recipes as RECIPES_APP } from "@mini/types/appIds";
 import type { PaletteItem } from "../../state/rank";
 import { isRisky, riskSentence } from "../palette/barRows";
 import { PIN_KEY, isPinnable } from "../palette/pins";
@@ -146,6 +147,7 @@ export function launcher(d: LaunchDeps) {
   return {
     launch: (data: LaunchData, rest = "") => {
       if (d.busy.current) return;
+      if (data.from === "button") { d.replace({ kind: "button", title: data.button.title, icon: data.button.icon, button: data.button, rest }); return; }
       d.busy.current = true;
       void (data.from === "own" ? launchOwn(data.own, rest) : launchApp(data, rest)).catch((e) => { if (d.live()) d.fail(e); }).finally(() => { d.busy.current = false; });
     },
@@ -159,6 +161,11 @@ export function launcher(d: LaunchDeps) {
         ...wordActions(it.title, { row: it.id }, d.words()),
         ...(more.setKey ? [{ id: "key", section, title: "Set a keyboard shortcut", icon: "keyboard", run: more.setKey }] : []),
       ];
+      if (data?.from === "button") {
+        const { id } = data.button, section = "This button";
+        out.push({ id: "edit", section, title: "Edit in Recipes", icon: "edit", run: () => { host.close(); host.open(RECIPES_APP, "main", { editRecipe: id }); } },
+          { id: "all", section, title: "See all your buttons", icon: "grid", run: () => { host.close(); host.open(RECIPES_APP, "main", { tab: "buttons" }); } });
+      }
       if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the command bar", icon: "eyeoff", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
       return [...out,
         { id: "edit", section, title: "Edit this command", icon: "edit", run: () => push(commandPlace(data.own, d.settings.commands, d.change, pop, d.words().words, d.actions)) },

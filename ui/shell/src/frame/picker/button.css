@@ -1,0 +1,33 @@
+/* A button pressed in the launcher (ButtonPlace.tsx), in the button's own colour (kit homeApp.css, `mini-tone`). */
+.palette .bp { display: flex; flex-direction: column; flex: 1; min-height: 0; outline: none; }
+.bp-gap { flex: 1; }
+.bp-body { gap: var(--sp-4); }
+.bp-top { --bp-tone: var(--home-tone); display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-xl); background: linear-gradient(120deg, color-mix(in oklab, var(--bp-tone) 18%, transparent), color-mix(in oklab, var(--bp-tone) 5%, transparent) 75%); }
+.bp-top[data-end="ok"] { --bp-tone: var(--ok); }
+.bp-top[data-end="bad"] { --bp-tone: var(--danger); }
+.bp-top[data-end="wait"] { --bp-tone: var(--warn); }
+.bp-mark { position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: var(--r-pill); background: var(--bp-tone); color: var(--ground); transition: background var(--dur-fast) var(--ease); }
+.bp-ring { position: absolute; inset: -5px; width: 56px; height: 56px; transform: rotate(-90deg); fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.bp-ring circle { stroke: color-mix(in oklab, var(--bp-tone) 22%, transparent); }
+.bp-ring .on { stroke: var(--bp-tone); transition: stroke-dasharray var(--dur-enter) var(--ease); }
+@media (prefers-reduced-motion: reduce) { .bp-mark, .bp-ring .on { transition: none; } }
+.bp-said { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bp-said b { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.bp-said span { color: var(--ink2); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.bp-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.bp-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.bp-steps li { position: relative; display: flex; align-items: flex-start; gap: var(--sp-25); min-height: 36px; padding: var(--sp-15) 0; font-size: var(--fs-body); }
+.bp-steps li:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 10px; top: 30px; bottom: -6px; width: 2px; border-radius: 1px; background: var(--hair); }
+.bp-steps li[data-state="ok"]:not(:last-child)::before { background: color-mix(in oklab, var(--ok) 45%, transparent); }
+.bp-dot { position: relative; display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: var(--r-pill); background: var(--pill); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+li[data-state="ok"] > .bp-dot { background: color-mix(in oklab, var(--ok) 18%, transparent); color: var(--ok-ink, var(--ok)); }
+li[data-state="going"] > .bp-dot { background: color-mix(in oklab, var(--home-tone) 20%, transparent); color: var(--ink); }
+li:is([data-state="error"], [data-state="denied"]) > .bp-dot { background: color-mix(in oklab, var(--danger) 16%, transparent); color: var(--danger-ink); }
+li[data-state="waiting"] > .bp-dot { background: color-mix(in oklab, var(--warn) 20%, transparent); color: var(--ink); }
+.bp-steps li > :is(svg, .app-icon, img) { flex: none; margin-top: 2px; }
+.bp-step { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 22px; /* style-ok: the height of the mark beside it */ overflow-wrap: anywhere; }
+.bp-step small { color: var(--danger-ink); font-size: var(--fs-sm); line-height: var(--lh); }
+li[data-state="skipped"] .bp-step, li[data-state="skipped"] .bp-step small { color: var(--muted); }
+.bp-word { flex: none; color: var(--muted); font-size: var(--fs-sm); line-height: 22px; /* style-ok: the height of the mark beside it */ }
+.bp-do { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.bp-do:empty { display: none; }

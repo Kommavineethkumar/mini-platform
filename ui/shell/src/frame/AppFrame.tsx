@@ -22,6 +22,8 @@ import { expectBesideOpen } from "../state/besideOpen";
 import { isHere, sayNoRoomBeside } from "../state/otherWorkspace";
 import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { startGoalFor, startIdeaFor } from "./goalCommands";
+import { pressFromRecipes } from "./pressFromRecipes";
+import { RECIPES_APP } from "../state/labs";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
 import { openRulesFor } from "../state/teamRulesOpen";
@@ -821,6 +823,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
             // The rules of the team in front (`settings {section: "team-rules"}`, docs/design/team-rules.md), over the app too.
             else if (msg.view === "settings" && !msg.context && openRulesFor(params)) break;
+            // A button pressed on Recipes' page, or given a shortcut there: this window's command bar and keys (state/buttons.ts).
+            else if (a.id === RECIPES_APP && msg.view === "button") pressFromRecipes(params as Record<string, unknown> | undefined);
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.

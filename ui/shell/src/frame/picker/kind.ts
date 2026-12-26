@@ -1,6 +1,7 @@
 // The quiet word at the right end of a launcher row: what kind of thing it is. Pure.
 import { namedGroupKey } from "./named";
 import { SETTING_GROUP_TITLE } from "../palette/settingWords";
+import { BUTTON_ROW } from "../../state/buttonRows";
 import { KIND_TITLE, type PaletteItem, type PaletteKind } from "../../state/rank";
 
 const WORD: Record<PaletteKind, string> = {
@@ -19,6 +20,7 @@ const BY_ID: readonly (readonly [string, string])[] = [["get:", "App"], ["snippe
 export function kindWord(it: PaletteItem, heading?: string, typed = true): string | null {
   if (it.id.startsWith("line:")) return null; // One line of a file or note, under its name.
   if (it.id.startsWith("quick:new-")) return null; // Under "New" (palette/make.ts), where the others have no word either.
+  if (it.id.startsWith(BUTTON_ROW)) return null; // Its second line says so.
   if (it.kind === "shared" && it.id.startsWith("team-decision:")) return "Decision";
   const word = it.id.startsWith("typed:look:") ? "App" : it.kind === "view" ? BY_ID.find(([start]) => it.id.startsWith(start))?.[1] : WORD[it.kind];
   if (!word || it.sub === word || it.id === "agent:here") return null;

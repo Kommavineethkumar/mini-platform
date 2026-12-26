@@ -4,13 +4,24 @@ import { launcherCommandsOf, type LauncherArgument, type LauncherCommand } from 
 import type { LauncherBody, LauncherOwnCommand, LauncherSettings, LauncherStep } from "@mini/types/launcherSettings";
 import type { ActionInfo } from "@mini/types";
 import type { Field } from "../../state/schema";
+import { type ButtonRow, buttonRowId } from "../../state/buttonRows";
 import type { PaletteItem } from "../../state/rank";
 
 export const ALIAS_GROUP_KEY = "launcher:alias";
 export const ASKED_GROUP_KEY = "launcher:asked";
 
 interface AppLike { id: string; enabled?: boolean; manifest: { name: string; actions?: readonly { id: string }[] } }
-export type LaunchData = { from: "app"; appId: string; appName: string; command: LauncherCommand } | { from: "own"; own: LauncherOwnCommand };
+export type LaunchData = { from: "app"; appId: string; appName: string; command: LauncherCommand } | { from: "own"; own: LauncherOwnCommand }
+  /** A button the person made in Recipes (state/buttons.ts). */
+  | { from: "button"; button: ButtonRow };
+/** The person's own buttons, as rows that run right here (ButtonPlace.tsx). */
+export function buttonRows(buttons: readonly ButtonRow[]): PaletteItem[] {
+  return buttons.map((b) => ({
+    id: buttonRowId(b.id), kind: "launch", title: b.title,
+    sub: ["Button", b.needs?.length ? `Needs ${b.needs.join(" and ")}` : b.steps.length === 1 ? "1 step" : `${b.steps.length} steps`].join(" · "),
+    keywords: ["button", "quick action", "shortcut", ...(b.description ? [b.description] : [])], icon: b.icon, data: { from: "button", button: b } satisfies LaunchData,
+  }));
+}
 export const launchOf = (it: PaletteItem | undefined): LaunchData | null => (it?.kind === "launch" ? (it.data as LaunchData) : null);
 
 const OWN_ICON = { ask: "agent", run: "zap", open: "grid", link: "link", steps: "list" } as const;
@@ -74,10 +85,11 @@ export function shownRows(items: readonly PaletteItem[], s: LauncherSettings): P
   });
 }
 
+const takesFirst = (b: ButtonRow): boolean => b.inputs[0]?.type === "text" || b.inputs[0]?.type === "url";
 /** Does a row take what is typed after its alias? */
 export function takesText(it: PaletteItem): boolean {
   const d = launchOf(it);
-  return !!d && (d.from === "app" ? !!d.command.arguments?.length : ownHasInput(d.own));
+  return !!d && (d.from === "app" ? !!d.command.arguments?.length : d.from === "button" ? takesFirst(d.button) : ownHasInput(d.own));
 }
 
 /** The row whose alias is the first word typed, and the words after it (only for a row that takes some). */

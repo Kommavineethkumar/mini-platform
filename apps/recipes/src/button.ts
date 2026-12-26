@@ -49,12 +49,14 @@ export interface ButtonInfo {
   agent?: true;
   /** The apps it needs that are not here, by name. */
   needs?: string[];
+  /** The first of them, to get it. */
+  get?: string;
 }
 
-export function buttonInfo(r: ButtonRecipe, stepName: (s: Recipe["steps"][number]) => string, appOf: (action: string) => string | undefined, needs: readonly string[]): ButtonInfo {
+export function buttonInfo(r: ButtonRecipe, stepName: (s: Recipe["steps"][number]) => string, appOf: (action: string) => string | undefined, needs: readonly string[], get?: string): ButtonInfo {
   return {
     id: r.id, title: r.title, ...(r.description ? { description: r.description } : {}), icon: r.icon, tone: r.button.tone, inputs: r.inputs,
     steps: r.steps.map((s) => { const app = appOf(s.action); return { label: stepName(s), ...(app ? { app } : {}), ...(s.action === QUESTION ? { asks: "question" as const } : s.ask ? { asks: "first" as const } : {}) }; }),
-    ...(r.prompt.trim() ? { agent: true as const } : {}), ...(needs.length ? { needs: [...needs] } : {}),
+    ...(r.prompt.trim() ? { agent: true as const } : {}), ...(needs.length ? { needs: [...needs], ...(get ? { get } : {}) } : {}),
   };
 }

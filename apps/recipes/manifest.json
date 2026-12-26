@@ -367,7 +367,7 @@
                 },
                 "needs": {
                   "type": "array",
-                  "description": "Apps it needs that are not in Mini, by name",
+                  "description": "Apps it needs that are not in Mini, by name; get is the id of the first",
                   "items": {
                     "type": "string"
                   }
