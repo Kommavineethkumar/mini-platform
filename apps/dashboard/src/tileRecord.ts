@@ -60,7 +60,9 @@ export abstract class TileRecord<V> {
     this.team = fromTeam;
     const doc = this.store.doc.peek(), r = this.record.peek(), ws = this.ws;
     if (!doc || !r || this.saved === null || this.store.fixed.peek() || ws !== this.store.docWorkspace) return;
-    const next = fromTeam ? r : partsOf(r, doc.items), text = JSON.stringify(next);
+    // What is kept for a tile of another dashboard stays; while those are not read, everything does.
+    const others = this.store.pages.elsewhere();
+    const next = fromTeam || !others ? r : partsOf(r, doc.items, others), text = JSON.stringify(next);
     if (text === this.saved) return;
     this.saved = text;
     this.writing = this.writing.then(() => this.store.kv.set(this.key, next, ws)).catch((e) => {

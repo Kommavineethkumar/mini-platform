@@ -24,11 +24,13 @@ export const plannedAt = (hours: readonly Row[], start: number, except?: string)
 export function freeTime(hours: readonly Row[], date: string, now: Date, { except, events = [], from }: { except?: string; events?: readonly Span[]; from?: string } = {}): string | null {
   if (!isDay(date)) return null;
   const [fromHour = 0, fromMinute = 0] = (from ?? "").split(":").map(Number);
+  // Only what is on that day, or runs into it from the one before or after, can be in the way.
+  const before = addDays(date, -1), after = addDays(date, 1), near = hours.filter(h => typeof h.date === "string" && h.date >= before && h.date <= after);
   const asked = from ? fromHour + (fromMinute ? 1 : 0) : null;
   const first = date === dayOf(now) ? Math.max(now.getHours() + (now.getMinutes() || now.getSeconds() ? 1 : 0), asked ?? 0) : asked ?? MORNING;
   for (let h = first; h < 24; h++) {
     const time = `${pad(h)}:00`, start = new Date(`${date}T${time}:00`).getTime();
-    if (!plannedAt(hours, start, except) && !events.some(e => overlapsHour(start, e))) return time;
+    if (!plannedAt(near, start, except) && !events.some(e => overlapsHour(start, e))) return time;
   }
   return null;
 }

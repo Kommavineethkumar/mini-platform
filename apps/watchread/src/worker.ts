@@ -9,6 +9,7 @@ import { asWritten, compareRows, listsOf, type OwnList, pickOne, type Row, rowOf
 import {
   asGiven, fieldsBack, findByName, fold, KINDS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields,
 } from "./title";
+import { holds, latestFirst, readThoughts, type Thought, type ThoughtFields, thoughtFields, THOUGHTS_MAX, withThought } from "./thoughts";
 import { understandLines } from "./understand";
 import { type Fact, reviewYears, yearReview } from "./year";
 
@@ -20,11 +21,13 @@ export interface LastImport { id: string; name: string; on: string; count: numbe
 interface Which { id?: string; name?: string }
 /** What a title is given with. An empty text or 0 takes a detail away. */
 export interface Details {
-  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string; /** The day it comes out. */ out?: string; /** The whole list of the lists it is on. */ lists?: string[];
+  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string; /** The day it comes out. */ out?: string; /** The last day they have it. */ until?: string; /** The whole list of the lists it is on. */ lists?: string[];
   season?: number; episode?: number; episodes?: number; chapter?: number; chapters?: number; page?: number; pages?: number;
 }
 export interface Dates { state?: State; added?: string; began?: string; ended?: string; stopped?: boolean; verdict?: Verdict | ""; before?: string[] }
 
+/** A thought with the title it was kept from. */
+export interface ThoughtOf extends Thought { title: string; name: string }
 export interface YearAnswer { year: number; count: number; text: string; beside: string | null; months: { month: string; count: number; titles: string[] }[]; loved: string[]; facts: Fact[]; goals: GoalStand[]; years: number[] }
 
 export type Actions = {
@@ -43,13 +46,17 @@ export type Actions = {
   "watchread.year.v1": { input: { year?: number }; output: YearAnswer };
   "watchread.goal.set.v1": { input: { year?: number; expected?: Record<string, unknown> } & Partial<Record<GoalKind, number>>; output: { year: number; goals: GoalStand[]; undo: Undo | null } };
   "watchread.lists.change.v1": { input: { list?: string; to?: string; restore?: string }; output: { list: string | null; count: number; undo: Undo | null } };
+  "watchread.thoughts.list.v1": { input: Which & { query?: string; limit?: number }; output: { thoughts: ThoughtOf[]; count: number } };
+  "watchread.thoughts.add.v1": { input: Which & { text: string; at?: string; quote?: boolean; /** For Undo: one that was deleted, as it was. */ again?: { id?: string; on?: string } }; output: { thought: ThoughtOf; undo: Undo } };
+  "watchread.thoughts.change.v1": { input: { id: string; thought: string; text?: string; at?: string; quote?: boolean; expected?: Record<string, unknown> }; output: { thought: ThoughtOf; undo: Undo | null } };
+  "watchread.thoughts.delete.v1": { input: { id: string; thought: string }; output: { undo: Undo } };
   "watchread.widget.goal.v1": { input: Record<string, never>; output: WidgetData };
   "watchread.widget.underway.v1": { input: Record<string, never>; output: WidgetData };
   "watchread.launcher.find.v1": { input: { query?: string; filter?: string }; output: LauncherAnswer };
 };
 
 const AT: Record<State, string> = { waiting: "w:", underway: "u:", finished: "f:" };
-const BIN = "bin:", IMPORTED = "import", GOALS = "goals", UNLISTED = "unlisted";
+const BIN = "bin:", IMPORTED = "import", GOALS = "goals", UNLISTED = "unlisted", SAID = "said:";
 const BIN_DAYS = 30;
 /** Keys in one step, and pairs in one read: the host's own limits. */
 const BATCH = 500, READ = 2000;
@@ -163,6 +170,8 @@ async function readBin(ctx: WorkerCtx): Promise<{ key: string; bin: Bin }[]> {
 async function remove(ctx: WorkerCtx, ids: readonly string[]): Promise<Title[]> {
   const day = today(), gone: Title[] = [];
   const old = (await readBin(ctx)).filter(({ bin }) => bin.on < addDays(day, -BIN_DAYS)).map(({ key }) => key);
+  // What was kept from a title goes for good with it, and not before.
+  for (const keys of chunks(old.map((k) => SAID + k.slice(BIN.length)), BATCH)) await ctx.cap("storage.kv", "deleteMany", { keys });
   for (const keys of chunks(old, BATCH)) await ctx.cap("storage.kv", "deleteMany", { keys });
   for (const some of chunks(ids, SWAP)) {
     const there = await stored(ctx, some);
@@ -175,6 +184,24 @@ async function remove(ctx: WorkerCtx, ids: readonly string[]): Promise<Title[]> 
 }
 
 const lastImport = async (ctx: WorkerCtx): Promise<LastImport | null> => { const v = (await get(ctx, IMPORTED)) as Partial<LastImport> | null; return v && typeof v.id === "string" && typeof v.name === "string" && isDay(v.on) && Number.isInteger(v.count) ? v as LastImport : null; };
+/** Changes what was kept from one title as it is now, and answers what `make` did. */
+async function changeThoughts<T>(ctx: WorkerCtx, id: string, make: (all: Thought[]) => { all: Thought[]; made: T }): Promise<T> {
+  const key = SAID + id;
+  for (let i = 0; i < TRIES; i++) {
+    const value = await get(ctx, key), { all, made } = make(readThoughts(value));
+    const checks = { [key]: value === null || value === undefined ? { present: false } : { present: true, value } };
+    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: all.length ? { [key]: { v: 1, items: all } } : {}, deleteKeys: all.length ? [] : [key] })).swapped) return made;
+  }
+  throw problem("This is being changed somewhere else. Try again in a moment.", "conflict");
+}
+async function titleOf(ctx: WorkerCtx, i: Which | undefined): Promise<Title> {
+  if (typeof i?.id !== "string" || !i.id) return findByName(await readAll(ctx), i?.name);
+  const [there] = await stored(ctx, [i.id]);
+  if (!there) throw notThere();
+  return there.title;
+}
+const ofTitle = (t: Thought, title: Title): ThoughtOf => ({ ...t, title: title.id, name: title.name });
+const notKept = () => problem("That is not kept any more.", "not_found");
 const goalsNow = async (ctx: WorkerCtx): Promise<Goals> => readGoals(await get(ctx, GOALS));
 /** The year asked for: this one when none is said, and none that has not come. */
 function yearAsked(v: unknown): number {
@@ -325,6 +352,51 @@ export default defineWorker<Actions>({
     return { list: name, count: done.length, undo: { action: "watchread.lists.change.v1", input: { list: name, to: found.name }, title: `Call the list ${quoted(found.name)} again` } };
   },
 
+  async "watchread.thoughts.list.v1"(input, ctx) {
+    const query = typeof input?.query === "string" ? input.query : "", most = Math.min(1000, Math.max(1, Math.floor(input?.limit ?? THOUGHTS_MAX))), found: ThoughtOf[] = [];
+    if (input?.id || input?.name) { const title = await titleOf(ctx, input); found.push(...latestFirst(readThoughts(await get(ctx, SAID + title.id))).map((t) => ofTitle(t, title))); }
+    else {
+      const titles = new Map((await readAll(ctx)).map((t) => [t.id, t]));
+      for (const keys of chunks((await keysAt(ctx, SAID)).filter((k) => titles.has(k.slice(SAID.length))), 50)) {
+        const { values } = await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys });
+        for (const k of keys) { const title = titles.get(k.slice(SAID.length)); if (title) found.push(...latestFirst(readThoughts(values[k])).map((t) => ofTitle(t, title))); }
+      }
+      found.sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0));
+    }
+    const hits = found.filter((t) => holds(t, query));
+    return { thoughts: hits.slice(0, most), count: hits.length };
+  },
+
+  async "watchread.thoughts.add.v1"(input, ctx) {
+    const { text, at, quote, again } = input ?? {}, title = await titleOf(ctx, input), back = typeof again?.id === "string" && /^[a-z0-9]{8,24}$/.test(again.id) ? again.id : undefined;
+    const made = withThought({ id: back ?? newId(Date.now()), text: "", on: isDay(again?.on) && again.on <= today() ? again.on : today() }, { text, ...(at === undefined ? {} : { at }), ...(quote === undefined ? {} : { quote }) });
+    await changeThoughts(ctx, title.id, (all) => {
+      if (all.length >= THOUGHTS_MAX) throw problem(`There is room for ${THOUGHTS_MAX} from one title. Delete one first.`, "conflict");
+      return { all: [...all.filter((t) => t.id !== made.id), made].sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : a.id < b.id ? -1 : 1)), made: null };
+    });
+    return { thought: ofTitle(made, title), undo: { action: "watchread.thoughts.delete.v1", input: { id: title.id, thought: made.id }, title: `Take that away from ${quoted(title.name)} again` } };
+  },
+
+  async "watchread.thoughts.change.v1"(input, ctx) {
+    const { id, thought, expected, ...fields } = input ?? {}, title = await titleOf(ctx, { id: String(id) });
+    const { was, now } = await changeThoughts(ctx, title.id, (all) => {
+      const was = all.find((t) => t.id === thought);
+      if (!was) throw notKept();
+      if (!isStill(expected, thoughtFields(was))) throw problem("That was changed again since, so it was left as it is.", "conflict");
+      const now = withThought(was, fields satisfies ThoughtFields);
+      return { all: all.map((t) => (t === was ? now : t)), made: { was, now } };
+    });
+    const before = thoughtFields(was), after = thoughtFields(now), changed = (Object.keys(before) as (keyof typeof before)[]).filter((k) => before[k] !== after[k]);
+    const only = (f: typeof before) => Object.fromEntries(changed.map((k) => [k, f[k]]));
+    return { thought: ofTitle(now, title), undo: changed.length ? { action: "watchread.thoughts.change.v1", input: { id: title.id, thought: now.id, ...only(before), expected: leftAs(only(after)) }, title: "Change that back" } : null };
+  },
+
+  async "watchread.thoughts.delete.v1"(input, ctx) {
+    const title = await titleOf(ctx, { id: String(input?.id) });
+    const gone = await changeThoughts(ctx, title.id, (all) => { const gone = all.find((t) => t.id === input.thought); if (!gone) throw notKept(); return { all: all.filter((t) => t !== gone), made: gone }; });
+    return { undo: { action: "watchread.thoughts.add.v1", input: { id: title.id, ...thoughtFields(gone), again: { id: gone.id, on: gone.on } }, title: `Keep that from ${quoted(title.name)} again` } };
+  },
+
   async "watchread.widget.goal.v1"(_input, ctx) {
     const day = today(), year = yearOf(day), goals = (await goalsNow(ctx))[year];
     return goalWidget(goals ? standsOf(goals, (await readAll(ctx)).map((t) => rowOf(t, day)), year, day) : [], year);
@@ -332,14 +404,14 @@ export default defineWorker<Actions>({
 
   async "watchread.widget.underway.v1"(_input, ctx) {
     const day = today(), underway = (await readState(ctx, "underway")).map((t) => rowOf(t, day));
-    if (underway.length) return underwayWidget(underway, null, true);
+    if (underway.length) return underwayWidget(underway, null, true, day);
     // Only a few of the many that wait are read: the same one is the idea all day.
     const waiting = await keysAt(ctx, AT.waiting), first = [...day].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
     // What is not out yet is no idea for tonight: then the ones after it, a few at most.
     const keys = Array.from({ length: Math.min(IDEAS, waiting.length) }, (_, i) => waiting[(first + i) % waiting.length] ?? "");
     const { values } = keys.length ? await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys }) : { values: {} };
     const idea = keys.map((k) => readTitle(values[k], "waiting")).find((t) => t && !notOut(t, day)) ?? null;
-    return underwayWidget([], idea && rowOf(idea, day), waiting.length > 0 || (await keysAt(ctx, AT.finished)).length > 0);
+    return underwayWidget([], idea && rowOf(idea, day), waiting.length > 0 || (await keysAt(ctx, AT.finished)).length > 0, day);
   },
 
   async "watchread.launcher.find.v1"(input, ctx) {

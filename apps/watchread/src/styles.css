@@ -70,6 +70,18 @@ body { margin: 0; overflow: hidden; }
 .wr-bar { display: block; overflow: hidden; height: 6px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--tile) 16%, var(--raised)); }
 .wr-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--tile); transition: inline-size var(--dur-layout) var(--ease); }
 
+/* ---------------------------------------------------------------- what was kept from it */
+.wr-page .wr-part-head > h3 { margin: 0; }
+.wr-thoughts { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-1); }
+.wr-thoughts > li { padding: var(--sp-2) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--fill2); }
+.wr-thoughts > li[data-quote] { background: color-mix(in oklab, var(--tile) 11%, var(--raised)); }
+.wr-thought { padding-inline-end: var(--sp-2); overflow-wrap: anywhere; white-space: pre-line; user-select: text; -webkit-user-select: text; }
+.wr-thoughts > li[data-quote] > .wr-thought { font-size: var(--fs-lead); font-weight: var(--fw-medium); }
+.wr-thought-foot { display: flex; align-items: center; gap: var(--sp-05); }
+.wr-thought-foot > .muted { flex: 1; min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wr-thought-form { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) 0; }
+.wr-thoughts .wr-thought-form { padding-inline-end: var(--sp-2); }
+
 /* ---------------------------------------------------------------- lists of their own */
 .wr-list { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-4); }
 .wr-list-words { display: flex; flex: 1; flex-direction: column; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
@@ -164,6 +176,7 @@ body { margin: 0; overflow: hidden; }
 .wr-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .wr-top { display: flex; align-items: center; gap: var(--sp-3); }
 .wr-top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wr-last { color: var(--warn-ink); font-size: var(--fs-sm); }
 .wr-state { font-size: var(--fs-lead); font-weight: var(--fw-medium); }
 .wr-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .wr-acts > [aria-haspopup="menu"] { margin-inline-start: auto; }

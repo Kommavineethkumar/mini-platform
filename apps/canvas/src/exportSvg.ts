@@ -29,7 +29,11 @@ import { readLook, wordLook, type WordLook } from "./wordStyle";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
 import { TABLE_ROUND, tableInk, tableParts } from "./tableDraw";
+import { artSvg } from "./art";
+import { innerOf, MORE_KINDS, outlineOf, wordBox, type MoreKind } from "./moreShapes";
+import { segsText } from "./segs";
 import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
+import { inkMarkup } from "./ink/paint";
 import { isTranslation } from "./transform";
 
 export interface SvgOptions {
@@ -120,14 +124,18 @@ const edgePaint = (s: BoxShape, stroke: string): string => {
   return `${paint("stroke", stroke)} stroke-width="${num(width)}"${dashes(edgeDash(s, width))}${s.dash === "dotted" ? ' stroke-linecap="round"' : ""}`;
 };
 
-/** The soft shadow a shape was given: the same outline once more, of which only what falls outside it is kept. */
+/**
+ * The soft shadow a shape was given: the same outline once more, of which only what falls outside it is kept. The outline has the shadow's
+ * own faint colour, and the filter blurs and cuts it: a program that knows no filters (some mail and picture tools) draws it faint, never as a black shape.
+ */
 function withShadow(s: BoxShape, box: Rect, body: string[], cx: SvgContext): string[] {
   const shade = hasShadow(s) ? shown(cx.palette.shadow) ?? shown(cx.palette.hair) : undefined, first = body[0];
   if (!shade || !first) return body;
   const id = cx.uid("shadow"), out = (SHADOW.blur + SHADOW.drop) * 2;
-  const solid = first.replace(/ (?:fill|stroke)(?:-[a-z]+)?="[^"]*"/g, "").replace(/\/>$/, ` fill="#000" filter="url(#${id})"/>`); // style-ok: only its shape is used, the filter gives the colour
+  const [, colour = "", faint = "1"] = /="([^"]*)"(?:.*="([^"]*)")?/.exec(paint("fill", shade)) ?? [];
+  const solid = first.replace(/ (?:fill|stroke)(?:-[a-z]+)?="[^"]*"/g, "").replace(/\/>$/, ` fill="${colour}" opacity="${faint}" filter="url(#${id})"/>`);
   return [
-    `<filter id="${id}" filterUnits="userSpaceOnUse" ${boxAttrs({ x: box.x - out, y: box.y - out, w: box.w + out * 2, h: box.h + out * 2 })}><feGaussianBlur in="SourceAlpha" stdDeviation="${SHADOW.blur / 2}"/><feOffset dy="${SHADOW.drop}"/><feComposite in2="SourceAlpha" operator="out" result="soft"/><feFlood ${paint("fill", shade).replace(/^fill/, "flood-color").replace(" fill-opacity", " flood-opacity")}/><feComposite in2="soft" operator="in"/></filter>`,
+    `<filter id="${id}" filterUnits="userSpaceOnUse" ${boxAttrs({ x: box.x - out, y: box.y - out, w: box.w + out * 2, h: box.h + out * 2 })}><feGaussianBlur in="SourceAlpha" stdDeviation="${SHADOW.blur / 2}"/><feOffset dy="${SHADOW.drop}"/><feComposite in2="SourceAlpha" operator="out" result="soft"/><feFlood flood-color="${colour}"/><feComposite in2="soft" operator="in"/></filter>`,
     solid, ...body,
   ];
 }
@@ -203,6 +211,7 @@ function labelled(body: ShapeWriter): ShapeWriter {
     if (!s.text) return out;
     const look = wordLook(s);
     if (laidHere(s.kind, s.text, look)) return [...out, ...worded(s, box, cx, look)];
+    box = wordBox(s.kind, box);
     const pad = labelPad(box.w), px = textPx(s), clip = cx.uid("clip");
     const list = checkText(s), width = (t: string) => cx.text.width(t, px), middle = box.x + box.w / 2;
     const lines = wrapLines(list ?? s.text, Math.max(1, box.w - pad * 2), width, box.w);
@@ -300,9 +309,20 @@ const table: ShapeWriter = (s, box, cx, id) => {
   ];
 };
 
+/** A shape of the library (moreShapes.ts): its outline, and the lines inside it when it has an outline. */
+const more = (kind: MoreKind): ShapeWriter => (s, box, cx) => {
+  const p = bodyPaint(s, cx.palette);
+  if (!p) return [];
+  const inner = innerOf(kind, box.w, box.h), stroke = s.stroke !== "none" ? shown(cx.palette.fills[s.stroke]?.stroke) : undefined;
+  return [`<path d="${segsText(outlineOf(kind, box.w, box.h), box.x, box.y)}" ${p}/>`, ...(inner.length && stroke ? [`<path d="${segsText(inner, box.x, box.y)}" fill="none" ${edgePaint(s, stroke)}/>`] : [])];
+};
+/** An icon or a sticker (art.ts); one this build does not have leaves nothing. */
+const art: ShapeWriter = (s, box, cx) => artSvg(s, box.x, box.y, (s.fill === "none" || s.fill === "neutral" ? undefined : shown(cx.palette.fills[s.fill]?.stroke)) ?? cx.palette.ink) ?? [];
+
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
   text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
-  cylinder: outlined(cylinder), sticky: outlined(rect), table,
+  cylinder: outlined(cylinder), sticky: outlined(rect), table, icon: art, sticker: art, drawing: (s, r, cx) => inkMarkup(s, r, cx.palette),
+  ...(Object.fromEntries(MORE_KINDS.map((k) => [k, outlined(more(k))])) as Record<MoreKind, ShapeWriter>),
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);

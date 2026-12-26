@@ -12,7 +12,7 @@ A canvas is an unbounded board made of shapes. A shape is one box on the board: 
 
 ### The toolbar
 
-The row along the top of the Canvas starts with a group labelled `Tool`. It shows five tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note` and `Connector`. The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Table` and `Frame`, each with its key; it shows as active while one of them is the tool. Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
+The row along the top of the Canvas starts with a group labelled `Tool`. It shows six tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note`, `Connector` and `Draw` (see [Drawing by hand](#drawing-by-hand)). The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Table` and `Frame`, each with its key; it shows as active while one of them is the tool. `More shapes and stickers…` under them opens [the shape and sticker library](#the-shape-and-sticker-library). Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
 
 After the tools, the toolbar holds the following controls, left to right. It stays one calm row: controls that apply only now and then appear when they apply, and everything else is in `More` (the `...` button at the end).
 
@@ -110,9 +110,34 @@ Text in a shape or on a connector is at most 4000 characters. Inspect refuses lo
 
 A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a note under the toolbar says `This board holds {count} of 1999 shapes and connectors. Start another board for more.` At the limit, anything that would add to the board (drawing, pasting, duplicating, quick-adding, inserting a diagram, bringing shapes back from history, or an undo that restores deleted shapes) is refused whole with the message `This board is full: it holds 1999 shapes and connectors. Delete some to add more.` Nothing is half-added. Moving, editing and deleting still work on a full canvas.
 
+### The shape and sticker library
+
+`More shapes and stickers…` under `Pick a shape`, or `Shapes, stickers and icons` in the command menu, opens a panel over the left of the board. It has three parts, `Shapes`, `Stickers` and `Icons`, and the five you used last on this device on top. On a narrow board it is a sheet at the foot.
+
+- Press a piece to put it in the middle of the view, or drag it to where it goes. The panel stays open, so several go on one after another. Each is one undo step.
+- The search looks through all three parts, by name and by what a thing is for: `data` finds the cylinder and the parallelogram, `done` finds the tick.
+- From the keyboard: the search has the focus when the panel opens, `Down` goes to the pieces, the arrows, `Home` and `End` move between them, `Enter` adds one, a letter goes on with the search, and `Escape` closes the panel and goes back to the board. `Enter` in the search adds the first thing it found.
+
+| Part | What is in it |
+| --- | --- |
+| Basic | The toolbar's shapes, and `Triangle`, `Right triangle`, `Pentagon`, `Octagon`, `Star`, `Heart`, `Plus sign`. |
+| Flow chart | `Parallelogram`, `Trapezoid`, `Document`, `Sub-process`, `Delay`, `Step`. |
+| Arrows | Block arrows: right, left, up, down and two-way. |
+| Talk | `Speech bubble` and `Cloud`. |
+| Stickers | 12 reactions and 12 workshop marks, such as `Agreed`, `Question`, `Blocked` and `One`, drawn for Mini. |
+| Icons | 72 of Mini's own icons. |
+
+The shapes work as the toolbar's do: they hold words, in the part of the shape that has room for them, they grow for words that need more, take a colour, change into one another, and a press on an empty corner of their box goes through to what is under it. A line meets them on their edge: half way down a triangle's side, not beside it.
+
+A sticker keeps its own colours in light and dark, and has a white edge. An icon takes the colour you give it, and is in the ink colour until then. Neither holds words. Double-click one, press `Enter` on it, or choose `Change picture…` in its menu, to make it another. Stickers stay on the board; quick reactions, which rise and are gone, are [something else](#quick-reactions).
+
+Find on the board finds an icon or a sticker by its name. All of them are in PNG and SVG exports as drawn, and on a slide as shapes whose colours and points can be changed. In Mermaid, a parallelogram, a trapezoid, a sub-process, a triangle, a document and a delay are written as Mermaid's own. The others are a box of a class named after the shape (`:::star`), which Canvas reads back as that shape. An icon or a sticker that a line joins is a box with its name.
+
+An older Canvas shows a plain box in the place of these, and keeps them as they are.
+
 ### Changing a shape's kind
 
-Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, tables, connectors and the cards of a session board in it are left as they are.
+Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. `More shapes…` at the end of the menu, or `Change to another shape` in the command menu, opens the library with every shape to change to; it stays open, so you can try a few. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, tables, connectors and the cards of a session board in it are left as they are.
 
 ### Shape style
 
@@ -158,7 +183,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Edit the cells` for a table, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text style…` (for shapes with words; `Text size…` for a table or a line's label), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Edit the cells` for a table, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Make a stack…` (`Make a stack` for a frame, or `Turn back into loose items` for a [stack](#stacks)), `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text style…` (for shapes with words; `Text size…` for a table or a line's label), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -232,6 +257,26 @@ A frame can clip what it holds. Select one or more frames and run `Clip frame co
 - The same picture is drawn on the board, while presenting, in board history, in PNG and SVG exports and in the picture sent to the Agent.
 - Duplicating a frame, copying it out of history and copying a board keep the setting. Mermaid has no place for it, so `Copy the board as Mermaid` does not write it and frames made from Mermaid or by `Describe a diagram` do not clip.
 
+### Stacks
+
+A stack is a frame that arranges what it holds: in a row, a column or a grid, with the same space between every item. When an item grows, goes or is added, the others make room or close up, and the stack takes the size it needs.
+
+To make one, select two or more shapes and press `Shift+A`, or choose `Make a stack` in the toolbar's `Arrange`. It takes the way the shapes already run, their order and about the space they already have. The right-click menu's `More…` › `Make a stack…` and the command menu's `Stack in a row`, `Stack in a column` and `Stack in a grid` choose the way for you. With one frame selected, that frame becomes the stack. A timeline can't be one.
+
+Drag a shape over a stack and a dashed place shows where it would land, while the items there make room; let go to put it in. Drag an item out and the rest close up. Let go of an item in its own place and nothing changes. With `Alt` held a copy lands instead, and what you draw or place over a stack takes the nearest place too. With an item selected, the arrow keys move it along the stack, and the status line says which place it has.
+
+With the stack selected, the bar under it switches between row, column and grid, and lines the items up at the start, in the middle or at the end. Pull a mark between two items to change the spacing, or one along an edge to change the padding; `Shift` goes in steps of 8, and with the keyboard the arrow keys do the same. The last button has every number, and so has `Stack` in Inspect, where several stacks change together.
+
+- **A row** grows wider as items come in. Pull its side, or choose `When full` › `New line`, and it keeps its width and goes on in a new line.
+- **A column** is as wide as its widest item.
+- **A grid** keeps its number of columns and grows down. Pull its side to have as many columns as fit.
+
+Stacks can stand in stacks: when the inner one grows, so does the one round it. A stack in a [part](#parts-draw-once-use-everywhere) goes along to its copies: when the original's items move, so do theirs, and the copy itself is not arranged. An empty stack keeps its size and says `Drop items here`. Lines are not arranged; they follow what they join. A hidden item leaves no hole. A turned stack has no marks to pull: set its numbers in the panel.
+
+`Turn back into loose items`, in the panel, in Inspect and in the right-click menu, takes the frame off and leaves everything where it stands. `Keep as a plain frame` keeps the frame and stops arranging. Each change is one undo step, with everything that moved for it.
+
+A stack is a frame with a `stack` field (`{ v, dir, gap, pad, align, wrap?, cols? }`); the order is the items' own order in the frame, and their places are stored as on any frame. A Canvas from before this keeps the field and shows a plain frame with the items where they are; the next change here puts them back in line. When two people drop something in the same place at once, both stay, one after the other.
+
 #### Where a frame stands
 
 Say of a frame whether it is being worked on, waits for a look or is settled. Right-click it, choose `Where this frame stands…` behind `More…`, then `Working on it`, `Ready to look at` or `Agreed`. A small mark with those words appears beside the frame's name, and everyone who has the board open sees it at once. Its tooltip says who set it and when. Press the mark to choose again or to `Remove this mark`; a frame without a mark has none of this on the board. A notice offers `Undo`.
@@ -248,6 +293,25 @@ Say of a frame whether it is being worked on, waits for a look or is settled. Ri
 A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline. The next one you place takes the colour you last gave a sticky note on this device.
 
 To write several in a row, press `Tab` while typing: what you typed is kept, and a new note in the same colour opens for typing to the right. A spot that is taken is passed over, and at the edge of a frame the notes go on in a new row. In an empty note `Tab` leaves the note instead. `Add a sticky note beside this one` in the command menu does the same for a selected note.
+
+### Drawing by hand
+
+`Draw` in the toolbar takes up the pen, or the highlighter if that was used last. While one is in hand, a tray stands at the foot of the board with the pen (`B`), the highlighter (`M`) and the eraser (`X`), and beside them what the one in use can be told. The tool stays in hand from stroke to stroke; `Escape` or `Select` puts it down.
+
+| Tool | What it does | What you can choose |
+| --- | --- | --- |
+| `Pen` | Draws a smooth line. A stylus that feels pressure makes it thinner and thicker as you press. | Six colours, and `Thin`, `Medium` or `Thick` (2, 4 or 8 canvas units). |
+| `Highlighter` | Draws a wide see-through band. It colours what is under it and leaves words at full strength, on a light board and a dark one. | Six colours, and `Thin`, `Medium` or `Thick` (12, 20 or 32 canvas units). |
+| `Eraser` | Rubs out drawings, and nothing else. What will go fades while you hold it. | `Whole drawing`, or `Part of it` to rub out only what the eraser passes over. |
+
+- Hold `Shift` for a straight line. One that is nearly level, upright or at 45° snaps to it. Let go of `Shift` to carry on by hand.
+- The first colour is the ink words are in: black on a light board, white on a dark one. The colours and widths are remembered on this device, for the pen and the highlighter each.
+- Once you have used a stylus, a finger moves the board while a drawing tool is in hand, so a resting palm leaves no mark. The eraser end of a stylus erases whichever tool is picked.
+- `Escape` or a second finger gives up a stroke, or puts back what the eraser took. Each stroke, and each pass of the eraser, is one undo step.
+
+A stroke is a shape like any other, called `Drawing`: with `Select`, click its line to select it, then move, resize, turn, recolour, copy, lock or order it. Drawn over a frame, it belongs to the frame. It holds no words and does not become another shape. A part cut off by the eraser is a drawing of its own; the longest part stays the one it was, so lines joined to it and comments on it stay.
+
+Others see a stroke while you draw it. PNG, SVG and slide exports hold drawings; on a slide each is a line of one width that can be recoloured. A stroke is kept as the few points its curve needs, usually some hundred bytes and never more than 8,000 characters, so a very long scribble keeps a little less detail. A copy of Mini older than drawings shows a dashed box named `drawing` in its place and leaves it unchanged.
 
 ## Tables
 
@@ -523,7 +587,7 @@ There are no section headings. The menu is one list. When the search box is empt
 
 | Commands | Listed when |
 | --- | --- |
-| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Table tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `G`, `L`) | You can edit the board. |
+| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Table tool`, `Connector tool`, `Pen tool`, `Highlighter tool`, `Eraser tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `G`, `L`) | You can edit the board. |
 | `Add a table`, `Paste as a table` | You can edit the board. |
 | `Edit the cells of this table`, `Add a row`, `Add a column`, `Heading row on or off`, `Heading column on or off` | One table is selected. All but the first need edit access. |
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
@@ -548,6 +612,8 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
 | `Show all frame contents` | You can edit and the selection has a frame that clips. |
 | `Change to rectangle`, `Change to ellipse`, `Change to diamond`, `Change to pill`, `Change to hexagon`, `Change to cylinder`, `Change to sticky note` | You can edit and the selection has a shape of another of these kinds. |
+| `Make a stack` (`Shift+A`), `Stack in a row`, `Stack in a column`, `Stack in a grid` | You can edit and two or more shapes, or one frame that is no stack or timeline, are selected. |
+| `Turn stack back into loose items`, `Keep stack as a plain frame` | You can edit and one stack is selected. |
 | `Bold text`, `Italic text`, `Underline text`, `Strikethrough text`, `Bulleted list`, `Numbered list`, `Align text: …`, `Font: …`, `Text colour: …`, `Clear text style` | You can edit and a selected shape has words of its own. A choice that holds already is left out. |
 | `Put in a new frame` (`Mod+G`) | You can edit and a shape is selected. |
 | `Remove frame, keep shapes` | You can edit and exactly one frame is selected. |
@@ -835,13 +901,14 @@ Flowchart text into the board:
 
 | Mermaid feature | What happens |
 |---|---|
-| Node shapes `[ ]`, `[[ ]]`, `[/ /]`, `[\ \]`, `( )`, `>]` | Kept as a rectangle. The distinction between them is lost without a message. |
+| Node shapes `[[ ]]`, `[/ /]`, `[\ \]`, `[/ \]` | A sub-process, a parallelogram and a trapezoid. The way a parallelogram leans is lost without a message. |
+| Node shapes `[ ]`, `( )`, `>]` | Kept as a rectangle. The distinction between them is lost without a message. |
 | `([ ])` | A pill (rounded) box. |
 | `[( )]` | A cylinder. |
 | `(( ))`, `((( )))` | An ellipse. |
 | `{{ }}` | A hexagon. |
 | `{ }` | A diamond. |
-| `id@{ shape: … }` | The common shape names map to rectangle, pill, diamond, hexagon, cylinder or ellipse. `card` and `notch-rect` become a sticky note. Any other name becomes a rectangle. |
+| `id@{ shape: … }` | The common shape names map to rectangle, pill, diamond, hexagon, cylinder, ellipse, triangle, parallelogram, trapezoid, document, delay, sub-process or cloud. `card` and `notch-rect` become a sticky note. Any other name becomes a rectangle. |
 | Labels | Quotes are removed, `<br>` becomes a line break, and HTML entities are decoded. |
 | Direction `TB`, `TD`, `BT`, `LR`, `RL` | Used to lay the diagram out. Positions are chosen by Canvas, not copied from anywhere. `TD` is the same as `TB`. |
 | Connector `-->`, `---`, `==>`, `-.->`, `<-->` and longer versions | Drawn as an elbow connector. Arrowheads at the ends are kept. |
@@ -863,7 +930,7 @@ Mind map text into the board:
 | Mermaid feature | What happens |
 |---|---|
 | One node per line, nested by indentation | Becomes a real mind map (see Mind maps below). The first line is the root. |
-| Node shapes `[ ]`, `( )`, `(( ))`, `{{ }}`, `)) ((`, `) (` | Rectangle, pill, ellipse, hexagon, sticky and ellipse, in that order. |
+| Node shapes `[ ]`, `( )`, `(( ))`, `{{ }}`, `)) ((`, `) (` | Rectangle, pill, ellipse, hexagon, sticky and cloud, in that order. |
 | A second top-level line | Hung from the root, with the warning `a second root; hung from the first`. |
 | A `:::` line under a node | Sets that node's colour when one of its names is a board colour (`neutral`, `accent`, `ok`, `progress`, `danger`, `private`); the first such name is used. Any other class is ignored without a message. |
 | Lines starting with `::` (icons) and `%%` comments | Ignored without a message. |
@@ -875,6 +942,7 @@ Board out to Mermaid:
 | Board feature | What happens |
 |---|---|
 | Rectangle, pill, diamond, hexagon, cylinder, ellipse, sticky note | Written with the matching Mermaid shape. A sticky note is written with the class `sticky`. |
+| The shapes of the library | Parallelogram, trapezoid, sub-process, triangle, document and delay are written as Mermaid's own. The others are a box of a class named after the shape, such as `star`. |
 | Frame | Written as a subgraph with the frame title (`Frame` if it has none). Frames inside frames are kept. |
 | Connector between two written shapes | Written as `-->`, as `---` when it has no arrowhead, or as `<-->` when both ends have arrowheads. A dot is written as a circle (`--o`) and a cross as a cross (`--x`); any other end is written as an arrow. The label is kept. |
 | Fill colour | Written as a colour class only when the fill is one of the six board colours and is not the default for that shape. |
@@ -1678,6 +1746,9 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | Keys | Action |
 | --- | --- |
 | `V` | Select tool. |
+| `B` | Pen. |
+| `M` | Highlighter. |
+| `X` | Eraser. |
 | `R` | Rectangle tool. |
 | `O` | Ellipse tool. |
 | `T` | Text tool. |
@@ -1700,6 +1771,8 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+V` | Paste shapes or words under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
 | `Mod+D` | Duplicate the selection. Pressed again after the copy was moved, or after an `Alt`-drag, it repeats that step. Does nothing on a view-only canvas. |
 | `Mod+G` | Put a new frame round the selection and type its name. |
+| `Shift+A` | Make the selection a [stack](#stacks). |
+| `Arrow`, on an item in a stack | Move it a place along the stack, or a line up or down. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
 | `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
 | `Shift+Arrow` | Move the selection by 10 canvas units. |
@@ -1987,7 +2060,7 @@ The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box 
 
 These things are not built on this branch.
 
-- A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
+- A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A shape the format does not have, such as a diamond, a cylinder or a star, is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
 - Rotating by a handle with Labs › Turn by a corner off. Without it, a shape is rotated only from the `Rotation` field in Inspect.
 - Moving a shape into or out of a frame from the keyboard with Labs › Frame hop off. Without it, the arrow keys never change a shape's frame, so this needs a drag.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
@@ -2004,6 +2077,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 - Names of versions (0.42) are in a room of their own, `canvas-saved`, which an older Canvas never opens. It shows the same history without the names, and nothing it does can thin or misread a named version.
 - Clipping is stored on the frame as one optional field, only on a frame that clips. A version without clipping (0.2.0 as released, and 0.3.0 builds from before it was added) keeps the field through moves, edits, duplication and undo, and draws the frame's contents whole; shapes it hides on a newer version can be clicked there. Nothing is lost either way.
 - A pre-release build of this branch from before these two fixes (it also reported 0.2.0) hid a dashed or thick connector and could delete history moments built on one once they were 24 hours old. It was never released. Do not share a board between such a build and 0.3.0.
+- The shapes, stickers and icons of the library are kinds of their own, and are kept in the same way.
 - A table is a kind of its own. A Canvas from before tables shows a plain box in its place, keeps it as it is, and shows the table again once it is updated.
 
 ## Where this lives in the code
@@ -2011,6 +2085,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Feature | Files |
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `groupResize.ts`, `layerFlags.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
+| The shape and sticker library | `apps/canvas/src/LibraryPanel.tsx`, `library.ts` (what is in it, search), `moreShapes.ts` (one outline for each shape), `stickers.ts` (the drawings), `art.ts`, `segs.ts` (paths) |
 | Line and shape style | `apps/canvas/src/drawStyle.ts` (what is stored and what it means), `styling.ts` (what a pick writes, the style of the next line), `StylePicker.tsx`, `curve.ts`, `marks.ts` |
 | Tables | `apps/canvas/src/table.ts` (stored form, reading, every change), `tableDraw.ts`, `tablePaste.ts`, `useTables.tsx`, `table.css`, `edits.ts` (`besideOthers`) |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |

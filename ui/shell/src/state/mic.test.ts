@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAppMessage } from "./bridgeMsg";
-import { clampMaxMs, createMicBridge, levelEveryMs, micAccess, parseMicMessage, type MicAccess, type MicCapture, type MicDeps, type MicFrame, type MicGrant } from "./mic";
+import { clampMaxMs, createMicBridge, levelEveryMs, micAccess, parseMicMessage, type MicAccess, type MicCapture, type MicDeps, type MicFrame, type MicGrant, MIC_LONGEST_MS } from "./mic";
 
 const app = (caps: string[] = ["device.microphone"], scope = { kind: "user" }) => ({ scope, manifest: { capabilities: caps.map((id) => ({ id })) } });
 const grant = (over: Partial<MicGrant> = {}): MicGrant => ({ capability: "device.microphone", decision: "allow", scope: { kind: "user" }, createdAt: 1, ...over });
@@ -49,7 +49,7 @@ describe("mic messages from apps", () => {
   });
   it("clamp the recording length", () => {
     expect(clampMaxMs(undefined)).toBe(120_000);
-    expect(clampMaxMs(9_999_999)).toBe(120_000);
+    expect(clampMaxMs(9_999_999)).toBe(1_800_000);
     expect(clampMaxMs(5)).toBe(500);
     expect(clampMaxMs(8000)).toBe(8000);
   });
@@ -107,6 +107,42 @@ describe("microphone bridge", () => {
     const n = a.sent.length;
     vi.advanceTimersByTime(500);
     expect(a.sent.length).toBe(n); // no more levels after the clip
+  });
+
+  it("hands a long recording over in parts, each at a quiet moment, and the rest with the clip", async () => {
+    let level = 0.25, n = 0;
+    const cuts: string[] = [];
+    const { bridge } = setup({ open: async () => ({ mime: "audio/webm", level: () => level, finish: async () => ({ audio: "END", mime: "audio/webm" }), cut: async () => { cuts.push("c"); return { audio: `P${n++}`, mime: "audio/webm" }; }, abort: () => {} }) });
+    const a = frame("dev.mini.voice"), parts = () => a.sent.filter((m) => m.type === "mic.part");
+    await bridge.handle(a.f, { type: "mic.start", id: "m1", partMs: 10_000, maxMs: 9_999_999 });
+    expect(a.last("mic.started")).toMatchObject({ partMs: 10_000 });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(parts()).toEqual([]); // somebody is talking
+    level = 0.01;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(parts()).toMatchObject([{ re: "m1", n: 0, audio: "P0", peak: 0.25 }]);
+    level = 0.25;
+    // Nobody pauses for breath: it is cut all the same.
+    await vi.advanceTimersByTimeAsync(16_100);
+    expect(parts()).toHaveLength(2);
+    // Longer than one clip may be.
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(bridge.active.value).not.toBeNull();
+    const before = parts().length;
+    await bridge.handle(a.f, { type: "mic.stop", id: "m1" });
+    expect(a.last("mic.clip")).toMatchObject({ re: "m1", audio: "END", reason: "stop" });
+    expect(a.last("mic.clip")?.durationMs).toBeLessThan(16_100);
+    expect(cuts).toHaveLength(before);
+  });
+
+  it("records in one piece where the microphone cannot be cut, and says so", async () => {
+    const { bridge } = setup();
+    const a = frame("dev.mini.voice");
+    await bridge.handle(a.f, { type: "mic.start", id: "m1", partMs: 10_000, maxMs: 9_999_999 });
+    expect(a.last("mic.started")).not.toHaveProperty("partMs");
+    await vi.advanceTimersByTimeAsync(MIC_LONGEST_MS + 100);
+    expect(a.last("mic.clip")).toMatchObject({ reason: "max" });
+    expect(a.types()).not.toContain("mic.part");
   });
 
   it("refuses an app without the grant, and never opens the microphone for it", async () => {
@@ -182,14 +218,13 @@ describe("microphone bridge", () => {
     expect(bridge.active.value).toBeNull();
   });
 
-  it("caps maxMs at two minutes", async () => {
+  it("stops after two minutes unless asked, and caps what is asked at thirty", async () => {
     const { bridge } = setup();
     const a = frame("dev.mini.voice");
-    await bridge.handle(a.f, { type: "mic.start", id: "m1", maxMs: 10 * 60_000 });
-    await vi.advanceTimersByTimeAsync(119_000);
-    expect(a.sent.some((m) => m.type === "mic.clip")).toBe(false);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(a.last("mic.clip")).toMatchObject({ reason: "max" });
+    await bridge.handle(a.f, { type: "mic.start", id: "m1" });
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(a.last("mic.clip")).toMatchObject({ re: "m1", reason: "max" });
+    expect([clampMaxMs(undefined), clampMaxMs(10 * 60_000), clampMaxMs(5 * 3_600_000), clampMaxMs(1)]).toEqual([120_000, 600_000, 1_800_000, 500]);
   });
 
   it("lets go of the microphone when the frame unmounts (and tells nobody)", async () => {

@@ -23,6 +23,8 @@ import { App } from "../src/App";
 import { commands } from "../src/commands";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
 import { PARTS_ROOM, partOf, pieceOf, type PartEntry } from "../src/parts";
+import { clear } from "../src/useParts";
+import { Layout } from "../src/spatial";
 import { closeMenus } from "./fixtures/boardMenus";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -186,4 +188,12 @@ it("shows a viewer the library and nothing that changes it", async () => {
   await down(120, 120);
   expect(commands.available({ selection: [CARD], readOnly: true, doc: new Map(shapes()), presenting: false }).some((c) => c.id === "part.make")).toBe(false);
   expect(button(bar(), "Place a copy")).toBeUndefined();
+});
+
+it("puts a new copy where it covers nothing: in the middle, else beside what stands there", () => {
+  const l = new Layout(new Map(SEED)), size = { w: 240, h: 160 };
+  expect(clear(l, { x: 1200, y: 900 }, size)).toEqual({ x: 1200, y: 900 });
+  const to = clear(l, { x: 200, y: 90 }, size), b = { x: to.x - 120, y: to.y - 80 };
+  expect(b.x >= 240 || b.y >= 160 || b.x + 240 <= 0 || b.y + 160 <= 0).toBe(true);
+  expect(Math.hypot(to.x - 200, to.y - 90)).toBeLessThan(260);
 });

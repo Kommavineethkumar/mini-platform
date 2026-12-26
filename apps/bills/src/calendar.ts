@@ -69,11 +69,11 @@ export const dayTitle = (day: string, today: string): string =>
   sayDate(dayOfMonth(day), MONTHS[Number(day.slice(5, 7)) - 1] ?? "", day.slice(0, 4) === today.slice(0, 4) ? undefined : day.slice(0, 4), weekdayOf(day));
 
 /** What a day holds, for whoever hears the calendar: "Friday 4 December, 2 bills, ₹1,299, 1 to pay". */
-export function sayDay(day: string, payments: readonly PaymentOut[], marks: readonly MarkOut[], sum: DaySum, today: string, say: Say): string {
+export function sayDay(day: string, payments: readonly PaymentOut[], marks: readonly MarkOut[], sum: DaySum, today: string, say: Say, payday = false): string {
   const looks = payments.map((p) => lookOfPayment(p, today)), late = looks.filter((l) => l === "late").length, pay = payments.filter((p, i) => p.payMyself && (looks[i] === "due" || looks[i] === "coming")).length;
   const all = payments.length > 0 && looks.every((l) => l === "paid");
-  return [day === today && "Today", dayTitle(day, today), ...(payments.length ? [billsWord(payments.length), say(sum.amount, sum.estimated)] : []), all && (payments.length > 1 ? "all paid" : "paid"), late && `${late} late`, pay && `${pay} to pay`,
-    ...marks.map((m) => markText(m, today).replace(/^[A-Z]/, (c) => c.toLowerCase())), !payments.length && !marks.length && "nothing due"].filter(Boolean).join(", ");
+  return [day === today && "Today", dayTitle(day, today), payday && "payday", ...(payments.length ? [billsWord(payments.length), say(sum.amount, sum.estimated)] : []), all && (payments.length > 1 ? "all paid" : "paid"), late && `${late} late`, pay && `${pay} to pay`,
+    ...marks.map((m) => markText(m, today).replace(/^[A-Z]/, (c) => c.toLowerCase())), !payments.length && !marks.length && !payday && "nothing due"].filter(Boolean).join(", ");
 }
 
 /** What is left of a month, or of a day, in words. `gone`: every day of it is over, so what is left is late. */

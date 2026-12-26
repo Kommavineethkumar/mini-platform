@@ -1,6 +1,6 @@
 # Point at your app (Builder, Labs)
 
-**Switch:** Builder setting `labsPointAt`, also in Settings › Labs as "Point at your app". On while the no-code view (`labsNoCode`) is on, until the person moves this switch, as **Select a part** in [Edit mode](builder-no-code.md#edit-mode).
+**Switch:** Builder setting `labsPointAt`, also in Settings › Labs as "Point at your app". On while the no-code view (`labsNoCode`) is on, until the person moves this switch, as **Select a part** in [Edit mode](builder-no-code.md#edit-mode). There a press opens the panel of [Click to edit](builder-click-to-edit.md), and Shift and a press pins parts as below.
 
 ## What it does
 
