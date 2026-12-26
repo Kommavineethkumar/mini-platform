@@ -17,13 +17,14 @@ const inLine = (line: string): string => (line.includes("$") ? line.replace(IN_L
 
 function rewrite(lines: readonly string[]): string[] {
   const out: string[] = [], at = (k: number) => lines[k];
+  const clear = (rows: string[]) => { out.push(...(out.at(-1)?.trim() === "" && !rows[0] ? rows.slice(1) : rows)); };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "", fence = FENCE.exec(line);
     if (fence) {
       const from = i, mark = fence[2] ?? "", body: string[] = [];
       while (++i < lines.length) { const m = FENCE.exec(lines[i] ?? ""); if (m?.[2]?.startsWith(mark) && !m[3]?.trim()) break; body.push(lines[i] ?? ""); }
       const lang = fence[3]?.trim().split(/\s+/)[0], text = body.join("\n");
-      if (isMathCode(lang)) { out.push(...rowsOf(text)); continue; }
+      if (isMathCode(lang)) { clear(rowsOf(text)); continue; }
       if (isDiagram(lang)) {
         try { const d = drawDiagram(text); out.push(`**${d.kind}**`, "", ...d.says.map((s) => `- ${calm(s)}`)); continue; } catch (e) { if (!(e instanceof CannotDraw)) throw e; out.push(...lines.slice(from, i + 1), "", calm(`This diagram can’t be drawn. ${e.message}`)); continue; }
       }
@@ -31,7 +32,7 @@ function rewrite(lines: readonly string[]): string[] {
       continue;
     }
     const formula = startsFormula(line) ? formulaAt(at, i) : null;
-    if (formula) { out.push(...rowsOf(formula.tex)); i = formula.to - 1; continue; }
+    if (formula) { clear(rowsOf(formula.tex)); i = formula.to - 1; continue; }
     const box = boxAt(at, i);
     if (box) {
       const says = inLine(boxSays(box.head)).replace(/\*\*/g, "");

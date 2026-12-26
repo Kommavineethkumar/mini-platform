@@ -29,6 +29,12 @@ it("reads a day, a time, a length and a repeat out of a title, and leaves the re
   expect(read("Friday plan")?.fields).toMatchObject({ title: "Plan", date: "2024-02-09" });
 });
 
+it("keeps the day the form is for when the title names only a time, and the next one round when that day is today", () => {
+  expect(read("Lunch at 1pm for 45 min", { date: "2024-02-08" })?.fields).toEqual({ title: "Lunch", date: "2024-02-08", start: "13:00", end: "13:45" });
+  expect(read("Lunch at 1pm on Friday", { date: "2024-02-08" })?.fields.date).toBe("2024-02-09");
+  expect(read("Swim at 7am", { date: "2024-02-05" })?.fields.date).toBe("2024-02-06");
+});
+
 it("offers nothing for a title that only looks like a time, or says what was picked", () => {
   for (const title of ["", "Lunch with Asha", "Q3 planning", "Room 12 tour", "Sprint 5-9", "1:1 with Sam", "Friday's plan", "Tomorrow", "24/7 on call"]) expect(read(title), title).toBeNull();
   expect(read("Friday plan", { date: "2024-02-09", start: "15:00", end: "16:00" })).toBeNull();
@@ -50,6 +56,48 @@ it("fills the fields in one press, goes away, and the event is saved as the fiel
   expect(document.activeElement).toBe(field("Title"));
   await press("Create event");
   expect(made().map((e) => [e.title, new Date(e.start).toString().slice(0, 21)])).toEqual([["Lunch with Asha", "Tue Feb 06 2024 12:30"]]);
+});
+
+const enter = async (el: Element, more: KeyboardEventInit = {}) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...more })); }); };
+
+it("moves a time in the title to the fields at the first Enter, and saves at the next", async () => {
+  await start();
+  await make("Lunch with Asha tomorrow 12:30");
+  await enter(field("Title"));
+  expect([field("Title").value, field("Date").value, field("Starts").value, made().length]).toEqual(["Lunch with Asha", "2024-02-06", "12:30", 0]);
+  await enter(field("Title"));
+  expect(made().map((e) => e.title)).toEqual(["Lunch with Asha"]);
+});
+
+it("saves with Ctrl+Enter from any field, also from the notes", async () => {
+  await start();
+  await make("Dentist");
+  const notes = document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea");
+  if (!notes) throw new Error("Missing the notes");
+  await enter(notes);
+  expect(made()).toHaveLength(0);
+  await enter(notes, { ctrlKey: true });
+  expect(made().map((e) => e.title)).toEqual(["Dentist"]);
+});
+
+it("sets how long it is in one press, and marks the length it has", async () => {
+  await start();
+  await make("Dentist");
+  const marked = () => [...document.querySelectorAll('.lengths [aria-pressed="true"]')].map((b) => b.textContent);
+  expect(marked()).toEqual(["1 hr"]);
+  await press("1 hr 30 min");
+  expect(marked()).toEqual(["1.5 hr"]);
+  await press("Create event");
+  expect(made().map((e) => (e.end - e.start) / 60_000)).toEqual([90]);
+});
+
+it("asks before a new event is left, with creating it as one of the answers", async () => {
+  await start();
+  await make("Dentist");
+  await act(async () => { document.querySelector("[role=dialog]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(document.querySelector("[role=dialog]")?.textContent).toContain("Discard unsaved changes to this event?");
+  await press("Create event");
+  expect([made().length, document.querySelector("[role=dialog]")]).toEqual([1, null]);
 });
 
 it("asks about reminders once, after the first event with a time ahead, and turns them on in one press", async () => {

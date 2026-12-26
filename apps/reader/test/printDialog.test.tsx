@@ -85,6 +85,14 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).not.toHaveBeenCalled();
   });
 
+  it("prints the choice the keyboard is on with Enter, once, and not a range without pages", async () => {
+    await click(radios()[1]);
+    await key("Enter", must(radios()[1]));
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([4]);
+    await click(radios()[2]);
+    await key("Enter", must(radios()[2]));
+    expect(onPrint).toHaveBeenCalledTimes(1);
+  });
   it("ignores a retained field Enter when the page choice has already changed", async () => {
     await type("2-3");
     const current = radios()[1];

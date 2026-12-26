@@ -28,7 +28,7 @@
 .tide-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .tide-tray {
-  position: absolute; left: 50%; bottom: calc(var(--tide-h) + var(--hit-sm) + var(--sp-1)); translate: -50%; /* not transform: the box cut from a live page for it reads a transform as an entrance */
+  position: absolute; left: 50%; bottom: calc(var(--tide-h) + var(--hit-sm) + var(--sp-1)); translate: -50%;
   box-sizing: border-box; width: min(380px, calc(100vw - 32px)); max-height: min(420px, calc(60 * var(--dvh))); overflow-y: auto; pointer-events: auto;
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2);
   border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow));

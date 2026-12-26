@@ -61,6 +61,8 @@ body { color: var(--ink); }
 
 /* ---------------------------------------------------------------- one workout, one exercise */
 /* Every set can be read here, on as many lines as it takes. */
+/* What was lifted goes on under itself, up to two lines: the whole of it is one press away. */
+.rows .mini-lr[data-wrap] .mini-lr-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .done .mini-lr-sub { font-size: var(--fs-body); color: var(--ink2); white-space: normal; overflow-wrap: anywhere; }
 .note { display: grid; gap: var(--sp-1); }
 .note p { white-space: pre-line; overflow-wrap: anywhere; color: var(--ink2); }

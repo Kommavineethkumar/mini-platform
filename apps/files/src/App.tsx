@@ -71,6 +71,9 @@ import { wayBack } from "./handle/wayBack";
 import { labSwitchOn, useLabSwitch } from "./labSwitch";
 import { useMake } from "./make/useMake";
 import { tickLine } from "./previews/markdown";
+import { listEnter, typeInto } from "./write/list";
+import { readingLine, showReadingLine, writeAtLine, writingLine } from "./write/place";
+import { WriteOutline } from "./write/WriteOutline";
 import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
@@ -310,7 +313,11 @@ export function App() {
   const openedWorkspace = useRef<string>();
   const draftRevision = useRef(0);
   const editOpening = useRef<{ startRevision: number }>();
+  /** The lines on top of the page when Edit was pressed, and of the text box when it closed: each view opens where the other was left. */
+  const readAt = useRef<number>(), wroteAt = useRef<{ file: string | null; line: number }>();
   const setEdit = useCallback((next: boolean) => {
+    const line = next ? undefined : writingLine(editText.current);
+    wroteAt.current = line === undefined ? undefined : { file: selectionRef.current, line };
     editOpening.current = next ? { startRevision: draftRevision.current } : undefined;
     if (!next) { composingFile.current = null; setComposingInEditor(false); }
     paintEdit(next);
@@ -1064,8 +1071,16 @@ export function App() {
     wasEditing.current = edit;
     const pressed = editPressed.current;
     editPressed.current = false;
-    if (edit) { if (pressed) editText.current?.focus({ preventScroll: true }); }
-    else if (focusFell()) previewPane.current?.querySelector<HTMLElement>(".preview-head > .btn")?.focus({ preventScroll: true });
+    const from = readAt.current, to = wroteAt.current;
+    readAt.current = undefined; wroteAt.current = undefined;
+    if (edit) {
+      if (!pressed || !editText.current) return;
+      editText.current.focus({ preventScroll: true });
+      if (from !== undefined) writeAtLine(editText.current, from);
+      return;
+    }
+    if (to && to.file === selection) showReadingLine(previewBody.current, to.line);
+    if (focusFell()) previewPane.current?.querySelector<HTMLElement>(".preview-head > .btn")?.focus({ preventScroll: true });
   }, [edit]);
   // The open file went away (Trash), and its actions with it: back to the list, unless a sheet that keeps focus itself is over it.
   const hadSelection = useRef(selection);
@@ -1174,7 +1189,7 @@ export function App() {
     setSaveFail(null);
     dirtyRef.current = false;
   };
-  const startEdit = () => { setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); };
+  const startEdit = () => { readAt.current = readingLine(previewBody.current); setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); };
   /** A file just made is there to be written in: it opens with the keyboard in its text. */
   const writeIn = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -1194,6 +1209,16 @@ export function App() {
     if (deferWhileComposing()) return;
     if (dirtyRef.current) setPendingNav(() => {});
     else { editActionEpoch.current++; discardEditor(); }
+  };
+  /** What the person was about to do, once the edits are on disk. A save that did not work leaves them where they were, with what went wrong. */
+  const saveAndGo = async () => {
+    const nav = pendingNav;
+    if (!nav || currentPendingNav.current !== nav) return;
+    setPendingNav(null);
+    if (nav.workspace !== mini.context?.workspace || deferWhileComposing() || !await saveEdit(editActionEpoch.current)) return;
+    if (!mounted.current || nav.workspace !== mini.context?.workspace || nav.preview !== previewRequest.current || nav.file !== selectionRef.current || editOpening.current) return;
+    dirtyRef.current = false;
+    nav.run();
   };
   const discardAndGo = () => {
     if (!pendingNav || currentPendingNav.current !== pendingNav) return;
@@ -1765,18 +1790,19 @@ export function App() {
     dirtyRef.current = draftIsDirty(text);
     setDraft(text);
   };
-  const saveEdit = async () => {
-    if (!selection || !edit || fileTextComposing() || writingFile.current || renamingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
+  /** True once everything that was typed is on disk and the editor is closed. */
+  const saveEdit = async (epoch = renderedEditEpoch): Promise<boolean> => {
+    if (!selection || !edit || fileTextComposing() || writingFile.current || renamingFile.current || currentPendingNav.current || epoch !== editActionEpoch.current) return false;
     const workspace = openedWorkspace.current;
     const scopeChanged = "The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.";
     if (workspace !== mini.context?.workspace) {
       setSaveError(scopeChanged);
-      return;
+      return false;
     }
     if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
       if (premendedOn()) setSaveFail({ path: selection, text: UNVERIFIED_SAVE, card: filesSaveFailureCard({ name: basename(selection), error: new Error(UNVERIFIED_SAVE), checkpoint: false }) });
       setSaveError(UNVERIFIED_SAVE);
-      return;
+      return false;
     }
     const revision = draftRevision.current, submittedOpening = editOpening.current;
     // A text box holds plain line feeds only: on Windows a file with CRLF line endings gets them back, so one edit changes one line.
@@ -1787,7 +1813,7 @@ export function App() {
         !saveError && !restoreFlight.current && closedRestoreNotice?.view !== view &&
         rawText(preview) === text && contentHash(text) === openedRevision) {
       setEdit(false);
-      return;
+      return true;
     }
     const sameView = () => mounted.current && view === previewRequest.current;
     const canReport = () => {
@@ -1806,9 +1832,9 @@ export function App() {
         if (editOpening.current === submittedOpening && canReport()) {
           setSaveError("Files could not confirm this save. Your draft is still open. Compare with disk before trying again.");
         }
-        return;
+        return false;
       }
-      if (!canReport()) return;
+      if (!canReport()) return false;
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const composing = fileTextComposing();
@@ -1823,9 +1849,10 @@ export function App() {
       setError("");
       mini.ui.toast(composing ? "Earlier edit saved. Finish composing in the editor."
         : newerTyping ? "Earlier edit saved. Newer typing is still unsaved." : saved.checkpointId ? "Saved with a checkpoint" : "File saved");
+      return !composing && !newerTyping && originalEditor;
     } catch (e) {
       // A later edit of the same preview is not the draft whose save failed.
-      if (editOpening.current !== submittedOpening || !canReport()) return;
+      if (editOpening.current !== submittedOpening || !canReport()) return false;
       const text = explain(e);
       setSaveError(text);
       // The same refusal is given for a file that changed and for one that is not there: only the first can be compared.
@@ -1859,6 +1886,7 @@ export function App() {
       }
     }
     finally { writingFile.current = undefined; setSavingFile(false); }
+    return false;
   };
   /** A task's box pressed on the page: the file with that one line changed, by the same guarded write as Save. Pressing again puts it back, so no checkpoint is kept. */
   const tickTask = async (line: number, done: boolean) => {
@@ -2327,10 +2355,18 @@ export function App() {
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="group" aria-label="JSON preview">{memoJsonTree}</div>;
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
-    return <div class="text-preview" {...(edit ? {} : { role: "region", "aria-label": "File text", tabIndex: 0 })}>{(preview.outline?.length ?? 0) > 1 ? <nav aria-label="Markdown outline" class="outline">{preview.outline?.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? editText.current?.value : draft}
-        aria-keyshortcuts="Control+S Meta+S"
+    return <div class="text-preview" {...(edit ? {} : { role: "region", "aria-label": "File text", tabIndex: 0 })}>{edit && preview.kind === "markdown" ? <WriteOutline text={draft} go={(line) => { const field = editText.current; if (field) { field.focus({ preventScroll: true }); writeAtLine(field, line); } }} /> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? editText.current?.value : draft}
+        aria-keyshortcuts="Control+S Meta+S Escape"
         onKeyDown={e => {
-          if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s" || e.isComposing) return;
+          if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+          // Out of the text as Cancel is: at once while nothing changed, and never past edits that are not saved.
+          if (e.key === "Escape") { e.preventDefault(); if (!e.repeat) cancelEdit(); return; }
+          if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (preview.kind === "markdown" || preview.kind === "text")) {
+            const field = e.currentTarget, at = field.selectionStart, next = at === field.selectionEnd ? listEnter(field.value, at, preview.kind === "markdown") : null;
+            if (next) { e.preventDefault(); typeInto(field, next.from, at, next.insert); }
+            return;
+          }
+          if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s") return;
           e.preventDefault();
           if (!e.repeat) void saveEdit();
         }}
@@ -2382,7 +2418,7 @@ export function App() {
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   // The Changed view has its own order, the last to change first, and is no tree.
   const inChanged = filter === "changed" && !searching;
-  const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
+  const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
   const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
@@ -2600,7 +2636,7 @@ export function App() {
               : undefined} />
         </div>
           : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}{!editsLeft && <Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>}{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
-        {preview?.size !== undefined && !rich && !changed.pane && !["pdf", "binary", "oversize"].includes(preview.kind) && <div class="preview-meta">{previewFacts(preview)}</div>}
+        {preview?.size !== undefined && !rich && !changed.pane && !["pdf", "binary", "oversize"].includes(preview.kind) && <div class="preview-meta">{previewFacts(preview)}{dirty && <span class="unsaved"> · Edits not saved yet</span>}</div>}
         {make.line}
         {changed.pane}
         {find.bar}
@@ -2634,7 +2670,7 @@ export function App() {
         <div class="diff-panel"><pre aria-label="Disk comparison" aria-live="polite" tabIndex={0}><DiffLines text={diskShown} /></pre></div>
       </>}
     </Dialog>}
-    {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
+    {pendingNav && <Dialog title="Save your changes?" sub={`${selection ? `The edits to ${basename(selection)}` : "Your edits"} are lost if you leave without saving.`} onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button><Button kind="primary" disabled={savingFile} onClick={() => void saveAndGo()}>Save</Button></>} />}
     {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : nameDialog.mode === "folder" ? "New folder" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? editsLeft ? "Your edits go into a new file in the same folder." : "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" || nameDialog.mode === "folder" ? nameDialog.target ? `In ${nameDialog.target}.` : "In your workspace folder." : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : nameDialog.mode === "folder" ? "Create folder" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" placeholder={nameDialog.mode === "create" ? "Name, like list.txt" : nameDialog.mode === "folder" ? "Folder name" : undefined} value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} /><div role="status">{endingLost && !namePending && <p class="name-ending">Without “{endingLost}”, Mini may not know how to open it.<Button size="sm" onClick={() => { setNameValue(withEnding(nameValue, endingLost)); nameRef.current?.focus(); }}>Keep {endingLost}</Button></p>}</div>{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints" sub={selection ? basename(selection) : "All files"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => {
       if (reviewedCheckpointList === checkpointListRequest.current) void createCheckpoint();

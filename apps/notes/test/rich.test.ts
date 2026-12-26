@@ -125,14 +125,14 @@ const NOTE = "# T\n\nArea $x^2$ here\n\n> [!warning]- Careful\n> Wet *floor*\n> 
 describe("on the way out", () => {
   it("a web page folds what the note folds, and paper opens it", () => {
     const page = noteHtml({ text: NOTE, createdAt: 1, updatedAt: 1 });
-    expect(page).toContain('<details class="box warning"><summary>');
+    expect(page).toMatch(/<details class="box warning" data[^>]*><summary>/);
     expect(page).toContain("<annotation encoding=\"application/x-tex\">x^2</annotation>");
     expect(page).toContain("“\\foo” is not a sign or command Notes knows.");
     expect(page).toContain(".box.warning{");
     expect(noteHtml({ text: "# T\nwords", createdAt: 1, updatedAt: 1 })).not.toContain(".box");
     const paper = paperOf(NOTE);
-    expect(paper.html).toContain('<details class="box warning" open>');
-    expect(paper.html).toContain('<figure class="diagram"><svg');
+    expect(paper.html).toMatch(/<details class="box warning" open data/);
+    expect(paper.html).toMatch(/<figure class="diagram"[^>]*><svg/);
   });
   it("Word gets a coloured cell, its own formulas and the diagram in words or as a picture", () => {
     const as = (pictures?: Parameters<typeof wordFile>[2]) => new TextDecoder("latin1").decode(wordFile("T", { as: "asIs", body: NOTE, marks: [], notes: [], references: [], beside: "" }, pictures));
@@ -144,7 +144,7 @@ describe("on the way out", () => {
     expect(drawn).toContain('r:embed="rPic1"');
   });
   it("a reader that knows none of it gets quotes, letters and a list", () => {
-    expect(plainRich(NOTE)).toBe("# T\n\nArea x² here\n\n> **Warning: Careful**\n>\n> Wet *floor*\n> - one\n\n\na/b\n\n\n**Flow chart**\n\n- Go → Stop.\n\n```\n\\foo\n```\n\nThis formula can’t be drawn. “\\\\foo” is not a sign or command Notes knows.\n");
+    expect(plainRich(NOTE)).toBe("# T\n\nArea x² here\n\n> **Warning: Careful**\n>\n> Wet *floor*\n> - one\n\na/b\n\n**Flow chart**\n\n- Go → Stop.\n\n```\n\\foo\n```\n\nThis formula can’t be drawn. “\\\\foo” is not a sign or command Notes knows.\n");
     expect(hasRich("It costs $5")).toBe(false);
     expect(hasDrawn("> [!tip] a\n> b")).toBe(false);
     expect(hasDrawn("$x$")).toBe(true);
