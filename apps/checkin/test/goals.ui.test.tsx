@@ -286,3 +286,23 @@ it("keeps several goals to one row in the form, and opens it again for a check-i
   await postIt();
   expect(room.entries().filter(e => e.value.kind === "said")).toHaveLength(1);
 });
+
+it("opens at the place a row of the launcher or of a widget names, and not again when a window is put back", async () => {
+  put();
+  let go: (p: unknown, h?: unknown) => void = () => {};
+  const was = mini.onViewParams;
+  mini.onViewParams = (cb: typeof go) => { const before = go; go = (p, h) => { before(p, h); cb(p, h); }; return () => {}; };
+  const send = async (p: unknown, h?: unknown) => { await act(async () => { go(p, h); }); await settle(); };
+  const tab = () => root.querySelector('.viewbar [aria-selected="true"]')?.textContent;
+  try {
+    await mount(App);
+    await send({ place: "goals", goal: "a" });
+    expect([tab(), root.querySelector("h2")?.textContent]).toEqual(["Goals", "Finish the sign-up"]);
+    await send({ place: "highlights" }); expect(tab()).toBe("Highlights");
+    await send({ place: "calendar" }); expect(tab()).toBe("Calendar");
+    await send({ place: "page" }); expect(tab()).toBe("Page to share");
+    await send({ place: "goals" }, { resume: true }); expect(tab()).toBe("Page to share");
+    await send({ place: "write" }); await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("TEXTAREA"));
+    expect(tab()).toBe("Check-ins");
+  } finally { mini.onViewParams = was; }
+});

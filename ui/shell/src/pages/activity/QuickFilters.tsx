@@ -17,6 +17,8 @@ export interface QuickFiltersProps {
   partlyOn: boolean;
   whoLabel: string;
   appLabel: string;
+  /** An hour of a day is picked too, which a view does not hold. */
+  hourly?: boolean;
   nameOf: (app: string) => string;
   onPick: (p: Picked) => void;
   onResult: (r: ResultFilter) => void;
@@ -24,7 +26,7 @@ export interface QuickFiltersProps {
   toast: (text: string, action?: { label: string; run: () => void }, tone?: "error" | "quiet") => void;
 }
 
-export function QuickFilters({ picked, within, partly, partlyOn, whoLabel, appLabel, nameOf, onPick, onResult, onClear, toast }: QuickFiltersProps) {
+export function QuickFilters({ picked, within, partly, partlyOn, whoLabel, appLabel, hourly, nameOf, onPick, onResult, onClear, toast }: QuickFiltersProps) {
   const [saved, setSaved] = useState<SavedView[]>(loadSaved);
   const [form, setForm] = useState<{ x: number; y: number; name: string; id?: string; from: HTMLElement } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; from: HTMLElement } | null>(null);
@@ -71,8 +73,8 @@ export function QuickFilters({ picked, within, partly, partlyOn, whoLabel, appLa
       </ChipGroup>}
       {out.length > 0 && <ChipGroup label="Left out">{out.map((app) => <Chip key={app} title="Not in the list. Remove this to bring it back" removeLabel={`Bring ${nameOf(app)} back`} onRemove={() => onPick({ ...picked, without: out.filter((x) => x !== app) })}>Without {nameOf(app)}</Chip>)}</ChipGroup>}
       {current && <IconButton icon="more" label={`More for ${current.name}`} title="Alerts, name, remove" haspopup="menu" expanded={!!menu} onClick={(e) => setMenu(place(e.currentTarget as HTMLElement, MENU_W))} />}
-      {worthSaving(picked) && !current && saved.length < SAVED_MAX && <Button size="sm" kind="ghost" icon="bookmark" haspopup="dialog" expanded={!!form && !form.id} title="Keep this search and these filters under a name" onClick={(e) => setForm({ ...place(e.currentTarget as HTMLElement, FORM_W), name: suggestName(picked, whoLabel, appLabel, nameOf) })}>Save this view</Button>}
-      {picked.result !== "all" && !worthSaving(picked) && canTell(picked) && !current && saved.length < SAVED_MAX && <Button size="sm" kind="ghost" icon="bell" title="Keep this as a view, and hear when something new is in it" onClick={tellQuick}>Tell me about new ones</Button>}
+      {worthSaving(picked) && !hourly && !current && saved.length < SAVED_MAX && <Button size="sm" kind="ghost" icon="bookmark" haspopup="dialog" expanded={!!form && !form.id} title="Keep this search and these filters under a name" onClick={(e) => setForm({ ...place(e.currentTarget as HTMLElement, FORM_W), name: suggestName(picked, whoLabel, appLabel, nameOf) })}>Save this view</Button>}
+      {picked.result !== "all" && !worthSaving(picked) && canTell(picked) && !hourly && !current && saved.length < SAVED_MAX && <Button size="sm" kind="ghost" icon="bell" title="Keep this as a view, and hear when something new is in it" onClick={tellQuick}>Tell me about new ones</Button>}
       {some && <Button size="sm" kind="ghost" onClick={onClear}>Clear filters</Button>}
       {menu && current && <Popover x={menu.x} y={menu.y} width={MENU_W} label={`More for ${current.name}`} onClose={() => setMenu(null)}>
         {canTell(current) && <MenuItem icon="bell" check={!!current.tell} sub="A short message in Mini, at most once a minute" onClick={() => { setMenu(null); tell(current, !current.tell); }}>Tell me about new ones</MenuItem>}

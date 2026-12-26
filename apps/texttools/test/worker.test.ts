@@ -60,6 +60,37 @@ it("compares two texts and lists the changes, 200 at most", async () => {
   await expect(run("texttools.compare.v1", { before: "a" } as never)).rejects.toThrow("Give the text after.");
 });
 
+describe("saved steps", () => {
+  const steps: Step[] = [{ do: "sort" }, { do: "replace", find: "a", with: "b" }];
+  const undo = (u: { action: string; input: unknown }) => host.run(worker, u.action, u.input);
+  it("saves them, runs them by name, changes them and takes each change back", async () => {
+    const one = await run("texttools.sets.save.v1", { name: " Guest  list ", steps });
+    expect(one.set).toMatchObject({ name: "Guest list", steps });
+    expect(await run("texttools.change.v1", { text: "c\na", saved: "guest" })).toMatchObject({ text: "b\nc", steps: ["Sort A to Z", "Replace “a” with “b”"] });
+    const two = await run("texttools.sets.save.v1", { id: one.set.id, name: "Guests" });
+    expect(two.set).toEqual({ ...one.set, name: "Guests" });
+    await undo(two.undo); expect((await run("texttools.sets.list.v1", {})).sets).toEqual([one.set]);
+    const gone = await run("texttools.sets.delete.v1", { name: "GUEST LIST" });
+    expect(await run("texttools.sets.list.v1", {})).toEqual({ summary: "No saved steps yet", sets: [] });
+    await undo(gone.undo); expect((await run("texttools.sets.list.v1", { query: "replace" })).sets).toMatchObject([{ id: one.set.id, name: "Guest list" }]);
+    await undo(one.undo); expect(host.kv.size).toBe(0);
+  });
+  it("says what is wrong", async () => {
+    await run("texttools.sets.save.v1", { name: "One", steps }); await run("texttools.sets.save.v1", { name: "One more", steps });
+    await expect(run("texttools.sets.save.v1", { name: "ONE", steps })).rejects.toThrow("You already have steps called “One”.");
+    await expect(run("texttools.sets.save.v1", { name: "", steps })).rejects.toThrow("Give the steps a name.");
+    await expect(run("texttools.sets.save.v1", { name: "Empty", steps: [] })).rejects.toThrow("Give at least one step to save.");
+    await expect(run("texttools.sets.save.v1", { id: "../kept", name: "x", steps })).rejects.toMatchObject({ code: "not_found" });
+    await expect(run("texttools.change.v1", { text: "a", saved: "on" })).rejects.toThrow("Several fit: “One");
+    await expect(run("texttools.change.v1", { text: "a", saved: "Three" })).rejects.toMatchObject({ code: "not_found", message: expect.stringContaining("There are: “One") });
+  });
+  it("shows them in the command bar, also when there are none", async () => {
+    expect(checkLauncherScreen(await host.run(worker, "texttools.launcher.sets.v1", {}))).toBeNull();
+    const { set } = await run("texttools.sets.save.v1", { name: "One", steps }), screen = await host.run(worker, "texttools.launcher.sets.v1", { query: "one" });
+    expect(checkLauncherScreen(screen)).toBeNull(); expect(screen).toMatchObject({ items: [{ title: "One", actions: [{ do: "open", params: { set: set.id } }] }] });
+  });
+});
+
 describe("keeping the text", () => {
   it("keeps nothing until it is asked to, and deletes it all when that is turned off", async () => {
     expect(await run("texttools.kept.get.v1", {}, VIEW)).toEqual({ keep: false, text: "", steps: [] });
