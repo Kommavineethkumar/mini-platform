@@ -1168,6 +1168,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
         <details class="set-disc" open={!!rationale || !!review}>
           <summary>More decision options</summary>
           <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ rationale: e.currentTarget.value }))} /></label>
+          {/* biome-ignore lint/a11y/noLabelWithoutControl: the date box in it is an input */}
           <label class="wk-field"><span>Review date (optional)</span><DateInput class="inp" value={review} disabled={freezingDraft} onInput={(day) => editDraft(() => ({ review: day }))} /></label>
         </details>
         <fieldset ref={followUps} class="wk-field" disabled={freezingDraft}>

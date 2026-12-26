@@ -133,6 +133,7 @@ export function Slip({ kind, id, from, team, end, still, canAskTimes, root, stag
     <input class="inp" name={name} type="text" aria-label={label} placeholder={label} value={value} maxLength={max} readOnly={!!busy} autocomplete="off" onInput={(e) => set(e.currentTarget.value)} />
   );
   const when = (name: string, label: string, type: "date" | "time", value: string, set: (v: string) => void) => (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the date box in it is an input
     <label class="pass-when"><span>{label}</span>{type === "date"
       ? <DateInput class="inp" name={name} value={value} readOnly={!!busy} onInput={set} />
       : <input class="inp" name={name} type={type} value={value} readOnly={!!busy} onInput={(e) => set(e.currentTarget.value)} />}</label>
