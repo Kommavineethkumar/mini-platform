@@ -828,7 +828,7 @@ impl Store {
         if let Ok(g) = self.0.caches.auth[idx].read() {
             if let Some(entry) = g.get(digest) {
                 if entry.auth_ver == gver && entry.expires_at > now && !entry.caller.device_pending() {
-                    let stale = now - entry.last_used_at > crate::service::TOKEN_TOUCH_MS;
+                    let stale = now - entry.last_used_at > crate::service::token_touch_ms();
                     if stale {
                         let caller = entry.caller.clone();
                         drop(g);
@@ -859,7 +859,7 @@ impl Store {
         if let Ok(g) = self.0.caches.auth[idx].read() {
             if let Some(entry) = g.get(digest) {
                 if entry.auth_ver == gver && entry.expires_at > now {
-                    let stale = now - entry.last_used_at > crate::service::TOKEN_TOUCH_MS;
+                    let stale = now - entry.last_used_at > crate::service::token_touch_ms();
                     let caller = entry.caller.clone();
                     let expires_at = entry.expires_at;
                     drop(g);

@@ -2704,12 +2704,53 @@ fn error_chain(e: &dyn std::error::Error) -> String {
     out
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum StreamClass {
+    Sse,
+    Unsupported,
+    Backoff { retry_after_ms: Option<u64>, status: u16 },
+}
+
+enum StreamOpenOutcome {
+    Stream(tokio::sync::mpsc::Receiver<Vec<u8>>),
+    /// Older portals or intermediaries that answer with non-SSE 2xx or 404/405/406/501.
+    Unsupported,
+    /// Server overload, transient 5xx, or auth rejection: back off with jitter rather than falling back to 5s JSON polling.
+    Backoff { retry_after_ms: Option<u64>, message: String },
+}
+
+/// Parses an integer `Retry-After` header in seconds, clamped to 1..=300s (in ms).
+fn parse_retry_after_ms(header: Option<&str>) -> Option<u64> {
+    let secs = header?.trim().parse::<u64>().ok()?;
+    Some(secs.clamp(1, 300) * 1000)
+}
+
+/// Classifies an HTTP response from `GET /orgs/{org}/events` so 429/5xx/auth failures back off
+/// instead of triggering a 10-minute 5s JSON polling storm across every connected Mini.
+fn classify_stream_response(status: u16, content_type: &str, retry_after: Option<&str>) -> StreamClass {
+    if (200..300).contains(&status) {
+        if content_type.to_ascii_lowercase().starts_with("text/event-stream") {
+            return StreamClass::Sse;
+        }
+        return StreamClass::Unsupported;
+    }
+    if matches!(status, 404 | 405 | 406 | 501) {
+        return StreamClass::Unsupported;
+    }
+    let retry_after_ms = if status == 429 || (500..600).contains(&status) {
+        parse_retry_after_ms(retry_after)
+    } else {
+        None
+    };
+    StreamClass::Backoff { retry_after_ms, status }
+}
+
 async fn open_event_stream(
     state: &S,
     acct: &AccountRow,
     org: &str,
     cursor: Option<u64>,
-) -> MiniResult<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>> {
+) -> MiniResult<StreamOpenOutcome> {
     let auth = format!("Bearer {}", token(state, acct)?);
     let mut path = format!("orgs/{}/events", enc(org));
     if let Some(cursor) = cursor {
@@ -2720,11 +2761,23 @@ async fn open_event_stream(
     let status = response.status().as_u16();
     let content_type = response.headers().get("content-type")
         .and_then(|value| value.to_str().ok()).unwrap_or_default();
-    let is_sse = (200..300).contains(&status)
-        && content_type.to_ascii_lowercase().starts_with("text/event-stream");
-    set_status(state, acct, if status == 401 { "signed_out" } else { "online" });
-    if !is_sse {
-        return Ok(None);
+    let retry_after = response.headers().get("retry-after")
+        .and_then(|value| value.to_str().ok());
+    let class = classify_stream_response(status, content_type, retry_after);
+    if status == 401 {
+        set_status(state, acct, "signed_out");
+    } else if !(500..600).contains(&status) {
+        set_status(state, acct, "online");
+    }
+    match class {
+        StreamClass::Unsupported => return Ok(StreamOpenOutcome::Unsupported),
+        StreamClass::Backoff { retry_after_ms, status } => {
+            return Ok(StreamOpenOutcome::Backoff {
+                retry_after_ms,
+                message: format!("portal SSE returned HTTP {status}"),
+            });
+        }
+        StreamClass::Sse => {}
     }
 
     let (chunks_tx, chunks_rx) = tokio::sync::mpsc::channel(8);
@@ -2745,7 +2798,7 @@ async fn open_event_stream(
             }
         }
     });
-    Ok(Some(chunks_rx))
+    Ok(StreamOpenOutcome::Stream(chunks_rx))
 }
 
 /// Whether the portal's event epoch differs from the one this host saved: the portal lost its feed, which after a cold
@@ -3001,7 +3054,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
         let cursor = event_cursor(&state, &key.0, &key.1);
         let opened = open_event_stream(&state, &acct, &key.1, cursor).await;
         let unreachable = opened.is_err() && state.cached_account(&key.0).ok().flatten().is_some_and(|a| a.status == "offline");
-        if matches!(opened, Ok(Some(_))) {
+        if matches!(opened, Ok(StreamOpenOutcome::Stream(_))) {
             hear_people(&state, &key, Some(now_ms()));
             crate::botwork::on_resync(&state, &key.0, &key.1);
             if failures > 0 {
@@ -3009,8 +3062,9 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
             }
         }
         drop(state);
+        let mut retry_after_floor_ms = 0u64;
         match opened {
-            Ok(Some(mut chunks)) => {
+            Ok(StreamOpenOutcome::Stream(mut chunks)) => {
                 failures = 0;
                 let mut buffer = Vec::new();
                 let mut ready_epoch = None;
@@ -3062,8 +3116,8 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 }
                 failures = failures.saturating_add(1);
             }
-            Ok(None) => {
-                // Older portals and intermediaries that reject SSE continue to work through the established JSON feed.
+            Ok(StreamOpenOutcome::Unsupported) => {
+                // Older portals and intermediaries that explicitly reject SSE continue to work through the JSON feed.
                 let until_retry = tokio::time::Instant::now()
                     + Duration::from_millis(UNSUPPORTED_RECHECK_MS as u64);
                 let poll_key = (key.0.clone(), key.1.clone());
@@ -3084,6 +3138,11 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 }
                 failures = 0;
             }
+            Ok(StreamOpenOutcome::Backoff { retry_after_ms, message }) => {
+                tracing::debug!(account=%key.0, org=%key.1, error=%message, retry_after_ms=?retry_after_ms, "portal SSE unavailable; backing off");
+                failures = failures.saturating_add(1);
+                retry_after_floor_ms = retry_after_ms.unwrap_or(0);
+            }
             Err(e) => {
                 tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal SSE connection failed");
                 failures = failures.saturating_add(1);
@@ -3092,11 +3151,17 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
         let base = (poll_interval_ms() << failures.saturating_sub(1).min(10))
             .clamp(100, if unreachable { UNREACHABLE_BACKOFF_MAX_MS } else { FAILURE_BACKOFF_MAX_MS });
         // Full jitter on non-loopback portals prevents 100k-Mini thundering herds after a portal restart.
-        let wait_ms = if portal_is_loopback(&last_portal_url) {
+        let jittered_ms = if portal_is_loopback(&last_portal_url) {
             base as u64 + (rand::random::<u64>() % (base as u64 / 4 + 1))
         } else {
             let floor = (base as u64 / 2).max(100);
             floor + (rand::random::<u64>() % (base as u64).max(1))
+        };
+        let wait_ms = if retry_after_floor_ms > 0 {
+            let jitter = if portal_is_loopback(&last_portal_url) { 0 } else { rand::random::<u64>() % (retry_after_floor_ms / 4 + 1) };
+            jittered_ms.max(retry_after_floor_ms.saturating_add(jitter))
+        } else {
+            jittered_ms
         };
         wait_to_reopen(&weak, &key, Duration::from_millis(wait_ms)).await;
     }
@@ -4751,7 +4816,10 @@ mod tests {
         });
         let (_dir, host) = sync_host();
         let acct = org_member(&host.state, "quiet_event_stream", &url);
-        let mut chunks = open_event_stream(&host.state, &acct, "org_1", Some(41)).await.unwrap().unwrap();
+        let mut chunks = match open_event_stream(&host.state, &acct, "org_1", Some(41)).await.unwrap() {
+            StreamOpenOutcome::Stream(rx) => rx,
+            _ => panic!("expected SSE stream"),
+        };
         assert_eq!(chunks.recv().await.as_deref(), Some(b": fixture ready\n\n".as_slice()));
         drop(chunks);
         let stopped = tokio::time::timeout(Duration::from_secs(2), &mut peer).await;
@@ -4761,6 +4829,37 @@ mod tests {
             let _ = peer.await;
         }
         assert_eq!(stopped.expect("dropping the receiver did not close the Portal connection").unwrap(), 0);
+    }
+
+    #[test]
+    fn classify_stream_response_backs_off_on_overload_and_errors_without_polling_storm() {
+        assert_eq!(classify_stream_response(200, "text/event-stream; charset=utf-8", None), StreamClass::Sse);
+        // Only explicit non-SSE 2xx or 404/405/406/501 fall back to JSON polling.
+        assert_eq!(classify_stream_response(200, "application/json", None), StreamClass::Unsupported);
+        for st in [404, 405, 406, 501] {
+            assert_eq!(classify_stream_response(st, "application/json", None), StreamClass::Unsupported);
+        }
+        // 429 / 5xx must NEVER trigger the 10-minute 5s JSON polling loop, and must honor clamped Retry-After.
+        assert_eq!(
+            classify_stream_response(429, "application/json", Some("12")),
+            StreamClass::Backoff { retry_after_ms: Some(12_000), status: 429 }
+        );
+        assert_eq!(
+            classify_stream_response(503, "text/plain", Some("9999")),
+            StreamClass::Backoff { retry_after_ms: Some(300_000), status: 503 }
+        );
+        assert_eq!(
+            classify_stream_response(502, "text/html", None),
+            StreamClass::Backoff { retry_after_ms: None, status: 502 }
+        );
+        assert_eq!(
+            classify_stream_response(401, "application/json", Some("5")),
+            StreamClass::Backoff { retry_after_ms: None, status: 401 }
+        );
+        assert_eq!(
+            classify_stream_response(403, "application/json", None),
+            StreamClass::Backoff { retry_after_ms: None, status: 403 }
+        );
     }
 
     #[tokio::test(flavor = "current_thread")]

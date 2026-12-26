@@ -2,8 +2,11 @@
 # DNS records must point at this machine, and Caddy gets and renews the certificates itself.
 
 # The accounts server (Portal). `portal` is its compose service name.
+# flush_interval -1 streams SSE event frames immediately instead of buffering them.
 accounts.example.com {
-	reverse_proxy portal:7420
+	reverse_proxy portal:7420 {
+		flush_interval -1
+	}
 }
 
 # Mini in a browser. Relay's gateway listens on 127.0.0.1:17411 only: this Caddy shares the host container's network

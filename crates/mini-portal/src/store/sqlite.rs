@@ -4550,6 +4550,16 @@ impl SqliteTx<'_> {
             },
         )
     }
+    fn scope_org_id(&mut self, scope: MemberScope, id: &str) -> MiniResult<Option<String>> {
+        match scope {
+            MemberScope::Workspace => self.one("SELECT org_id FROM workspaces WHERE id = ?1", [id], |r| r.get(0)),
+            MemberScope::Project => self.one(
+                "SELECT w.org_id FROM projects p JOIN workspaces w ON w.id = p.workspace_id WHERE p.id = ?1",
+                [id],
+                |r| r.get(0),
+            ),
+        }
+    }
     pub fn set_scope_member(
         &mut self,
         scope: MemberScope,
@@ -4567,9 +4577,11 @@ impl SqliteTx<'_> {
             [id, user_id, role],
         )?;
         if n > 0 {
+            let org_id = self.scope_org_id(scope, id)?;
             let mut d = self.dirty.borrow_mut();
             d.dirty_perm_users.push(user_id.to_string());
             d.membership_deltas.push(MembershipDelta::ScopeAdd {
+                org_id,
                 scope,
                 scope_id: id.to_string(),
                 user_id: user_id.to_string(),
@@ -4578,6 +4590,7 @@ impl SqliteTx<'_> {
         self.reconcile_review_coverage_access(CoverageScope::member(scope, id), user_id)
     }
     pub fn clear_scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<()> {
+        let org_id = self.scope_org_id(scope, id)?;
         let (table, col) = member_table(scope);
         let mut st = self.prepare(&format!("DELETE FROM {table} WHERE {col} = ?1 RETURNING user_id"))?;
         let users: Vec<String> = st
@@ -4591,6 +4604,7 @@ impl SqliteTx<'_> {
             for uid in users {
                 d.dirty_perm_users.push(uid.clone());
                 d.membership_deltas.push(MembershipDelta::ScopeRemove {
+                    org_id: org_id.clone(),
                     scope,
                     scope_id: id.to_string(),
                     user_id: uid,
@@ -4603,10 +4617,12 @@ impl SqliteTx<'_> {
         let (table,col)=member_table(scope);
         let changed = self.exec_dirty_targeted(false, &format!("DELETE FROM {table} WHERE {col}=?1 AND user_id=?2"),params![id,user_id])?;
         if changed != 0 {
+            let org_id = self.scope_org_id(scope, id)?;
             {
                 let mut d = self.dirty.borrow_mut();
                 d.dirty_perm_users.push(user_id.to_string());
                 d.membership_deltas.push(MembershipDelta::ScopeRemove {
+                    org_id,
                     scope,
                     scope_id: id.to_string(),
                     user_id: user_id.to_string(),
@@ -8237,6 +8253,9 @@ impl SqliteTx<'_> {
         }
         Ok(())
     }
+    fn conversation_org_id(&mut self, id: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT org_id FROM conversations WHERE id = ?1", [id], |r| r.get(0))
+    }
     pub fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64, from_seq: i64) -> MiniResult<bool> {
         let owner = address.owner();
         let added = self.exec_dirty_targeted(
@@ -8245,9 +8264,11 @@ impl SqliteTx<'_> {
             params![id, address.to_string(), owner.as_ref(), at, from_seq],
         )? > 0;
         if added {
+            let org_id = self.conversation_org_id(id)?;
             let mut d = self.dirty.borrow_mut();
             d.dirty_conversations.push(id.to_string());
             d.membership_deltas.push(MembershipDelta::ConvAdd {
+                org_id,
                 conv_id: id.to_string(),
                 user_id: owner.into_owned(),
                 from_seq,
@@ -8262,6 +8283,7 @@ impl SqliteTx<'_> {
             params![id, address.to_string()],
         )? > 0;
         if removed {
+            let org_id = self.conversation_org_id(id)?;
             let owner = address.owner();
             let floor: Option<i64> = self
                 .one(
@@ -8273,6 +8295,7 @@ impl SqliteTx<'_> {
             let mut d = self.dirty.borrow_mut();
             d.dirty_conversations.push(id.to_string());
             d.membership_deltas.push(MembershipDelta::ConvSetFloor {
+                org_id,
                 conv_id: id.to_string(),
                 user_id: owner.into_owned(),
                 floor,

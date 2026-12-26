@@ -170,6 +170,37 @@ fn delivery_view(d: WebhookDelivery) -> Value {
     })
 }
 
+/// Read-only fast path for `GET /me/webhook-inboxes/{id}/deliveries`.
+/// Returns `Ok(Some(json))` when there are no deliveries or none advance `inbox.read_seq` (0 SQLite writes).
+/// Returns `Ok(None)` only when `read_seq` must advance, signalling the caller to escalate to [`pending`].
+pub fn peek_pending(tx: &mut Tx<'_>, user: &User, id: &str, limit: usize, limits: &Limits, now: i64) -> MiniResult<Option<Value>> {
+    let inbox = owned(tx, user, id)?;
+    let limit = limit.clamp(1, MAX_PAGE);
+    let mut rows = tx.webhook_inbox_deliveries(&inbox.id, now - limits.max_age_ms, limit + 1)?;
+    let mut more = rows.len() > limit;
+    rows.truncate(limit);
+    let (mut bytes, mut keep) = (0usize, 0usize);
+    for d in &rows {
+        bytes += d.body.len();
+        if keep > 0 && bytes > MAX_PAGE_BYTES {
+            break;
+        }
+        keep += 1;
+    }
+    more |= keep < rows.len();
+    rows.truncate(keep);
+    if rows.last().is_some_and(|d| d.seq > inbox.read_seq) {
+        return Ok(None);
+    }
+    Ok(Some(json!({
+        "deliveries": rows.into_iter().map(delivery_view).collect::<Vec<_>>(),
+        "more": more,
+        "ackedSeq": inbox.acked_seq,
+        "readSeq": inbox.read_seq,
+        "lastSeq": inbox.last_seq,
+    })))
+}
+
 /// `GET /me/webhook-inboxes/{id}/deliveries`: the oldest waiting deliveries, in order. Reading removes nothing.
 ///
 /// It does move the inbox's read mark up to the last delivery of the page it answers with (the page as cut by `limit`

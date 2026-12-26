@@ -75,11 +75,13 @@ sudo systemctl enable --now mini-portal
 journalctl -u mini-portal -f
 ```
 
-The unit runs as a throw-away user (`DynamicUser`), keeps its data in `/var/lib/mini-portal`, listens on `127.0.0.1:7420` by default and is sandboxed (no home folders, private `/tmp`, no new privileges). Caddy in front of it:
+The unit runs as a throw-away user (`DynamicUser`), sets `LimitNOFILE=1048576` and `TimeoutStopSec=30`, keeps its data in `/var/lib/mini-portal`, listens on `127.0.0.1:7420` by default and is sandboxed (no home folders, private `/tmp`, no new privileges). Caddy in front of it:
 
 ```
 portal.example.com {
-    reverse_proxy 127.0.0.1:7420
+    reverse_proxy 127.0.0.1:7420 {
+        flush_interval -1
+    }
 }
 ```
 
@@ -95,7 +97,7 @@ docker logs mini-portal          # the setup link; open it with your public addr
 
 The image is a slim Debian with the headless `mini` binary, Git and SSH for Knowledge repositories, and `tini` as PID 1. It runs as an unprivileged user and stores its data on `/data`. The container checks liveness on `/portal/v1/health`. Load balancers can check database readiness on `/portal/v1/ready`. Extra arguments go to `mini portal` (`docker run … mini-portal --seed-demo` starts a demo portal and prints the demo passwords once). To skip the long in-container build when you already have a Linux headless binary, see the header of the Dockerfile (`--target runtime --build-arg BIN_SOURCE=prebuilt`).
 
-Environment: `MINI_PORTAL_PUBLIC_URL`, `MINI_PORTAL_CLOSED=1`. Everything else is a `mini portal` flag (`--data`, `--listen`, `--public-url`, `--seed-demo`).
+Environment: `MINI_PORTAL_PUBLIC_URL`, `MINI_PORTAL_CLOSED=1`, `MINI_PORTAL_TOKEN_TOUCH_SECS` (sliding token touch interval in seconds, default `300`, clamped `10..=86400`), `MINI_PORTAL_SHUTDOWN_TIMEOUT_SECS` (graceful shutdown timeout in seconds, default `15`, clamped `5..=300`). Everything else is a `mini portal` flag (`--data`, `--listen`, `--public-url`, `--seed-demo`). For multi-node high-concurrency architecture and zero-downtime deployment handling up to 1M connected users, see [`docs/design/portal-distributed-scale.md`](design/portal-distributed-scale.md).
 
 ### Mail with other organizations (federation)
 

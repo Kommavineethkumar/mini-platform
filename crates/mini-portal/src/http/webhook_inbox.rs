@@ -67,10 +67,14 @@ async fn deliveries(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<
     let hub = &s.inner.webhook_inbox;
     let wait = Duration::from_millis(q.wait_ms.unwrap_or(0).min(svc::MAX_WAIT_MS));
     let limit = q.limit.unwrap_or(svc::DEFAULT_PAGE);
-    let read = || {
-        let (user, id, limits) = (c.user.clone(), id.clone(), hub.limits());
-        // A write: the page and the inbox's read mark, which an acknowledgement may not pass, are one step.
-        s.store.write(move |tx| svc::pending(tx, &user, &id, limit, &limits, now_ms()))
+    let read = || async {
+        let (user, id_r, limits) = (c.user.clone(), id.clone(), hub.limits());
+        if let Some(page) = s.store.read(move |tx| svc::peek_pending(tx, &user, &id_r, limit, &limits, now_ms())).await? {
+            return Ok::<Value, crate::http::ApiError>(page);
+        }
+        let (user, id_w, limits) = (c.user.clone(), id.clone(), hub.limits());
+        // Escalate to a write only when `read_seq` actually advances.
+        Ok(s.store.write(move |tx| svc::pending(tx, &user, &id_w, limit, &limits, now_ms())).await?)
     };
     let has_some = |v: &Value| v["deliveries"].as_array().is_some_and(|d| !d.is_empty());
     // This first read is also what shows the inbox is the caller's, before they take a place among its waiters.

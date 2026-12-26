@@ -105,8 +105,21 @@ pub fn http_url(raw: &str, what: &str) -> MiniResult<String> {
 }
 
 pub const TOKEN_TTL_MS: i64 = 30 * 24 * 3600 * 1000;
-/// Sliding expiry is refreshed at most this often per token.
-pub const TOKEN_TOUCH_MS: i64 = 60 * 1000;
+/// Default sliding expiry refresh interval per token (5 minutes on a 30-day TTL).
+/// Override with `MINI_PORTAL_TOKEN_TOUCH_SECS` (clamped 10..=86400).
+pub const TOKEN_TOUCH_MS: i64 = 300 * 1000;
+
+/// Effective sliding expiry refresh interval (ms), read once from `MINI_PORTAL_TOKEN_TOUCH_SECS`.
+pub fn token_touch_ms() -> i64 {
+    static MS: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *MS.get_or_init(|| {
+        std::env::var("MINI_PORTAL_TOKEN_TOUCH_SECS")
+            .ok()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .map(|secs| secs.clamp(10, 86_400) * 1000)
+            .unwrap_or(TOKEN_TOUCH_MS)
+    })
+}
 
 /// The authenticated caller of a request.
 #[derive(Debug, Clone)]
@@ -658,7 +671,7 @@ pub(crate) fn authenticate_hash(
             _ => return Err(unauth()),
         },
     };
-    let stale = now - t.last_used_at > TOKEN_TOUCH_MS;
+    let stale = now - t.last_used_at > token_touch_ms();
     Ok((
         Caller {
             user,

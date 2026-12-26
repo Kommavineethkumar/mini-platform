@@ -409,8 +409,18 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
     })
 }
 
-/// How long a graceful stop may take after the first SIGINT or SIGTERM.
-const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Default graceful stop timeout after the first SIGINT or SIGTERM.
+/// Override with `MINI_PORTAL_SHUTDOWN_TIMEOUT_SECS` (clamped 5..=300) for rolling deploys with large WALs or many streams.
+const DEFAULT_STOP_TIMEOUT_SECS: u64 = 15;
+
+fn stop_timeout() -> std::time::Duration {
+    let secs = std::env::var("MINI_PORTAL_SHUTDOWN_TIMEOUT_SECS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|s| s.clamp(5, 300))
+        .unwrap_or(DEFAULT_STOP_TIMEOUT_SECS);
+    std::time::Duration::from_secs(secs)
+}
 
 /// SIGINT and SIGTERM (Ctrl-C where there are no Unix signals).
 struct StopSignals {
@@ -446,10 +456,10 @@ impl StopSignals {
     }
 }
 
-/// Resolves when a graceful stop should be given up: [`STOP_TIMEOUT`] passed, or a second signal came.
+/// Resolves when a graceful stop should be given up: [`stop_timeout()`] passed, or a second signal came.
 async fn forced_stop(signals: &mut StopSignals) -> &'static str {
     tokio::select! {
-        _ = tokio::time::sleep(STOP_TIMEOUT) => "shutdown did not finish in time",
+        _ = tokio::time::sleep(stop_timeout()) => "shutdown did not finish in time",
         _ = signals.recv() => "second stop signal",
     }
 }

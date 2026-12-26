@@ -345,11 +345,13 @@ pub enum MembershipDelta {
         active: bool,
     },
     ScopeAdd {
+        org_id: Option<String>,
         scope: MemberScope,
         scope_id: String,
         user_id: String,
     },
     ScopeRemove {
+        org_id: Option<String>,
         scope: MemberScope,
         scope_id: String,
         user_id: String,
@@ -359,11 +361,13 @@ pub enum MembershipDelta {
         user_id: String,
     },
     ConvAdd {
+        org_id: Option<String>,
         conv_id: String,
         user_id: String,
         from_seq: i64,
     },
     ConvSetFloor {
+        org_id: Option<String>,
         conv_id: String,
         user_id: String,
         floor: Option<i64>,
@@ -373,6 +377,21 @@ pub enum MembershipDelta {
         project_id: String,
         workspace_id: String,
     },
+}
+
+impl MembershipDelta {
+    /// Target org for this delta, or `None` only when a scope/conversation row was already gone before lookup.
+    pub fn org_id(&self) -> Option<&str> {
+        match self {
+            Self::OrgMember { org_id, .. }
+            | Self::RemoveUserFromOrgScopes { org_id, .. }
+            | Self::ProjectCreated { org_id, .. } => Some(org_id.as_str()),
+            Self::ScopeAdd { org_id, .. }
+            | Self::ScopeRemove { org_id, .. }
+            | Self::ConvAdd { org_id, .. }
+            | Self::ConvSetFloor { org_id, .. } => org_id.as_deref(),
+        }
+    }
 }
 
 /// Number of staggered keepalive phase buckets across all live streams (1 shared timer task total).
@@ -1421,7 +1440,10 @@ impl OrgTopics {
                     }
                 }
             }
-            MembershipDelta::ScopeAdd { scope, scope_id, user_id } => {
+            MembershipDelta::ScopeAdd { org_id: target_org, scope, scope_id, user_id } => {
+                if target_org.as_deref().is_some_and(|t| t != org_id) {
+                    return;
+                }
                 let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 let s_arc = self.intern_str(scope_id);
                 for cid in cids {
@@ -1441,7 +1463,10 @@ impl OrgTopics {
                     }
                 }
             }
-            MembershipDelta::ScopeRemove { scope, scope_id, user_id } => {
+            MembershipDelta::ScopeRemove { org_id: target_org, scope, scope_id, user_id } => {
+                if target_org.as_deref().is_some_and(|t| t != org_id) {
+                    return;
+                }
                 let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 for cid in cids {
                     match scope {
@@ -1498,7 +1523,10 @@ impl OrgTopics {
                     }
                 }
             }
-            MembershipDelta::ConvAdd { conv_id, user_id, from_seq } => {
+            MembershipDelta::ConvAdd { org_id: target_org, conv_id, user_id, from_seq } => {
+                if target_org.as_deref().is_some_and(|t| t != org_id) {
+                    return;
+                }
                 let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 let c_arc = self.intern_str(conv_id);
                 let list = self.conversations.entry(c_arc.clone()).or_default();
@@ -1509,7 +1537,10 @@ impl OrgTopics {
                     }
                 }
             }
-            MembershipDelta::ConvSetFloor { conv_id, user_id, floor } => {
+            MembershipDelta::ConvSetFloor { org_id: target_org, conv_id, user_id, floor } => {
+                if target_org.as_deref().is_some_and(|t| t != org_id) {
+                    return;
+                }
                 let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 match floor {
                     Some(f) => {
@@ -1966,16 +1997,36 @@ impl EventHub {
     }
 
     /// Synchronously updates live topic subscriptions after a committed write transaction.
+    /// When `global_perm_dirty` is false and every delta targets a known `org_id`, only those
+    /// specific org buses are looked up and write-locked (O(affected orgs), never O(all live orgs)).
     pub(crate) fn apply_membership_deltas(&self, deltas: &[MembershipDelta], global_perm_dirty: bool) {
         if deltas.is_empty() && !global_perm_dirty {
             return;
         }
-        let buses: Vec<(String, Arc<OrgBus>)> = {
+        let needs_all_orgs = global_perm_dirty || deltas.iter().any(|d| d.org_id().is_none());
+        let buses: Vec<(String, Arc<OrgBus>)> = if needs_all_orgs {
             let logs = self.logs.read().unwrap_or_else(|e| e.into_inner());
             logs.iter()
                 .filter_map(|(org_id, s)| match s {
                     OrgSlot::Live(b) => Some((org_id.clone(), b.clone())),
                     OrgSlot::Pruned(_) => None,
+                })
+                .collect()
+        } else {
+            let mut target_orgs: Vec<&str> = Vec::with_capacity(deltas.len().min(4));
+            for d in deltas {
+                if let Some(org_id) = d.org_id() {
+                    if !target_orgs.contains(&org_id) {
+                        target_orgs.push(org_id);
+                    }
+                }
+            }
+            let logs = self.logs.read().unwrap_or_else(|e| e.into_inner());
+            target_orgs
+                .into_iter()
+                .filter_map(|org_id| match logs.get(org_id) {
+                    Some(OrgSlot::Live(b)) => Some((org_id.to_owned(), b.clone())),
+                    _ => None,
                 })
                 .collect()
         };
@@ -1991,7 +2042,9 @@ impl EventHub {
                 let mut topics = bus.topics.write().unwrap_or_else(|e| e.into_inner());
                 if !topics.conns.is_empty() {
                     for d in deltas {
-                        topics.apply_delta(&org_id, d);
+                        if d.org_id().is_none_or(|t| t == org_id) {
+                            topics.apply_delta(&org_id, d);
+                        }
                     }
                 }
             }
@@ -4382,4 +4435,40 @@ mod tests {
             assert_eq!(actual, expected, "SSE parity mismatch for {}", ev.kind);
         }
     }
+
+    #[test]
+    fn apply_membership_deltas_only_locks_affected_org() {
+        let hub = EventHub::new();
+        let bus_a = hub.org_log("org_a");
+        let bus_b = hub.org_log("org_b");
+        let empty = StreamScopes::default();
+        let _reg_a = hub.register_stream("org_a", "u1".into(), [1u8; 32], &empty, None);
+        let _reg_b = hub.register_stream("org_b", "u1".into(), [2u8; 32], &empty, None);
+        // Hold a read lock on org_b's topics: if apply_membership_deltas tried to acquire org_b.topics.write(),
+        // this would deadlock immediately. Targeted org routing touches only org_a.
+        let _guard_b = bus_b.topics.read().unwrap();
+        hub.apply_membership_deltas(
+            &[
+                MembershipDelta::ScopeAdd {
+                    org_id: Some("org_a".into()),
+                    scope: MemberScope::Workspace,
+                    scope_id: "ws_1".into(),
+                    user_id: "u1".into(),
+                },
+                MembershipDelta::ConvAdd {
+                    org_id: Some("org_a".into()),
+                    conv_id: "conv_1".into(),
+                    user_id: "u1".into(),
+                    from_seq: 0,
+                },
+            ],
+            false,
+        );
+        let topics_a = bus_a.topics.read().unwrap();
+        assert!(topics_a.workspaces.contains_key("ws_1"), "org_a updated");
+        assert!(topics_a.conversations.contains_key("conv_1"), "org_a conversation updated");
+        assert!(!_guard_b.workspaces.contains_key("ws_1"), "org_b untouched");
+        assert!(!_guard_b.conversations.contains_key("conv_1"), "org_b untouched");
+    }
 }
+

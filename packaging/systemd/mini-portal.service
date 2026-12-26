@@ -18,6 +18,8 @@ EnvironmentFile=-/etc/mini-portal.env
 ExecStart=/bin/sh -c 'exec /usr/local/bin/mini portal --data /var/lib/mini-portal --listen "$${MINI_PORTAL_LISTEN:-127.0.0.1:7420}" $${MINI_PORTAL_PUBLIC_URL:+--public-url "$$MINI_PORTAL_PUBLIC_URL"}'
 Restart=on-failure
 RestartSec=3
+LimitNOFILE=1048576
+TimeoutStopSec=30
 
 # A throw-away user, a private state directory, no access to anything else.
 DynamicUser=yes
