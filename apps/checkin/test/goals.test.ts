@@ -131,3 +131,10 @@ it("lets the agent read one's own goals and move one, with a way back, and never
   expect(() => readOwn("x")).toThrow("could not be read");
   expect(readOwn([{ id: saidId("a", "1", "ben"), value: says("a", "1", "ben", 1, 1).value, at: 1 }, { id: saidId("a", "1", ONLY_ME), value: says("a", "1", ONLY_ME, 1, 1).value, at: 1 }])).toHaveLength(1);
 });
+
+it("goes by one's own check-in as it is now, once that was worded anew", () => {
+  const tie = (...l: string[]) => tiedIn(l.map(x => `- ${x}`).join("\n")), said = says("a", "o1", ONLY_ME, NOW - DAY, 50, { on: "o1", lines: tie("Cut a step", "Wrote help"), blockers: tie("No tester") });
+  const own = (done: string, blockers = "") => only(goalsOf([set("a", goal()), said], { feed: [post("o1", ONLY_ME, NOW - DAY, body(done, blockers))], me: ONLY_ME, shared: false, nameOf: () => "You" })).last;
+  expect(own("- Cut a step!\n- Ran a survey", "- No tester")).toMatchObject({ value: 50, lines: [{ line: "Cut a step!" }], blockers: [{ line: "No tester" }] });
+  expect(own("- Ran a survey")).toMatchObject({ value: 50, lines: [], blockers: [] });
+});

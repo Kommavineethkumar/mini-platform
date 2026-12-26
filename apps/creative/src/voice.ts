@@ -14,6 +14,7 @@
 //   - keeps what it said, and what it held back, so Recently said can list it.
 // It is plain code with an injected clock, so it can be tested without a screen.
 
+import { onDevice } from "./kept";
 import type { Board } from "./model";
 import { oneLine } from "./model";
 
@@ -287,14 +288,11 @@ export function voiceLab(settings: Record<string, unknown> | null | undefined): 
 
 const HEAR_KEY = "creative.voice.hear";
 /** How much news this person chose to hear, kept on this device. */
-export function readHear(store: Pick<Storage, "getItem"> | undefined = safeStorage()): Hear {
+export function readHear(store: Pick<Storage, "getItem"> | undefined = onDevice): Hear {
   try { const v = store?.getItem(HEAR_KEY); return (HEARS as readonly string[]).includes(v ?? "") ? (v as Hear) : "all"; } catch { return "all"; }
 }
-export function writeHear(h: Hear, store: Pick<Storage, "setItem"> | undefined = safeStorage()): void {
+export function writeHear(h: Hear, store: Pick<Storage, "setItem"> | undefined = onDevice): void {
   try { store?.setItem(HEAR_KEY, h); } catch { /* private window: the choice lasts this visit */ }
-}
-function safeStorage(): Storage | undefined {
-  try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
 }
 
 export const HEAR_LABEL: Record<Hear, string> = {
