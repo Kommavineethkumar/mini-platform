@@ -1,6 +1,6 @@
 // Writing down what somebody told you about. One line is taken apart as it is typed, and every part of it can be changed before it is
 // kept; many lines at once are shown one under the other. The empty page has the same box, open.
-import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea, textPx } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea, textPx } from "@mini/kit";
 import { type KeptForm, TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -17,8 +17,8 @@ const USUAL_SHOWN = 3;
 const STARTERS = ["Dune book from Ravi", "The Bear series on Disney+", "Perfect Days, film, 2023"];
 
 /** What the form holds. Texts are as typed; the worker tidies them. */
-export interface Draft { name: string; kind: Kind; by: string; from: string; where: string; year: number | null; length: Length | ""; notes: string }
-const EMPTY: Draft = { name: "", kind: "film", by: "", from: "", where: "", year: null, length: "", notes: "" };
+export interface Draft { name: string; kind: Kind; by: string; from: string; where: string; year: number | null; length: Length | ""; out: string; notes: string }
+const EMPTY: Draft = { name: "", kind: "film", by: "", from: "", where: "", year: null, length: "", out: "", notes: "" };
 export const draftOf = (r: Row): Draft => ({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).flatMap((k) => { const v = r[k as keyof Draft]; return v === undefined ? [] : [[k, v]]; })) });
 export const fieldsOf = ({ year, ...d }: Draft): Details => ({ ...d, year: year ?? 0 });
 
@@ -68,7 +68,7 @@ interface AddProps { rows: readonly Row[]; usual: Usual; today: string; /** The 
 function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAddMany }: AddProps) {
   const [text, setText] = useState(start), [changed, setChanged] = useState<Partial<Draft>>({}), [kinds, setKinds] = useState<Record<string, Kind>>({});
   const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [empty, setEmpty] = useState(false), [error, setError] = useState("");
-  const lines = useMemo(() => understandLines(text, { thisYear: Number(today.slice(0, 4)), from: usual.people, where: usual.places }), [text, usual, today]);
+  const lines = useMemo(() => understandLines(text, { thisYear: Number(today.slice(0, 4)), today, from: usual.people, where: usual.places }), [text, usual, today]);
   const shelf = useMemo(() => new Shelf(rows), [rows]);
   const alone = lines.length === 1 ? lines[0]?.got : undefined, bare = !!alone && /^https?:\/\/\S+$/i.test(alone.name), got = alone && bare ? { ...alone, name: "", notes: alone.name } : alone, draft: Draft | null = got ? { ...EMPTY, kind, ...got, ...changed } : null;
   const twin = draft?.name.trim() ? shelf.find({ name: draft.name, kind: draft.kind, ...(draft.year ? { year: draft.year } : {}), ...(draft.by ? { by: draft.by } : {}) }) : undefined;
@@ -110,7 +110,7 @@ function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAdd
 const placed = (got: { season?: number; episode?: number } | undefined): Details => ({ ...(got?.season ? { season: got.season } : {}), ...(got?.episode ? { episode: got.episode } : {}) });
 type Adding = ReturnType<typeof useAdding>;
 
-function AddBox({ a, usual }: { a: Adding; usual: Usual }) {
+function AddBox({ a, usual, today }: { a: Adding; usual: Usual; today: string }) {
   const { draft, many } = a;
   return (
     <div class="wr-form">
@@ -125,9 +125,10 @@ function AddBox({ a, usual }: { a: Adding; usual: Usual }) {
         <div class="wr-understood">
           <TitleFieldsBox draft={draft} usual={usual} missing={a.missing} onChange={a.change} onEnter={a.save} />
           {a.at && <p class="hint">{`Begins at ${a.at.toLowerCase()}.`}</p>}
-          <Disclosure title="More details" sub="Who made it, notes" defaultOpen={!!draft.by || !!draft.notes}>
+          <Disclosure title="More details" sub="Who made it, when it comes out, notes" defaultOpen={!!draft.by || !!draft.out || !!draft.notes}>
             <div class="wr-form wr-details">
               <Field label="Who made it" value={draft.by} onInput={(by) => a.change({ by })} placeholder="Author or director" onEnter={a.save} />
+              <DateField label="Comes out on" value={draft.out} onInput={(out) => a.change({ out })} />
               <TextArea label="Notes" value={draft.notes} onInput={(notes) => a.change({ notes })} rows={2} placeholder="Why it sounded good" />
             </div>
           </Disclosure>
@@ -138,7 +139,7 @@ function AddBox({ a, usual }: { a: Adding; usual: Usual }) {
         <ul role="list" class="wr-lines">{many.map(({ key, line, title, left }) => (
           <li key={key} class="wr-line" data-left={left ? "" : undefined}>
             <Tile row={title} />
-            <span class="wr-line-words"><b>{title.name}</b><span class="muted">{left || <Dots text={[title.year, title.where, title.from && `from ${title.from}`, title.by && `by ${title.by}`, atText(title)].filter(Boolean).join(" · ")} />}</span></span>
+            <span class="wr-line-words"><b>{title.name}</b><span class="muted">{left || <Dots text={[title.out ? `out ${dateText(title.out, today)}` : title.year, title.where, title.from && `from ${title.from}`, title.by && `by ${title.by}`, atText(title)].filter(Boolean).join(" · ")} />}</span></span>
             {!left && <Select ariaLabel={`Kind of ${title.name}`} width={textPx(104)} value={title.kind} onChange={(k) => a.setKind(line, k)} options={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].one }))} />}
           </li>
         ))}</ul>
@@ -153,7 +154,7 @@ export function AddDialog({ onClose, ...props }: AddProps & { onClose: () => voi
   return (
     <Dialog title="Add to your list" width={500} typed={[a.text]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={a.busy} busyLabel="Adding…" disabled={a.stuck} onClick={a.save}>{a.label}</BusyButton></>}>
-      <form onSubmit={(e) => { e.preventDefault(); a.save(); }} onKeyDown={a.keys}><AddBox a={a} usual={props.usual} /></form>
+      <form onSubmit={(e) => { e.preventDefault(); a.save(); }} onKeyDown={a.keys}><AddBox a={a} usual={props.usual} today={props.today} /></form>
     </Dialog>
   );
 }
@@ -163,7 +164,7 @@ export function FirstTitle({ onImport, ...props }: AddProps & { onImport: () => 
   const a = useAdding(props);
   return (
     <form class="wr-first" onSubmit={(e) => { e.preventDefault(); a.save(); }} onKeyDown={a.keys}>
-      <AddBox a={a} usual={props.usual} />
+      <AddBox a={a} usual={props.usual} today={props.today} />
       {!a.text && <ChipGroup label="Try one of these" class="wr-starters">{STARTERS.map((s) => <Chip key={s} onClick={() => { a.type(s); document.querySelector<HTMLElement>(".wr-box textarea")?.focus(); }}>{s}</Chip>)}</ChipGroup>}
       <div class="wr-do"><BusyButton kind="primary" busy={a.busy} busyLabel="Adding…" disabled={a.stuck} onClick={a.save}>{a.label}</BusyButton><Button haspopup="dialog" onClick={onImport}>Import a list</Button></div>
     </form>

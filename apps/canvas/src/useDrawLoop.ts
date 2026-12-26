@@ -15,6 +15,7 @@ import { tellGlide } from "./glideSignal";
 import type { ThingsNow } from "./thingDraw";
 import type { PagesNow } from "./pages/pageDraw";
 import { isLocked } from "./layerFlags";
+import { copyAt } from "./parts";
 import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
@@ -865,7 +866,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
         // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
         : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha, look: newLineFields() } : null,
       editing: m.kind === "editingText" ? m.id : null,
-      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && (isLocked(doc.get(picked[0])) || host.inTable?.() === picked[0])),
+      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && (isLocked(doc.get(picked[0])) || copyAt(store.current, picked[0]) !== null || host.inTable?.() === picked[0])),
       groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),
       guides: guides.guides,
       strokes: [...peers().flatMap((p) => peerStroke(p, (id) => doc.has(id)) ?? []), ...(host.inkLook?.current.mine ? [host.inkLook.current.mine] : [])],

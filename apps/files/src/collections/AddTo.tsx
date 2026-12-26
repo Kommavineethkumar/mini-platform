@@ -30,7 +30,7 @@ export function AddTo({ items, list, faceOf, onAdd, onTakeOut, onNew, onClose }:
         const inIt = items.filter((i) => holds(c, i.path)).length, all = inIt === items.length, face = faceOf(c);
         return <li key={c.id}><button type="button" class="coll-choice" onClick={() => all ? onTakeOut(c) : onAdd(c)}>
           <Cover colour={c.colour} icon={c.icon} shown={face.shown} size="tile" />
-          <span class="coll-choice-what"><bdi>{c.name}</bdi><small>{plural(face.count, "item")}{inIt > 0 && !all ? `, ${inIt.toLocaleString("en-US")} of these in it` : ""}</small></span>
+          <span class="coll-choice-what"><bdi>{c.name}</bdi><small>{face.count ? plural(face.count, "item") : "Empty"}{inIt > 0 && !all ? `, ${inIt.toLocaleString("en-US")} of these in it` : ""}</small></span>
           {all && <span class="coll-in"><Icon name="check" size={14} /><span class="coll-in-is">In it</span><span class="coll-in-out">Take out</span></span>}
         </button></li>;
       })}</ul>

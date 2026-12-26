@@ -2,12 +2,13 @@
 // Everything found is shown before it is kept, so this guesses only where a wrong guess is rarer than a right one, and leaves the rest
 // in the title: "Letters from Iwo Jima", "Murder on the Orient Express", "Stand by Me", "The Truman Show", "Wonder Woman 1984". Pure.
 import { titleInLink } from "./link";
+import { isDay, readDay } from "./days";
 import { fold, type Kind, type Length } from "./title";
 
-export interface Understood { name: string; kind?: Kind; by?: string; from?: string; where?: string; year?: number; length?: Length; season?: number; episode?: number; notes?: string }
+export interface Understood { name: string; kind?: Kind; by?: string; from?: string; where?: string; year?: number; length?: Length; out?: string; season?: number; episode?: number; notes?: string }
 type Facts = Partial<Omit<Understood, "name">>;
 /** What the person already uses, so that "from ravi" is the Ravi of the other titles. `thisYear`: a later year is part of a title. */
-export interface Known { thisYear: number; from?: readonly string[]; where?: readonly string[] }
+export interface Known { thisYear: number; /** For a day without its year: the next one there is. */ today?: string; from?: readonly string[]; where?: readonly string[] }
 
 const KIND_WORDS: Record<Kind, string> = {
   film: "short films?|films?|movies?|documentary|documentaries", series: "mini-?series|mini series|limited series|docuseries|tv shows?|tv series|series|shows?|tv|sitcom|anime",
@@ -83,14 +84,26 @@ function readPiece(piece: string, sure: boolean, known: Known): Facts | null {
     const at = placeOf(m[1]) ?? usual(m[1], known.where);
     return at ? { where: at } : sure && count(m[1]) <= 4 ? { where: capital(m[1]) } : null;
   }
+  m = /^(?:(?:comes?|coming|came) out|out|released?|releases) (?:on )?(.+)$/i.exec(s);
+  if (m?.[1]) { const out = outDay(m[1], known); return out ? { out } : null; }
   m = /^by (.+)$/i.exec(s);
   if (m?.[1] && count(m[1]) <= 5 && (sure || /^\p{Lu}\S*(?: \p{Lu}\S*)+$/u.test(m[1]))) return { by: m[1] };
   return null;
 }
+/** "14 Mar 2027", "2027-03-14", and "14 Mar" as the next one there is. */
+function outDay(s: string, known: Known): string | undefined {
+  const whole = readDay(s);
+  if (isDay(whole)) return whole;
+  if (whole || /\d{4}/.test(s)) return undefined;
+  const now = readDay(`${s} ${known.thisYear}`);
+  if (!isDay(now)) return undefined;
+  const next = readDay(`${s} ${known.thisYear + 1}`);
+  return known.today && now < known.today && isDay(next) ? next : now;
+}
 const person = (s: string, known: Known): string => usual(s, known.from) ?? capital(s);
 
 const CUT = /\s*(?:[,;|·\t]|\s[–—-]\s)\s*/u;
-const AT_END = /\s((?:(?:recommended|suggested|told) by|(?:tip|recommendation|rec|idea) (?:from|by)|from|via|on|in|at|by|season|series|s\d{1,2} ?e\d) ?.*)$/i;
+const AT_END = /\s((?:(?:recommended|suggested|told) by|(?:tip|recommendation|rec|idea) (?:from|by)|(?:comes?|coming|came) out|out|released?|releases|from|via|on|in|at|by|season|series|s\d{1,2} ?e\d) ?.*)$/i;
 
 /** Takes one known piece off the end of `s`, or null when the end is part of the title. `kind`: the kind was taken just before, so a year can stand here. */
 function takeEnd(s: string, kind: boolean, known: Known): [string, Facts] | null {
@@ -108,7 +121,7 @@ function takeEnd(s: string, kind: boolean, known: Known): [string, Facts] | null
     if (cut < 0) break;
     if (end?.index === 0 && end[1]) {
       const before = s.slice(0, cut).trim(), facts = before && readPiece(end[1], KIND_LAST.test(before), known);
-      if (facts) return [before, facts];
+      if (facts) return [facts.out ? before.replace(/\s(?:comes?|coming|came)$/i, "") : before, facts];
     }
     from = cut;
   }
