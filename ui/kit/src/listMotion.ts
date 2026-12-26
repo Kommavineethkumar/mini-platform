@@ -215,18 +215,30 @@ function barless(c: Change): HTMLElement[] {
   return out;
 }
 
+/**
+ * Whether an edge of `box` came in with this change and every row was seen in it before. Its rows then start outside it, in the room
+ * it gave up (a list at the foot of a column gives it up at its top), and would be cut off at its new edge.
+ */
+function gaveRoom(box: HTMLElement, c: Change): boolean {
+  const old = c.above.get(box), now = placeOf(box);
+  if (!old || (old.y > now.y - 0.5 && old.y + old.h < now.y + now.h + 0.5)) return false;
+  return [...c.was.values()].every((r) => r.y >= old.y - 0.5 && r.y + r.h <= old.y + old.h + 0.5);
+}
+
 /** Boxes that show no scroll bar for a moment, each with the function that gives it back. */
 const held = new Map<HTMLElement, () => void>();
 
 /**
  * Rows that come up from below start outside a box that has already become shorter, and it would show a scroll bar for as long as
- * they are under way. A box whose content fits has nothing to scroll, so it takes no bar in that time.
+ * they are under way. A box whose content fits has nothing to scroll, so it takes no bar in that time. `open`: it does not cut off
+ * what it holds either.
  */
-function noPassingBar(box: HTMLElement, ms: number): void {
-  const was = box.style.overflowY;
-  box.style.overflowY = "hidden";
+function noPassingBar(box: HTMLElement, ms: number, open: boolean): void {
+  const { overflowX, overflowY } = box.style;
+  if (open) box.style.overflowX = "visible";
+  box.style.overflowY = open ? "visible" : "hidden";
   const timer = setTimeout(() => free(), ms);
-  const free = () => { clearTimeout(timer); held.delete(box); box.style.overflowY = was; };
+  const free = () => { clearTimeout(timer); held.delete(box); box.style.overflowX = overflowX; box.style.overflowY = overflowY; };
   held.set(box, free);
 }
 
@@ -252,7 +264,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
   const taken = new Set<Element>();
   const ghosts: (() => void)[] = [], arrivals: (() => void)[] = [];
   const around: { el: HTMLElement; was: Place; of: Change; outside: boolean }[] = [];
-  const bars = new Set<HTMLElement>();
+  const bars = new Map<HTMLElement, boolean>();
   let top = Number.POSITIVE_INFINITY, longest = duration;
 
   for (const c of changes) {
@@ -264,7 +276,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
     const left = wasKeys.filter((k) => !after.has(k)), came = keys.filter((k) => !was.has(k));
     const kept = keptOrder(wasKeys, keys);
     const crossed = keys.filter((k) => was.has(k) && !kept.has(k));
-    for (const box of barless(c)) bars.add(box);
+    for (const box of barless(c)) bars.set(box, gaveRoom(box, c));
     for (const [el, at] of c.outside) around.push({ el, was: at, of: c, outside: true });
     if (left.length > LIST_FEW || came.length > LIST_FEW || crossed.length > LIST_CROSS) { settle(root, SETTLE_SM); continue; }
 
@@ -349,7 +361,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
     slide(el, dx, dy, { duration, easing }, s.lifted ? lift(el) : undefined, (box) => s.of.above.get(box)?.y);
   }
   for (const f of arrivals) f();
-  if (moves || ghosts.length) for (const box of bars) noPassingBar(box, longest + 30);
+  if (moves || ghosts.length) for (const [box, open] of bars) noPassingBar(box, longest + 30, open);
   if (follow.length) for (const { root } of changes) landIfScrolled(root, follow);
 }
 

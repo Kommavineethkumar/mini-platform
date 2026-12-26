@@ -170,7 +170,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); contain: layout style; }
 /* A row on its way over others covers their words with the sidebar's own colour (kit listMotion.ts). */
-:is(.sb-scroll, .sb-openapps, .sb-pins) { --list-ground: var(--sb-ring); }
+:is(.sb-scroll, .sb-openapps, .sb-pins, .sb-lays-list) { --list-ground: var(--sb-ring); }
 /* The list and its "Current tab" chip: the chip sits beside the scroller, because the scroller's fade mask would fade it. */
 .sb-listwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sb-curtab { position: absolute; left: 50%; z-index: 2; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: calc(100% - var(--sp-4)); min-height: var(--hit, 28px); padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--sb-label); transform: translateX(-50%); animation: sb-curtab-in var(--dur-fast) var(--ease); } /* style-ok: one step above the list inside its own wrapper; no token is needed for a local stack of two */
