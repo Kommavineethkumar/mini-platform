@@ -26,7 +26,7 @@ try {
     await v.frame.waitForSelector(".file-row", { timeout: 20000 });
     return v;
   };
-  const enter = async (f) => { await f.getByRole("button", { name: "More", exact: true }).click(); await f.getByRole("menuitem", { name: "Two folders side by side" }).click(); await f.waitForSelector(".two-pane .file-row"); };
+  const enter = async (f) => { await f.getByRole("button", { name: "More", exact: true }).click(); await f.getByRole("menuitem", { name: /^More/ }).click(); await f.getByRole("menuitem", { name: "Two folders side by side" }).click(); await f.waitForSelector(".two-pane .file-row"); };
   const pane = (f, side) => f.locator(`.two-pane[data-side="${side}"]`);
   const row = (f, side, name) => pane(f, side).locator(".file-row", { has: f.locator(".file-name", { hasText: new RegExp(`^${name}$`) }) });
   const names = (f, side) => pane(f, side).locator(".file-name").allInnerTexts();
@@ -69,8 +69,8 @@ try {
     await page.mouse.move(from.x + 60, from.y + 10); await page.mouse.down(); await page.mouse.move(from.x + 90, from.y + 30, { steps: 4 }); await page.mouse.move(to.x + 200, to.y + to.height - 60, { steps: 6 });
     await frame.locator(".drag-move").waitFor(); await snap(page, "two-drag-light-wide");
     await page.keyboard.press("Escape"); await page.mouse.up();
-    // Escape is the browser's to hear; here the mouse lets go over the other side, where the name is taken: that is asked first.
-    await frame.getByRole("dialog").getByRole("button", { name: "Cancel" }).click(); assert.ok(on("Trip/Route.md"));
+    // Escape gives the drag up: nothing went anywhere, and nothing is asked.
+    await frame.locator(".drag-move").waitFor({ state: "detached" }); assert.equal(await frame.getByRole("dialog").count(), 0); assert.ok(on("Trip/Route.md"));
   });
   await check("the divider moves with the keyboard and the mouse", async () => {
     const bar = frame.getByRole("separator"), width = async () => (await pane(frame, "left").boundingBox()).width, before = await width();
@@ -82,7 +82,7 @@ try {
   await check("says what differs, and makes them match by a plan that can be changed", async () => {
     await frame.getByRole("tab", { name: "Compare" }).click();
     await frame.locator(".two-rows .two-diff").first().waitFor();
-    assert.match(await frame.locator(".two-go > span").innerText(), /4 only left, 3 only right, 1 newer left and 1 newer right and 2 the same|only left/);
+    assert.match(await frame.locator(".two-go > span").textContent(), /^4 only left, 3 only right, 1 newer left, 1 newer right and 2 the same\.$/);
     await snap(page, "two-compare-light-wide");
     await frame.locator(".two-chip", { hasText: "The same" }).click(); assert.equal(await frame.locator(".two-rows .two-diff").count(), 2);
     await frame.locator(".mini-chip", { hasText: "Differences" }).click();
@@ -119,7 +119,7 @@ try {
       await thin.frame.locator(".two-switch").getByRole("radio").nth(1).click(); await row(thin.frame, "right", "Old notes.md").waitFor();
       await thin.frame.getByRole("tab", { name: "Compare" }).click(); await thin.frame.getByRole("button", { name: "Make them match…" }).click(); await snap(thin.page, `two-plan-${theme}-narrow`);
       if (theme === "dark") { await thin.frame.getByRole("button", { name: "Close two folders" }).click(); await thin.frame.locator(".file-column .file-row").first().waitFor(); }
-      else { await thin.frame.getByRole("tab", { name: "Browse" }).click(); await thin.frame.locator(".two-switch").getByRole("radio").first().click(); }
+      else { await thin.frame.getByRole("tab", { name: "Browse" }).click(); await thin.frame.locator(".two-switch").getByRole("radio").first().click(); await row(thin.frame, "left", "Packing list.md").waitFor(); await thin.page.waitForTimeout(300); } // the choice reaches the host before the page goes
       await thin.page.close();
     }
   });

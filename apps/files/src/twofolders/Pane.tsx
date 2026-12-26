@@ -118,7 +118,7 @@ export function Pane({ pane, active, over, open, keyed, focus, activate, rowMenu
         {rows.slice(view.from, view.to).map((row, i) => {
           const index = view.from + i, blocked = !!row.blocked, on = picks.has(row.path), name = leafName(row.path);
           // biome-ignore lint/a11y/useKeyWithClickEvents: the list has the keyboard, and moves between its rows
-          return <div key={row.path} id={nameId(side, index)} role="option" aria-selected={on} aria-posinset={index + 1} aria-setsize={rows.length} aria-disabled={blocked || undefined} title={blocked ? row.blockReason : name}
+          return <div key={row.path} id={nameId(side, index)} role="option" tabIndex={-1} aria-selected={on} aria-posinset={index + 1} aria-setsize={rows.length} aria-disabled={blocked || undefined} title={blocked ? row.blockReason : name}
             data-flip-key={row.path} data-two-drop={row.kind === "dir" && !blocked ? row.path : undefined} data-two-over={over === row.path ? "" : undefined}
             class={`file-row${blocked ? " blocked" : " pickable"}${on ? " picked" : ""}${index === at ? " at-cursor" : ""}`} style={{ top: `${view.top(index)}px` }}
             {...(blocked ? {} : drag(row))} onClick={(e) => press(e, row)} onDblClick={(e) => { if (row.kind !== "dir" && !blocked && !(e.target instanceof Element && e.target.closest("[data-pick-box]"))) open(row); }}>

@@ -28,7 +28,7 @@ export interface TwoNeeds {
   compareTwo?: (a: string, b: string) => void;
   keys: () => void;
 }
-export interface TwoFolders { rows: MoreRow[]; /** Takes the place of the header, the list and the preview. */ view: ComponentChildren; /** The way back to it from a file it opened. */ back: ComponentChildren; leave(): void }
+export interface TwoFolders { rows: MoreRow[]; /** Takes the place of the header, the list and the preview. */ view: ComponentChildren; /** The way back to it from a file it opened. */ back: ComponentChildren; /** A link, another app or the person's sidebar asked for a place: that is shown. */ leave(): void }
 
 const FRESH: Kept = { on: false, left: { path: "", order: { by: "name", back: false } }, right: { path: "", order: { by: "name", back: false } }, part: 0.5, side: "left" };
 const asked = () => { const params = mini.view.params as Record<string, unknown> | undefined; return !!params && Object.keys(params).length > 0; };
@@ -62,14 +62,6 @@ export function useTwoFolders(needs: TwoNeeds): TwoFolders {
     void Promise.resolve(mini.kv?.set(TWO_KEY, toKeep(next), workspace)).catch(() => undefined);
   };
   const leave = () => { setAway(false); if (now.current?.on) keep({ ...now.current, on: false }); };
-  // A link, another app or the person's sidebar asked for a place: that is shown.
-  const leaving = useRef(leave);
-  leaving.current = leave;
-  useEffect(() => {
-    const offParams = mini.on("command", ({ name }) => { if (name === "view.params") leaving.current(); }), offIntent = mini.on("intent", () => leaving.current());
-    return () => { offParams(); offIntent(); };
-  }, []);
-
   const on = !!value?.on;
   const open = () => needs.guard(() => {
     const was = now.current ?? FRESH;

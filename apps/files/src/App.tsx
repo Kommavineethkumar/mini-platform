@@ -649,6 +649,7 @@ export function App() {
   }, [guard, closeDiskReview, setEdit, showFilePreview]);
   /** After the workspace root loads: preview its first file, unless the pane is narrow. */
   const startNow = useRef<{ open: boolean; wanted: boolean; leave: () => boolean }>({ open: false, wanted: false, leave: () => false }); // The start page (Labs: start/)
+  const leaveTwo = useRef(() => {}); // Two folders side by side (twofolders/) make way for a file or folder that was asked for
   const openFirstFile = useCallback((items: FileEntry[]) => {
     const first = items.find((item) => item.kind === "file" && !item.hidden && !item.blocked);
     // A narrow pane shows either the list or a file: do not hide the list behind a file nobody chose.
@@ -916,11 +917,11 @@ export function App() {
         } catch (e) { setError(explain(e)); }
       } else if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(); }
     };
-    const showTarget = (target: ShowTarget) => { if ("problem" in target) setError(target.problem); else goTo(target); };
+    const showTarget = (target: ShowTarget) => { leaveTwo.current(); if ("problem" in target) setError(target.problem); else goTo(target); };
     const byHandle = handleOpener((ref) => api.fileOfHandle(ref), showTarget, () => !mounted.current); // the way back of what was made from a file
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) undoPressed.current();
-      else if (name === "view.params" && !byHandle(args) && !shelfAsked.current(args)) goTo(args as Parameters<typeof goTo>[0]);
+      else if (name === "view.params") { leaveTwo.current(); if (!byHandle(args) && !shelfAsked.current(args)) goTo(args as Parameters<typeof goTo>[0]); }
     });
     const offShow = onShowFile(showTarget, (intent) => shelfHears.current(intent));
     byHandle(initial);
@@ -2150,6 +2151,7 @@ export function App() {
   const two = useTwoFolders({ // Two folders side by side (twofolders/)
     folder: path, workspace: itemWorkspace, narrow, jobs: picking.jobs, available: itemsAvailable, guard, show: (target, kind) => { start.leave(); showItem(target, kind); }, compareTwo: comparing.pair, keys: () => setKeysOpen(true),
   });
+  leaveTwo.current = two.leave;
   const carry = useCarry({ shown, picked: picking.active ? picking.has : undefined, open: preview && openedWorkspace.current === mini.context?.workspace ? selection : null, workspace: itemWorkspace }); // Drag a file into another app (Labs: drag/)
   const across = useAcross({ workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable }); // Copy to another workspace (Labs: across/)
   const zips = useZip({ // Look inside a zip (Labs: zip/)
@@ -2476,7 +2478,7 @@ export function App() {
   const inChanged = filter === "changed" && !searching;
   const sortRows: MoreRow[] = inChanged || start.open ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...two.rows, ...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
+  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...collections.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2495,7 +2497,7 @@ export function App() {
   const bookmarksShown = bookmarkRows.length > BOOKMARKS_SHOWN && fixedRows + BOOKMARKS_SHOWN + 1 > MENU_ROWS ? 1 : BOOKMARKS_SHOWN;
   const folderGroups = [changedRows, folderRows, treeRows, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
   // Tidying is for every folder, so it waits behind "More…" and takes no room from what is used every day.
-  const folderExtra = [...(inChanged ? [] : changed.rows), ...(start.open ? [] : look.folderRows), ...tidy.rows, ...rules.rows, ...belongs.rows, ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...make.rows(path, "dir", toTaskRows("folder", path, runOnHost)), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
+  const folderExtra = [...two.rows, ...(inChanged ? [] : changed.rows), ...(start.open ? [] : look.folderRows), ...tidy.rows, ...rules.rows, ...belongs.rows, ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...make.rows(path, "dir", toTaskRows("folder", path, runOnHost)), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
   folderExtra.push(...start.rows, { key: "keys", label: "Keyboard shortcuts", icon: "keyboard", onSelect: () => setKeysOpen(true) });
   // The terminal is for few people: it comes last.
   if (folderConfirmed) folderExtra.push(terminalRow(path, "dir"));

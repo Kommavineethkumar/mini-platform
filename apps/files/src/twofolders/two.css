@@ -1,3 +1,4 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: the parts stand in the order they are drawn; a state is always more specific than what it changes */
 /* Two folders side by side. Two sheets of paper on Files' side ground, the one in use lifted; between them what goes across. */
 .two { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--side); }
 /* One colour for each way two files can differ, the same in the bar, the filters and the rows. */
@@ -54,9 +55,9 @@
 @media (pointer: coarse) { .two-divider::after { content: ""; position: absolute; inset: 0 calc(-1 * var(--sp-2)); } .two-list > .two-probe { height: 44px; } }
 
 /* Where a drag would land. */
-.two-pane[data-two-over] { box-shadow: 0 0 0 2px var(--a-drop-edge); }
+.two-pane[data-two-over] { outline: 2px solid var(--a-drop-edge); }
 .two-pane[data-two-over] .two-list { background: var(--a-drop-rest); }
-.two .file-row[data-two-over] { background: var(--a-drop); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
+.two .file-row[data-two-over] { background: var(--a-drop); outline: 2px solid var(--a-drop-edge); outline-offset: -2px; }
 .two :is(.two-crumbs button, .two-tab)[data-two-over] { background: var(--a-drop); color: var(--ink); }
 .two .drag-move small { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 
@@ -76,10 +77,10 @@
 /* ---- What differs ---- */
 .two-compare { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0 var(--sp-3) var(--sp-3); overflow: hidden; border-radius: var(--r-lg); background: var(--ground); box-shadow: var(--card-lift); }
 .two-tally { flex: none; padding: var(--sp-3) var(--sp-3) var(--sp-2); }
-.two-bar { display: flex; gap: 2px; height: 8px; margin-bottom: var(--sp-25); overflow: hidden; border-radius: var(--r-pill); }
+.two-bar { display: flex; gap: var(--sp-05); height: 8px; margin-bottom: var(--sp-25); overflow: hidden; border-radius: var(--r-pill); }
 .two-bar > i { flex: 1 1 0; min-width: 4px; border-radius: var(--r-2xs); background: var(--state); }
 .two-tally-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.two-filters { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
+.two-filters { margin: 0; border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
 .two-dot { display: block; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--state); }
 .two-heads, .two-diff { display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); align-items: center; }
 .two-heads { flex: none; padding: var(--sp-1) var(--sp-6) var(--sp-15); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
@@ -111,7 +112,7 @@
 .two-mid { display: flex; align-items: center; justify-content: center; }
 .two-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--state) 16%, transparent); color: color-mix(in srgb, var(--state) 70%, var(--ink)); font-style: normal; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .two-mark[data-state="same"] { background: transparent; color: var(--faint); }
-.two-pickway { gap: 2px; }
+.two-pickway { gap: var(--sp-05); }
 .two-pickway > button { display: grid; place-items: center; width: 26px; height: 26px; border: 0; padding: 0; border-radius: var(--r-pill); background: transparent; color: var(--faint); cursor: pointer; }
 .two-pickway > button:hover { background: var(--hover); color: var(--ink); }
 .two-pickway > button[data-on] { background: var(--ink-fill); color: var(--on-ink); }

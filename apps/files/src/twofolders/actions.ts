@@ -203,7 +203,8 @@ export function twoFoldersActions(host: TwoHost) {
       if (now && !(await isStill(ctx, path, now, input.state))) throw coded("conflict", `“${leaf(path)}” changed since, so it was left as it is.`);
       if (!now && !trashId) throw coded("not_found", `${path} no longer exists.`);
       // The copy goes to Trash too: an Undo deletes nothing. An empty folder has nothing to keep.
-      const copyId = !now ? undefined : now.kind === "dir" ? (await disk.remove(ctx, path), undefined) : await toTrash(ctx, path, now);
+      if (now?.kind === "dir") await disk.remove(ctx, path);
+      const copyId = now && now.kind !== "dir" ? await toTrash(ctx, path, now) : undefined;
       if (trashId) {
         try { await fromTrash(ctx, trashId, path); }
         catch (error) { if (copyId) await fromTrash(ctx, copyId, path).catch(() => undefined); throw error; }

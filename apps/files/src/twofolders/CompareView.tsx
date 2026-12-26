@@ -95,8 +95,8 @@ function Differences({ looking, compared, left, right, narrow, busy, onAgain, on
     <div class="two-tally" data-mini-region="two-folders/tally" data-mini-region-label="What differs">
       {items.length > 0 && <div class="two-bar" aria-hidden="true">{parts.map((f) => <i key={f} data-state={f} style={{ flexGrow: Math.max(counts[f], items.length * 0.015) }} />)}</div>}
       <div class="two-tally-row">
-        <div class="two-filters" role="group" aria-label="Show">{counts.all > 0 && parts.length > 1 && <Chip pressed={now === "all"} count={counts.all} onClick={() => setFilter("all")}>{FILTER_WORDS.all}</Chip>}
-          {parts.map((f) => <Chip key={f} class="two-chip" pressed={now === f} count={counts[f]} lead={<i class="two-dot" data-state={f} aria-hidden="true" />} onClick={() => setFilter(now === f ? "all" : f)}>{FILTER_WORDS[f]}</Chip>)}</div>
+        <fieldset class="two-filters" aria-label="Show">{counts.all > 0 && parts.length > 1 && <Chip pressed={now === "all"} count={counts.all} onClick={() => setFilter("all")}>{FILTER_WORDS.all}</Chip>}
+          {parts.map((f) => <Chip key={f} class="two-chip" pressed={now === f} count={counts[f]} lead={<i class="two-dot" data-state={f} aria-hidden="true" />} onClick={() => setFilter(now === f ? "all" : f)}>{FILTER_WORDS[f]}</Chip>)}</fieldset>
         <span class="toolbar-grow" />
         {looking.state === "looking" ? <Spinner /> : <IconButton icon="refresh" label="Compare again" onClick={onAgain} />}
       </div>
@@ -108,8 +108,8 @@ function Differences({ looking, compared, left, right, narrow, busy, onAgain, on
       {rows.length ? <div class="two-rows" style={{ height: `${view.height}px` }}>{rows.slice(view.from, view.to).map((item, i) => {
         const index = view.from + i, choice = choices?.get(item.path);
         // biome-ignore lint/a11y/useKeyWithClickEvents: the list has the keyboard, and moves between its rows
-        return <div key={item.path} id={`two-diff-${index}`} role="option" aria-selected={index === at} aria-label={said(item, choice)} aria-posinset={index + 1} aria-setsize={rows.length} data-flip-key={item.path} data-state={item.state}
-          class={`two-diff${index === at ? " at-cursor" : ""}`} style={{ top: `${view.top(index)}px` }} onClick={() => setCursor(item.path)}
+        return <div key={item.path} id={`two-diff-${index}`} role="option" tabIndex={-1} aria-selected={index === at} aria-label={said(item, choice)} aria-posinset={index + 1} aria-setsize={rows.length} data-flip-key={item.path} data-state={item.state}
+          class={`two-diff${index === at ? " at-cursor" : ""}`} style={{ top: `${view.top(index)}px` }} onClick={() => { setCursor(item.path); box.current?.focus({ preventScroll: true }); }}
           onDblClick={(e) => { const side = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-side]")?.dataset.side as Side | undefined : undefined; if (side && has(item, side)) onOpen(full(side, item)); }}>
           {cell(item, "left", choice)}{middle(item, choice)}{cell(item, "right", choice)}
         </div>;
