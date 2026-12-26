@@ -13,6 +13,7 @@ import { reshapable, reshapeOps } from "../src/reshape";
 import { onOutline, outlinePoints, segsOf, segsText } from "../src/segs";
 import { contains, Layout } from "../src/spatial";
 import { shapeHeightFor } from "../src/textFit";
+import { layWords } from "../src/wordLayout";
 import type { Palette } from "../src/render";
 
 const box = (o: Partial<BoxShape>): BoxShape => ({ kind: "star", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
@@ -64,6 +65,16 @@ describe("the shapes", () => {
     const w = (t: string) => t.length * 8;
     expect(shapeHeightFor("star", "Many words that need a good deal of room", 130, 124, w)).toBeGreaterThan(shapeHeightFor("rect", "Many words that need a good deal of room", 130, 124, w));
   });
+});
+
+it("words with a look of their own stand in the same part of a shape as plain ones", () => {
+  const part = wordBox("speech", { x: 0, y: 0, w: 200, h: 100 }), m = (t: string) => t.length * 8;
+  const low = layWords("speech", "Hi there", 200, 100, { chars: null, place: "bottom", align: "right" }, m, 16), line = low.lines[0];
+  expect(low.top + low.step).toBeLessThanOrEqual(part.h);
+  expect((line?.x ?? 0) + (line?.w ?? 0)).toBeLessThanOrEqual(200);
+  const mid = layWords("triangle", "Hi", 100, 100, { chars: ["b", "b"] }, m, 16), box = wordBox("triangle", { x: 0, y: 0, w: 100, h: 100 });
+  expect(mid.top + mid.step / 2).toBeCloseTo(box.y + box.h / 2, 5);
+  expect(mid.lines[0]?.segs[0]?.x).toBe(mid.lines[0]?.x);
 });
 
 describe("pictures", () => {

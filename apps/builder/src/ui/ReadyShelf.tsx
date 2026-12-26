@@ -4,12 +4,14 @@
 // offers to use an app, since describing one needs a model.
 import { Button, Chip, ChipGroup, Dialog, Icon, IconButton, useRovingGrid } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { findReady, makeReady, READY, READY_GROUPS, type ReadyApp, type ReadyGroup, readyById } from "../core/ready";
+import { findIn, makeReady, READY, READY_GROUPS, type ReadyApp, type ReadyGroup } from "../core/ready";
+import { ownEntry, ownId, type StarterRow } from "../core/starters";
 import { chosen, type StarterChoices, starterOffers, type StarterPage, withChoices } from "../core/starterChoices";
 import { Glyph } from "./AppFace";
-import { keptPicture, pictureTaker } from "./readyPictures";
+import { firstScreen, keptPicture, pictureTaker } from "./readyPictures";
 import { ScreenPictureFrame } from "./ScreenPictures";
 import { StarterOwn, StarterStage } from "./StarterPage";
+import { type OwnStarters, StarterWords } from "./useStarters";
 import "./ReadyShelf.css";
 
 export interface ReadyShelfProps {
@@ -20,10 +22,16 @@ export interface ReadyShelfProps {
   onUse: (id: string, choices?: StarterChoices) => Promise<void>;
   /** A page as this place has it: in the style its apps are made in (ui/useStyles.tsx). Absent: as it was drawn. */
   dress?: (html: string) => string;
+  /** Starters the person kept of their own apps, before the ready-made ones. Absent: this Builder keeps none. */
+  own?: OwnStarters;
   /** Puts words in Start's box. Absent: there is no model to describe an app to. */
   onDescribe?: (text: string) => void;
   onClose: () => void;
 }
+
+/** One in the list: ready-made, or the person's own. */
+type Entry = Omit<ReadyApp, "group"> & { group: ReadyGroup | "Yours" };
+type Group = Entry["group"];
 
 type Taker = ReturnType<typeof pictureTaker>;
 const GAP = 16, CARD = 210;
@@ -50,7 +58,7 @@ function useWidth<T extends HTMLElement>(again: unknown) {
 }
 
 /** An app's picture. It is there only while the card is in sight, so a long list never holds a frame for every app. */
-function Look({ app, width, theme, taker }: { app: ReadyApp; width: number; theme: "light" | "dark"; taker: Taker }) {
+function Look({ app, width, theme, taker }: { app: Entry; width: number; theme: "light" | "dark"; taker: Taker }) {
   const box = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
@@ -75,7 +83,7 @@ function Look({ app, width, theme, taker }: { app: ReadyApp; width: number; them
 }
 
 /** The open app: its page once it is there, the choices for it, and the page as they make it. */
-function useStarter(id: string | undefined, dress: ReadyShelfProps["dress"]) {
+function useStarter(id: string | undefined, dress: ReadyShelfProps["dress"], own: OwnStarters | undefined, name: string | undefined) {
   const [page, setPage] = useState<{ id: string; page: StarterPage } | null>(null);
   const [failed, setFailed] = useState(false);
   const [choices, choose] = useState<StarterChoices>({});
@@ -86,9 +94,11 @@ function useStarter(id: string | undefined, dress: ReadyShelfProps["dress"]) {
     setPage(null); choose((id && kept.current.get(id)) || {}); setFailed(false);
     if (!id) return;
     let live = true;
-    makeReady(id).then(({ html, header }) => { if (live) setPage({ id, page: { html: dress ? dress(html) : html, header } }); }, () => { if (live) setFailed(true); });
+    const mine = ownId(id);
+    // One's own keeps the look it was kept with.
+    (mine === null ? makeReady(id) : own ? own.read(mine) : Promise.reject(new Error())).then(({ html, header }) => { if (live) setPage({ id, page: { html: dress && mine === null ? dress(html) : html, header } }); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [id]);
+  }, [id, name]);
   const now = page && page.id === id ? page.page : null;
   const offers = useMemo(() => (now ? starterOffers(now) : null), [now]);
   const said = offers ? chosen(offers, choices) : null;
@@ -109,17 +119,44 @@ function useStarter(id: string | undefined, dress: ReadyShelfProps["dress"]) {
   return { offers, choices, setChoices, said, shown, failed, wrong };
 }
 
-export function ReadyShelf({ theme, at, onUse, dress, onDescribe, onClose }: ReadyShelfProps) {
+/** Its name and what it is for, to type over. */
+function ChangeStarter({ row, onSave, onClose }: { row: StarterRow; onSave: (said: { name: string; about: string }) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(row.name), [about, setAbout] = useState(row.about), [problem, setProblem] = useState("");
+  const save = () => { if (name.trim()) onSave({ name: name.trim(), about: about.trim() }).then(onClose, () => setProblem("It could not be saved. Try again.")); };
+  return (
+    <Dialog title="Name and words" width={420} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={save} disabled={!name.trim()}>Save</Button></>}>
+      <StarterWords name={name} about={about} onName={setName} onAbout={setAbout} onEnter={save} />
+      {problem && <p class="bd-own-wrong" role="alert">{problem}</p>}
+    </Dialog>
+  );
+}
+
+export function ReadyShelf({ theme, at, onUse, dress, own, onDescribe, onClose }: ReadyShelfProps) {
+  const mine = useMemo(() => (own?.rows ?? []).map((r) => ownEntry(r)), [own?.rows]);
+  const all: readonly Entry[] = useMemo(() => [...mine, ...READY], [mine]);
+  const byId = (id: string | undefined) => all.find((r) => r.id === id);
   const [query, setQuery] = useState("");
-  const [group, setGroup] = useState<ReadyGroup | null>(null);
-  const [open, setOpen] = useState<ReadyApp | undefined>(() => readyById(at));
+  const [group, setGroup] = useState<Group | null>(null);
+  const [openId, setOpenId] = useState<string | undefined>(at);
+  const open = byId(openId), setOpen = (r: Entry | undefined) => setOpenId(r?.id);
+  const row = open && own?.rows.find((r) => r.id === ownId(open.id));
+  const [changing, setChanging] = useState(false);
+  /** The starter that was taken away here, until something else is done. */
+  const [removed, setRemoved] = useState<{ name: string; back: () => Promise<void> } | null>(null);
+  const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
   const [, taken] = useState(0);
-  const [taker] = useState(() => pictureTaker(() => taken((n) => n + 1)));
+  const reads = useRef(own);
+  reads.current = own;
+  const [taker] = useState(() => pictureTaker(() => taken((n) => n + 1), async (id, in_) => {
+    const my = ownId(id);
+    return firstScreen((my === null ? await makeReady(id) : await (reads.current as OwnStarters).read(my)).html, in_);
+  }));
   useEffect(() => () => taker.stop(), [taker]);
   // Opened again from Mini's launcher while it is open: on the app asked for now.
-  useEffect(() => { setOpen(readyById(at)); }, [at]);
-  const starter = useStarter(open?.id, dress);
+  useEffect(() => { setOpenId(at); }, [at]);
+  const starter = useStarter(open?.id, dress, own, open?.name);
   const { ref: page, width } = useWidth<HTMLDivElement>(open?.id);
   const columns = Math.max(1, Math.floor((width + GAP) / (CARD + GAP)));
   const card = width ? Math.floor((width - GAP * (columns - 1)) / columns) : 0;
@@ -127,9 +164,10 @@ export function ReadyShelf({ theme, at, onUse, dress, onDescribe, onClose }: Rea
   /** The room the running app has. */
   const room = Math.max(0, Math.floor(width < NARROW ? width : width - SIDE));
 
-  const found = findReady(query).filter((r) => !group || r.group === group);
+  const groups: readonly Group[] = mine.length ? ["Yours", ...READY_GROUPS] : READY_GROUPS;
+  const found = findIn(all, query).filter((r) => !group || r.group === group);
   // Nothing asked for: under their groups. A search is one list, the best first.
-  const parts: [string, readonly ReadyApp[]][] = query.trim() || group ? [["", found]] : READY_GROUPS.map((g) => [g, found.filter((r) => r.group === g)]);
+  const parts: [string, readonly Entry[]][] = query.trim() || group ? [["", found]] : groups.map((g) => [g, found.filter((r) => r.group === g)]);
   const shown = parts.flatMap(([, apps]) => apps);
   const grid = useRovingGrid<HTMLDivElement>(shown.length);
 
@@ -150,12 +188,17 @@ export function ReadyShelf({ theme, at, onUse, dress, onDescribe, onClose }: Rea
     void (starter.said ? onUse(id, starter.said) : onUse(id)).finally(() => { setBusy(false); onClose(); });
   };
   const words = query.trim();
+  const takeAway = (r: StarterRow) => {
+    setFailed("");
+    own?.remove(r.id).then((back) => { from.current = undefined; setOpenId(undefined); if (group === "Yours" && mine.length < 2) setGroup(null); setRemoved({ name: r.name, back }); }, () => setFailed("It could not be removed. Try again."));
+  };
+  const putBack = () => { const was = removed; setRemoved(null); was?.back().catch(() => setFailed("It could not be put back. Try again.")); };
   return (
     <Dialog class="bd-shelf" title={open ? open.name : "Ready-made apps"} sub={open ? "Try it here first. You can change anything afterwards." : "Each one is finished. Try it, make it yours, and change what you like."}
       width={open ? 1080 : 960} first={open ? ".bd-shelf-acts .btn.primary" : ".bd-apps-search-in"} {...(open ? { footer: (
         <div class="bd-shelf-acts">
-          {onDescribe && <Button onClick={() => onDescribe(open.text)} disabled={busy}>Describe my own version</Button>}
-          <Button kind="primary" onClick={() => use(open.id)} disabled={busy || Boolean(starter.shown?.problem)}>{busy ? "Opening" : "Use this app"}</Button>
+          {onDescribe && !row && <Button onClick={() => onDescribe(open.text)} disabled={busy}>Describe my own version</Button>}
+          <Button kind="primary" onClick={() => use(open.id)} disabled={busy || Boolean(starter.shown?.problem)}>{busy ? "Opening" : row ? "Start from this" : "Use this app"}</Button>
         </div>
       ) } : {})} onClose={onClose} canEscape={() => {
         // Escape goes one step back: out of an app, then out of the words typed, then out of the list.
@@ -177,8 +220,16 @@ export function ReadyShelf({ theme, at, onUse, dress, onDescribe, onClose }: Rea
                   </div>
                 )}
               <div class="bd-starter-side">
+                {row?.about && <p class="bd-starter-about">{row.about}</p>}
                 <ul class="bd-ready-has">{open.has.map((has) => <li key={has}><Icon name="check" size={14} /><span>{has}</span></li>)}</ul>
                 {starter.offers && <StarterOwn key={open.id} offers={starter.offers} choices={starter.choices} onChange={starter.setChoices} {...(starter.shown?.problem ? { problem: starter.shown.problem } : {})} />}
+                {row && (
+                  <div class="bd-starter-mine">
+                    <Button kind="ghost" size="sm" icon="edit" onClick={() => setChanging(true)}>Name and words…</Button>
+                    <Button kind="ghost" size="sm" icon="trash" onClick={() => takeAway(row)}>Remove starter</Button>
+                  </div>
+                )}
+                {failed && <p class="bd-own-wrong" role="alert">{failed}</p>}
               </div>
             </div>
           </>
@@ -187,7 +238,7 @@ export function ReadyShelf({ theme, at, onUse, dress, onDescribe, onClose }: Rea
             <div class="bd-shelf-find">
               <label class="bd-apps-search">
                 <Icon name="search" size={14} />
-                <input type="search" class="bd-apps-search-in" aria-label="Search ready-made apps" placeholder={`Search ${READY.length} apps`} value={query}
+                <input type="search" class="bd-apps-search-in" aria-label="Search ready-made apps" placeholder={`Search ${all.length} apps`} value={query}
                   onInput={(e) => setQuery(e.currentTarget.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && words && shown[0]) { e.preventDefault(); setOpen(shown[0]); }
@@ -196,9 +247,11 @@ export function ReadyShelf({ theme, at, onUse, dress, onDescribe, onClose }: Rea
                 {query && <IconButton icon="x" size={12} label="Clear search" onClick={() => { setQuery(""); page.current?.querySelector<HTMLElement>(".bd-apps-search-in")?.focus(); }} />}
               </label>
               <ChipGroup label="Groups">
-                {[null, ...READY_GROUPS].map((g) => <Chip key={g ?? "all"} pressed={group === g} onClick={() => setGroup(g)}>{g ?? "All"}</Chip>)}
+                {[null, ...groups].map((g) => <Chip key={g ?? "all"} pressed={group === g} onClick={() => setGroup(g)}>{g ?? "All"}</Chip>)}
               </ChipGroup>
             </div>
+            {removed && <p class="bd-shelf-gone" role="status">Removed {removed.name} from your starters. <Button kind="ghost" size="sm" onClick={putBack}>Undo</Button></p>}
+            {failed && <p class="bd-own-wrong" role="alert">{failed}</p>}
             <p class="sr-only" role="status">{words ? `${shown.length} found` : ""}</p>
             <div {...grid.props} class="bd-shelf-all">
               {card > 0 && parts.map(([name, apps]) => apps.length > 0 && (
@@ -210,13 +263,14 @@ export function ReadyShelf({ theme, at, onUse, dress, onDescribe, onClose }: Rea
                         <button type="button" class="bd-shelf-card" data-grid-focus data-app={r.id} tabIndex={grid.tabIndex(shown.indexOf(r))} onClick={() => setOpen(r)}>
                           <Look app={r} width={card} theme={theme} taker={taker} />
                           <span class="bd-shelf-name"><Glyph name={r.icon} />{r.name}</span>
-                          <span class="muted small">{r.has[0]}</span>
+                          <span class="muted small">{(r.group === "Yours" && r.text) || r.has[0]}</span>
                         </button>
                       </li>
                     ))}
                   </ul>
                 </section>
               ))}
+              {own && !mine.length && !words && !group && !removed && <p class="muted small bd-shelf-tip">An app you made can be a starter too: choose Keep as a starter in its menu.</p>}
               {!shown.length && (
                 <div class="bd-shelf-none">
                   <p>No ready-made app fits “{words}”{group ? ` under ${group}` : ""}.</p>
@@ -230,6 +284,7 @@ export function ReadyShelf({ theme, at, onUse, dress, onDescribe, onClose }: Rea
           </>
         )}
       </div>
+      {changing && row && own && <ChangeStarter row={row} onSave={(said) => own.say(row.id, said)} onClose={() => setChanging(false)} />}
     </Dialog>
   );
 }

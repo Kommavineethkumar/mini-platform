@@ -19,6 +19,8 @@ import { thingOf } from "./things";
 import { pageOf } from "./pages/page";
 import { rememberStickyColour } from "./stickyColour";
 import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
+import { WordsButton } from "./WordsBar";
+import { wordsNow, wordyIn, type WordChange } from "./wordOps";
 import { BAR_FILLS, barSize, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 
 /** How tall a frame's name is above the frame, with the space round it, and about how wide its words are, in screen pixels at any zoom. */
@@ -41,6 +43,8 @@ export interface ColourBarProps {
   commit(ops: DocOp[]): boolean;
   /** Draws the words of the selected shapes at this size; absent, the size is not offered. */
   setTextSize?(size: SizeChoice): void;
+  /** Changes how the words of the selected shapes look (wordOps.ts); absent, only their size is offered. */
+  setWords?(change: WordChange): void;
   /** Opens the editor on a shape that has no words yet; absent, that is not offered. */
   addText?(id: ShapeId): void;
   /** Says what happened to screen readers. */
@@ -150,7 +154,7 @@ export function ColourBar(p: ColourBarProps) {
   const moving = useBoardMoving(p.stageRef, p.vp);
   // A locked shape keeps its colour, so with nothing else selected there is no bar.
   const ids = p.selection.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)) && !mapOf(p.doc.get(id))); // a map of code has its colours from its folders
-  const { setTextSize } = p, sized = setTextSize ? sizableIn(p.doc, p.selection) : [];
+  const { setTextSize, setWords } = p, sized = setTextSize ? sizableIn(p.doc, p.selection) : [], looks = setWords ? wordsNow(p.doc, wordyIn(p.doc, p.selection)) : null;
   // Cards of other apps' things have a button of their own under them; their colour is in Inspect.
   if (p.off || moving || !(ids.length || sized.length) || p.selection.every((id) => thingOf(p.doc.get(id), false) || pageOf(p.doc.get(id)))) return null;
   // The bar sits off the whole selection, not only the shapes it colours: a text shape selected with them stays in sight.
@@ -176,7 +180,7 @@ export function ColourBar(p: ColourBarProps) {
     // A group, not a toolbar: Tab reaches each chip, and a toolbar would promise arrow keys between them instead.
     // Keyed by the selection: a new one (Duplicate, Select all, an undo) brings the bar in afresh at its new place,
     // fading in with the selection outline, instead of jumping there.
-    <div key={p.selection.join(" ")} class="colour-bar" role="group" aria-label={!ids.length ? "Text size" : ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
+    <div key={p.selection.join(" ")} class="colour-bar" role="group" aria-label={!ids.length ? looks ? "Text" : "Text size" : ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
       data-below={at.below ? "" : undefined} data-over-add={overAdd(at.x, at.y, size.w, stage.clientWidth) ? "" : undefined} style={{ left: at.x, top: at.y }} onMouseDown={p.keepKeys}>
       {ids.length > 0 && BAR_FILLS.map((f) => (
         <button key={f} type="button" class="colour-chip" data-fill={f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} aria-pressed={now === f}
@@ -184,7 +188,7 @@ export function ColourBar(p: ColourBarProps) {
           {now === f && <Icon name="check" size={14} />}
         </button>
       ))}
-      {setTextSize && sized.length > 0 && <SizeButton now={sizeNow(p.doc, sized)} set={setTextSize} />}
+      {setTextSize && setWords && looks ? <WordsButton now={looks} size={sizeNow(p.doc, sized)} act={setWords} setSize={setTextSize} /> : setTextSize && sized.length > 0 && <SizeButton now={sizeNow(p.doc, sized)} set={setTextSize} />}
       {empty && <button type="button" class="size-chip add-text" title="Double-click the shape or press Enter to write in it" onClick={() => p.addText?.(empty)}>Add text</button>}
     </div>
   );

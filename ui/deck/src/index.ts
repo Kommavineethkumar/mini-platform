@@ -18,7 +18,7 @@ export const WIDE = { w: 960, h: 540 } as const;
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Pt { x: number; y: number }
 
-export interface TextRun { text: string; bold?: boolean; italic?: boolean; color?: string; size?: number; mono?: boolean; /** Where a link in the words goes (markdown.ts, for a page to read). A slide shows the words. */ href?: string }
+export interface TextRun { text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; color?: string; size?: number; mono?: boolean; /** The name of the face these words are set in, where it is not the deck's own. */ face?: string; /** Where a link in the words goes (markdown.ts, for a page to read). A slide shows the words. */ href?: string }
 export interface Paragraph { runs: TextRun[]; /** Words quoted from someone (markdown.ts, for a page to read). */ quote?: boolean; /** A dot, or the number this item has in its list. */ bullet?: boolean | number; /** How deep in its list, from 0. */ level?: number; align?: "left" | "center" | "right"; /** Room above, in points. */ before?: number }
 export interface TextBody {
   /** Plain text is one paragraph a line. */
@@ -99,7 +99,7 @@ const sz = (pt: number): number => Math.round(Math.min(4000, Math.max(1, pt)) * 
 
 function runProps(tag: "a:rPr" | "a:endParaRPr", size: number, r: Omit<TextRun, "text">): string {
   const c = solid(r.color);
-  return `<${tag} lang="en-US" sz="${sz(r.size ?? size)}"${r.bold ? ' b="1"' : ""}${r.italic ? ' i="1"' : ""} dirty="0">${c ? fillOf(c) : '<a:solidFill><a:schemeClr val="tx1"/></a:solidFill>'}${r.mono ? '<a:latin typeface="Courier New"/><a:cs typeface="Courier New"/>' : ""}</${tag}>`;
+  return `<${tag} lang="en-US" sz="${sz(r.size ?? size)}"${r.bold ? ' b="1"' : ""}${r.italic ? ' i="1"' : ""}${r.underline ? ' u="sng"' : ""}${r.strike ? ' strike="sngStrike"' : ""} dirty="0">${c ? fillOf(c) : '<a:solidFill><a:schemeClr val="tx1"/></a:solidFill>'}${r.mono ? '<a:latin typeface="Courier New"/><a:cs typeface="Courier New"/>' : r.face ? `<a:latin typeface="${xml(r.face)}"/><a:cs typeface="${xml(r.face)}"/>` : ""}</${tag}>`;
 }
 
 /** Is this a line of a list? A list numbered from nought has an item 0, so a number counts whatever it is. */

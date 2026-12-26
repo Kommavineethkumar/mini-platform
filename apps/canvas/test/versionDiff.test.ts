@@ -41,6 +41,11 @@ describe("what is different between two versions", () => {
     expect(countWords(countChanges(from, to))).toBe("1 added, 1 moved, 3 changed, 1 removed");
     expect(versionChanges(to, to)).toEqual([]);
   });
+  it("says when words have a new style, once, and only when that is what changed", () => {
+    const was = box({ text: "Plan it" }), about = (now: BoxShape, before = was) => versionChanges(docOf({ 1: before }), docOf({ 1: now }))[0]?.about;
+    expect(about(box({ text: "Plan it", textMarks: ["all", "b"], textAlign: "left", textFont: "serif" }))).toBe("Text style");
+    expect(about(box({ text: "Plan it now", textMarks: ["words", "Plan it now", [0, 4, "b"]] }), box({ text: "Plan it", textMarks: ["words", "Plan it", [0, 4, "b"]] }))).toBe("“Plan it” became “Plan it now”");
+  });
   it("moving a frame is one move, not one for each thing in it", () => {
     const held = box({ parent: { id: id(1), pos: "V" }, x: 20, y: 20 });
     expect(versionChanges(docOf({ 1: frame(), 2: held }), docOf({ 1: frame({ x: 900 }), 2: held })).map((c) => [c.id, c.kind])).toEqual([[id(1), "moved"]]);

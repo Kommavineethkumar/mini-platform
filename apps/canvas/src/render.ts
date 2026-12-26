@@ -32,6 +32,8 @@ import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placed
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
+import { fontCss, laidHere, layWords, type Measure, type Words } from "./wordLayout";
+import { readLook, wordLook, type Ink, type WordLook } from "./wordStyle";
 import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
 import { layoutOf, tableOf } from "./table";
 import { drawArt, isArtKind } from "./art";
@@ -51,6 +53,8 @@ export interface Palette {
   warn?: { fill: string; stroke: string };
   /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
   danger?: string;
+  /** The colours words can have (wordStyle.ts), dark enough to read on the board and on every fill; without them words are in the plain ink. */
+  inks?: Record<Ink, string>;
   /** The face code is set in (codemap/look.ts). */
   mono?: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
@@ -67,6 +71,9 @@ export const FILL_TOKENS: Record<Fill, [string, string]> = {
   neutral: ["--raised", "--faint"], accent: ["--sel", "--accent"], ok: ["--ok-wash", "--ok"], progress: ["--progress-wash", "--progress"],
   danger: ["--danger-wash", "--danger"], private: ["--private-wash", "--private"], none: ["", ""],
 };
+
+/** The theme's colour for each of the inks words can have. */
+export const INK_TOKENS: Record<Ink, string> = { muted: "--muted", danger: "--danger-ink", warn: "--warn-ink", ok: "--ok-ink", progress: "--progress-ink", private: "--private" };
 
 export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[]; /** The cell of a table they are in, by "row.column". */ cell?: { id: ShapeId; cell: string } | null }
 
@@ -377,6 +384,45 @@ function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palett
   g.restore();
 }
 
+const laidOut = new Map<string, Words>();
+const numbers = new WeakMap<object, number>();
+let lastNumber = 0;
+/** A list of looks by a number: it stays the same list for as long as the shape's marks and words do (wordStyle.ts `looksOf`). */
+const numberOf = (chars: object): number => { const n = numbers.get(chars) ?? ++lastNumber; numbers.set(chars, n); return n; };
+/** `layWords` (wordLayout.ts) with this canvas's letters, kept as `layout` keeps plain lines: laid out once and drawn every frame. */
+function laid(g: CanvasRenderingContext2D, kind: BoxKind, text: string, w: number, h: number, look: WordLook | null, px: number, theme: string): Words {
+  const key = `${px}|${theme}|${kind}|${w}|${h}|${look?.align}|${look?.place}|${look?.font}|${look?.chars ? numberOf(look.chars) : 0}|${text}`;
+  const hit = laidOut.get(key);
+  if (hit) return hit;
+  const face = (f: Parameters<typeof fontCss>[1]): Measure => { const css = fontCss(px, f, theme); return (t) => { g.font = css; return cachedTextWidth(g, t); }; };
+  const made = layWords(kind, text, w, h, look, Object.assign(face({}), { as: face }), px);
+  if (laidOut.size >= 1000) { let drop = 250; for (const k of laidOut.keys()) { laidOut.delete(k); if (--drop <= 0) break; } }
+  laidOut.set(key, made);
+  return made;
+}
+
+/** The words of a shape whose words have marks, a place, a face or a list: each run in its own look, cut off at the box. */
+function drawWords(g: CanvasRenderingContext2D, s: BoxShape, box: Rect, pal: Palette, look: WordLook | null) {
+  const size = textPx(s), words = laid(g, s.kind, s.text ?? "", s.w, s.h, look, size, pal.font), up = s.kind === "text";
+  g.save();
+  g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+  g.textAlign = "left"; g.textBaseline = up ? "top" : "middle";
+  const usual = isSourceLine(s) ? pal.muted : pal.ink, thick = Math.max(1, size / 15);
+  for (const [i, line] of words.lines.entries()) {
+    const top = box.y + words.top + i * words.step, y = up ? top : crispAt(top + words.step / 2, "y", 0), middle = up ? top + size / 2 : y;
+    for (const seg of line.sign ? [line.sign, ...line.segs] : line.segs) {
+      const l = readLook(seg.look), sign = seg === line.sign;
+      g.font = fontCss(size, { bold: l.b, italic: l.i && !sign, font: look?.font }, pal.font);
+      g.fillStyle = (l.ink && pal.inks?.[l.ink]) || usual;
+      g.fillText(seg.text, box.x + seg.x, y);
+      if (sign) continue;
+      if (l.u) g.fillRect(box.x + seg.x, middle + size * 0.45, seg.w, thick);
+      if (l.s) g.fillRect(box.x + seg.x, middle + size * 0.04, seg.w, thick);
+    }
+  }
+  g.restore();
+}
+
 /** A line through these points, added to the current path. */
 function trace(g: CanvasRenderingContext2D, pts: readonly { x: number; y: number }[]) {
   for (const [i, p] of pts.entries()) { if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); }
@@ -675,7 +721,9 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   }
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
-  if (s.kind === "text" && s.text && showText) {
+  const look = s.text && showText && s.kind !== "frame" && !picture ? wordLook(s) : null, own = !!s.text && showText && s.kind !== "frame" && !picture && laidHere(s.kind, s.text, look);
+  if (s.kind === "text" && own) drawWords(g, s, box, pal, look);
+  else if (s.kind === "text" && s.text && showText) {
     g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
     const size = textPx(s);
     g.font = `${size}px ${pal.font}`;
@@ -732,7 +780,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.fillText(nameWithin(s.text.replace(/\s+/g, " "), Math.max(1, box.w - 16), (t) => cachedTextWidth(g, t)), box.w / 2, box.h - CAPTION_H / 2);
     }
     g.restore();
-  } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
+  } else if (s.kind !== "text" && own) drawWords(g, s, box, pal, look);
+  else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${textPx(s)}px ${pal.font}`;
     const list = checkText(s);
     label(g, list ?? s.text, wordBox(s.kind, box), pal, textPx(s), list !== null);
