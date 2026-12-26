@@ -144,7 +144,7 @@ describe("the page", () => {
     sdk.kv.set(WORDS_KEY, { terms: ["GitHub"] });
     await open(); expect(root.querySelector(".wx-hint")).toBeNull();
     await open({ service: "OpenAI" }); expect(root.querySelector(".wx-hint")?.textContent).toContain("Tell OpenAI these words");
-    await act(async () => { root.querySelector<HTMLElement>('.wx-hint [role="switch"], .wx-hint input')!.click(); }); await settle();
+    await act(async () => { root.querySelector<HTMLElement>('.wx-hint [role="switch"], .wx-hint input')?.click(); }); await settle();
     expect(taught().hint).toBe(true);
   });
   it("brings a pasted list in, and takes it back", async () => {
