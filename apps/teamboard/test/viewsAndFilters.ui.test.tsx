@@ -23,6 +23,9 @@ document.hasFocus = () => true;
 import { Board } from "../src/Board";
 
 const must = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`${what} is not on the page`); return v; };
+/** Opens or closes "Display", and chooses in one of its lists. */
+const display = async () => { await act(async () => must(root.querySelector<HTMLElement>(".dm > button")).click()); await settle(); };
+const choose = async (label: string, value: string) => { const el = must([...document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select')].find((s) => s.labels?.[0]?.textContent === label)); await act(async () => { el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
 const WS = "local:ws_1", KEY = personalKey(WS), PREFS = "teamboard.view.workspace";
 const task = (id: string, o: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, order: 0, boardId: "b", workspaceId: "ws_1", projectId: null, column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
@@ -91,9 +94,9 @@ it("does not offer Me on your own board, and Agents once one has a task", async 
 
 it("keeps the grouping of the cards and of the timeline for the next time", async () => {
   await mount([task("a", { fields: { priority: "high" } })]);
-  await press("Filters");
-  const group = must(root.querySelector<HTMLSelectElement>('select[aria-label="Group cards by"]')), by = must([...group.options].find((o) => o.value)).value;
-  await pick("Group cards by", by);
+  await display();
+  const by = "priority";
+  await choose("Rows", by); await display();
   await press("Timeline");
   await press("Status");
   expect(parsePrefs(h.kv.get(PREFS))).toMatchObject({ view: "timeline", group: by, timeline: "status" });
@@ -101,8 +104,9 @@ it("keeps the grouping of the cards and of the timeline for the next time", asyn
   await mount(kept());
   expect(must([...root.querySelectorAll('[aria-label="Group the timeline by"] button')].find((b) => /true/.test(`${b.getAttribute("aria-pressed")}${b.getAttribute("aria-checked")}${b.getAttribute("aria-selected")}`))).textContent).toBe("Status");
   await press("Board");
-  expect(root.querySelector<HTMLSelectElement>('select[aria-label="Group cards by"]')?.value).toBe(by);
-  await press("Clear filters");
+  expect([...root.querySelectorAll(".ln-name")].map((n) => n.textContent)).toEqual(["High"]);
+  await display(); await choose("Rows", "");
+  expect(root.querySelector(".lanes")).toBeNull();
   expect(parsePrefs(h.kv.get(PREFS)).group).toBeUndefined();
 });
 

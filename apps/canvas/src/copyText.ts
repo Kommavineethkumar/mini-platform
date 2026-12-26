@@ -1,6 +1,7 @@
 // Copy as text (Export menu): the words on the board as a plain outline, ready to paste into notes or a message.
 // Frames become headings and what they hold is listed under them; shapes are read top to bottom, then left to right,
 // as a person would read the board. Connectors and shapes with no words are left out.
+import { tableLines, tableOf } from "./table";
 import { isConnector, textOf, type Doc, type ParentId, type ShapeId, type Tree } from "./model";
 
 /** The outline of the shapes in `ids` (the export's scope, frames with their contents), or "" when none has words. */
@@ -25,6 +26,11 @@ export function boardText(doc: Doc, tree: Tree, ids: readonly ShapeId[]): string
         walk(id, depth + 1);
         // A frame with nothing written in it and no name says nothing.
         if (lines.length === before + 1 && !words) lines.pop();
+      } else if (tableOf(s)) {
+        // A table is a line for each of its rows, under its name.
+        const t = tableOf(s), rows = t ? tableLines(t) : [];
+        if (words) lines.push(`${indent}${words}`);
+        for (const r of rows) lines.push(`${indent}${words ? "  " : ""}${r}`);
       } else if (words) {
         lines.push(`${indent}- ${words}`);
         walk(id, depth + 1);

@@ -3,6 +3,7 @@
 import type { ActionInfo } from "@mini/types";
 import { launcherActionAllowed } from "@mini/types/launcher";
 import type { LauncherChange, LauncherOwnCommand, LauncherSettings, LauncherStep } from "@mini/types/launcherSettings";
+import { dateOrder } from "@mini/kit/src/quickAdd";
 import { coerceInput, initialValues, schemaToFields, type Field, type FormValues } from "../../state/schema";
 import { recipes as RECIPES_APP } from "@mini/types/appIds";
 import type { PaletteItem } from "../../state/rank";
@@ -10,9 +11,9 @@ import { isRisky, riskSentence } from "../palette/barRows";
 import { PIN_KEY, isPinnable } from "../palette/pins";
 import type { RowAction } from "./Actions";
 import { wordActions, type WordMenu } from "../palette/ownWords";
-import { commandPlace } from "./customize";
 import type { Place, PlaceHost } from "./Place";
 import { argumentFields, fillInput, launchOf, ownHasInput, ownSentence, plain, unasked, type LaunchData } from "./rows";
+import { askFields, asksLine, fillOwn, readAnswers, splitAnswers, typedInput, understood } from "./ownFill";
 import type { ReadyStep, StepJob } from "./steps";
 
 export interface LaunchDeps {
@@ -21,6 +22,8 @@ export interface LaunchDeps {
   actions: readonly ActionInfo[];
   /** A command is being looked up: a second press waits for nothing and does nothing. */
   busy: { current: boolean };
+  /** Open the page that changes the command with this id. */
+  edit: (id: string) => void;
   /** The palette is still on screen. */
   live: () => boolean;
   push: (p: Place) => void;
@@ -58,7 +61,7 @@ export function launcher(d: LaunchDeps) {
   const runOrFill = (a: ActionInfo, title: string, icon: string | undefined, input: Record<string, unknown> | undefined) => {
     const fields = schemaToFields(a.input), values = formOf(fields, input);
     if (lacks(fields, values)) push({ kind: "form", title, icon, appId: a.appId, note: a.description, fields, values, submit: title, done: (given) => { runAction(a, { ...unasked(input, fields), ...given }); } });
-    else runAction(a, input ?? {});
+    else runAction(a, typedInput(a.input, input ?? {}));
   };
 
   const launchApp = async ({ command: c, appId, appName }: Extract<LaunchData, { from: "app" }>, rest: string) => {
@@ -88,15 +91,28 @@ export function launcher(d: LaunchDeps) {
   const launchOwn = async (o: LauncherOwnCommand, rest: string): Promise<void> => {
     if (o.madeBy) {
       const { madeBy, ...mine } = o;
-      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.kind === "agent" ? "An agent" : "An app"} named “${plain(madeBy.name)}” made this command. ${ownSentence(o, d.actions)}${o.do === "steps" ? "\n" : " "}Mini asks this once.`, submit: "Run it",
+      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.kind === "agent" ? "An agent" : "An app"} named “${plain(madeBy.name)}” made this command. ${o.asks ? `${plain(asksLine(o.asks))} first. ` : ""}${ownSentence(o, d.actions)}${o.do === "steps" ? "\n" : " "}Mini asks this once.`, submit: "Run it",
         done: () => { void d.change({ do: "command", command: mine }).then((no) => { if (!d.live()) return; pop(); if (no) d.notice(no); else void launchOwn(mine, rest); }); } });
+      return;
+    }
+    if (o.asks) {
+      const asks = o.asks, reading = () => ({ now: Date.now(), order: dateOrder() });
+      const values = splitAnswers(rest, asks, reading()), given = readAnswers(asks, values, reading());
+      const go = (answers: Record<string, string>) => ownDo(fillOwn(o, answers, Date.now()));
+      // Typed beside it, with nothing else needed: it runs at once.
+      if (rest && "answers" in given && !given.lacks) { await go(given.answers); return; }
+      push({ kind: "form", title: o.title, icon: o.icon ?? "zap", note: o.subtitle, fields: askFields(asks), values, submit: o.title, hint: (v) => understood(asks, v, reading()),
+        done: (v) => { const r = readAnswers(asks, Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])), reading()); if ("problem" in r) return r.problem; void go(r.answers).catch((e) => { if (d.live()) d.fail(e); }); return null; } });
       return;
     }
     if (ownHasInput(o) && !rest) {
       push({ kind: "form", title: o.title, icon: o.icon ?? (o.do === "ask" ? "agent" : o.do === "steps" ? "list" : "link"), note: o.subtitle, fields: [{ key: "input", label: o.do === "link" ? "What for" : "What about", type: "string", required: true }], values: { input: "" }, submit: o.title, done: ({ input }) => { void launchOwn(o, String(input)); } });
       return;
     }
-    const f = fillInput(o, rest);
+    await ownDo(fillOwn(fillInput(o, rest), {}, Date.now()));
+  };
+  /** Does it, once everything it asked for is in it. */
+  const ownDo = async (f: LauncherOwnCommand): Promise<void> => {
     if (f.do === "ask") d.ask(f.prompt);
     else if (f.do === "link") { host.close(); host.link(f.url); }
     else if (f.do === "open") {
@@ -139,7 +155,7 @@ export function launcher(d: LaunchDeps) {
       };
       const fields = schemaToFields(a.input), values = formOf(fields, s.input);
       if (lacks(fields, values)) push({ kind: "form", title: `Step ${i + 1} of ${of}: ${a.title}`, icon: o.icon, appId: a.appId, note: a.description, fields, values, submit: "Go on", done: (given) => agree({ ...unasked(s.input, fields), ...given }) });
-      else agree(s.input ?? {});
+      else agree(typedInput(a.input, s.input ?? {}));
     };
     next([]);
   };
@@ -151,7 +167,6 @@ export function launcher(d: LaunchDeps) {
       d.busy.current = true;
       void (data.from === "own" ? launchOwn(data.own, rest) : launchApp(data, rest)).catch((e) => { if (d.live()) d.fail(e); }).finally(() => { d.busy.current = false; });
     },
-    newCommand: () => push(commandPlace(null, d.settings.commands, d.change, pop, d.words().words)),
     /** What the person may set on a row: pin, own word, key, hide; edit and delete for a command of their own. */
     rowActions: (it: PaletteItem, more: { flipPin: () => void; pinned: boolean; hidden: () => void; setKey?: () => void }): RowAction[] => {
       if (!isPinnable(it)) return [];
@@ -168,7 +183,7 @@ export function launcher(d: LaunchDeps) {
       }
       if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the command bar", icon: "eyeoff", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
       return [...out,
-        { id: "edit", section, title: "Edit this command", icon: "edit", run: () => push(commandPlace(data.own, d.settings.commands, d.change, pop, d.words().words, d.actions)) },
+        { id: "edit", section, title: "Edit this command", icon: "edit", run: () => d.edit(data.own.id) },
         { id: "remove", section, title: "Delete this command", icon: "trash", danger: true, run: () => push({ kind: "ask", title: it.title, icon: "trash", danger: true, sentence: `Delete “${it.title}” from your command bar?`, submit: "Delete it", done: () => { void d.change({ do: "remove", id: data.own.id }).then((no) => { pop(); if (no) d.notice(no); }); } }) },
       ];
     },

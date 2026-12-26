@@ -29,7 +29,7 @@ import { Detail, FilterButton, Mark, Nothing, Waiting, scrollDetail } from "./Sc
 import { screenActions } from "./screenActions";
 
 export type Place =
-  | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: ((input: Record<string, unknown>) => void) | ((input: Record<string, unknown>) => string | undefined | null | Promise<string | undefined | null>) }
+  | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; /** What was understood of what is typed, said under the boxes while it changes. */ hint?: (values: FormValues) => string; done: ((input: Record<string, unknown>) => void) | ((input: Record<string, unknown>) => string | undefined | null | Promise<string | undefined | null>) }
   | { kind: "ask"; title: string; icon?: string; appId?: string; sentence: string; submit: string; danger?: boolean; done: () => void }
   /** `query`: the app's search, opened with these words; it is asked again as they change. */
   | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown>; query?: string }
@@ -154,6 +154,7 @@ function FormPlace({ place, top, pop }: { place: Extract<Place, { kind: "form" }
       </div>
       <div class="lp-body lp-pad">
         {!row && place.fields.map((f) => <div key={f.key} data-field={f.key}><FieldInput f={f} value={values[f.key] ?? ""} error={errors[f.key]} idPrefix="lp_" onChange={(v) => set(f.key, v)} onEnter={() => void submit()} /></div>)}
+        {place.hint && <p class="lp-heard" aria-live="polite">{place.hint(values)}</p>}
         {place.note && <p class="muted lp-note">{place.note}</p>}
         <p class="lp-error" id={why} role="alert">{(row || said) && error ? error : ""}</p>
       </div>

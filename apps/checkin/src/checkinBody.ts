@@ -49,6 +49,9 @@ function entries(part: string[], all = false): Entry[] {
   return out;
 }
 
+/** The things a box lists while it is being written, each once. */
+export const entryLines = (written: string): string[] => entries(written.split("\n")).map(e => e.text);
+
 /** One answer: the question as it was asked, the answer as it was written, and the things it lists. */
 export interface AnswerPart { asked: string; lines: string[]; entries: Entry[] }
 const HEADING = /^## (?=\S)/;

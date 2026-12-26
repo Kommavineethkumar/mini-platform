@@ -74,13 +74,15 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
     }
     return () => { live = false; };
   }, []);
+  // A step that needs the person's OK: the way to it takes the keyboard when it comes.
+  const asked = stage === "going" && !!waitingOn();
   // The keyboard goes to what comes next: the first empty field, the question, then what can be done at the end.
   useLayoutEffect(() => {
     if (!top) return;
     const empty = fields.find((f) => !values[f.key]) ?? fields[0];
     const el = stage === "form" && empty ? box.current?.querySelector<HTMLElement>(`[data-field="${empty.key}"] :is(input,select,textarea)`) : box.current?.querySelector<HTMLElement>(".bp-main") ?? box.current;
     el?.focus({ preventScroll: true });
-  }, [top, stage, run?.undo]);
+  }, [top, stage, run?.undo, asked]);
   // What it asks for and what it did are not drawn while Mini is locked.
   if (showsLock(protection.value)) return null;
 

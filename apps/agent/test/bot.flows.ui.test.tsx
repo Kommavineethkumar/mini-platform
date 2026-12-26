@@ -21,6 +21,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { useStainCardEnv, STAIN_INIT as init } from "./stainCardHarness";
+import { makeFromList } from "./headerMore";
 
 const env = useStainCardEnv();
 describe("Bot · studio-saving", () => {
@@ -1201,7 +1202,7 @@ describe("Bot · ui", () => {
     await act(async () => { await c.createBot("Scout"); });
     const root = document.createElement("div"); document.body.append(root);
     await act(() => render(<Chat c={c} />, root));
-    await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "New bot")!.click(); });
+    await makeFromList("New bot");
     // Making a bot is a guided flow in a modal kit sheet, starting from a template, not a cramped form in the chat list.
     const sheet = root.querySelector<HTMLElement>(".mini-sheet")!;
     expect(sheet.getAttribute("role")).toBe("dialog");
@@ -1228,7 +1229,7 @@ describe("Bot · ui", () => {
     await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Tasks"]')!.click(); });
     expect(root.querySelector("textarea")).not.toBeNull();
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add responsibility")).toBe(false);
-    expect([...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === "New bot")).toBe(true);
+    expect(root.querySelector('.ag-start button[aria-label="More ways to start"]')).not.toBeNull();
     c.applyLaunch(parseLaunch({ attachments: [{ kind: "terminal", label: "output", text: "private" }] }));
     const originalCap = mini.cap;
     mini.cap = async (cap: string, op: string, arg: any) => {

@@ -32,6 +32,10 @@ import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placed
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
+import { fontCss, laidHere, layWords, type Measure, type Words } from "./wordLayout";
+import { readLook, wordLook, type Ink, type WordLook } from "./wordStyle";
+import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
+import { layoutOf, tableOf } from "./table";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
@@ -46,6 +50,8 @@ export interface Palette {
   warn?: { fill: string; stroke: string };
   /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
   danger?: string;
+  /** The colours words can have (wordStyle.ts), dark enough to read on the board and on every fill; without them words are in the plain ink. */
+  inks?: Record<Ink, string>;
   /** The face code is set in (codemap/look.ts). */
   mono?: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
@@ -63,7 +69,10 @@ export const FILL_TOKENS: Record<Fill, [string, string]> = {
   danger: ["--danger-wash", "--danger"], private: ["--private-wash", "--private"], none: ["", ""],
 };
 
-export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[] }
+/** The theme's colour for each of the inks words can have. */
+export const INK_TOKENS: Record<Ink, string> = { muted: "--muted", danger: "--danger-ink", warn: "--warn-ink", ok: "--ok-ink", progress: "--progress-ink", private: "--private" };
+
+export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[]; /** The cell of a table they are in, by "row.column". */ cell?: { id: ShapeId; cell: string } | null }
 
 export interface Scene {
   layout: Layout;
@@ -289,7 +298,7 @@ export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
 const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
 /** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
 export const OUTLINES: Record<BoxKind, Outline> = {
-  rect: box, text: box, frame: box, sticky: box,
+  rect: box, text: box, frame: box, sticky: box, table: box,
   ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
   diamond: (g, r) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
@@ -367,6 +376,45 @@ function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palett
   const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2, middle = box.x + box.w / 2;
   const x = list ? checkLeft(lines, middle, (t) => cachedTextWidth(g, t)) : middle;
   lines.forEach((line, i) => { g.fillText(line, x, crispAt(top + i * step, "y", 0)); });
+  g.restore();
+}
+
+const laidOut = new Map<string, Words>();
+const numbers = new WeakMap<object, number>();
+let lastNumber = 0;
+/** A list of looks by a number: it stays the same list for as long as the shape's marks and words do (wordStyle.ts `looksOf`). */
+const numberOf = (chars: object): number => { const n = numbers.get(chars) ?? ++lastNumber; numbers.set(chars, n); return n; };
+/** `layWords` (wordLayout.ts) with this canvas's letters, kept as `layout` keeps plain lines: laid out once and drawn every frame. */
+function laid(g: CanvasRenderingContext2D, kind: BoxKind, text: string, w: number, h: number, look: WordLook | null, px: number, theme: string): Words {
+  const key = `${px}|${theme}|${kind}|${w}|${h}|${look?.align}|${look?.place}|${look?.font}|${look?.chars ? numberOf(look.chars) : 0}|${text}`;
+  const hit = laidOut.get(key);
+  if (hit) return hit;
+  const face = (f: Parameters<typeof fontCss>[1]): Measure => { const css = fontCss(px, f, theme); return (t) => { g.font = css; return cachedTextWidth(g, t); }; };
+  const made = layWords(kind, text, w, h, look, Object.assign(face({}), { as: face }), px);
+  if (laidOut.size >= 1000) { let drop = 250; for (const k of laidOut.keys()) { laidOut.delete(k); if (--drop <= 0) break; } }
+  laidOut.set(key, made);
+  return made;
+}
+
+/** The words of a shape whose words have marks, a place, a face or a list: each run in its own look, cut off at the box. */
+function drawWords(g: CanvasRenderingContext2D, s: BoxShape, box: Rect, pal: Palette, look: WordLook | null) {
+  const size = textPx(s), words = laid(g, s.kind, s.text ?? "", s.w, s.h, look, size, pal.font), up = s.kind === "text";
+  g.save();
+  g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+  g.textAlign = "left"; g.textBaseline = up ? "top" : "middle";
+  const usual = isSourceLine(s) ? pal.muted : pal.ink, thick = Math.max(1, size / 15);
+  for (const [i, line] of words.lines.entries()) {
+    const top = box.y + words.top + i * words.step, y = up ? top : crispAt(top + words.step / 2, "y", 0), middle = up ? top + size / 2 : y;
+    for (const seg of line.sign ? [line.sign, ...line.segs] : line.segs) {
+      const l = readLook(seg.look), sign = seg === line.sign;
+      g.font = fontCss(size, { bold: l.b, italic: l.i && !sign, font: look?.font }, pal.font);
+      g.fillStyle = (l.ink && pal.inks?.[l.ink]) || usual;
+      g.fillText(seg.text, box.x + seg.x, y);
+      if (sign) continue;
+      if (l.u) g.fillRect(box.x + seg.x, middle + size * 0.45, seg.w, thick);
+      if (l.s) g.fillRect(box.x + seg.x, middle + size * 0.04, seg.w, thick);
+    }
+  }
   g.restore();
 }
 
@@ -604,6 +652,18 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     if (drawn) return;
   }
   const plain = isTranslation(m);
+  const parts = s.kind === "table" && Math.max(s.w, s.h) * zoom >= 16 ? tableParts(s) : null;
+  if (parts) {
+    g.save();
+    if (!plain) g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const at = plain ? { x: m[4], y: m[5] } : { x: 0, y: 0 }, line = crispWidth(hairline(1, zoom, dpr));
+    if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
+      g.save(); castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr); g.fillStyle = pal.ground; g.beginPath(); g.roundRect(at.x, at.y, s.w, s.h, TABLE_ROUND); g.fill(); g.restore();
+    }
+    drawTable(g, s, parts, at, pal, zoom, { line, x: (v) => (plain ? crispAt(v, "x", line) : v), y: (v) => (plain ? crispAt(v, "y", line) : v), within: (t, room) => nameWithin(t, room, (x) => cachedTextWidth(g, x)) });
+    g.restore();
+    return;
+  }
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
   // Tiny-LOD fast path: when an unrotated shape is < 16px on screen, skip save/restore, rounded paths, clipping, and illegible text.
@@ -647,7 +707,9 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   }
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
-  if (s.kind === "text" && s.text && showText) {
+  const look = s.text && showText && s.kind !== "frame" && !picture ? wordLook(s) : null, own = !!s.text && showText && s.kind !== "frame" && !picture && laidHere(s.kind, s.text, look);
+  if (s.kind === "text" && own) drawWords(g, s, box, pal, look);
+  else if (s.kind === "text" && s.text && showText) {
     g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
     const size = textPx(s);
     g.font = `${size}px ${pal.font}`;
@@ -700,7 +762,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.fillText(nameWithin(s.text.replace(/\s+/g, " "), Math.max(1, box.w - 16), (t) => cachedTextWidth(g, t)), box.w / 2, box.h - CAPTION_H / 2);
     }
     g.restore();
-  } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
+  } else if (s.kind !== "text" && own) drawWords(g, s, box, pal, look);
+  else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${textPx(s)}px ${pal.font}`;
     const list = checkText(s);
     label(g, list ?? s.text, box, pal, textPx(s), list !== null);
@@ -939,6 +1002,15 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
   const at = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, b = turned ? at : crispRect(at, width);
   g.strokeRect(b.x, b.y, b.w, b.h);
   g.restore();
+}
+
+/** The four corners of one cell of a table on the board, turned as the table is; null when it has no such cell. */
+function cellOf(layout: Layout, id: ShapeId, cell: string): [Pt, Pt, Pt, Pt] | null {
+  const s = layout.doc.get(id), t = tableOf(s), m = layout.transform(id), [row, col] = cell.split(".");
+  const r = t?.rows.findIndex((x) => x.id === row) ?? -1, c = t?.cols.findIndex((x) => x.id === col) ?? -1;
+  if (!t || !m || r < 0 || c < 0) return null;
+  const l = layoutOf(s as BoxShape, t), [x0 = 0, x1 = 0] = l.xs.slice(c, c + 2), [y0 = 0, y1 = 0] = l.ys.slice(r, r + 2);
+  return [apply(m, { x: x0, y: y0 }), apply(m, { x: x1, y: y0 }), apply(m, { x: x1, y: y1 }), apply(m, { x: x0, y: y1 })];
 }
 
 /** Someone's (or a moment's) mark on a connector: a soft band along the line itself, as a box round a bent line would hold half the board. */
@@ -1349,7 +1421,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     const at = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
-    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
+    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.kind === "table" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();
@@ -1399,6 +1471,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A teammate's stale selection must not outline the parts a frame hides from this view.
       const b = moved.has(id) ? boundsOf(id) : layout.visible(id);
       if (!b || layout.hidden.has(id)) continue;
+      // In a table it is the cell that says where they are, not the whole of it.
+      const cell = p.cell?.id === id && !moved.has(id) ? cellOf(layout, id, p.cell.cell) : null;
+      if (cell) {
+        g.save(); g.strokeStyle = color ?? pal.accent; g.lineWidth = 2 / zoom; g.lineJoin = "round";
+        g.beginPath(); cell.forEach((q, i) => { if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); g.closePath(); g.stroke(); g.restore();
+        if (first) { tag(g, cell[0].x - 1 / zoom, cell[0].y + 3 / zoom, p.name, color, pal, zoom); first = false; }
+        continue;
+      }
       const line = isConnector(doc.get(id)) ? lineOf(id) : null;
       if (line) traceMark(g, line, color, zoom); else outline(g, b, color, zoom, true, dpr);
       // Over a frame the tag stands above the frame's own name, not on it.

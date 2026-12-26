@@ -1,6 +1,8 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
 import type { IdeasState } from "./controllerIdeas";
+import type { PromptFillState, PromptLibraryState } from "./controllerPrompts";
+import type { PromptMarks } from "../core/promptLibrary";
 import type { KeptAnswer } from "../core/kept-answers";
 import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
@@ -550,7 +552,7 @@ export interface UiState {
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   /** When the person asked, from the palette or the key, to start or stop dictating (the message box acts on a fresh one only). */
   dictateAsk?: number;
-  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string; /** Handed over to be sent, but there was no model: it is held in the box and goes once there is one (NoModel.tsx). */ send?: boolean };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string; /** Handed over to be sent, but there was no model: it is held in the box and goes once there is one (NoModel.tsx). */ send?: boolean; /** The person pressed Send on these words (a prompt they filled in): they go at once if the box holds nothing else. */ go?: boolean };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
   takeBack?: { text: string; n: number; put?: string; tidy?: boolean };
@@ -723,6 +725,8 @@ export interface UiState {
   agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
+  /** The "Export…" window (takeout/ExportChat.tsx): the chat, and the answer it starts from. */
+  exportChat?: { id: string; item?: string } | undefined;
   /** The "Import or export chats" window is open. */
   importChats?: boolean;
   /** The export it was opened with, from Mini's "Bring something in". */
@@ -739,6 +743,10 @@ export interface UiState {
   queuedMessages: Record<string, QueuedMessage[]>;
   /** Prompt templates: the person's saved ones first, then the built-in ones. */
   templates: PromptTemplate[];
+  /** Which prompts are favourites and when each was used, the library while it is open, and the form of one with blanks (controllerPrompts.ts). */
+  promptMarks?: PromptMarks;
+  promptLibrary?: PromptLibraryState;
+  promptFill?: PromptFillState;
   /** The answers the person kept, newest first (core/kept-answers.ts). Absent until read. */
   keptAnswers?: KeptAnswer[];
   /** A kept answer the thread is to scroll to once its chat is on screen. */
