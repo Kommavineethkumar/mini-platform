@@ -343,10 +343,16 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
   // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
   const answer = what === "answer" && !!text.trim();
-  const rows = [!!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, true].filter(Boolean).length;
+  const rows = [!!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, answer && !!notes, true].filter(Boolean).length;
   const long = rows > MENU_MOST;
   const rarer = (
     <>
+      {answer && notes && (
+        <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); c.set({ exportChat: { id: notes.id, item: itemId } }); }}>
+          <span class="l"><Icon name="image" size={14} />Save as a picture or file…</span>
+          <span class="s">With what you asked, in a style you pick</span>
+        </button>
+      )}
       {slides && (
         <button type="button" role="menuitem" class="mrow" onClick={() => void toSlides()}>
           <span class="l"><Icon name="present" size={14} />Save as slides</span>
