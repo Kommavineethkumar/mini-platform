@@ -18,6 +18,16 @@ export function NoteTop({ note, look }: { note: NoteView; /** Left out where it 
   const { icon, cover, at = 50 } = lookOf(note), start = look?.start;
   const box = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState<number | null>(null);
+  const [under, setUnder] = useState(false);
+  // The icon hangs over the blank space above the words. Once they are scrolled into it, it steps up out of their way.
+  const stand = useRef(() => {});
+  stand.current = () => setUnder([...(box.current?.parentElement?.querySelectorAll("textarea.body, .preview") ?? [])].some((el) => el.scrollTop > 2));
+  useEffect(() => { stand.current(); });
+  useEffect(() => {
+    const around = box.current?.parentElement, on = () => stand.current();
+    around?.addEventListener("scroll", on, { capture: true, passive: true });
+    return () => around?.removeEventListener("scroll", on, { capture: true });
+  }, [note.id, !icon && !cover]);
   useEffect(() => { setMoving(null); }, [note.id, cover]);
   if (!icon && !cover) return null;
   const picture = isPictureCover(cover), move = picture && moving !== null;
@@ -29,7 +39,7 @@ export function NoteTop({ note, look }: { note: NoteView; /** Left out where it 
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group; a fieldset would bring a form's box
-    <div ref={box} class="note-top" role="group" aria-label="Icon and cover" data-cover={cover ? "" : undefined} data-moving={move ? "" : undefined} data-mini-region="editor/look" data-mini-region-label="Icon and cover">
+    <div ref={box} class="note-top" role="group" aria-label="Icon and cover" data-cover={cover ? "" : undefined} data-moving={move ? "" : undefined} data-under={under ? "" : undefined} data-mini-region="editor/look" data-mini-region-label="Icon and cover">
       {cover && (
         <div class="note-top-cover">
           {picture ? <TopPicture path={cover} at={moving ?? at} /> : <Cover cover={cover} />}

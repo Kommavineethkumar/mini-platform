@@ -1,5 +1,6 @@
 // The way to a day, or on from one: how far along it is, the moments on it, the person's own steps, and the same length in other words. Pure.
 import { madeOn, type Row, type Step } from "./core";
+import { standingOf } from "./runs";
 import { addDays, addMonths, dateText, daysBetween, momentOf, plural, spanText, workingDays } from "./days";
 
 export interface Along { from: string; to: string; /** From 0 to 1. */ part: number; /** What it goes to, when that is not the day itself: "1,000 days". */ next?: string }
@@ -40,7 +41,7 @@ export function marksOf(r: Row, today: string): Mark[] {
   const own = (r.steps ?? []).map((step): Mark => ({ key: step.id, ...(step.date ? { day: step.date } : {}), text: step.text, past: !!step.done, step }));
   const auto = (all: { day: string; text: string }[]) => all.map((m): Mark => ({ key: `~${m.text}`, ...m, past: m.day <= today }));
   let round: Mark[] = [];
-  if (r.group === "since") { const all = auto(rounds(r.date)), next = all.findIndex((m) => !m.past); round = all.slice(Math.max(0, (next < 0 ? all.length : next) - PAST_SHOWN), next < 0 ? undefined : next + NEXT_SHOWN); }
+  if (r.group === "since") { const all = auto(rounds(r.date)), next = all.findIndex((m) => !m.past); round = all.slice(Math.max(0, (next < 0 ? all.length : next) - PAST_SHOWN), next < 0 ? undefined : next + NEXT_SHOWN); const best = standingOf(r, today); if (best?.day && best.day > today) round.push({ key: "~best", day: best.day, text: `Your longest, ${plural(best.best, "day")}`, past: false }); }
   // Working days are counted another way, so "100 days to go" would not agree with the number above it.
   else if (r.group === "coming" && !r.weekdays) {
     const from = startOf(r, today);
