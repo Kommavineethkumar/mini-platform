@@ -41,6 +41,8 @@ export interface Invoice {
   over?: { on: string; by?: Link };
   /** The one this takes the place of, once it is sent. */
   corrects?: Link;
+  /** The quote it was made from. */
+  quote?: Link;
   /** Goes up with every change, so a change is only taken back while nothing came after it. */
   rev: number;
 }
@@ -51,6 +53,8 @@ export interface Row {
   beforeTax: number; taxes: { name: string; rate: number; amount: number }[]; total: number;
   payments: { date: string; amount: number }[];
   sent?: string; over?: { on: string; by?: Link };
+  /** The id of the quote it was made from. */
+  quote?: string;
 }
 
 export type State = "draft" | "waiting" | "partly" | "overdue" | "paid" | "cancelled" | "replaced";
@@ -63,7 +67,7 @@ export const NO_DETAILS: Details = { title: "Invoice", name: "", address: "", ta
 export const rowOf = (inv: Invoice, sums: Sums = sumsOf(inv)): Row => ({
   id: inv.id, number: inv.number, client: inv.client.name, currency: inv.currency, date: inv.date, due: inv.due,
   beforeTax: sums.beforeTax, taxes: sums.taxes, total: sums.total, payments: inv.payments.map(({ date, amount }) => ({ date, amount })),
-  ...(inv.sent ? { sent: inv.sent } : {}), ...(inv.over ? { over: inv.over } : {}),
+  ...(inv.sent ? { sent: inv.sent } : {}), ...(inv.over ? { over: inv.over } : {}), ...(inv.quote ? { quote: inv.quote.id } : {}),
 });
 
 export const paidOf = (r: Pick<Row, "payments">): number => r.payments.reduce((n, p) => n + p.amount, 0);
@@ -105,7 +109,7 @@ export function waitingOf(rows: readonly Row[], today: string): Waiting[] {
 }
 
 /** Finds by the words of the client and the number: every word has to be in one of them. */
-export function matcher(query: string): (r: Row) => boolean {
+export function matcher(query: string): (r: Pick<Row, "number" | "client">) => boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return (r) => { const text = `${r.number} ${r.client}`.toLowerCase(); return words.every((w) => text.includes(w)); };
 }
@@ -131,7 +135,7 @@ export function readDetails(v: unknown): Details {
 /** A stored invoice, or null for something that is none. Unknown parts are left out rather than guessed. */
 export function readInvoice(v: unknown): Invoice | null {
   if (!isObj(v) || !text(v.id) || !text(v.number) || !isCurrency(v.currency) || !isDay(v.date)) return null;
-  const d = v.discount, discount = !isObj(d) ? undefined : whole(d.percent) ? { percent: whole(d.percent) } : whole(d.amount) ? { amount: whole(d.amount) } : undefined, corrects = linkOf(v.corrects);
+  const d = v.discount, discount = !isObj(d) ? undefined : whole(d.percent) ? { percent: whole(d.percent) } : whole(d.amount) ? { amount: whole(d.amount) } : undefined, corrects = linkOf(v.corrects), quote = linkOf(v.quote);
   return {
     v: 1, id: text(v.id), number: text(v.number), client: readParty(v.client), currency: v.currency,
     lines: listOf(v.lines).map((l) => ({ what: text(l.what), quantity: whole(l.quantity), price: whole(l.price) })),
@@ -139,7 +143,7 @@ export function readInvoice(v: unknown): Invoice | null {
     date: v.date, due: isDay(v.due) ? v.due : v.date, note: text(v.note),
     payments: listOf(v.payments).flatMap((p) => (text(p.id) && isDay(p.date) && whole(p.amount) ? [{ id: text(p.id), date: p.date, amount: whole(p.amount) }] : [])),
     ...(isDay(v.sent) ? { sent: v.sent } : {}), ...(isObj(v.from) ? { from: readDetails(v.from) } : {}), ...(v.out === true ? { out: true as const } : {}),
-    ...overOf(v.over), ...(corrects ? { corrects } : {}), rev: whole(v.rev),
+    ...overOf(v.over), ...(corrects ? { corrects } : {}), ...(quote ? { quote } : {}), rev: whole(v.rev),
   };
 }
 
@@ -150,7 +154,7 @@ export function readRows(v: unknown): Row[] {
       id: text(r.id), number: text(r.number), client: text(r.client), currency: r.currency, date: r.date, due: isDay(r.due) ? r.due : r.date,
       beforeTax: whole(r.beforeTax), taxes: listOf(r.taxes).map((t) => ({ name: text(t.name), rate: whole(t.rate), amount: whole(t.amount) })), total: whole(r.total),
       payments: listOf(r.payments).flatMap((p) => (isDay(p.date) ? [{ date: p.date, amount: whole(p.amount) }] : [])),
-      ...(isDay(r.sent) ? { sent: r.sent } : {}), ...overOf(r.over),
+      ...(isDay(r.sent) ? { sent: r.sent } : {}), ...overOf(r.over), ...(text(r.quote) ? { quote: text(r.quote) } : {}),
     }];
   });
 }

@@ -39,7 +39,7 @@ beforeEach(() => {
   core = {}; perApp = Object.fromEntries(HERE.map((id) => [id, {}])); unknown = new Set();
   apps.value = HERE.map((id) => ({ id, version: "1", manifest: { name: id }, enabled: true })) as never;
   boot.value = { state: "ready" } as never;
-  props.toast.mockClear(); localStorage.clear(); openLabGroups.value = new Set();
+  props.toast.mockClear(); localStorage.clear(); localStorage.setItem("mini.labs.view", "list"); openLabGroups.value = new Set();
   vi.spyOn(api, "coreSettings").mockImplementation(async () => structuredClone(core));
   vi.spyOn(api, "saveCoreSettings").mockImplementation((async (patch: Record<string, unknown>) => {
     for (const [k, v] of Object.entries(patch)) if (v === null) delete core[k]; else core[k] = v;

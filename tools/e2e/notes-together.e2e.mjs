@@ -100,7 +100,7 @@ try {
   });
   await check("the writing mode opens and closes with its key", async () => {
     await frame.locator("textarea.body").focus();
-    await page.keyboard.press("ControlOrMeta+Shift+Digit1");
+    await page.keyboard.press("ControlOrMeta+Shift+Period");
     await frame.locator(".calm-bar").waitFor();
     await page.waitForTimeout(300); await snap(page, "together-calm");
     await page.keyboard.press("Escape");
@@ -109,7 +109,7 @@ try {
   await check("it is presented with its key: each part a slide, the columns side by side", async () => {
     const was = await text();
     await frame.locator("textarea.body").focus();
-    await page.keyboard.press("ControlOrMeta+Shift+Enter");
+    await page.keyboard.press("ControlOrMeta+Shift+Comma");
     await frame.locator(".show-stage").waitFor();
     for (const n of [1, 2, 3, 4, 5]) { await page.waitForTimeout(350); await snap(page, `together-slide-${n}`); await page.keyboard.press("ArrowRight"); }
     await page.keyboard.press("Escape");
