@@ -1,5 +1,6 @@
 // "Show what's next" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher screens"): the coming
 // events as rows under their days, with Join on the one that can be joined now. Data only: Mini draws it. Pure.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import type { LauncherAction, LauncherAnswer, LauncherItem, LauncherSection } from "@mini/types";
 import { PRIVATE_TITLE, clean } from "./reminders";
 import { localStamp } from "./agentEvents";
@@ -13,13 +14,11 @@ const NOTES_MAX = 600;
 /** "In 5 min" and Join are right to the minute while the screen is open. */
 const SOON_EVERY = 60;
 
-// No locale is assumed: the worker may not have one.
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function dayName(ts: number, now: number): string {
   const days = daysBetween(startOfDay(now), startOfDay(ts));
   const d = new Date(ts);
-  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", undefined, WEEKDAYS[d.getDay()]);
 }
 const clock = (ts: number): string => localStamp(ts).slice(11);
 

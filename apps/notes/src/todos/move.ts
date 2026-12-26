@@ -1,11 +1,11 @@
 // "Not now" for a to-do in a note: the same line with its date moved, written the way the person wrote it. Pure logic; the worker reads
 // and saves. A line whose date cannot be moved without guessing (two dates, a range) is not offered the move.
+import { MONTHS, sayDate } from "@mini/sdk/days";
 import { TASK_LINE, withoutPictures, type UndoHint, titleOf } from "../core";
 import { addDays, dateOf, datesIn, dueOf, findTodo, standsAt } from "./model";
 
 export const TODO_CHANGED = "That to-do changed in its note since, so the note was left as it is. Open the note to change it there.";
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** A weekday right before the date ("Thu 24 Dec", "Thursday, 24 December"): it moves too, or it would no longer be true. */
 const WEEKDAY = /(?<![\p{L}\p{N}])(Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(\.?,? )$/iu;
@@ -43,8 +43,8 @@ export function movedWords(text: string, today: string, day: string): string | n
  * goes first when the words name a date themselves, because the first date of a line is when it is due.
  */
 export function wordsWithDay(words: string, day: string, today: string): string {
-  const d = dateOf(day), short = `${d.getDate()} ${(MONTHS[d.getMonth()] ?? "").slice(0, 3)}`;
-  const reads = [`${words} ${short}`, `${words} ${short} ${d.getFullYear()}`, `${short} ${d.getFullYear()}: ${words}`];
+  const d = dateOf(day), short = (year?: number) => sayDate(d.getDate(), (MONTHS[d.getMonth()] ?? "").slice(0, 3), year), full = short(d.getFullYear());
+  const reads = [`${words} ${short()}`, `${words} ${full}`, `${full}: ${words}`];
   return reads.find((line) => dueOf(withoutPictures(line), today) === day) ?? `${day}: ${words}`;
 }
 
