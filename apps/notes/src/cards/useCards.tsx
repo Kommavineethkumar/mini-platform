@@ -13,13 +13,22 @@ import type { Todo } from "../todos/model";
 import type { Announce, NotesRefs, Ref, Sel } from "../ui/types";
 import type { NoteRowPeer } from "./CardView";
 import type { CardGridProps } from "./CardGrid";
-import { GROUP_LABEL, groupByOf, groupCards, idOf, plain, sortCards, type Block, type GroupBy } from "./model";
+import { GROUP_LABEL, groupByOf, groupCards, idOf, plain, sortCards, type Block, type Group, type GroupBy } from "./model";
 import { useOlder } from "./useOlder";
+import type { BoardPlace, TagBoardProps } from "../tagboard/TagBoardPage";
+import type { TagBoard } from "../tagboard/model";
+import { useTagBoard } from "../tagboard/useTagBoard";
+import type { Todos } from "../todos/useTodos";
 import "./cards.css";
+import "../tagboard/tagboard.css";
 
 export const CARDS_LAB = "labsCards";
-/** Whether this workspace's notes are shown as cards, and how they are grouped. On this device. */
+/** Whether this workspace's notes are shown as cards, how they are grouped, and whether they lie in a grid or on the board. On this device. */
 export const VIEW_KEY = "cards:view";
+/** How the cards are laid out: in a grid, or as a board with a group for each tag (tagboard/). */
+type Layout = "grid" | "board";
+interface View { on: boolean; by: GroupBy; as: Layout }
+const FIRST: View = { on: false, by: "day", as: "grid" };
 /** The most a search answers. */
 const FOUND = 100;
 
@@ -38,6 +47,8 @@ export interface CardsHost {
   rootRef: Ref<HTMLElement | null>; scroller: Ref<HTMLDivElement | null>;
   back: () => Promise<boolean>; composing: () => boolean;
   tick: (todo: Todo, done: boolean) => Promise<string | null>;
+  /** The board writes the words of the notes it moves, adds a note, and shows only those of one tag. */
+  rewrite: Todos["rewrite"]; upsert: (n: NoteView, keepNewer?: boolean) => void; only: (tag: string) => void;
   /** Close the page beside the list. */
   closeAside: () => void;
   /** A search is on its way: its answer is not here yet. */
@@ -68,43 +79,47 @@ export interface Cards {
   undo: () => boolean; forget: () => void;
 }
 
-let Grid: ComponentType<CardGridProps> | undefined;
-/** The cards' code comes when they are first shown. */
-function useGrid(wanted: boolean): ComponentType<CardGridProps> | undefined {
-  const [, drawn] = useState(false);
+const code: { grid?: ComponentType<CardGridProps>; board?: ComponentType<TagBoardProps> } = {};
+/** The cards' code comes when they are first shown, and the board's when that is. */
+function useCode<K extends Layout>(wanted: boolean, which: K): (typeof code)[K] {
+  const [, drawn] = useState(0);
   useEffect(() => {
-    if (!wanted || Grid) return;
+    if (!wanted || code[which]) return;
     let live = true;
-    import("./CardGrid").then((m) => { Grid = m.CardGrid; if (live) drawn(true); }, () => { /* the next time they are shown asks again */ });
+    const got = which === "grid" ? import("./CardGrid").then((m) => { code.grid = m.CardGrid; }) : import("../tagboard/TagBoardPage").then((m) => { code.board = m.TagBoardPage; });
+    got.then(() => { if (live) drawn((n) => n + 1); }, () => { /* the next time they are shown asks again */ });
     return () => { live = false; };
-  }, [wanted]);
-  return Grid;
+  }, [wanted, which]);
+  return code[which];
 }
 
-export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: CardsHost): Cards {
+export function useCards(refs: NotesRefs, host: CardsHost): Cards {
+  const { workspace, readOnlyRef, selRef } = refs;
   const lab = useLabSwitch(CARDS_LAB), withPictures = useLabSwitch("labsPictures") && lab;
   const { sel, notes, shown, query, kind, tag, quick, sort } = host;
   const ws = workspace.current;
-  const [view, setView] = useState<{ ws: string | undefined; on: boolean; by: GroupBy }>({ ws, on: false, by: "day" });
+  const [view, setView] = useState<View & { ws: string | undefined }>({ ws, ...FIRST });
   const [menu, setMenu] = useState<{ x: number; y: number }>();
-  const mine = view.ws === ws ? view : { ws, on: false, by: "day" as const };
+  const mine = view.ws === ws ? view : { ws, ...FIRST };
   useEffect(() => {
     if (!lab) return;
     let live = true;
-    mini.kv.get<{ on?: unknown; by?: unknown }>(VIEW_KEY, ws).then((v) => { if (live && ws === workspace.current) setView({ ws, on: v?.on === true, by: groupByOf(v?.by) }); }, () => { /* the list, as always */ });
+    mini.kv.get<{ on?: unknown; by?: unknown; as?: unknown }>(VIEW_KEY, ws).then((v) => { if (live && ws === workspace.current) setView({ ws, on: v?.on === true, by: groupByOf(v?.by), as: v?.as === "board" ? "board" : "grid" }); }, () => { /* the list, as always */ });
     return () => { live = false; };
   }, [lab, ws]);
-  const keep = (next: { on: boolean; by: GroupBy }) => {
-    setView({ ws, ...next });
-    mini.kv.set(VIEW_KEY, next, ws).catch(() => { /* it holds until Notes is closed */ });
+  const keep = (change: Partial<View>) => {
+    const { on, by, as } = { ...mine, ...change };
+    setView({ ws, on, by, as });
+    mini.kv.set(VIEW_KEY, { on, by, ...(as === "grid" ? {} : { as }) }, ws).catch(() => { /* it holds until Notes is closed */ });
   };
 
   const active = lab && mine.on && !host.blocked, on = active && !host.aside, wide = on && sel.kind === "none";
-  const looked = query.trim(), by = mine.by;
-  const Page = useGrid(wide);
+  const looked = query.trim(), by = mine.by, boarded = mine.as === "board";
+  const Page = useCode(wide && !boarded, "grid"), Board = useCode(wide && boarded, "board");
+  const board = useTagBoard(refs, { on: active && boarded, rewrite: host.rewrite, upsert: host.upsert, announce: host.announce, undoing: () => { host.undoing(); last.current = null; } });
   const past = useOlder(active && host.own, notes, workspace);
   // Another order than the newest first needs every note before it can say what comes where.
-  const needsAll = wide && past.more && !looked && (by !== "day" || sort === "title");
+  const needsAll = wide && past.more && !looked && (boarded || by !== "day" || sort === "title");
   useEffect(() => { if (needsAll) past.want(); }, [needsAll]);
 
   /**
@@ -112,7 +127,7 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
    * where they were. It moves to where it belongs the next time the cards are looked at afresh.
    */
   const [held, setHeld] = useState<ReadonlyMap<string, number>>(NO_HELD);
-  const look = JSON.stringify([active, ws, looked, kind, tag, quick, by, sort]);
+  const look = JSON.stringify([active, ws, looked, kind, tag, quick, by, sort, boarded]);
   useEffect(() => { setHeld((h) => (h.size ? NO_HELD : h)); }, [look]);
   const editing = useRef(false);
   editing.current = sel.kind !== "none";
@@ -121,21 +136,24 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
   heldNow.current = held;
   const hold = (n: NoteView) => { if (!heldNow.current.has(n.id)) setHeld((h) => (h.has(n.id) ? h : new Map(h).set(n.id, n.updatedAt))); };
 
-  const made = useMemo(() => {
-    if (!wide || !shown) return null;
+  const made = useMemo((): { groups: Group[]; board?: TagBoard; rows: NoteView[] } | null => {
+    if (!wide || !shown || (boarded && !board.ready)) return null;
+    /** The notes in their order, on the board: a note under two tags is still one note to pick. */
+    const lay = (all: readonly NoteView[]) => { const b = board.of(all, !!looked || !!kind || !!tag || !!quick); return { groups: [], board: b, rows: [...new Set(b.columns.flatMap((c) => c.items))] }; };
     // A search ranks its answer itself.
-    if (looked) return { groups: [{ id: "found", label: "", items: shown }], rows: shown };
+    if (looked) return boarded ? lay(shown) : { groups: [{ id: "found", label: "", items: shown }], rows: shown };
     const rank = (n: NoteView) => held.get(n.id) ?? n.updatedAt;
     let all: readonly NoteView[] = shown;
     if (past.notes.size) {
       const listed = new Set(notes?.map((n) => n.id)), gone = new Set(host.trash?.map((n) => n.id));
       all = [...shown, ...[...past.notes.values()].filter((n) => !listed.has(n.id) && !gone.has(n.id) && (!kind || kindOf(n) === kind) && (!tag || hasTag(n, tag)) && matchesQuick(n, quick))];
     }
-    const { first } = host;
-    const groups = groupCards(sortCards(all, sort, rank, !host.own), { by, now: Date.now(), sort, rank, ...(first ? { first: { label: first.label, ...(first.color ? { color: first.color } : {}), ids: new Set(first.items.map((n) => n.id)) } } : {}) });
+    const { first } = host, sorted = sortCards(all, sort, rank, !host.own);
+    if (boarded) return lay(sorted);
+    const groups = groupCards(sorted, { by, now: Date.now(), sort, rank, ...(first ? { first: { label: first.label, ...(first.color ? { color: first.color } : {}), ids: new Set(first.items.map((n) => n.id)) } } : {}) });
     // Under two tags a note has two cards, and is still one note to pick.
     return { groups, rows: by === "tag" ? [...new Set(groups.flatMap((g) => g.items))] : groups.flatMap((g) => g.items) };
-  }, [wide, shown, notes, host.trash, past.notes, held, looked, by, sort, kind, tag, quick, host.own, host.first]);
+  }, [wide, shown, notes, host.trash, past.notes, held, looked, by, sort, kind, tag, quick, host.own, host.first, boarded, board.mark]);
 
   // While a search is on its way the cards of a moment ago stay, set back, so that typing does not make the page blink; and
   // while a note is open they are not worked out again with each of its saves.
@@ -144,6 +162,7 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
   const cards = before.current;
 
   // ---- to a note and back
+  const boardPlace = useRef<BoardPlace>({ left: 0, tops: new Map() });
   const spot = useRef<Spot>({ key: "", top: 0, returning: false });
   useEffect(() => { spot.current = { key: "", top: 0, returning: false }; }, [look]);
   const was = useRef(wide);
@@ -185,7 +204,7 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
       const words = `${done ? "Ticked" : "Unticked"} “${short(todo.shown)}”`;
       host.announce(`${words}.`);
       if (undo) return;
-      host.undoing();
+      host.undoing(); board.forget();
       last.current = { todo, done, ws: workspace.current };
       mini.ui.toast(words, "Undo");
     } finally { busy.current.delete(todo.noteId); }
@@ -206,11 +225,16 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
   const arrange = wide && !looked && <>
     {host.compact
       ? <IconButton icon="sliders" label="Arrange the cards" haspopup="menu" expanded={!!menu} onClick={(e) => openMenu(e)} />
-      : <Button kind="ghost" icon="sliders" class="cards-by" haspopup="menu" expanded={!!menu} label={`Arrange the cards, now by ${GROUP_LABEL[by].toLowerCase()}`} onClick={(e) => openMenu(e)}>{`By ${GROUP_LABEL[by].toLowerCase()}`}<Icon name="down" size={12} /></Button>}
+      : <Button kind="ghost" icon="sliders" class="cards-by" haspopup="menu" expanded={!!menu} label={`Arrange the cards, now ${boarded ? "as a board" : `by ${GROUP_LABEL[by].toLowerCase()}`}`} onClick={(e) => openMenu(e)}>{boarded ? "Board" : `By ${GROUP_LABEL[by].toLowerCase()}`}<Icon name="down" size={12} /></Button>}
     {menu && <Popover x={menu.x} y={menu.y} width={200} label="Arrange the cards" onClose={() => setMenu(undefined)}>
-      <div class="cap cards-cap" aria-hidden="true">Group by</div>
-      {(["day", "tag", "kind"] as const).map((g) => <MenuItem key={g} icon={GROUP_ICON[g]} check={by === g} onClick={() => { setMenu(undefined); keep({ on: true, by: g }); host.announce(`Grouped by ${GROUP_LABEL[g].toLowerCase()}.`); }}>{GROUP_LABEL[g]}</MenuItem>)}
+      <div class="cap cards-cap" aria-hidden="true">Show as</div>
+      {(["grid", "board"] as const).map((l) => <MenuItem key={l} icon={l === "grid" ? "grid" : "kanban"} check={mine.as === l} onClick={() => { setMenu(undefined); if (mine.as !== l) { keep({ on: true, as: l }); host.announce(l === "grid" ? "Showing your notes in a grid." : "Showing your notes on a board, a group for each tag."); } }}>{l === "grid" ? "Grid" : "Board by tag"}</MenuItem>)}
       <MenuSep />
+      {!boarded && <>
+        <div class="cap cards-cap" aria-hidden="true">Group by</div>
+        {(["day", "tag", "kind"] as const).map((g) => <MenuItem key={g} icon={GROUP_ICON[g]} check={by === g} onClick={() => { setMenu(undefined); keep({ on: true, by: g }); host.announce(`Grouped by ${GROUP_LABEL[g].toLowerCase()}.`); }}>{GROUP_LABEL[g]}</MenuItem>)}
+        <MenuSep />
+      </>}
       <div class="cap cards-cap" aria-hidden="true">Sort by</div>
       {(["recent", "title"] as const).map((s) => <MenuItem key={s} icon={s === "recent" ? "clock" : "doc"} check={sort === s} onClick={() => { setMenu(undefined); if (sort !== s) void host.toggleSort(); }}>{s === "recent" ? "Most recent" : "Title"}</MenuItem>)}
     </Popover>}
@@ -221,7 +245,7 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
     // The cards take the whole pane: what stands beside the list is saved and closed first.
     if (next && selRef.current.kind !== "none" && !await back()) return;
     if (next) host.closeAside();
-    keep({ on: next, by });
+    keep({ on: next });
     host.announce(next ? "Showing your notes as cards." : "Showing your notes as a list.");
   };
 
@@ -234,7 +258,13 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
     body: (list, draw) => {
       if (!wide) return list;
       press.current = draw.onPick;
-      if (host.loading || (cards && !Page)) return <CardsWaiting />;
+      if (host.loading || (cards && !(boarded ? Board : Page)) || (boarded && !board.ready)) return <CardsWaiting />;
+      if (boarded) {
+        // Nothing at all, or nothing found: the list says so better.
+        if (!cards?.board || !Board || (!cards.rows.length && !cards.board.beyond && !past.more)) return list;
+        return <Board key={ws} board={cards.board} look={look} query={looked} pictures={withPictures} readOnly={host.readOnly} filtered={!!looked || !!kind || !!tag || !!quick} spot={spot} kept={boardPlace} place={place} open={open} tick={canTick ? tick : undefined} acts={board.acts} only={host.only}
+          older={past.older} more={past.more && !looked} again={past.again} stale={!made} pick={draw.pick} peers={draw.peers} changed={draw.changed} />;
+      }
       // Nothing among the listed notes, but older ones are still to be looked through: that is the cards' to say.
       if (!cards || !Page || (!cards.rows.length && !(past.more && !looked && shown?.length === 0 && (notes?.length ?? 0) > 0))) return list;
       return <Page groups={cards.groups} look={look} query={looked} pictures={withPictures} spot={spot} scroller={host.scroller} place={place} open={open} tick={canTick ? tick : undefined}
@@ -242,13 +272,14 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
         pick={draw.pick} peers={draw.peers} changed={draw.changed} />;
     },
     undo: () => {
+      if (board.undo()) return true;
       const l = last.current;
       last.current = null;
       if (!l || l.ws !== workspace.current || l.ws !== mini.context?.workspace || readOnlyRef.current) return false;
       void change(l.todo, !l.done, true);
       return true;
     },
-    forget: () => { last.current = null; },
+    forget: () => { last.current = null; board.forget(); },
   };
 }
 
