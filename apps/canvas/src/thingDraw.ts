@@ -10,6 +10,7 @@ import type { TextMeasure } from "./textLayout";
 import { barsSvg, bodySvg, FOOT, FRAME, goodSize, LINE, OVER, PAD, TITLE, UNDER_PICTURE } from "./thingBody";
 import { largeEnough, type Inside, type InsidePicture } from "./thingInside";
 import { box, cutLines, esc, fitted, icon, ink, n, textAt, type Measure } from "./thingPen";
+import { warnFill } from "./workCards";
 import { thingFace, type Offered, type Thing, type ThingFace, type ThingState } from "./things";
 import type { BoxShape, Rect } from "./model";
 
@@ -34,9 +35,12 @@ const shownInside = (face: ThingFace, s: Pick<BoxShape, "w" | "h">, inside: Insi
 /** Whether the card is laid out as a picture's: the picture, or the place kept for it. */
 const pictured = (inside: Inside | undefined): boolean => inside?.is === "picture" || inside?.is === "coming";
 /** The words of the card round what is inside: a note's first words are not said twice, and a picture has its name and the foot alone. */
+/** What is inside: read for a large card, or, for the Agent's, what came with how it is now. */
+const insideOf = (state: ThingState | undefined, inside: Inside | undefined): Inside | undefined => inside ?? (state?.is === "known" ? state.inside : undefined);
 const faceWith = (t: Thing, state: ThingState | undefined, offered: Offered, s: Pick<BoxShape, "w" | "h">, inside: Inside | undefined): ThingFace => {
   const face = thingFace(t, state, offered), shown = shownInside(face, s, inside), unread = state?.is === "unread";
   if (pictured(shown)) return { ...face, line: "", ...(unread ? { when: face.line } : {}) };
+  if (shown && shown.is !== "none" && state?.is === "known" && state.brief !== undefined) return { ...face, line: state.brief };
   return shown && shown.is !== "none" && t.kind === "note" && !unread ? { ...face, line: "" } : face;
 };
 /** Where a picture stands in its card: whole, in the middle of its room, and never more than twice its size. */
@@ -63,11 +67,14 @@ export function thingSvg(face: ThingFace, s: Pick<BoxShape, "w" | "h" | "fill">,
     if (at.w < room.w - 2 || at.h < room.h - 2) out.push(box(room.x, room.y, room.w, room.h, PICTURE_ROUND, ink("fill", pal.ink, 0.05)));
     if (level !== null) return out.join("");
   }
+  const pillInk = face.pill?.calls ? warnFill(pal) : face.pill?.done ? pal.fills.ok : null;
   if (level === 0) {
     // Too small for words: a bar where the title is, and the badge as large as the rest allows.
     const bar = Math.min(18, h * 0.16), badge = Math.min(h - PAD * 2 - bar - FAR, inner);
     out.push(box(PAD, PAD, inner * 0.8, bar, bar / 2, ink("fill", titleInk, 0.4)));
     if (badge >= BADGE) out.push(box(PAD, h - PAD - badge, badge, badge, badge * 0.3, ink("fill", pal.ink, 0.07)), icon(face.icon, PAD + badge * 0.2, h - PAD - badge * 0.8, badge * 0.6, pal.muted));
+    // From furthest away, what waits for the person or is done is still told by its colour.
+    if (pillInk) out.push(box(PAD, h - PAD - 14, inner, 14, 7, ink("fill", pillInk.stroke)));
     return out.join("");
   }
   if (level !== null) {
@@ -78,6 +85,12 @@ export function thingSvg(face: ThingFace, s: Pick<BoxShape, "w" | "h" | "fill">,
     if (body) out.push(barsSvg(body, { x: FAR + 2, y: under, w: w - FAR * 2 - 4, h: h - FAR * 2 - (marked ? mark : 0) - under }, level, pal));
     said.forEach((l, i) => { out.push(text(l, FAR + 2, FAR + line * i + level * 0.9, level, titleInk, TITLE.weight)); });
     if (marked) out.push(icon(face.icon, FAR + 2, h - FAR - mark, mark, pal.muted));
+    // Work of the Agent says how it stands from as far as its title can be read.
+    if (marked && face.far && face.pill) {
+      // Half a word says nothing: where it has no room there is the colour alone.
+      const px = level * 0.8, wide = measure(face.pill.text, px, 500) + px, fits = wide <= w - FAR * 2 - 4 - mark - level / 2, words = fits ? face.pill.text : "", pw = fits ? wide : mark + 4;
+      if (fits || pillInk) out.push(box(w - FAR - 2 - pw, h - FAR - mark - 2, pw, mark + 4, (mark + 4) / 2, pillInk ? ink("fill", fits ? pillInk.fill : pillInk.stroke) : ink("fill", pal.ink, 0.07)), text(words, w - FAR - 2 - pw + px / 2, h - FAR - mark / 2 + px * 0.36, px, pal.ink, 500));
+    }
     return out.join("");
   }
   const foot = h >= PAD * 2 + TITLE.line + FOOT ? h - PAD - FOOT + 2 : null;
@@ -101,11 +114,11 @@ export function thingSvg(face: ThingFace, s: Pick<BoxShape, "w" | "h" | "fill">,
   out.push(icon(face.icon, PAD + 4, foot + 4, BADGE - 8, pal.muted));
   let right = w - PAD;
   if (face.pill) {
-    const { done } = face.pill, tick = done ? 14 : 0, fits = inner - BADGE - GAP - 16 - tick;
+    const { done, calls } = face.pill, tick = done ? 14 : 0, fits = inner - BADGE - GAP - 16 - tick;
     const words = fitted(face.pill.text, fits, (t) => measure(t, SMALL, 500)), pw = measure(words, SMALL, 500) + 16 + tick;
     if (words) {
       right -= pw;
-      out.push(box(right, foot, pw, FOOT, FOOT / 2, done ? ink("fill", pal.fills.ok.fill) : ink("fill", pal.ink, 0.07)));
+      out.push(box(right, foot, pw, FOOT, FOOT / 2, done ? ink("fill", pal.fills.ok.fill) : calls ? ink("fill", warnFill(pal).fill) : ink("fill", pal.ink, 0.07)));
       if (done) out.push(icon("check", right + 7, foot + 4, 12, pal.fills.ok.stroke));
       out.push(text(words, right + 8 + tick, foot + 14, SMALL, pal.ink, 500));
       right -= GAP;
@@ -128,7 +141,8 @@ const drawings = new WeakMap<Thing, Made>();
  * The drawing of the card with its corner at the context's origin, the same one for as long as nothing in it changes. Null when this
  * browser cannot, and then the plain box with its title is drawn. `g` is only measured with.
  */
-export function thingPaint(g: CanvasRenderingContext2D, t: Thing, state: ThingState | undefined, s: Pick<BoxShape, "w" | "h" | "fill">, pal: Palette, zoom: number, offered: Offered = null, inside?: Inside): ((g: CanvasRenderingContext2D) => void) | null {
+export function thingPaint(g: CanvasRenderingContext2D, t: Thing, state: ThingState | undefined, s: Pick<BoxShape, "w" | "h" | "fill">, pal: Palette, zoom: number, offered: Offered = null, read?: Inside): ((g: CanvasRenderingContext2D) => void) | null {
+  const inside = insideOf(state, read);
   if (typeof Path2D === "undefined" || s.w < 60 || s.h < 32) return null;
   const level = levelAt(zoom), key = `${s.w}|${s.h}|${s.fill}`;
   let made = drawings.get(t);
@@ -158,7 +172,8 @@ export const sizeFor = (t: Thing, state: ThingState | undefined, inside: Inside 
   goodSize(faceWith(t, state, null, { w: 1000, h: 1000 }, inside), inside, pal, measure);
 
 /** The card for an exported picture. Everything someone wrote is escaped. */
-export function thingMarkup(t: Thing, state: ThingState | undefined, s: Pick<BoxShape, "w" | "h" | "fill">, cx: { palette: Palette; text: TextMeasure; uid: (prefix: string) => string }, offered: Offered = null, inside?: Inside): string {
+export function thingMarkup(t: Thing, state: ThingState | undefined, s: Pick<BoxShape, "w" | "h" | "fill">, cx: { palette: Palette; text: TextMeasure; uid: (prefix: string) => string }, offered: Offered = null, read?: Inside): string {
+  const inside = insideOf(state, read);
   const face = faceWith(t, state, offered, s, inside), shown = shownInside(face, s, inside);
   const svg = thingSvg(face, s, cx.palette, (text, px, weight) => cx.text.width(text, px) * (weight >= 500 ? 1.06 : 1), null, inside);
   if (shown?.is !== "picture") return svg;

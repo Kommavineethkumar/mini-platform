@@ -3,7 +3,7 @@
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
 import { agoInline } from "./agoInline";
-import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, Waiting, useListMotion } from "@mini/kit";
+import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Segmented, Skeleton, ago, Waiting, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
@@ -16,6 +16,7 @@ import { runErrorShown, runTitleShown } from "./numbersShown";
 import { InterruptedRunActions, StatusPill, dur, kTokens, useCtl } from "./parts";
 import { runControls, type RunControlId } from "./runControls";
 import { sevenDayUse, type QueuedTask } from "./uiState";
+import { layOnBoard, Together, worthShowing } from "./work/Together";
 
 const live = (r: RunSummary) => r.status === "running" || r.status === "waiting";
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
@@ -255,6 +256,10 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
 }
 
 let nextTasksOpening = 0;
+type Look = "list" | "setup";
+/** Kept with the Agent's own things: a page in Mini has no storage of its own. */
+const LOOK_KEY = "ui:tasks-look";
+let lastLook: Look | undefined;
 
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
@@ -366,19 +371,25 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const newChat = (kind?: "primary") => <Button {...(kind ? { kind } : { size: "sm" as const })} icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>;
   // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
   const hosted = inShell();
+  // Side by side by setup, once there is a chat that works by one. Which of the two was looked at last is kept for next time.
+  const can = worthShowing(s), [look, setLook] = useState<Look>(lastLook ?? "list"), bySetup = can && look === "setup";
+  useEffect(() => { if (lastLook === undefined) void c.store.kv.get<unknown>(LOOK_KEY).then((v) => { lastLook ??= v === "setup" ? "setup" : "list"; setLook(lastLook); }).catch(() => { /* the list */ }); }, [c]);
+  const pick = (v: Look) => { lastLook = v; setLook(v); void Promise.resolve(c.store.kv.set(LOOK_KEY, v)).catch(() => { /* kept until the page closes */ }); };
   return (
     <div ref={page} class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
-      <div class="ag-thread" style={{ maxWidth: 820 }}>
+      <div class="ag-thread" style={{ maxWidth: bySetup ? 1180 : 820 }}>
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
-          {(totalsStatus || totals.length > 0) && (
+          {can && <Segmented kind="choice" label="Show tasks" value={look} onChange={pick} items={[{ value: "list", label: "List" }, { value: "setup", label: "By setup" }]} />}
+          {!bySetup && (totalsStatus || totals.length > 0) && (
             <span class="muted" style={{ fontSize: "var(--fs-sm)" }} title={totalsStatus ? undefined : `Up to ${limit} runs at once.${use > 0 ? " 7-day use: the last seven days' bars against the busiest day." : ""}`}>
               {totalsStatus ?? totals.join(" · ")}
             </span>
           )}
           <span style={{ flex: 1 }} />
-          {!idle && newChat()}
+          {bySetup && hosted && <Button size="sm" icon="columns" title="As live cards on a board of your own in Canvas, to arrange and add to" onClick={() => layOnBoard(c)}>Lay out on a board</Button>}
+          {(!idle || bySetup) && newChat()}
         </div>
         {t.readError && (
           <div class="trow">
@@ -392,7 +403,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
             <Button size="sm" disabled={refreshing} onClick={() => void retryTasks("queue")}>Retry shared queue</Button>
           </div>
         )}
-        {!t.loaded ? (
+        {bySetup ? <Together c={c} s={s} onOpenChat={onOpenChat} /> : !t.loaded ? (
           !t.readError && <Waiting style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}><Skeleton width="70%" /><Skeleton width="50%" /></Waiting>
         ) : (
           <>

@@ -9,7 +9,7 @@ import { personalCollabScope, type CollabRole, type CollabScope } from "@mini/ty
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, settings: {} as Record<string, unknown>, openView: vi.fn(), toast: vi.fn(), call: vi.fn(), actions: [] as string[], visible: true, active: new Set<(on: boolean) => void>(),
-  into: [] as unknown[], take: null as null | ((t: unknown) => unknown), openItem: vi.fn(), params: {} as unknown,
+  into: [] as unknown[], take: null as null | ((t: unknown) => unknown), openItem: vi.fn(), send: vi.fn(async () => ({ ok: true })), params: {} as unknown,
   minute: new Set<() => void>(), on: new Map<string, Set<(d: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", async (actual) => {
@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", async (actual) => {
       handle, duplicate: real.makeDuplicate(handle), ui: { setTitle: () => {}, toast: mocks.toast, openView: mocks.openView },
       activeInterval: (fn: () => void) => { mocks.minute.add(fn); return () => { mocks.minute.delete(fn); }; },
       get visible() { return mocks.visible; }, onActive: (cb: (on: boolean) => void) => { mocks.active.add(cb); cb(mocks.visible); return () => { mocks.active.delete(cb); }; },
-      cap: async () => ({ actions: mocks.actions.map((id) => ({ id })) }), call: mocks.call,
+      cap: async () => ({ actions: mocks.actions.map((id) => ({ id })) }), call: mocks.call, intents: { send: mocks.send },
     },
   };
 });
@@ -97,6 +97,7 @@ describe("cards from your other apps", () => {
       [READS.note]: { note: { id: "n1", title: "Plan", text: "Plan\nFirst words", updatedAt: Date.now() - 7_200_000 } }, "notes.list.v1": { notes: [{ id: "n1", title: "Plan", updatedAt: Date.now() }] }, "notes.search.v1": { notes: [] },
       [READS.event]: { events: [{ title: "A private event", day: "2099-01-01", start: "2099-01-01T09:00", end: "2099-01-01T10:00", busy: true }] }, "files.widget.recent.v1": { items: [{ open: { params: { path: "papers/a.pdf" } }, subtitle: "papers" }] }, "files.search.v1": { results: [] },
     };
+    answers[READS.work] = { setups: [], gone: [], work: [{ chat: "c_1", title: "Launch chat", stands: "working", run: "r_1", at: 1, line: "Two targets closer" }] };
     mocks.call.mockReset().mockImplementation(async (action: string) => { const a = answers[action]; if (a instanceof Error) throw a; return a; });
   });
   afterEach(async () => { await closeMenus(); await act(async () => { render(null, host); }); });
@@ -223,9 +224,9 @@ describe("cards from your other apps", () => {
     await mouse("contextmenu", 700, 500);
     await press(must(menuRows("Board").find((r) => rowLabel(r) === "Add from your apps…"), "the row"));
     await tick(80);
-    expect([...document.querySelectorAll(".thing-app")].map((h) => h.textContent)).toEqual(["Board", "Notes", "Schedule", "Files"]);
+    expect([...document.querySelectorAll(".thing-app")].map((h) => h.textContent)).toEqual(["Board", "Notes", "Schedule", "Files", "Agent: chats"]);
     expect(picker()?.textContent).toContain("Your own events are private to Schedule, so they are not listed here.");
-    expect(rows()).toEqual(["Fix login", "Ship it", "Plan", "a.pdf"]);
+    expect(rows()).toEqual(["Fix login", "Ship it", "Plan", "a.pdf", "Launch chat"]);
     expect(document.activeElement).toBe(search());
     await key(search(), "Enter");
     await key(search(), "Enter");
@@ -324,7 +325,7 @@ describe("cards from your other apps", () => {
     expect(mocks.into.at(-1)).toEqual(["board", ["dev.mini.teamboard"]]);
   });
 
-  it("puts a dropped row down where it was let go, live, one step of Undo; an item only opens", async () => {
+  it("puts a dropped row down where it was let go, live, one step of Undo; a chat says how its work stands", async () => {
     await open(MINE);
     // The stage has its corner at 0,0 here, and the view starts at -40,-40.
     expect(await drop([ROW.note], { x: 400, y: 300 })).toEqual({ ok: true });
@@ -332,16 +333,91 @@ describe("cards from your other apps", () => {
     expect(readThing(must(one).thing)).toEqual({ ...NOTE, place: { workspace: "ws_1" } });
     expect([must(one).x + 120, must(one).y + 56]).toEqual([360, 260]);
     await eventually(() => expect(painted).toContain("First words"));
-    const n = asked().length;
     expect(await drop([ROW.chat], { x: 400, y: 500 })).toEqual({ ok: true });
-    await eventually(() => expect(way()?.textContent).toBe("Open in Agent"));
-    expect(hint()).toContain("Chat: Launch chat, in Agent");
-    await press(must(way(), "the button"));
+    await eventually(() => expect(hint()).toContain("Chat: Launch chat, Working, in Agent"));
+    await press(button("Open in Agent: Launch chat"));
     expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "main", params: { conversationId: "c_1" } });
-    // Nothing is asked about it.
-    expect(asked()).toHaveLength(n);
     await press(button("Undo"));
     expect(shapes()).toHaveLength(1);
+  });
+
+  describe("the Agent's work", () => {
+    const WORK = { kind: "work", id: "c_1", title: "Launch chat" }, asks = { chat: "c_1", title: "Launch chat", stands: "asks", run: "r_1", at: 1, setup: { id: "s1", name: "Performance" }, ask: { request: "q1", prompt: "Which page?", choices: [{ id: "a", label: "Home" }], words: true }, targets: [{ text: "Under 200 ms", word: "Closer", tone: "ok" }], ways: [{ id: "n1", text: "Keep them", others: ["Load late"] }] };
+    const PART = { ...WORK, part: "choices" }, SETUP = { kind: "setup", id: "s1", title: "Performance" };
+    const now = (o: object) => { answers[READS.work] = { setups: [{ id: "s1", name: "Performance", about: "Faster.", used: 1, learned: ["Run it twice"] }], gone: [], work: [{ ...asks, ...o }] }; };
+    const big = (o: Partial<BoxShape> = {}) => card(WORK, { h: 256, ...o });
+    const calls = (action: string) => mocks.call.mock.calls.filter(([a]) => a === action).map(([, i]) => i);
+    const menu = async (name: string, item: string) => { await press(button(name)); await press(must([...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((b) => b.textContent?.includes(item)), item)); };
+
+    it("shows its question and targets, and nothing of them goes on the board", async () => {
+      now({});
+      await open(MINE, { "a:1": big() });
+      await eventually(() => { for (const w of ["Which page?", "Needs you", "Closer"]) expect(painted).toContain(w); });
+      expect(JSON.stringify(shapes())).not.toMatch(/Which page|Closer|Needs you/);
+    });
+    it("answers through Mini, which checks it, and says why when it was not taken", async () => {
+      now({});
+      const posted: Record<string, unknown>[] = [], shell = { postMessage: (m: Record<string, unknown>) => { posted.push(m); if (m.type === "question.answer") setTimeout(() => window.dispatchEvent(new MessageEvent("message", { source: shell as never, data: { mini: 1, type: "question.answer.result", re: m.id, ok: posted.length > 1, error: "Already answered." } })), 0); } };
+      const parent = vi.spyOn(window, "parent", "get").mockReturnValue(shell as never);
+      try {
+        await open(MINE, { "a:1": big() });
+        await clickAt(100, 50);
+        await eventually(() => button("Answer: Launch chat"));
+        await press(button("Answer: Launch chat"));
+        posted.length = 0;
+        await press(button("Home"));
+        await eventually(() => expect(document.querySelector(".work-no")?.textContent).toBe("Already answered."));
+        await press(button("Home"));
+        await eventually(() => expect(document.querySelector(".work-say")).toBeNull());
+        expect(posted[0]).toMatchObject({ type: "question.answer", requestId: "q1", decision: "answer", choiceId: "a" });
+      } finally { parent.mockRestore(); }
+    });
+    it("sends a connected note once, on a press, and pauses, stops and turns a choice round", async () => {
+      now({ stands: "working", ask: undefined });
+      for (const a of ["agent.run.steer.v1"]) answers[a] = { steered: true };
+      answers["agent.run.pause.v1"] = { requested: true }; answers["agent.run.cancel.v1"] = { cancelled: true }; answers["agent.work.set.v1"] = { ok: true };
+      const arrow = { kind: "connector", parent: { id: "root", pos: "X" }, from: { shape: "a:2", side: "auto" }, to: { shape: "a:1", side: "auto" }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "neutral" } as unknown as BoxShape;
+      await open(MINE, { "a:1": big({ w: 700 }), "a:2": { ...card(TASK, { x: 0, y: 400 }), kind: "sticky", text: "Leave the icons", thing: undefined } as unknown as BoxShape, "a:3": arrow });
+      await clickAt(100, 50);
+      await eventually(() => button("Send 1 note: Launch chat"));
+      await press(button("Send 1 note: Launch chat"));
+      expect(calls("agent.run.steer.v1")).toMatchObject([{ task: "r_1", text: "Leave the icons" }]);
+      await eventually(() => button("Tell it something: Launch chat"));
+      await menu("Pause, stop and more for Launch chat", "Pause");
+      expect(calls("agent.run.pause.v1")).toEqual([{ task: "r_1" }]);
+      await menu("Pause, stop and more for Launch chat", "Stop");
+      expect(calls("agent.run.cancel.v1")).toEqual([{ task: "r_1" }]);
+    });
+    it("takes out a part as a card of its own, beside it, and one step of Undo", async () => {
+      now({});
+      await open(MINE, { "a:1": big({ w: 700 }) });
+      await clickAt(100, 50);
+      await eventually(() => button("Take out a part of Launch chat as a card of its own"));
+      await menu("Take out a part of Launch chat as a card of its own", "Targets");
+      await eventually(() => expect(shapes()).toHaveLength(2));
+      const part = must(shapes().find((s) => (s.thing as { part?: string }).part), "the part");
+      expect(readThing(part.thing)).toMatchObject({ kind: "work", id: "c_1", part: "targets" });
+      expect(part.x).toBeGreaterThanOrEqual(700);
+      await eventually(() => expect(painted).toContain("Targets"));
+      await press(button("Undo"));
+      expect(shapes()).toHaveLength(1);
+    });
+    it("changes a choice from the card of its choices", async () => {
+      now({}); answers["agent.work.set.v1"] = { ok: true };
+      await open(MINE, { "a:1": card(PART, { h: 256, w: 500 }) });
+      await clickAt(100, 50);
+      await eventually(() => button("Choose another way for Launch chat"));
+      await menu("Choose another way for Launch chat", "Use Load late");
+      expect(calls("agent.work.set.v1")).toEqual([{ chat: "c_1", choose: { id: "n1", to: "Load late" } }]);
+    });
+    it("starts a draft by a setup, and sends nothing", async () => {
+      now({});
+      await open(MINE, { "a:1": card(SETUP, { h: 256 }) });
+      await clickAt(100, 50);
+      await eventually(() => button("New task with Performance"));
+      await press(button("New task with Performance"));
+      expect(mocks.send).toHaveBeenCalledWith({ intent: "ask.agent", data: { chat: "new", bySetup: "s1", prompt: "New task: Performance", blank: true } });
+    });
   });
 
   it("puts several down side by side as one step, and one from the menu in a free place", async () => {

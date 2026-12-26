@@ -803,6 +803,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.bot && !c.mailOf && !c.workOf ? { bot: true } : {}),
     ...(c.mailOf ? { mailOf: c.mailOf } : {}),
     ...(c.workOf ? { workOf: c.workOf } : {}),
+    ...(c.setup?.work ? { setup: { id: c.setup.id, name: c.setup.name } } : {}),
     ...(c.botRole ? { botRole: c.botRole } : {}),
     ...(c.botMode ? { botMode: c.botMode } : {}),
     ...(c.botModel ? { botModel: c.botModel } : {}),

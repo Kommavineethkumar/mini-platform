@@ -702,10 +702,11 @@ async function pendingRequest(id: string) {
   return r;
 }
 
-/** With Live board on (Labs), a chat's board in Canvas shows what the Agent asks, and a press there is the person's answer to it. */
+/** Canvas shows what the Agent asks on a chat's own board (Labs: Live board) and on its live cards (Labs: Cards from your other apps). With either on, a press there is the person's answer to it. */
 async function askPlace(appId: string): Promise<AskPlace> {
   if (appId !== CANVAS_APP) return {};
-  try { return { forAgent: (await api.settings(AGENT_APP)).labsLiveBoard === true }; } catch { return {}; }
+  const on = async (app: string, key: string): Promise<boolean> => { try { return (await api.settings(app))[key] === true; } catch { return false; } };
+  return { forAgent: (await on(AGENT_APP, "labsLiveBoard")) || (await on(CANVAS_APP, "labsThings")) };
 }
 
 /** "Review" in an app's thread: the review dialog opens over the current pane for that app's own request; otherwise the Requests page. */
