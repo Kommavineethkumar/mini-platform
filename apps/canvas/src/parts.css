@@ -1,7 +1,7 @@
 /* Parts (parts.ts): the library beside the board, its pictures in soft wells, and the bar by a selected part. */
-.canvas-app .parts-pane { width: 280px; outline: none; }
+.canvas-app .layers-pane.parts-pane { width: 280px; outline: none; }
 .canvas-app .parts-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: var(--sp-3); }
-.canvas-app .parts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); list-style: none; }
+.canvas-app .parts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); list-style: none; -webkit-user-select: none; user-select: none; }
 .part-cell { position: relative; display: grid; align-content: start; gap: var(--sp-15); min-width: 0; }
 .part-cell[data-dragging] .part-well { opacity: .45; }
 .part-tile { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-lg); background: none; color: inherit; font: inherit; cursor: grab; touch-action: pan-y; }
@@ -49,7 +49,7 @@
 .part-bar-words b { overflow: hidden; max-width: 14ch; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .part-bar-said { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 560px) {
-  .canvas-app .parts-pane { width: auto; height: 60%; }
+  .canvas-app .layers-pane.parts-pane { width: auto; height: 60%; }
   .canvas-app .parts-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .part-bar-said { display: none; }
 }

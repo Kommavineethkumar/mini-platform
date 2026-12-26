@@ -176,6 +176,7 @@ body { margin: 0; overflow: hidden; }
 .wr-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .wr-top { display: flex; align-items: center; gap: var(--sp-3); }
 .wr-top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wr-last { color: var(--warn-ink); font-size: var(--fs-sm); }
 .wr-state { font-size: var(--fs-lead); font-weight: var(--fw-medium); }
 .wr-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .wr-acts > [aria-haspopup="menu"] { margin-inline-start: auto; }

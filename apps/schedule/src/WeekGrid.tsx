@@ -114,6 +114,8 @@ export interface WeekGridProps {
   travel?: ((o: Occurrence) => Way | null) | undefined;
   /** Who is away on these days (AwayView.tsx), under the day heads. */
   whoIsAway?: ComponentChildren;
+  /** The person's own line for a day, under its name (DayLine.tsx). */
+  dayLine?: ((day: number, late: boolean) => ComponentChildren) | undefined;
   /** The times the team keeps free of meetings (kept.ts), behind the events. */
   kept?: readonly KeptSpan[];
   /** The whole grid, for the settle when another view takes its place. */
@@ -153,7 +155,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ remindSaid, days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, labelOf, travel, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, labelOf, travel, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const px = (minutes: number) => (minutes / 60) * hourPx;
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
@@ -657,6 +659,13 @@ export function WeekGrid({ remindSaid, days, hourPx = HOUR_PX, entries: events, 
         ))}
       </div>
       {loads?.said && <p class="load-said">{loads.said}</p>}
+      {dayLine && (
+        // biome-ignore lint/a11y/useSemanticElements: a row of the grid, not a set of fields
+        <div class={`day-lines${days.length === 1 ? " one" : ""}`} role="group" aria-label="Your line for each day">
+          <div class="gutter" />
+          {days.map((d, i) => <div key={d} class="day-line-at">{dayLine(d, days.length > 1 && i >= days.length / 2)}</div>)}
+        </div>
+      )}
       {whoIsAway}
       <div ref={allDayRoom}>{anyAllDay && (
         <div class="grid-allday" role="group" aria-label={bars.length > 0 ? "All day" : "All day, from other apps"}>

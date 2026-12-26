@@ -259,6 +259,7 @@ export type LabId =
   | "filedrag"
   | "filefinder"
   | "fileflags"
+  | "filehistory"
   | "filelines"
   | "filemake"
   | "filenames"
@@ -2276,8 +2277,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "creativefind",
     name: "Find in a session",
-    sentence: "Mod+F in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.",
-    where: "Creative, in a session (Mod+F, or More › Find on the board)",
+    get sentence() { return `${formatShortcut("Mod+F")} in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.`; },
+    get where() { return `Creative, in a session (${formatShortcut("Mod+F")}, or More › Find on the board)`; },
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFind" },
   },
   {
@@ -3266,6 +3267,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep files from different folders together, like everything for one trip, while each stays where it is. Drag them in, add notes and put them in order. A collection can also fill itself by kind, folder, words, date or size.",
     where: "Files: the folder's More, \"Collections\"",
     switch: { kind: "app", app: FILES_APP, key: "labsCollections" },
+  },
+  {
+    id: "filehistory",
+    name: "History of what was done",
+    sentence: "See what was moved, renamed, copied, made, changed or put in Trash through Files, by day, and whether you, the Agent or another app did it. Take back any of it, not only the last, as long as the file was not changed since.",
+    where: "Files: the folder's More, \"History\", or a file's own menu",
+    switch: { kind: "app", app: FILES_APP, key: "labsHistory" },
   },
   {
     id: "foldersetup",

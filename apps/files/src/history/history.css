@@ -1,0 +1,102 @@
+/* History (Labs): what was done in Files, by day, along one line. */
+.browser-body:has(> .hist-page) > .file-column { display: none; }
+.hist-page { display: flex; flex-direction: column; flex: 0 0 clamp(360px, 46%, 580px); min-width: 0; min-height: 0; border-inline-end: 1px solid var(--hair); background: var(--side); container-type: inline-size; }
+.narrow .hist-page { flex: 1; border-inline-end: 0; }
+.hist-page.hidden-narrow { display: none; }
+.hist-top { display: flex; align-items: center; gap: var(--sp-2); flex: none; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); }
+.hist-badge { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-md); background: linear-gradient(150deg, color-mix(in oklab, var(--peer-6) 26%, transparent), color-mix(in oklab, var(--peer-1) 22%, transparent)); color: var(--ink); }
+.hist-title { flex: 1; min-width: 0; }
+.hist-title h2, .hist-day h3 { margin: 0; font-family: inherit; letter-spacing: inherit; }
+.hist-title h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; }
+.hist-title p { overflow: hidden; margin: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.hist-tools { display: flex; align-items: center; gap: var(--sp-2); flex: none; padding: 0 var(--sp-3) var(--sp-2); }
+.hist-tools > :first-child { flex: 1; min-width: 0; }
+.hist-body { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-15) var(--sp-4); }
+.hist-body ul { margin: 0; padding: 0; list-style-type: ""; }
+
+/* ---- a day */
+.hist-day h3 { position: sticky; top: 0; z-index: 2; /* style-ok: over the rows that scroll under it, inside this list only */ display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-15) var(--sp-1); background: var(--side); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.hist-day h3 span { color: var(--muted); font-weight: var(--fw-normal, 400); font-variant-numeric: tabular-nums; }
+
+/* ---- one thing that was done, with its mark on the line of the day */
+.hist-row, [data-kind] { --hist: var(--muted); }
+[data-kind="made"] { --hist: var(--peer-2); }
+[data-kind="changed"] { --hist: var(--peer-1); }
+[data-kind="renamed"] { --hist: var(--peer-6); }
+[data-kind="moved"] { --hist: var(--peer-4); }
+[data-kind="copied"] { --hist: var(--peer-5); }
+[data-kind="tidied"] { --hist: var(--peer-3); }
+[data-kind="trashed"] { --hist: var(--danger); }
+[data-kind="back"] { --hist: var(--peer-5); }
+.hist-row { position: relative; border-radius: var(--c-row-r, var(--r-sm)); }
+.hist-row:not(:last-child)::after { content: ""; position: absolute; inset: 40px auto -8px 21px; width: 2px; border-radius: var(--r-pill); background: var(--hair); pointer-events: none; }
+.hist-line { display: flex; align-items: center; min-width: 0; border-radius: inherit; }
+.hist-line:hover { background: var(--c-row-hov-c, var(--hover)); }
+.hist-row.open > .hist-line { background: var(--c-row-sel-c, var(--sel)); }
+.hist-line:has(> .hist-open:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.hist-open { display: flex; align-items: flex-start; gap: var(--sp-25); flex: 1; min-width: 0; padding: var(--sp-15) var(--sp-15) var(--sp-2); border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.hist-open:focus-visible { outline: none; }
+.hist-mark { position: relative; z-index: 1; /* style-ok: on the line of its own row */ display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: var(--r-pill); background: linear-gradient(color-mix(in oklab, var(--hist) 17%, transparent), color-mix(in oklab, var(--hist) 17%, transparent)), var(--side); color: var(--hist); }
+.hist-what { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.hist-said { font-weight: var(--fw-medium); line-height: 1.4; overflow-wrap: anywhere; }
+.hist-said .ic, .hist-said svg { margin-inline-start: var(--sp-1); color: var(--muted); vertical-align: -1px; }
+.hist-sub { display: flex; align-items: center; min-width: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-sub > * { flex: none; }
+.hist-sub > * + *::before { content: "·"; display: inline-block; width: var(--sp-3); color: var(--muted); font-weight: inherit; text-align: center; }
+.hist-who svg { margin-inline-end: var(--sp-05); vertical-align: -1px; }
+.hist-who[data-by] { color: var(--ink2); font-weight: var(--fw-medium); }
+.hist-place { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hist-was { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-size: var(--fs-meta); }
+.hist-row.was .hist-said > bdi { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.hist-row.was .hist-mark { --hist: var(--muted); }
+.hist-acts { display: flex; align-items: center; gap: var(--sp-05); flex: none; padding-inline-end: var(--sp-1); }
+.hist-why { display: flex; gap: var(--sp-15); margin: 0 var(--sp-2) var(--sp-2) calc(var(--sp-8) + var(--sp-4)); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--raised2); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
+.hist-why svg { flex: none; margin-top: var(--sp-05); }
+
+/* ---- what is in a job on many */
+.hist-body .hist-items { margin: 0 var(--sp-1) var(--sp-2) calc(var(--sp-8) + var(--sp-3)); padding: var(--sp-05); border-radius: var(--r-md); background: var(--raised2); }
+.hist-items > li > div { display: flex; align-items: center; min-height: 32px; border-radius: var(--r-sm); }
+.hist-items > li > div:hover { background: var(--hover); }
+.hist-item-open { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.hist-item-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.hist-item-open > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.hist-item-open bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-item-open small { color: var(--muted); font-size: var(--fs-meta); }
+.hist-item-open .hist-not { color: var(--ink2); }
+.hist-file { --tone: var(--muted); display: grid; place-items: center; flex: none; width: 20px; color: var(--tone); }
+.hist-file[data-tone="folder"] { --tone: var(--peer-4); }
+.hist-file[data-tone="doc"] { --tone: var(--peer-1); }
+.hist-file[data-tone="data"] { --tone: var(--peer-2); }
+.hist-file[data-tone="code"] { --tone: var(--peer-6); }
+.hist-file[data-tone="image"] { --tone: var(--peer-3); }
+.hist-rest { padding: var(--sp-1) var(--sp-2) var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.hist-more { margin: var(--sp-2) 0; text-align: center; }
+.hist-quiet { margin: var(--sp-4) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; text-align: center; }
+.hist-clear { margin: 0; line-height: 1.5; }
+
+/* ---- before there is any */
+.hist-art { display: flex; align-items: center; justify-content: center; margin: var(--sp-8) auto var(--sp-3); }
+.hist-art i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-pill); background: linear-gradient(color-mix(in oklab, var(--hist) 20%, transparent), color-mix(in oklab, var(--hist) 12%, transparent)), var(--side); color: var(--hist); box-shadow: var(--card-shadow); }
+.hist-art i:nth-child(2) { z-index: 1; /* style-ok: the middle one stands before its two neighbours, inside this picture only */ width: 60px; height: 60px; margin-inline: calc(-1 * var(--sp-2)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .hist-body { animation: mini-fade var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) :is(.hist-items, .hist-why) { animation: mini-line-in var(--dur-enter) var(--ease); }
+}
+@media (hover: hover) {
+  .hist-line:not(:hover, :focus-within) > .hist-acts > :last-child { opacity: 0; }
+  .hist-items > li > div:not(:hover, :focus-within) > .btn { opacity: 0; }
+  .hist-line:not(:hover, :focus-within) > .hist-acts > .btn { color: var(--ink2); }
+}
+@container (max-width: 560px) {
+  .hist-tools:has(> :nth-child(3)) { flex-wrap: wrap; }
+  .hist-tools:has(> :nth-child(3)) > :first-child { flex-basis: 100%; }
+}
+@container (max-width: 460px) {
+  .hist-tools { flex-wrap: wrap; }
+  .hist-tools > :first-child { flex-basis: 100%; }
+}
+@media (forced-colors: active) {
+  .hist-mark, .hist-items, .hist-why { border: 1px solid CanvasText; }
+  .hist-row.open > .hist-line { outline: 2px solid Highlight; outline-offset: -2px; }
+}
