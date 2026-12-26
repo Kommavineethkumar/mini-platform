@@ -19,6 +19,8 @@ import { ProjectHead, onlyInWords } from "./ProjectTiles";
 import { TILE_MENU_WIDTH, TileMenu, openTileMenu, sendable } from "./TileMenu";
 import { isPin, pinOf } from "../core/pins";
 import { GridCtl } from "./gridctl";
+import { StackBar, StackEmpty, canStack, arrival, drawnItems, flipTo, holdFront, membersOf, stackFronts, useStackGestures } from "./Stack";
+import type { Why } from "../core/stacks";
 import { AudienceView, audience, redact } from "./Redacted";
 import { canChooseTile, ChoiceLine, chosenTitle } from "./tileChoice";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
@@ -33,10 +35,13 @@ export function Grid() {
   const editing = store.editing.value;
   // The tiles kept for another part of the day or a project are not drawn, and the rest pack without a gap. A project's own come first.
   const aside = store.aside.value, own = store.projectTiles.own.value;
-  const items = useMemo(() => {
+  const all = useMemo(() => {
     const shown = aside.size ? doc.items.filter((i) => !aside.has(i.id)) : doc.items;
     return own.size ? [...shown.filter((i) => own.has(i.id)), ...shown.filter((i) => !own.has(i.id))] : shown;
   }, [doc.items, aside, own]);
+  // Widget stacks: of the tiles that share a spot only the one in front is drawn, where the stack stands.
+  const fronts = stackFronts(store, all), frontSig = [...fronts].map(([k, f]) => `${k}:${f.id}`).join(" ");
+  const items = useMemo(() => (fronts.size ? drawnItems(all, fronts) : all), [all, frontSig]);
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
@@ -55,14 +60,15 @@ export function Grid() {
     if (was.size && !editing && personActed()) for (const { id } of items) if (was.has(id) && !aside.has(id)) ctl.arrive(id);
   }, [ctl, aside]);
   const ed = editSignal.value;
-  const edInst = ed ? items.find((i) => i.id === ed.id) : undefined;
+  const edInst = ed ? all.find((i) => i.id === ed.id) : undefined;
+  const frontOfTile = (inst: Instance) => (inst.stack ? fronts.get(inst.stack) : undefined);
   const editMod = useLazy(loadEditWidget, Boolean(ed && edInst));
   return (
     <>
       <ProjectHead store={store} />
       <DashCallScope store={store}>
       <div class={`grid${editing ? " editing" : ""}${doc.items.length ? "" : " empty-grid"}`} ref={box} role="list" aria-label="Widgets" data-mini-region="widgets" data-mini-region-label="Widgets">
-        {items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={items.length} />)}
+        {items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={items.length} why={frontOfTile(inst)?.why} auto={frontOfTile(inst)?.auto} all={frontOfTile(inst)?.all} />)}
         {!doc.items.length && <p class="grid-hint muted">Drag a widget here from the catalog, or press its Add button.</p>}
       </div>
       </DashCallScope>
@@ -98,7 +104,7 @@ export function tileIcon(store: Store, inst: Instance): ComponentChildren {
   return url ? <AppIcon src={url} size={16} /> : <Icon name="puzzle" size={13} />;
 }
 
-const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; ctl: GridCtl; index: number; total: number }) {
+const Card = pure(function Card({ inst, ctl, index, total, why, auto = inst.id, all }: { inst: Instance; ctl: GridCtl; index: number; total: number; /** It is in front of a stack, and this is why. */ why?: Why; /** The tile its stack would show by itself. */ auto?: string; /** Its whole stack is loading, or empty. */ all?: "loading" | "empty" | "mixed" }) {
   const store = useStore();
   const editing = store.editing.value;
   const st = store.state(inst.id).value;
@@ -115,13 +121,20 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const keptWord = kept ? onlyInWords(kept.name) : undefined;
   const partWord = part ? PART_WORD[part] : part === null && !(editing && kept) ? "Always" : undefined;
   const mark = editing ? [partWord, partWord && keptWord ? keptWord.replace(/^O/, "o") : keptWord].filter(Boolean).join(", ") : "";
-  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${keptWord ? `, ${keptWord.replace(/^O/, "o")}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
+  // Widget stacks: the tiles that share this spot, and the strip that flips through them.
+  const members = why ? membersOf(store, inst) : null;
+  const stackAt = members ? members.findIndex((m) => m.id === inst.id) : -1;
+  const cameIn = useRef(arrival(members ? inst.stack : undefined)).current;
+  const gestures = useStackGestures(members && !editing ? (delta) => flipTo(store, members, inst, stackAt + delta, auto) : null);
+  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${members ? `, in front of a stack of ${members.length}` : ""}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${keptWord ? `, ${keptWord.replace(/^O/, "o")}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a), runMany: (list) => store.runMany(inst.id, list) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const count = pin ? pinCount(store, inst) : undefined;
   // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here and in a project.
-  const hasMenu = !editing && !bare && (pin || !!sendable(store, inst) || canChooseTile(store, inst) || (!!store.projectTiles.offered.value && !alwaysShown(inst.ref)));
-  const view = tileView(store, inst, st, act);
+  const hasMenu = !editing && !bare && (pin || !!members || canStack(store, inst) || !!sendable(store, inst) || canChooseTile(store, inst) || (!!store.projectTiles.offered.value && !alwaysShown(inst.ref)));
+  // Every widget in the spot is empty: the stack says so once. A tile flipped to by hand, or pinned, shows its own words.
+  const own = tileView(store, inst, st, act);
+  const view = members && all === "empty" && why !== "chosen" && why !== "pinned" && !editing ? { body: <StackEmpty store={store} members={members} /> } : own;
   const canEdit = !store.fixed.value;
   // While editing, a removed widget fades where it stood (styles.css, --exit) and the others then have somewhere to go.
   const tile = useRef<HTMLElement | null>(null);
@@ -133,14 +146,16 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   return (
     <section
       class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => { tile.current = el; ctl.register(inst.id, el); }} data-id={inst.id} data-look={look ? "" : undefined} data-menu={hasMenu && !still ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
+      data-stack={members ? String(members.length) : undefined} data-stack-in={cameIn} {...gestures}
       {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {
-        if (!editing) { store.writer?.press(inst.id); return; } // Dashboard that writes itself: a press means the widget is in use
+        if (!editing) { store.writer?.press(inst.id); if (members) holdFront(inst); return; } // Dashboard that writes itself: a press means the widget is in use
         if (!(e.target as HTMLElement).closest("button,input,select,textarea,a,.rz")) ctl.beginDrag(e, inst.id);
       }}
       onKeyDown={(e) => {
         if (!editing && (e.key === "Enter" || e.key === " ")) store.writer?.press(inst.id);
+        if (!editing && members) holdFront(inst);
         if (look && isLookKey(e)) { e.preventDefault(); lookCloser(inst.id); return; }
         if (!editing || e.target !== e.currentTarget) return;
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || e.key === "Enter") { e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openEdit(inst.id, { x: r.right - 300, y: r.top + 12 }); return; }
@@ -163,6 +178,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
           </span>
         ) : undefined}
       />
+      {members && why && <StackBar store={store} inst={inst} members={members} why={why} auto={auto} />}
       {mark && <span class="dp-word" data-part={part ?? (kept ? "project" : "always")} aria-hidden="true">{mark}</span>}
       {editing && (
         <div class="wc" role="toolbar" aria-label={`Edit ${title}`}>
@@ -208,9 +224,9 @@ function StateLines({ st, retry, diagnose }: { st: WState; retry: () => void; di
   return (
     <>
       {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${ago(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
-      {st.host?.status === "error" && st.status !== "error" && <WidgetStateLine icon="warn" text={[st.host.reason, st.host.updatedAt ? ago(st.host.updatedAt) : ""].filter(Boolean).join(" · ")} action={{ label: "Retry", onClick: retry }} />}
+      {st.host?.status === "error" && st.status !== "error" && <WidgetStateLine icon="warn" text={[st.host.reason, st.host.updatedAt ? ago(st.host.updatedAt) : ""].filter(Boolean).join(" · ")} action={{ label: "Try again", onClick: retry }} />}
       {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings › Advanced › Diagnostics.`} action={{ label: "Open Diagnostics", short: "Open", onClick: diagnose }} />}
-      {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Retry", onClick: retry }} />}
+      {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Try again", onClick: retry }} />}
     </>
   );
 }
@@ -250,7 +266,7 @@ export function Failed({ message, retry }: { message: string; retry: () => void 
     <div class="failed" role="alert">
       <span class="e-ic bad"><Icon name="warn" size={16} /></span>
       <div class="e-tx">{message}</div>
-      <button type="button" class="btn sm" onClick={retry}>Retry</button>
+      <button type="button" class="btn sm" onClick={retry}>Try again</button>
     </div>
   );
 }
