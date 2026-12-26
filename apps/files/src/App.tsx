@@ -94,6 +94,7 @@ import { useKeepFolder } from "./keepfolder/useKeepFolder";
 import { useLook } from "./look/useLook";
 import { useRules } from "./rules/useRules";
 import { useReadFolder } from "./readfolder/useReadFolder";
+import { useOverTime } from "./overtime/useOverTime";
 import { useSpace } from "./space/useSpace";
 import { useStart } from "./start/useStart";
 import { Ahead, Columns, type ColumnsHost } from "./views/Columns";
@@ -1444,9 +1445,10 @@ export function App() {
   // Pictures ready to send (Labs: sendready/)
   const sendReady = useSendReady({ folder: path, workspace: itemWorkspace, entries, available: itemsAvailable, show: (target, kind) => guard(() => showItem(target, kind)) });
   const smallPdf = useSmallPdf({ workspace: itemWorkspace, entries, available: itemsAvailable, show: (target, kind) => guard(() => showItem(target, kind)) }); // Make a PDF smaller (Labs: smallpdf/)
+  const overTime = useOverTime({ workspace: itemWorkspace, hasFolder: !noFolder && !folderGone, guard, show: (target, kind) => { start.leave(); showItem(target, kind); } }); // How the space changed (Labs: overtime/)
   const space = useSpace({
     folder: path, workspace: itemWorkspace, busy: itemPending, available: itemsAvailable, run: runItem, holdsDraft, guard, show: showItem,
-    gone: (target) => followItem(target, null), refresh: refreshShownFolder, copies: (folder) => copies.open(folder),
+    gone: (target) => followItem(target, null), refresh: refreshShownFolder, copies: (folder) => copies.open(folder), overTime: overTime.open,
   });
   // Files shared with the workspace (Labs: shelf/)
   useReadFolder(); // An agent reads a folder's documents (readfolder/)
@@ -2483,7 +2485,7 @@ export function App() {
   // menu has it.
   const sortRows: MoreRow[] = inChanged || covered || views.on ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
+  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...overTime.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...collections.folderRows, ...done.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2641,7 +2643,7 @@ export function App() {
       : <><header class="toolbar" data-mini-region="toolbar" data-mini-region-label="Toolbar"><div class="toolbar-grow" />{folderActions}</header>
         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
     {start.page({
-      newFile: () => openFolderName("create"), newFolder: () => openFolderName("folder"), addFiles: adding.choose, layout: layouts.rows[0],
+      newFile: () => openFolderName("create"), newFolder: () => openFolderName("folder"), addFiles: adding.choose, layout: layouts.rows[0], overTime: overTime.open,
       unbookmark: async (folder) => { const out = await api.removeBookmark(folder); if (readableBookmarks(out?.bookmarks)) setBookmarks(out.bookmarks); },
       marked: flags.folderRows[0] && (() => { start.leave(); flags.folderRows[0]?.onSelect(); }), fresh: fresh.rows[0] && (() => { start.leave(); fresh.rows[0]?.onSelect(); }),
       search: (asked) => { start.leave(); finder.again(asked); }, checkpoint: (file) => { start.leave(); setAutoFile(null); void loadFolder(parent(file), true); void openFile(file, true); setCheckpointOpen(true); void loadCheckpointList(file); },
@@ -2737,7 +2739,7 @@ export function App() {
     {dragging.layer}
     {picking.layers}
     {rowMenu.layer}{wayMenu.layer}
-    {space.layer}
+    {space.layer}{overTime.layer}
     {copies.layer}
     {comparing.layer}{shelf.layer}{pictureEdit.layer}
     {changed.layer}
