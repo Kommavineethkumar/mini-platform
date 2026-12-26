@@ -31,6 +31,9 @@ export interface SidebarEntry {
    */
   from?: KinLink[];
   pinned?: boolean;
+  /** The app put it away for good, as an archived session (added 2026-12-26, additive): the sidebar and the home page leave the row out, and
+   * Mini's search still finds it. The open row shows whatever this says. Never put on a row that needs the person. */
+  archived?: boolean;
   /** Milliseconds. Day places entries on its time spine. */
   openedAt?: number;
   lastActiveAt?: number;

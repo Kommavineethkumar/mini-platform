@@ -4,7 +4,7 @@
 // that part (`part` on its note, feedbackLink.ts), so "Change this" can say "On “Save”: …". Nothing about people is in it.
 //
 // The pure part: where such a card goes, how it reads, and how many cards are about each part.
-import { isCardAbout, LANES, validItem, type Card, type CardAbout, type Item, type Kind, type ScreenWords } from "./model";
+import { isCardAbout, LANES, validItem, type Card, type CardAbout, type Item, type Kind, type Lane, type ScreenWords } from "./model";
 
 /** What each kind of part is, for people (the sketch shows it by its look). */
 export const PART_WORD: Record<ScreenWords[number]["k"], string> = { heading: "Heading", button: "Button", field: "Field" };
@@ -14,8 +14,7 @@ export interface AboutAsk { about: CardAbout; n: number }
 
 /** The lane a card about a part starts in: a review's "To change" (feedback on a part is what to change); else the first. */
 const ABOUT_LANE: Partial<Record<Kind, string>> = { review: "change" };
-export function aboutLane(kind: Kind): string {
-  const lanes = LANES[kind];
+export function aboutLane(kind: Kind, lanes: readonly Lane[] = LANES[kind]): string {
   return (lanes.find((l) => l.id === ABOUT_LANE[kind]) ?? lanes[0])?.id ?? "";
 }
 

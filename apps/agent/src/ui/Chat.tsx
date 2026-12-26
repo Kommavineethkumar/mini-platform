@@ -105,6 +105,7 @@ const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.M
 const LazyIdeasSheet = lazyModule(() => import("./Ideas").then((m) => m.IdeasSheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazyWorkDone = lazyModule(() => import("./work/WorkDone").then((m) => m.WorkDone));
+const LazyPromptWindows = lazyModule(() => import("./prompts/PromptWindows").then((m) => m.PromptWindows));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
@@ -842,6 +843,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(!listOpen ? [{ icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") }] : []),
     ...(c.ideas ? [{ icon: "sun", label: IDEAS_TITLE, on: !!s.ideas?.open, onPick: () => c.ideas.openSheet() }] : []),
     { icon: "wand", label: skillsToRead ? `Skills (${skillsToRead} to read)` : "Skills", on: s.skillsSheet.open, onPick: () => void c.openSkills() },
+    { icon: "chat", label: "Prompts", on: !!s.promptLibrary, extra: !!team.door, onPick: () => void c.prompts.open() },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
     ...(c.hooks ? [{ icon: "shield", label: "Your rules", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, extra: !!team.door, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
@@ -1050,6 +1052,7 @@ export function Chat({ c }: { c: Controller }) {
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
       {conv?.bot && looksFor === conv.id && <LookSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setLooksOf(null)} onSettings={(tab) => { setLooksOf(null); c.openBotStudio(conv.id, tab); }} />}
       {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}
+      {(s.promptLibrary || s.promptFill) && <LazyPromptWindows c={c} s={s} />}
       {/* Outside the thread, so the chat list open over a narrow window does not cover it. */}
       <UndoNote c={c} s={s} />
     </div>
