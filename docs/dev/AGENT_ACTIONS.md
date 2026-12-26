@@ -63,7 +63,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Cookbook | Dishes, week, shopping list, the morning reminder | Shared week and shared shopping list | open |
 | Bills | All of a person's bills, when they are paid and what is due before then, the morning reminder | The team's list (keep, cancel, look after) | open |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
-| Shared costs | Groups on this computer, and where the money of any group went by time, kind and person; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
+| Shared costs | Groups on this computer with their budget (in all, for each month or for each person), and where the money of any group went by time, kind and person, with how its budget stands; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete, its budget | open |
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
 | Chores | A person's own chores and how often each was done in a year, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
 | Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
