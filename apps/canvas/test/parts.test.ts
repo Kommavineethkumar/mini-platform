@@ -46,6 +46,17 @@ describe("a part of the library", () => {
     expect(partProblem(KEY, { ...entry, title: " two\nlines" })).not.toBeNull();
     expect(partProblem(KEY, { ...entry, home: { board: 3, shape: FRAME } })).not.toBeNull();
   });
+  it("takes a table with its cells, which follow the original", () => {
+    const doc = seed(), table = { v: 1, cols: { a: { p: "V", w: 140 } }, rows: { b: { p: "V" } }, cells: { "b.a": "Priya" }, fills: {} };
+    doc.set(id(5), box({ kind: "table" as BoxShape["kind"], parent: { id: FRAME, pos: "d" }, table }));
+    let l = board(doc);
+    l = run(l, placePartOps(l, partFrom(l), { x: 1000, y: 1000 }, COPY));
+    l = run(l, [{ op: "update", id: id(5), patch: { table: { ...table, cells: { "b.a": "Asha" } } } }]);
+    const d = partFrom(l).drawing;
+    l = run(l, syncOps(l, COPY, d));
+    expect(JSON.stringify(s(l, inCopy(l, id(5))).table)).toContain("Asha");
+    expect(syncOps(l, COPY, d)).toEqual([]);
+  });
   it("leaves cards of other apps and lines that leave the frame on the board", () => {
     const doc = seed();
     doc.set(id(7), box({ parent: { id: "root", pos: "z" } }));

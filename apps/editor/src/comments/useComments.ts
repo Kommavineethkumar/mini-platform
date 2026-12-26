@@ -68,7 +68,7 @@ export function useComments(view: RefObject<EditorView>, front: string | null, s
       const l = new Looks({ workspace: () => workspace.current ?? "" });
       desk.current = d;
       looks.current = l;
-      const show = () => setShown((s) => { const team = d.snap.team !== null, open = team && d.snap.open, looking = team && !!l.snap.open, mayShare = team && !l.snap.onlyLooks && (l.snap.state === "live" || l.snap.state === "away"), forMe = team ? d.snap.forMe + l.snap.forMe : 0; return s.team === team && s.open === open && s.looking === looking && s.mayShare === mayShare && s.forMe === forMe ? s : { team, open, looking, mayShare, forMe }; });
+      const show = () => setShown((s) => { const team = d.snap.team !== null, open = team && d.snap.open, looking = team && !!(l.snap.open || l.snap.lost), mayShare = team && !l.snap.onlyLooks && (l.snap.state === "live" || l.snap.state === "away"), forMe = team ? d.snap.forMe + l.snap.forMe : 0; return s.team === team && s.open === open && s.looking === looking && s.mayShare === mayShare && s.forMe === forMe ? s : { team, open, looking, mayShare, forMe }; });
       const offs = [d.subscribe(show), l.subscribe(show)];
       off = () => { for (const o of offs) o(); };
       show();

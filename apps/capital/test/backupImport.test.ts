@@ -25,7 +25,7 @@ describe("a backup before anything changes", () => {
     expect(p.adds.hours.map((r) => r.id)).toEqual(["b"]);
     expect(p.here.hours).toBe(1);
     expect(p.left.map((l) => l.why)).toEqual(["Its id is not one Capital can keep.", "It is too large."]);
-    expect(countWords({ hours: 2, backlog: 1, tasks: 1 })).toBe("2 hours, 1 backlog item and 1 Agent task");
+    expect(countWords({ hours: 2, backlog: 1, tasks: 1, reviews: 0 })).toBe("2 hours, 1 backlog item and 1 Agent task");
   });
   it("refuses other files in plain words", () => {
     expect(() => readBackup("not json")).toThrow("This is not a Capital backup");
@@ -41,7 +41,7 @@ describe("a backup before anything changes", () => {
   });
   it("cuts a large one into parts that fit in one call", () => {
     const rows = Array.from({ length: 50 }, (_, i) => hour(`h${i}`, { output: "z".repeat(50_000) }));
-    const parts = partsOf(backup(rows, { note: "kept" }), { hours: rows, backlog: [], tasks: [] });
+    const parts = partsOf(backup(rows, { note: "kept" }), { hours: rows, backlog: [], tasks: [], reviews: [], projects: [] });
     expect(parts.length).toBeGreaterThan(5);
     expect(parts.every((p) => JSON.stringify(p).length < 500_000)).toBe(true);
     expect(parts.flatMap((p) => p.hours).map((r) => r.id)).toEqual(rows.map((r) => r.id));
@@ -55,7 +55,7 @@ describe("bringing it in and taking it back", () => {
     store.set("capital.hours.a", hour("a", { intention: "Mine" }));
     const first = await run<{ imported: object; undo?: { action: string; input: object } }>("backup.import", { backup: backup([hour("a"), hour("b")], { extra: 1 }), batch: "one", name: "old.json" });
     const second = await run<{ undo?: object }>("backup.import", { backup: backup([hour("c")]), batch: "one", name: "old.json" });
-    expect(first.imported).toEqual({ hours: 1, backlog: 0, tasks: 0 });
+    expect(first.imported).toEqual({ hours: 1, backlog: 0, tasks: 0, reviews: 0 });
     expect(first.undo).toMatchObject({ action: "capital.backup.undo.v1", input: { id: "one" } });
     expect(second.undo).toBeUndefined();
     expect(store.get("capital.hours.a")).toMatchObject({ intention: "Mine" });
@@ -85,7 +85,7 @@ describe("bringing it in and taking it back", () => {
     const r = await run<{ imported: { hours: number } }>("backup.import", { backup: backup([hour("bad id"), hour("ok")]), batch: "one" });
     expect(r.imported.hours).toBe(1);
     expect(store.has("capital.hours.bad id")).toBe(false);
-    expect(total({ hours: 1, backlog: 2, tasks: 3 })).toBe(6);
+    expect(total({ hours: 1, backlog: 2, tasks: 3, reviews: 0 })).toBe(6);
   });
 });
 

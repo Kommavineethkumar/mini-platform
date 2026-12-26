@@ -1,6 +1,7 @@
 // The room owns the optimistic document. History only owns inverses of confirmed writes.
 import { matchesShape, roomOps, type CanvasWrite, type CanvasRoom } from "./collab";
-import { buildTree, emptyHistory, record, transact, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
+import { mergeTables, tableOf } from "./table";
+import { buildTree, emptyHistory, record, transact, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 
 type Direction = "undo" | "redo";
 export type EditConfirmation = "not-started" | "confirmed" | "unconfirmed";
@@ -90,6 +91,26 @@ function mixedStages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrit
 function historyValue<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Missing Canvas edit history.");
   return value;
+}
+
+/**
+ * An Undo in a table that a teammate has typed in since: only what this step changed goes back, and their cells stay (table.ts
+ * `mergeTables`). Null when nobody did, or when both changed the same cell: the step is then taken, or refused, as any other.
+ */
+function besideOthers(step: DocOp[], values: ReadonlyMap<ShapeId, Shape>, doc: Doc): { step: DocOp[]; values: Map<ShapeId, Shape> } | null {
+  const next = new Map(values);
+  let changed = false;
+  const ops = step.map((op): DocOp => {
+    if (op.op !== "update" || !("table" in op.patch)) return op;
+    const was = values.get(op.id) as BoxShape | undefined, now = doc.get(op.id) as BoxShape | undefined;
+    if (!was || !now || !tableOf(now) || matchesShape(now, was, { table: true } as Partial<Shape>)) return op;
+    const table = mergeTables(was.table, op.patch.table, now.table);
+    if (table === null) return op;
+    changed = true;
+    next.set(op.id, { ...was, table: now.table } as Shape);
+    return { ...op, patch: { ...op.patch, table } as Partial<Shape> };
+  });
+  return changed ? { step: ops, values: next } : null;
 }
 
 export function boardEdits(room: CanvasRoom, board: Board) {
@@ -230,9 +251,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (!writable()) return;
     // A restore can safely use ifSeq: 0 only after the preceding delete has been acknowledged.
     if (pending) { requested.push(dir); return; }
-    const step = history[dir].at(-1);
-    if (!step) { requested.length = 0; return; }
-    const doc = board.doc(), values = historyValue(expected.get(step));
+    const last = history[dir].at(-1);
+    if (!last) { requested.length = 0; return; }
+    const doc = board.doc(), held = historyValue(expected.get(last)), beside = besideOthers(last, held, doc);
+    const { step, values } = beside ?? { step: last, values: held };
+    if (beside) { history[dir][history[dir].length - 1] = step; expected.set(step, values); }
     for (const op of step) {
       const current = doc.get(op.id), was = values.get(op.id);
       const replaced = op.op === "delete" && was && acknowledged.get(op.id) !== room.get(op.id)?.seq;

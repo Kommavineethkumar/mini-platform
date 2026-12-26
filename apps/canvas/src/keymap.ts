@@ -120,7 +120,9 @@ export interface KeyHost {
  */
 export function keepBoardKeys(e: MouseEvent, canvas: HTMLElement | null): void {
   const button = (e.target as Element | null)?.closest?.("button"), doc = button?.ownerDocument;
-  if (doc && (doc.activeElement === canvas || doc.activeElement === doc.body)) e.preventDefault();
+  // In a table (useTables.tsx) the field over the cell in hand has it; one that is being typed in is finished as it loses it.
+  const inCell = !!doc?.activeElement?.matches?.(".table-field:not([data-typing])");
+  if (doc && (doc.activeElement === canvas || doc.activeElement === doc.body || inCell)) e.preventDefault();
 }
 
 /** Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus. */

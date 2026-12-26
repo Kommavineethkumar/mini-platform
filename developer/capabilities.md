@@ -263,7 +263,7 @@ ls.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params }))
 
 ## vault
 
-Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, also when the person pressed the button that led to it. A rule covers the one kind of use it names: a yes to `list` does not cover `fill`. If the person declined `vault`, calls are refused without a question. Show a waiting state, because the call can take up to two minutes.
+Access to saved logins without ever seeing a secret. `list` returns metadata; `health` says how strong each password is and which logins share one, by id only; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, also when the person pressed the button that led to it. A rule covers the one kind of use it names: a yes to `list` does not cover `fill`. If the person declined `vault`, calls are refused without a question. Show a waiting state, because the call can take up to two minutes.
 
 ```ts file=examples/cap-tour/src/views.ts region=vault
 // vault: metadata only. Listing and filling raise a request each time, so be ready to wait for the person.
@@ -313,6 +313,20 @@ Save one PDF into the `PDFs` folder of the person's workspace, from a public web
 `mini.capStream("web.pdf", "get", { url }, { signal })` gives `{type: "progress", received, total?}`, then `{type: "done", path, name, size, reused, url}` or `{type: "error", error}`. Abort the signal to stop; nothing is kept then. `mini.cap("web.pdf", "keep", { path })` copies a PDF that lies directly in Downloads.
 
 No sign-in or cookie is sent, private addresses are refused, a PDF is at most 200 MB, nothing is ever replaced, and an agent is refused. Every refusal carries `detail.reason` and a sentence you can show as written ([CONTRACT](../docs/CONTRACT.md) § 3.0.5).
+
+## web.data
+
+Rows from a website: a table of rates, a list of jobs, one price. The person saves it once in the Browser ("Use data from this page…") and your app reads it, always up to date, with no page open, no scraper of your own and no access to the site.
+
+```json
+{ "id": "web.data", "reason": "Show the exchange rates you saved" }
+```
+
+```ts
+const stop = mini.webData.watch(sourceId, ({ rows, at, stale }) => draw(rows, at, stale?.says), { onProblem: say });
+```
+
+The person is asked once for each source, by its name and site. An agent that acts through your app never raises that question. The whole page: [Website data](website-data.md).
 
 ## condense
 

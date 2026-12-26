@@ -1,6 +1,7 @@
-// The team's subscriptions as a message.
+// The team's subscriptions as a file and as a message.
+import { parseCsv } from "@mini/bring/csv";
 import { expect, it } from "vitest";
-import { teamText } from "../src/teamFile";
+import { teamCsv, teamText } from "../src/teamFile";
 import { type Entry, rowsOf, type Sub, type Value } from "../src/teamSubs";
 
 const TODAY = "2026-12-24", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
@@ -15,6 +16,16 @@ const rows = rowsOf([
   at("s:o", sub({ name: "A forum", over: "2026-11-01" })),
 ], TODAY);
 
+it("writes one row for each, with what a person who does the accounts asks for", () => {
+  const { rows: [head, ...all] } = parseCsv(teamCsv(rows)), of = (name: string) => Object.fromEntries((all.find((r) => r[0]?.includes(name)) ?? []).map((v, i) => [head?.[i], v]).filter(([, v]) => v));
+  expect(all.map((r) => r[0])).toEqual([expect.stringContaining("=Mailbox"), "Chat", "Design tool", "Hosting", "A forum"]);
+  expect(of("Hosting")).toEqual({ Name: "Hosting", Amount: "18000", Currency: "INR", "How often": "every year", "In a year": "18000", "Next payment": "2027-01-10", Status: "Keep or cancel", "Last day to cancel": "2027-01-09", "Looked after by": "Asha", "Used by": "Asha", "Not needed by": "Ben", "What to know": "Cancel under Billing, on the hosting page" });
+  expect(of("Mailbox")).toMatchObject({ Amount: "12.5", Currency: "USD", "How often": "every 3 months", "Changes each time": "Yes", "In a year": "50", Status: "Running", Seats: "12" });
+  expect(of("Mailbox").Name).not.toMatch(/^=/);
+  expect(of("Design")).toMatchObject({ Status: "To be cancelled", "Last day to cancel": "2027-01-19" });
+  expect(of("Chat")).toMatchObject({ Status: "Free trial", "Next payment": "2027-01-28" });
+  expect(of("forum")).toEqual({ Name: "A forum", Amount: "18000", Currency: "INR", "How often": "every year", Status: "Cancelled", "Looked after by": "Asha", "Cancelled on": "2026-11-01" });
+});
 it("says the running ones in a message", () => {
   const say = (amount: number, currency: string, about?: boolean) => `${about ? "about " : ""}${currency} ${amount / 100}`;
   expect(teamText("Studio", rows, TODAY, say, (sums) => `${sums.map((s) => say(s.amount, s.currency, s.about)).join(" and ")} a year`)).toBe([
