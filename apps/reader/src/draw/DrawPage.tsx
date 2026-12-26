@@ -25,7 +25,7 @@ export function useDesk(desk: DrawDesk): DrawDesk {
 /** How near a press has to be to a mark to mean it, and how wide the eraser is, in px on screen. */
 const NEAR = 7, RUB = 9;
 /** A stroke this long goes on as another, so a line drawn for minutes stays quick. */
-const LONG = 3000;
+const LONG = 4000;
 type Gesture = { id: number; from: At; client: At; of: string } & (
   | { how: "ink"; kind: "pen" | "marker"; dots: Dot[]; t0: number }
   | { how: "shape"; to: At; even: boolean }
@@ -145,6 +145,8 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
     else if (g.how === "note" && !long(g, e)) { if (g.on) desk.edit(g.on); else desk.write(n, g.from); }
     setLive(null);
   };
+  /** The keyboard goes to the pages, from a field or a mark it was in. A finger's own late press does not take it from the note it just began. */
+  const toPages = (e?: MouseEvent) => { e?.preventDefault(); if (!desk.typing) root.current?.closest<HTMLElement>(".stage")?.focus({ preventScroll: true }); };
   const lost = (e: PointerEvent) => { desk.fingers.delete(e.pointerId); if (now.current?.id === e.pointerId) drop(); };
 
   const { tool } = desk, tipWide = tool === "eraser" ? 2 * RUB : tool === "marker" ? desk.pens.marker.width * k : tool === "pen" ? Math.max(4, desk.pens.pen.width * k) : 0;
@@ -165,7 +167,7 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
           </svg>
           {on && (
             // biome-ignore lint/a11y/noStaticElementInteractions: from the keyboard, Enter puts the tool's mark on the page and each mark is a button.
-            <div ref={catcher} class="draw-catch" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={lost}
+            <div ref={catcher} class="draw-catch" onPointerDown={down} onMouseDown={toPages} onPointerMove={move} onPointerUp={up} onPointerCancel={lost}
               onPointerLeave={() => { if (tip.current) delete tip.current.dataset.seen; }}
               onDblClick={(e) => { const p = at(e), m = tool === "select" ? markAt(desk.on(n), p.x, p.y, NEAR / k, desk.deps.measure) : null; if (m?.kind === "note") desk.edit(m.id); }} />
           )}
@@ -173,7 +175,7 @@ export function DrawPage({ desk, box, rotation, on, label }: { desk: DrawDesk; b
           {on && tool === "select" && here.map((m) => m.id !== writingId && <Stop key={m.id} desk={desk} m={m} k={k} />)}
           {on && writing && <Writing key={writing.id} desk={desk} m={writing} k={k} />}
         </div>
-        {on && lit && !live && <Acts desk={desk} picked={picked} b={lit} k={k} at={(p) => toBox(p, rotation, sheet)} box={box} />}
+        {on && lit && !live && <Acts desk={desk} picked={desk.picked} onDeleted={toPages} b={lit} at={(p) => toBox(p, rotation, sheet)} box={box} />}
       </div>
     </>
   );
@@ -219,13 +221,13 @@ function Writing({ desk, m, k }: { desk: DrawDesk; m: NoteMark; k: number }) {
 }
 
 /** Delete, and Edit for a note: beside what is picked up, upright however the page is turned. */
-function Acts({ desk, picked, b, k, at, box }: { desk: DrawDesk; picked: Mark[]; b: Rect; k: number; at(p: At): { u: number; v: number }; box: PageBox }) {
+function Acts({ desk, picked, onDeleted, b, at, box }: { desk: DrawDesk; picked: Mark[]; onDeleted(): void; b: Rect; at(p: At): { u: number; v: number }; box: PageBox }) {
   const p = at({ x: b.x, y: b.y }), q = at({ x: b.x + b.w, y: b.y + b.h }), left = Math.min(p.u, q.u) * box.w, top = Math.min(p.v, q.v) * box.h, foot = Math.max(p.v, q.v) * box.h, below = top < 48;
   const [one] = picked, what = picked.length === 1 && one ? said(one) : `${picked.length} marks`;
   return (
     <div class="draw-acts" role="toolbar" aria-label={`Change ${what}`} data-below={below ? "" : undefined} style={{ left: `${Math.max(4, Math.min(left, box.w - 76))}px`, top: `${below ? foot : top}px` }} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       {picked.length === 1 && one?.kind === "note" && <button type="button" class="draw-act" aria-label="Edit this note" title="Edit this note" onClick={() => desk.edit(one.id)}><Icon name="edit" size={14} /></button>}
-      <button type="button" class="draw-act" aria-label={picked.length === 1 ? "Delete this mark" : `Delete ${picked.length} marks`} title="Delete" onClick={() => desk.remove()}><Icon name="trash" size={14} /></button>
+      <button type="button" class="draw-act" aria-label={picked.length === 1 ? "Delete this mark" : `Delete ${picked.length} marks`} title="Delete" onClick={() => { desk.remove(); onDeleted(); }}><Icon name="trash" size={14} /></button>
     </div>
   );
 }

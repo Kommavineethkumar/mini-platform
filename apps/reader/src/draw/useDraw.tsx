@@ -56,7 +56,9 @@ export function useDraw(d: DrawDeps, s: DocState, presenting: boolean): DrawApi 
   const open = useCallback(async (): Promise<DrawDesk | null> => {
     const { session } = deps.current, { generation } = session.state, m = await import("./open");
     const next = await m.openDesk(session, {
-      say: (t) => deps.current.say(t), problem: (t) => deps.current.problem(t),
+      say: (t) => deps.current.say(t),
+      // The last of it may be refused after the PDF is closed, when nothing of it is here any more.
+      problem: (t) => deps.current.problem(session.state.generation === generation ? t : "The last marks you drew could not be kept on this device."),
       show: (page, at) => { deps.current.pages.current?.scrollToPage(page, at); deps.current.session.observe(page); },
     });
     if (session.state.generation !== generation) return null;

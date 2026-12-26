@@ -9,12 +9,14 @@ import { MAX_POINTS, curved, inkPath, packed, straightened, strokeOf, unpacked, 
 import { COLOURS, PEN_COLOURS, WASH_COLOURS, WIDTHS, boundsOf, changed, distance, markAt, markedPages, moved, noteAt, reach, redone, rubbed, said, shapeOf, squared, starting, undone, within, type Mark, type NoteMark, type ShapeMark, type StrokeMark } from "../src/draw/marks";
 import { drawKey } from "../src/draw/key";
 import { DrawStore, MAX_MARKS, fits, merged, packMark, readMarks, readPens, type DrawKv } from "../src/draw/store";
+import type { CarryKv } from "../src/home/carry";
+import { carryMarks, keepsMarks } from "../src/home/carryMarks";
 import { sheetOf, toBox, toSheet, toSheetStep, turnOf } from "../src/draw/turn";
 
 const TURNS: Rotation[] = [0, 90, 180, 270];
 const pen = { colour: "red", width: 2 } as const;
 const shape = (kind: ShapeMark["kind"], x0: number, y0: number, x1: number, y1: number, o: Partial<ShapeMark> = {}): ShapeMark => ({ ...shapeOf(kind, 1, pen, { x: x0, y: y0 }, { x: x1, y: y1 }), ...o });
-const stroke = (points: number[], o: Partial<StrokeMark> = {}): StrokeMark => ({ id: `s${points.join()}`, kind: "pen", page: 1, colour: "blue", width: 2, points, ...o });
+const stroke = (points: readonly number[], o: Partial<StrokeMark> = {}): StrokeMark => ({ id: `s${points.join()}`, kind: "pen", page: 1, colour: "blue", width: 2, points, ...o });
 const wave = (n: number, gap = 1.5): Dot[] => Array.from({ length: n }, (_, i) => ({ x: 50 + i * gap, y: 200 + 20 * Math.sin((i * gap) / 12), t: i * 8, p: 0.5 }));
 
 describe("where a press lands", () => {
@@ -276,5 +278,21 @@ describe("a PDF being drawn on", () => {
     d.stroke("pen", 1, wave(12), 1); const second = d.keep(), third = d.keep();
     free(); await Promise.all([first, second, third]);
     expect(wrote).toEqual([1, 2]);
+  });
+});
+
+describe("a PDF that is renamed", () => {
+  const NONE = { passed: false, sitting: false, paper: false, dates: false }, from = drawKey("w", "old.pdf"), to = drawKey("w", "new.pdf"), kept = { v: 1, marks: [...sample.map(packMark), { id: "new", k: "stamp" }] };
+  it("takes what was drawn on it along, all of it, and gives it back on Undo", async () => {
+    const { all, kv } = memory({ [from]: kept });
+    expect([await keepsMarks(kv as CarryKv, "w", "old.pdf", { ...NONE, drawn: true }), await keepsMarks(kv as CarryKv, "w", "new.pdf", { ...NONE, drawn: true })]).toEqual([true, false]);
+    const c = await carryMarks(kv as CarryKv, "w", "old.pdf", "new.pdf", { ...NONE, drawn: true });
+    expect([c.count, all.get(to), all.has(from)]).toEqual([1, kept, false]);
+    await c.undo(); expect([all.get(from), all.has(to)]).toEqual([kept, false]);
+  });
+  it("leaves both alone when the PDF at the new path has drawings of its own", async () => {
+    const own = { v: 1, marks: [packMark(sample[0] as Mark)] }, { all, kv } = memory({ [from]: kept, [to]: own });
+    expect((await carryMarks(kv as CarryKv, "w", "old.pdf", "new.pdf", { ...NONE, drawn: true })).count).toBe(0);
+    expect([all.get(from), all.get(to)]).toEqual([kept, own]);
   });
 });

@@ -110,11 +110,11 @@ export function DrawUi({ desk, session, labels, refocus, onClose }: { desk: Draw
         <div class="draw-styles">
           {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would be a form's */}
           <div class="draw-swatches" role="group" aria-label="Colour">
-            {(family === "pen" ? PEN_COLOURS : WASH_COLOURS).map((c) => <button key={c} type="button" class="draw-swatch" aria-pressed={pen.colour === c} aria-label={COLOURS[c].name} title={COLOURS[c].name} onClick={() => desk.restyle({ colour: c })}><span style={{ background: `var(--draw-${shows}-${c})` }}>{pen.colour === c && <Icon name="check" size={13} />}</span></button>)}
+            {(family === "pen" ? PEN_COLOURS : WASH_COLOURS).map((c) => <button key={c} type="button" class="draw-swatch" aria-pressed={pen.colour === c} aria-label={COLOURS[c].name} title={COLOURS[c].name} onClick={() => { close(); desk.restyle({ colour: c }); }}><span style={{ background: `var(--draw-${shows}-${c})` }}>{pen.colour === c && <Icon name="check" size={13} />}</span></button>)}
           </div>
           {/* biome-ignore lint/a11y/useSemanticElements: as above */}
           <div class="draw-widths" role="group" aria-label={family === "note" ? "Size" : "Width"}>
-            {([0, 1, 2] as const).map((i) => <button key={i} type="button" class="draw-width" aria-pressed={step === i} onClick={() => desk.restyle({ step: i })}>
+            {([0, 1, 2] as const).map((i) => <button key={i} type="button" class="draw-width" aria-pressed={step === i} onClick={() => { close(); desk.restyle({ step: i }); }}>
               {family === "note" ? <b aria-hidden="true" style={{ fontSize: `${[12, 15, 20][i]}px` }}>A</b> : <i aria-hidden="true" style={{ height: `${family === "marker" ? [6, 10, 15][i] : [1.5, 3, 5.5][i]}px`, background: `var(--draw-${shows}-${pen.colour})` }} />}<span>{WIDTH_NAMES[family][i]}</span></button>)}
           </div>
         </div>
