@@ -1,5 +1,6 @@
 // What was done, week by week. A week without a workout is simply not there.
-import { Button, Chip, EmptyPanel, LinkButton, ListRow, useListMotion } from "@mini/kit";
+import { Button, Chip, EmptyPanel, KindTile, LinkButton, ListRow, pictureOf, useListMotion } from "@mini/kit";
+import { WORKOUT } from "./workoutPicture";
 import { useEffect, useRef } from "preact/hooks";
 import { underTitle, type WorkoutOut } from "./answers";
 import type { Desk } from "./api";
@@ -28,12 +29,12 @@ export function WorkoutsTab({ desk, workouts, more, onMore, newest, onStart, onI
       {weeks.map(({ from, list }, n) => (
         <section key={from} class="week">
           {/* The oldest week shown may go on in what is not read yet. */}
-          <h2>{weekTitle(from, today, weekStart)}{!(more && n === weeks.length - 1) && <span class="muted num">{counted(list.length, "workout")}</span>}</h2>
+          <h2 class="mini-home-label">{weekTitle(from, today, weekStart)}{!(more && n === weeks.length - 1) && <span class="muted num">{counted(list.length, "workout")}</span>}</h2>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul role="list" class="rows">
+          <ul role="list" class="rows mini-home-list">
             {list.map((w) => (
               <li key={w.id} data-workout={w.id} data-flip-key={w.id} data-new={w.id === newest || undefined}>
-                <ListRow data-col="open" title={<Words>{w.title}</Words>} sub={underTitle(w)} lead={<span class="day num" title={dayTitle(w.date, today)}>{w.date === today ? "Today" : weekdayShort(w.date)}</span>} aria-keyshortcuts="Delete"
+                <ListRow data-col="open" title={<Words>{w.title}</Words>} sub={underTitle(w)} lead={<KindTile {...pictureOf(w.title, WORKOUT)} />} meta={<span class="day num" title={dayTitle(w.date, today)}>{w.date === today ? "Today" : weekdayShort(w.date)}</span>} aria-keyshortcuts="Delete"
                   onClick={() => desk.openWorkout(w.id)} onKeyDown={(e) => { if (e.key === "Delete") { e.preventDefault(); desk.remove(w); } }}
                   actions={<span data-col="more"><More label={`More for ${w.title}, ${dayTitle(w.date, today)}`} items={workoutMenu(desk, w)} /></span>} />
               </li>

@@ -1,6 +1,6 @@
 /* Flashcards. Tokens only; the parts are the kit's. */
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--ground); color: var(--ink); }
+body { margin: 0; color: var(--ink); }
 .flashcards { min-height: calc(100 * var(--dvh)); font-size: var(--fs-body); line-height: var(--lh); }
 .flashcards :is(h1, h2, p, ul) { margin: 0; padding: 0; }
 .flashcards ul { list-style: none; }
@@ -28,7 +28,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .top > .ib { height: var(--hit); }
 .top > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
-.top h1 { flex: 1; min-width: 0; padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+.top h1 { flex: 1; min-width: 0; padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
 /* These take the focus from the app, so that they are read out, and are no controls: no ring. */
 .flashcards :is(h1, .answer):is(:focus, :focus-visible) { outline: none; }
 .flashcards h2 { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
@@ -43,15 +43,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .due-now > div { flex: 1 1 200px; min-width: 0; }
 .due-title { font-size: var(--fs-lead); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 
-.rows { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .rows:empty { display: none; }
 /* It does not clip, so that a row can be seen on its way: the rows at its ends take its corners. */
-.rows > li:first-child { border-start-start-radius: var(--c-card-r, var(--r-lg)); border-start-end-radius: var(--c-card-r, var(--r-lg)); }
-.rows > li:last-child { border-end-start-radius: var(--c-card-r, var(--r-lg)); border-end-end-radius: var(--c-card-r, var(--r-lg)); }
-.rows > * + * { border-top: var(--bw) solid var(--hair-0); }
-.rows :is(.mini-lr, .mini-lr-main) { border-radius: inherit; }
-.rows :is(.mini-lr:not([data-actions]), .mini-lr-main) { padding-block: var(--sp-2); }
-.rows .mini-lr-title { font-weight: var(--fw-medium); }
 /* A deck's Review and a card's menu do not wait for the pointer. */
 .rows .mini-lr-actions { opacity: 1; }
 .narrow { display: none; }
@@ -158,7 +151,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }
 .lobby { min-height: 0; flex: 1; text-align: center; text-wrap: pretty; }
 .lobby > .do { justify-content: center; }
-.lobby h1, .column > h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
+.top h1:not(.mini-home-figure), .lobby h1, .column > h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
 .round-stage { min-height: clamp(140px, calc(100 * var(--dvh) - 300px * var(--text-scale)), 340px); }
 .round-stage:is(:focus, :focus-visible) { outline: none; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }

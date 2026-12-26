@@ -1,5 +1,5 @@
 // The first screen: what is due today, each with one tick, and the rest folded away under it.
-import { Button, Disclosure, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, Waiting } from "@mini/kit";
+import { Button, Disclosure, IconButton, KindTile, LinkButton, MenuItem, MenuSep, Popover, Skeleton, Waiting } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { type HabitView, isLeft, tally } from "./core";
 import { longDate, parseDate, shortWeekday, weekdayOf } from "./days";
@@ -7,6 +7,7 @@ import { changedNote } from "./changed";
 import { type OnDay, WeekStrip } from "./DayMarks";
 import { type OnStart, StartRows } from "./FirstHabits";
 import type { Details } from "./edits";
+import { habitPicture } from "./habitPicture";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
 import { moveRows } from "@mini/kit/src/rowStops";
@@ -26,9 +27,10 @@ function Rows({ habits, label, folded, today, now, together, onTick, onDay, onCo
   const withOthers = (h: HabitView) => { const at = together?.of.get(h.id), note = at?.group && noteWith(at.group, today, now, at.changed && changedNote(at.changed)); return note ? <> · {note}</> : null; };
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-    <ul class="rows" role="list" aria-label={label} onKeyDown={moveRows}>
+    <ul class="rows mini-home-list" role="list" aria-label={label} onKeyDown={moveRows}>
       {habits.map((h, i) => (
         <li key={h.id} class="habit" data-habit={h.id} data-flip-key={folded ? undefined : h.id} data-state={h.today.state}>
+          <KindTile {...habitPicture(h.name)} />
           <button type="button" class="habit-open" data-col="open" onClick={() => onOpen(h)} title={`Open ${h.name}`}>
             <span class="habit-name">{h.name}</span><span class="sr-only">, </span>
             <span class="habit-note num"><Counted text={h.note} />{withOthers(h)}</span>
@@ -83,13 +85,13 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, r
     <>
       {habits.length === 0 ? (
         <header class="head">
-          <div class="head-text"><h1 class="t-head" tabIndex={-1}>What do you want to do regularly?</h1><p class="muted">Tick what you did today, or add it for later.</p></div>
+          <div class="head-text"><h1 class="mini-home-figure" tabIndex={-1}>What do you want to do regularly?</h1><p class="muted">Tick what you did today, or add it for later.</p></div>
           <span class="head-acts">{menu}</span>
         </header>
       ) : (
         <>
           <header class="head">
-            <div class="head-text"><h1 class="t-head num" tabIndex={-1}><Counted text={tally(habits).text} /></h1><p class="muted">{longDate(today, today)}{shared.together?.away ? ` · You are away, back on ${longDate(shared.together.away, today)}` : ""}</p></div>
+            <div class="head-text"><h1 class="mini-home-figure num" tabIndex={-1}><Counted text={tally(habits).text} /></h1><p class="muted">{longDate(today, today)}{shared.together?.away ? ` · You are away, back on ${longDate(shared.together.away, today)}` : ""}</p></div>
             <span class="head-acts"><Button icon="plus" label="Add habit" onClick={() => onAdd()}><span>Add<span class="wide"> habit</span></span></Button>{menu}</span>
           </header>
           {head && <DayHeads habit={head} />}

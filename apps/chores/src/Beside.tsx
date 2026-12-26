@@ -6,5 +6,5 @@ import { useSettled } from "./motion";
 export function Beside({ id, children }: { id: string; children: ComponentChildren }) {
   const card = useRef<HTMLDivElement>(null);
   useSettled(card, id, true);
-  return <div ref={card} class="ch-beside-card">{children}</div>;
+  return <div ref={card} class="ch-beside-card mini-home-card">{children}</div>;
 }

@@ -89,7 +89,7 @@ export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }:
   const maySit = (e: Entry) => e.kind === "item" && !fixed && !!trip.shared?.iGo && !!e.day && e.day >= today;
   const list = (entries: readonly Entry[], dated = false) => entries.length > 0 && (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-    <ul role="list" class="tr-card" onKeyDown={moveRows}>
+    <ul role="list" class="tr-card mini-home-list" onKeyDown={moveRows}>
       {entries.map(asPressed).map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined} news={e.kind === "booking" && (e.day ?? "") >= today ? newsText(pages.of(e.id)?.news) : undefined}
         wanted={entries === ideas && trip.shared ? (fixed ? {} : { wants }) : undefined}
         onOpen={e.kind === "booking" ? () => onBooking(e.id) : fixed ? undefined : () => setEditing(e)} onMenu={fixed ? undefined : (ev, picking) => setMenu({ ...under(ev, MENU), id: e.id, days: picking })}

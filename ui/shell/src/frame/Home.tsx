@@ -16,6 +16,7 @@ import { sharedKeyOf } from "@mini/types/sharedItem";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
+import { useMoreRows } from "../pages/common/hooks";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest, shields } from "../state/glanceSafe";
@@ -50,6 +51,7 @@ import { HomeIdeas } from "./HomeIdeas";
 import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
 import { ElsewhereLine, YourProjects } from "./HomeProjects";
+import { HomeColumn, useHomeRows } from "./homeMoves";
 import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
 import { InviteCard } from "./InviteCard";
 import { HomeShelf } from "./HomeShelf";
@@ -177,7 +179,7 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
     const who = r.actor.kind === "agent" ? appName(r.actor.appId) : askerName(r.actor);
     const seen = glanceRequest({ summary: askSentence(r), actor: who, kindLabel: "Request" }, glanceAudience.value);
     return (
-      <li>
+      <li data-flip-key={row.key}>
         <button type="button" class="home-row" data-state="needs" onClick={() => review(r)}>
           <span class="home-row-icon">{from ? <AppIcon src={api.iconUrl(from)} size={18} fallback="shield" /> : <Icon name="shield" size={18} />}</span>
           <span class="home-row-text">
@@ -191,7 +193,7 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
   }
   const e = row.entry;
   return (
-    <li>
+    <li data-flip-key={row.key}>
       <button type="button" class="home-row" data-state={row.kind} onClick={() => void sidebarCommand(e, "activate")} {...menuProps(e, onMenu)}>
         <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
         <span class="home-row-text">
@@ -209,6 +211,10 @@ function RightNow({ rows, outside = 0, onMenu }: { rows: readonly NowRow[]; /** 
   const shown = all ? rows : rows.slice(0, NOW_SHOWN);
   useEffect(() => { showHomeRequests(shown.flatMap((r) => (r.kind === "request" ? [r.request.id] : []))); });
   useEffect(() => () => showHomeRequests([]), []);
+  const list = useRef<HTMLUListElement>(null);
+  // One that was answered fades where it stood. Which rows there are is told whole, so "Show more" is no change of theirs.
+  useHomeRows("now", rows.map((r) => r.key));
+  useMoreRows(list, all, NOW_SHOWN);
   if (!rows.length && !outside) return null;
   const more = rows.length - NOW_SHOWN;
   return (
@@ -218,7 +224,7 @@ function RightNow({ rows, outside = 0, onMenu }: { rows: readonly NowRow[]; /** 
         {outside > 0 && <Button size="sm" kind="ghost" title="Show everything" onClick={leaveProject}>{outsideWords(outside, rows.length)}</Button>}
       </div>
     )}>
-      {rows.length > 0 && <ul class="home-list">{shown.map((r) => <NowItem key={r.key} row={r} onMenu={onMenu} />)}</ul>}
+      {rows.length > 0 && <ul ref={list} class="home-list">{shown.map((r) => <NowItem key={r.key} row={r} onMenu={onMenu} />)}</ul>}
     </HomeSection>
   );
 }
@@ -319,7 +325,7 @@ export function EmptyPaneApps({ column, note }: { column: number; note?: Compone
 export function Home({ column, note }: { column: number; /** A line about this pane itself, above everything (ForkBranch.tsx). */ note?: ComponentChildren }) {
   // The rows are the sidebar's, which a narrow or popped-out window does not mount.
   useEffect(() => { wireSidebar(); }, []);
-  const page = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null), col = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = page.current;
     el?.addEventListener("keydown", onPageKey);
@@ -359,7 +365,8 @@ export function Home({ column, note }: { column: number; /** A line about this p
   return (
     <div ref={page} class="home" data-home-size="full" data-in-project={p ? "" : undefined}>
       {desk && <HourLight />}
-      <div class="home-col">
+      <HomeColumn.Provider value={col}>
+      <div ref={col} class="home-col">
         {p ? <ProjectHello p={p} /> : (
           <header class="home-head">
             <div class="home-hello">
@@ -432,6 +439,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <HomeSection title="Apps" name="apps"><Apps column={column} first={p ? appsOf(p) : undefined} /></HomeSection>
         <div class="sr-only" role="status">{waits ? `${waits} waiting on you` : ""}</div>
       </div>
+      </HomeColumn.Provider>
       {menu && !menu.snooze && <EntryMenu m={menu} onClose={() => setMenu(null)} onSnooze={setMenu} />}
       {menu?.snooze && !menu.pick && <SnoozeMenu e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onPick={() => setMenu({ ...menu, pick: true })} />}
       {menu?.snooze && menu.pick && <SnoozePicker e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onBack={() => setMenu({ ...menu, pick: false })} />}

@@ -1,5 +1,5 @@
 html, body, #app { height: 100%; }
-body { overflow: hidden; background: var(--ground); }
+body { overflow: hidden; }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 
 /* One centred column; from 760 px the month's numbers stand beside its entries. */
@@ -45,7 +45,7 @@ body { overflow: hidden; background: var(--ground); }
 .bars { display: grid; margin-inline: calc(-1 * var(--sp-2)); margin-top: var(--sp-2); }
 .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-2); width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .bar > .track { grid-column: 1 / -1; margin-top: var(--sp-05); }
-.bar > .track > span { min-width: 2px; background: color-mix(in srgb, var(--accent) 62%, var(--ground)); }
+.bar > .track > span { min-width: 2px; background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
 :is(.limit, .bar)[data-over] > .track > span { background: var(--warn); }
 .bar-limit { grid-column: 1 / -1; margin-top: var(--sp-05); font-size: var(--fs-sm); }
 .bar:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
@@ -59,18 +59,13 @@ body { overflow: hidden; background: var(--ground); }
 .days { display: grid; gap: var(--sp-5); }
 .day { min-width: 0; }
 /* The day's total stands over the amounts, clear of the entries' own buttons. */
-.day-head { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 0 calc(var(--icon-hit) + var(--sp-1) + var(--sp-2)) var(--sp-15) 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
+.day-head { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.mini-home .day-head { padding-inline-end: calc(var(--icon-hit) + var(--sp-3)); }
 .day-head > .num { font-weight: var(--fw-regular); }
-.day > ul { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 /* An entry on its way to another day (the kit's useListMotion lifts it) is not cut off by the edge of the day it goes to. */
-.day > ul:has(> li[style*="z-index"]) { overflow: visible; }
-.day > ul > li + li { border-top: 1px solid var(--hair-0); }
 .days :is(.mini-lr, .mini-lr-main) { border-radius: 0; }
 .days .mini-lr { min-height: max(34px, var(--row)); padding-inline-end: var(--sp-1); }
 .days .mini-lr-main { padding-inline-start: var(--sp-3); }
-/* The ring of the row the keyboard is on follows the corners of its card. */
-.day > ul > li:first-child :is(.mini-lr, .mini-lr-main) { border-start-start-radius: var(--c-card-r, var(--r-lg)); border-start-end-radius: var(--c-card-r, var(--r-lg)); }
-.day > ul > li:last-child :is(.mini-lr, .mini-lr-main) { border-end-start-radius: var(--c-card-r, var(--r-lg)); border-end-end-radius: var(--c-card-r, var(--r-lg)); }
 /* What can be done with an entry stays in sight, so no gap at the end asks what it is for. */
 .days .mini-lr-actions { opacity: 1; }
 /* On one line: a long name ends in an ellipsis before its category does, and a note gives way first. */

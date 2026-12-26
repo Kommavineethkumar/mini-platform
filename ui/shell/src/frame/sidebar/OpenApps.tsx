@@ -7,12 +7,12 @@
 // the heading shows their names again, and that choice is kept on this device.
 import "./openApps.css";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { AppIcon, gridStep, Icon, useScrollEdges } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, gridStep, Icon, MenuItem, MenuSep, Popover, useScrollEdges } from "@mini/kit";
 import { api, type ShellApp } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { AGENT_APP } from "../../state/labs";
-import { canSwitch, closeOpenApp, openRows, wireOpenApps, type OpenRow } from "../../state/openApps";
+import { canSwitch, closeOpenApp, closeOpenApps, idleApps, openRows, wireOpenApps, type OpenRow } from "../../state/openApps";
 import { rowsAbove, splitOpen } from "../../state/openAppsModel";
 import { appRuns, folded, setFolds, toggleFold } from "../../state/sidebar";
 import { shellStageMode } from "../../state/stageMode";
@@ -21,6 +21,7 @@ import { appById, winH } from "../../state/store";
 import { useAppButton } from "./appButton";
 import { sidebarCreate } from "./commands";
 import { newLabel } from "../../state/teamWrites";
+import { isRowMenuKey } from "../palette/pins";
 import { ARROW_LISTS, focusStop, stopsOf } from "./listStops";
 import { PHASE_WORDS, RunMark } from "./RunMark";
 import { EarlierFold, SectionHead, onListKey, useOpen } from "./rows";
@@ -79,6 +80,9 @@ const Mark = ({ m, r }: { m: AppMark; r: OpenRow }) => (m === "new" ? <span clas
 const states = (r: OpenRow, m: AppMark | null): string[] => [r.front ? "in front" : r.shown ? "on screen" : "", m === "new" ? "needs attention" : m ? PHASE_WORDS[m] : r.working ? PHASE_WORDS.working : ""].filter(Boolean);
 const hint = (r: OpenRow): string => (r.title ? `${r.name}\n${r.title}` : r.name);
 
+/** A middle press closes the app, on its row as on its icon, the way it closes a tab. */
+const closeOnMiddle = (r: OpenRow) => (e: MouseEvent) => { if (e.button === 1) { e.preventDefault(); closeOpenApp(r.appId); } };
+
 function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems; /** A switch above the list, whose own selected row is the current one. */ above?: boolean }) {
   const btn = useAppButton(a);
   const create = newLabel(a);
@@ -122,7 +126,7 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
             <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
-        <button type="button" class="sb-r" aria-label={label} {...(above ? { "aria-pressed": r.front } : { "aria-current": sel ? "true" as const : undefined })} aria-expanded={here ? open : undefined} title={hint(r)} {...btn.props} onClick={press}>
+        <button type="button" class="sb-r" aria-label={label} {...(above ? { "aria-pressed": r.front } : { "aria-current": sel ? "true" as const : undefined })} aria-expanded={here ? open : undefined} title={hint(r)} {...btn.props} onClick={press} onAuxClick={closeOnMiddle(r)}>
           <AppIcon src={api.iconUrl(r.appId)} size={16} fallback={categoryIcon(a)} />
           <span class="t" dir="auto">{r.name}</span>
           {!open && r.title && <span class="sb-sub"><span dir="auto">{r.title}</span></span>}
@@ -149,7 +153,7 @@ function Tile({ r, a }: { r: OpenRow; a: ShellApp }) {
   return (
     <div class="sb-item sb-openapp sb-opentile" data-open-app={r.appId} data-front={r.front ? "" : undefined} data-shown={r.shown ? "" : undefined}>
       <button type="button" class="sb-r" aria-label={[r.name, ...states(r, mark)].join(", ")} aria-pressed={r.front} title={hint(r)} {...btn.props}
-        onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeOpenApp(r.appId); } }}>
+        onAuxClick={closeOnMiddle(r)}>
         <AppIcon src={api.iconUrl(r.appId)} size={22} fallback={categoryIcon(a)} />
         {mark && <span class="sb-opentile-mark"><Mark m={mark} r={r} /></span>}
       </button>
@@ -195,6 +199,35 @@ export function OpenAppRows({ itemsOf, max }: { itemsOf?: (appId: string) => App
   );
 }
 
+/**
+ * The section's heading. Its menu (right press, the menu key, or the ⋯ that shows under the pointer) closes every app that is out of
+ * sight in one go, with one Undo; one app is closed from its own row.
+ */
+export function OpenAppsHead({ count, names }: { count?: number; /** Above a list, with more apps than fit as rows: the way to the other look. */ names?: { on: boolean; flip: () => void } }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const idle = idleApps.value;
+  const open = useOpen(OPEN_SECTION);
+  const way = names ? (names.on ? "Show icons only" : "Show names") : "";
+  const run = (act: () => unknown) => () => { setAt(null); act(); };
+  return (
+    <div class="sb-openhead" data-rest-scope="" onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }); }}
+      onKeyDown={(e) => { if (!isRowMenuKey(e)) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setAt({ x: r.left + 8, y: r.bottom }); }}>
+      <SectionHead id={OPEN_SECTION} title="Open apps" count={count}>
+        {idle.length > 1 && <button type="button" class="sb-ib sb-openmore" data-rest="hover" aria-label="More for open apps" title="More" aria-haspopup="menu" aria-expanded={!!at}
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}><Icon name="more" size={13} /></button>}
+        {names && <button type="button" class="sb-ib sb-openways" data-rest="hover" aria-label={way} title={way} onClick={names.flip}><Icon name={names.on ? "grid" : "list"} size={13} /></button>}
+      </SectionHead>
+      {at && (
+        <Popover x={at.x} y={at.y} width={248} onClose={() => setAt(null)} label="Open apps">
+          <MenuItem icon={open ? "up" : "down"} onClick={run(() => toggleFold(OPEN_SECTION))}>{open ? "Collapse" : "Expand"}</MenuItem>
+          {names && <MenuItem icon={names.on ? "grid" : "list"} onClick={run(names.flip)}>{way}</MenuItem>}
+          {idle.length > 0 && <><MenuSep /><MenuItem icon="x" onClick={run(() => closeOpenApps(idleApps.peek()))}>{idle.length === 1 ? "Close the app not on screen" : `Close the ${idle.length} apps not on screen`}</MenuItem></>}
+        </Popover>
+      )}
+    </div>
+  );
+}
+
 /** The rows above a list, for the layouts that sort items their own way. Nothing at all while there is nowhere to switch to. */
 export function OpenAppsAbove() {
   useEffect(() => { wireOpenApps(); }, []);
@@ -222,12 +255,9 @@ function AboveRows() {
     const r = row.getBoundingClientRect(), b = el.getBoundingClientRect();
     el.scrollTop += scrollToShow({ top: r.top, bottom: r.bottom }, { top: b.top, bottom: b.bottom });
   }, [front, open, tiles, winH.value]);
-  const way = tiles ? "Show names" : "Show icons only";
   return (
     <nav ref={box} class="sb-openapps mini-scroll-fade" aria-label="Open apps" data-mini-region="shell.sidebar.openapps" data-mini-region-label="Open apps" data-rest-scope="" onKeyDown={onTileKey}>
-      <SectionHead id={OPEN_SECTION} title="Open apps" count={open && !tiles ? undefined : rows.length}>
-        {open && many && <button type="button" class="sb-ib sb-openways" data-rest="hover" aria-label={way} title={way} onClick={() => toggleFold(`open:${NAMES}`)}><Icon name={tiles ? "list" : "grid"} size={13} /></button>}
-      </SectionHead>
+      <OpenAppsHead count={open && !tiles ? undefined : rows.length} names={open && many ? { on: !tiles, flip: () => toggleFold(`open:${NAMES}`) } : undefined} />
       {open && (tiles
         ? <div class="sb-opentiles">{rows.map((r) => { const a = appById.value.get(r.appId); return a && <Tile key={r.appId} r={r} a={a} />; })}</div>
         : <OpenAppRows max={winH.value < SHORT ? 3 : ABOVE} />)}

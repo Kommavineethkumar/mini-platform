@@ -1149,7 +1149,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     expect(titles()).toEqual(["Orion"]);
     await click(btn("Running", bar));
     expect(titles()).toEqual(["Long task"]);
-    expect(root.querySelector(".ag-list .row .ag-status-dot.running")).not.toBeNull();
+    expect(root.querySelector(".ag-list .row .conv-spin")).not.toBeNull();
     // One chosen earlier stays while it is chosen, though nothing passes it any more.
     await act(async () => { c.setChatFilter("unread"); });
     expect(pressed()).toEqual(["Unread"]);
