@@ -144,7 +144,7 @@ it("lists the bar's folded tools in More, each one reaching its target", async (
   await act(() => button("More").click());
   expect(rows()).toEqual(["Split right", "Split down", "Show as chat", "Command history…", "Snippets…", "Export output…", "Terminal profiles…", "Agent commands…", "Keyboard shortcuts", "More…"].map(r => expect.stringContaining(r)));
   await act(() => row("More…").click());
-  for (const waits of ["Command insights…", "Themes…"]) expect(row(waits)).toBeTruthy();
+  for (const waits of ["Command insights…", "Themes…", "Highlights…"]) expect(row(waits)).toBeTruthy();
   await act(() => row("Command history…").click());
   await vi.waitFor(() => expect(document.querySelector('[aria-label="Command history"]')).not.toBeNull());
   await act(() => button("More").click());

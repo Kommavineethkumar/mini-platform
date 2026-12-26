@@ -85,6 +85,9 @@ import { useStudyReading } from "./study/ReadingMarks";
 import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
 import { FindPdf } from "./home/FindPdf";
+import { useLibrary, type LibraryApi } from "./library/useLibrary";
+import { LibraryWays } from "./library/Ways";
+import { pagesShown, useReadingLog, wordsOn } from "./log/useReadingLog";
 import { FolderList, type FolderLeft, type ListFolder } from "./home/FolderList";
 import { useHome, workspacePathOf } from "./home/useHome";
 import { useCite } from "./cite/useCite";
@@ -120,6 +123,8 @@ import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
 
+const LibraryScreen = lazyPanel(() => import("./library/Library").then((m) => m.LibraryScreen));
+const LogScreen = lazyPanel(() => import("./log/Log").then((m) => m.LogScreen));
 const Presentation = lazyPanel(() => import("./view/Presentation").then((m) => m.Presentation));
 const Stage = lazyPanel(() => import("./stage/Stage").then((m) => m.Stage));
 const PrintDialog = lazyPanel(() => import("./view/PrintDialog").then((m) => m.PrintDialog));
@@ -359,6 +364,10 @@ export function App() {
   const pageLabels = useMemo(() => reflowModel?.pages.map((page) => page.label) ?? null, [reflowModel]);
   const ready = s.status === "ready";
   const presenting = ready && presented?.generation === s.generation && view === "page";
+  // The reading log (log/): how long, and which pages. On this device, and off once the person turns it off.
+  const wordsHere = useMemo(() => wordsOn(wordsLeft), [wordsLeft]);
+  useReadingLog({ s, here: session.inThisWorkspace(), words: wordsHere, away: presenting || cover.on,
+    shown: pagesShown(s.page, s.pages, view === "page" && spreadsAllowed({ w: width, h: height }, presenting) ? prefs.spread : "none") });
 
   // ---- the Properties sheet ------------------------------------------------------------------------------------
   const propertiesOpen = ready && propertiesFor?.generation === s.generation;
@@ -1574,6 +1583,7 @@ export function App() {
     docs: () => recent, problem: setNotice, reload: () => loadRecent(activeContext()),
     take: (path) => { setTakenOff((t) => [...t, path]); setRecent((r) => (r?.documents ? { ...r, documents: r.documents.filter((d) => d.path !== path) } : r)); },
   });
+  const library = useLibrary({ session, s, recent, reload: () => loadRecent(activeContext()), problem: setNotice });
   const bookmarks = useBookmarks({ session, label: (page) => pageLabels?.[page - 1] || String(page), say, problem: setNotice, moves: home.moves });
   const bookmarked = bookmarks.pages.includes(s.page);
   const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
@@ -1994,7 +2004,7 @@ export function App() {
       const client = reviewClient();
       const focusClosedPath = focusAfterClose?.generation === s.generation && focusAfterClose.visit === commentsContextVisit.current;
       return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus || focusClosedPath} recent={recent} recentLoading={recentLoading}
-        onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
+        onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} library={library} onOpenLibrary={(path) => void openByPath(path)} onPick={() => fileInput.current?.click()}
         onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts} onGet={webPdf.get} webCard={webCard}
         coming={dates?.coming} find={session.folder.closed ? undefined : findAll} inFolder={folderFinds} folder={{ list: session.folder.closed ? undefined : listPdfs, left: folderLeft.current, workspace: activeContext()?.workspace }} onSample={() => void openSample()}
         marked={{ open: marksOpen, toggle: () => { allExcerpts.setScope(marksOpen ? "this" : "project"); study.setOpen(!marksOpen); } }}
@@ -2377,7 +2387,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], folder, onSample, reviews, coming, find, onGet, webCard, marked }: { /** Lists the whole folder on a press, and where that list was left (home/FolderList.tsx). */ folder?: { list?: ListFolder; left: FolderLeft; workspace?: string }; /** What is marked in the project (Labs), under its shelf. */ marked?: MarksList; /** The next date of the week ahead (Labs, dates/), above the PDFs. */ coming?: ComponentChildren; /** Get the PDF at a web address. */ onGet?: (url: string) => void; webCard?: ComponentChildren; /** Find in all PDFs (findall/); absent while the folder is taken back. */ find?: FindAllApi; /** The project's reviews (Labs), above the PDFs. */ reviews?: ComponentChildren; recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], folder, onSample, reviews, coming, find, onGet, webCard, marked, library, onOpenLibrary }: { /** Opens a PDF by its path, and says when it could not. */ onOpenLibrary?: (path: string) => void; /** The library and the reading log (library/, log/), which take the place of Continue reading. */ library?: LibraryApi; /** Lists the whole folder on a press, and where that list was left (home/FolderList.tsx). */ folder?: { list?: ListFolder; left: FolderLeft; workspace?: string }; /** What is marked in the project (Labs), under its shelf. */ marked?: MarksList; /** The next date of the week ahead (Labs, dates/), above the PDFs. */ coming?: ComponentChildren; /** Get the PDF at a web address. */ onGet?: (url: string) => void; webCard?: ComponentChildren; /** Find in all PDFs (findall/); absent while the folder is taken back. */ find?: FindAllApi; /** The project's reviews (Labs), above the PDFs. */ reviews?: ComponentChildren; recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const web = onGet ? webAddress(path) : null;
   usePastedAddress(onGet && !webCard ? setPath : undefined);
@@ -2398,6 +2408,18 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
   // In a project (labs): all its PDFs first, on a shelf (shelf/). A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
   const project = useProjectHere();
   const { rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
+  const screen = library && !finding && !(recentLoading && !library.ready) ? library.screen : "start";
+  if (library && (screen !== "start" || (finding && library.screen === "library"))) return (
+    <div class={`empty-state${shell ? " in-shell" : ""}`} data-screen={screen === "start" ? "library" : screen} data-finding={finding ? "" : undefined}>
+      <h1 class="sr">{screen === "log" ? "Reading log" : "Open a PDF"}</h1>
+      {webCard}
+      {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
+      {find && screen !== "log" && <FindAll find={find} onPick={onPick} />}
+      {!finding && coming}
+      {screen === "library" && <LibraryScreen lib={library} onOpen={onOpenLibrary ?? onOpen} onPick={onPick} list={folder?.list} />}
+      {screen === "log" && <LogScreen lib={library} onOpen={onOpenLibrary ?? onOpen} />}
+    </div>
+  );
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`} data-finding={finding ? "" : undefined}>
       {(shell || finding) && <h1 class="sr">Open a PDF</h1>}
@@ -2427,6 +2449,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
         <h2>Continue reading</h2>
         <RecentList docs={rest} fold={5} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
       </section>}
+      {!finding && library && <LibraryWays lib={library} />}
       {!finding && <FolderList title={recent.length ? "Also in your folder" : "In your workspace folder"} first={inFolder} known={recent.map((d) => d.path)} list={folder?.list} left={folder?.left ?? noFolderLeft} workspace={folder?.workspace} onOpen={onOpen} />}
       {!finding && <CompareRow docs={[...recent, ...inFolder.map((path) => ({ path, title: basename(path).replace(/\.pdf$/i, "") }))]} />}
       {!finding && <details class="more-opts" open={moreOpen.current || undefined}>
