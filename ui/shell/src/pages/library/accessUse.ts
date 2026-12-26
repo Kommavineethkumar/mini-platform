@@ -24,7 +24,7 @@ export const allowedFor = (how: HowLong): { forMs?: number; once?: true } => how
 export function howLongLine(how: HowLong, full = false, now = Date.now()): string {
   if (how === "always") return "It stays allowed until you take it back.";
   if (how === "once") return full ? "Its next use goes through, then it is off again. The yes waits 10 minutes." : "for its next use";
-  const at = new Date(now + MS[how]!), time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const at = new Date(now + (MS[how] ?? 0)), time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const when = how === "hour" ? time : `${at.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
   return full ? `It ends by itself: ${when}.` : `until ${when}`;
 }
