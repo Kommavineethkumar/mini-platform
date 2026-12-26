@@ -42,7 +42,7 @@ try {
   const invoke = (action, input) => h.api("POST", "/api/v1/actions/invoke", { action, input });
 
   browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   page0 = page;
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));

@@ -9,9 +9,11 @@ import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { Button, Checkbox, Segmented, Select } from "./components";
 import { DateField, TimeField } from "./controls";
 import { changeDraftOf, checkChange, checkDraft, dateValue, draftOf, pickSaid, pickWords, repeatOptions, type ChangeDraft, type RepeatKind, type SnoozeDraft } from "./snoozePick";
+import { textScaleNow } from "./textScale";
 import "./snoozeForm.css";
 
-export const SNOOZE_FORM_WIDTH = 288;
+/** How wide the picker's popover is. It grows with Mini's text size, so the date and the time beside each other stay whole. */
+export const snoozeFormWidth = (): number => Math.round(288 * Math.max(1, textScaleNow()));
 
 /** The week as it is listed everywhere in Mini: Monday first, so a weekend stays together. */
 const WEEK = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
