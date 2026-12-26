@@ -133,6 +133,7 @@ import type { TaskWords } from "../core/harness/pick";
 import { PanelActions } from "./work/panelActions";
 import { HookActions } from "./controllerHooks";
 import { RuleActions } from "./controllerRules";
+import type { AnswerCompareActions } from "./controllerAnswerCompare";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -543,6 +544,8 @@ export class Controller {
   private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** "Move to another model" (controllerModelCheck.ts), once loaded. */
   private modelCheckLoaded: ModelCheckActions | undefined;
+  /** "Compare answers" (controllerAnswerCompare.ts), once loaded. */
+  private answersLoaded: AnswerCompareActions | undefined;
   /** "What went wrong?" about a finished run (controllerDiagnose.ts), once loaded. */
   private diagnoseLoaded: DiagnoseActions | undefined;
   private teamBotsLoaded: TeamBotActions | undefined;
@@ -1299,6 +1302,7 @@ export class Controller {
     this.modelBarrier?.finish();
     this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
+    this.answersLoaded?.dispose();
     this.scheduler?.stop();
     this.mail?.stop();
     this.work?.stop();
@@ -3249,6 +3253,27 @@ export class Controller {
   }
   modelCheckAct(act: (a: ModelCheckActions) => void | Promise<void>): void { if (this.modelCheckLoaded) void act(this.modelCheckLoaded); }
   closeModelCheck(): void { this.modelCheckLoaded?.close(); }
+  /** Do something with this chat's compared answers (controllerAnswerCompare.ts). */
+  async answers<T>(act: (a: AnswerCompareActions) => T | Promise<T>): Promise<T | undefined> {
+    try {
+      const { AnswerCompareActions } = await import("./controllerAnswerCompare");
+      if (this.disposed) return undefined;
+      this.answersLoaded ??= new AnswerCompareActions({
+        platform: this.platform, mini: this.mini,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+        blocked: (chat) => this.turnBlocked(chat), getConversation: (id) => this.store.getConversation(id), saveConversation: (conv) => this.store.saveConversation(conv),
+        editConv: (fn, id) => this.editConv(fn, id), getRun: (id) => this.store.getRun(id), saveRun: (run) => this.store.saveRun(run),
+        runOptions: (chat) => this.runOptions(chat), draft: (chat) => this.draftOf(chat),
+        clearBox: (chat, text) => { this.saveDraft(chat, ""); this.set({ attachments: [], takeBack: { text, n: (this.state.takeBack?.n ?? 0) + 1 } }); },
+        refreshChats: async () => { this.set({ convs: await this.store.listConversations() }); }, open: (id) => this.open(id, undefined, { fresh: true }),
+        switchBranch: (id) => this.switchChatBranch(id), setModel: (model) => this.setModel(model), send: (text) => this.send(text, { literal: true, attachments: [], asked: true }),
+      });
+      return await act(this.answersLoaded);
+    } catch (e) {
+      this.set({ error: `Could not compare answers: ${errMessage(e)}` });
+      return undefined;
+    }
+  }
   /** Open "What went wrong?" on a finished run. It reads and shows; a model is asked only on its own press. */
   async openDiagnose(runId: string): Promise<void> {
     try {
