@@ -4,6 +4,7 @@ import { useMemo } from "preact/hooks";
 import { AppIcon, Icon } from "@mini/kit";
 import { builtinSpec } from "../core/builtins";
 import { pack } from "../core/grid";
+import { spotHolders } from "../core/stacks";
 import { shapeOf } from "../core/starters";
 import type { Doc } from "../core/types";
 import { useStore } from "./ctx";
@@ -13,7 +14,7 @@ const ROWS = 6;
 
 export function Miniature({ items }: { items: Doc["items"] }) {
   const store = useStore();
-  const { placed } = useMemo(() => pack(items.map((i) => ({ id: i.id, size: i.size, low: i.ref.t === "builtin" && i.ref.id === "greeting" })), 4), [items]);
+  const { placed } = useMemo(() => pack(spotHolders(items).map((i) => ({ id: i.id, size: i.size, low: i.ref.t === "builtin" && i.ref.id === "greeting" })), 4), [items]);
   if (!items.length) return <span class="mn" data-empty="" aria-hidden="true"><Icon name="plus" size={20} /></span>;
   const by = new Map(items.map((i) => [i.id, i]));
   return (

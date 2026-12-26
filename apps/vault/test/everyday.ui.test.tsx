@@ -71,7 +71,7 @@ it("says when each item was changed while the list is ordered by that", async ()
   expect(lines()).toEqual(["github.com · ava@work.example · changed today", "Secure note · changed 3 days ago", "cafe.example · changed 3 weeks ago", "github.com · ava · changed 16 months ago"]);
   await pressNamed("More"); await pressNamed("Sort: name");
   expect(lines()[0]).toBe("cafe.example");
-  await press(need(rows().length ? [...host.querySelectorAll<HTMLElement>(".chip")].find(c => c.textContent?.includes("Not changed in a year")) : null, "filter"));
+  await press(need(rows().length ? [...host.querySelectorAll<HTMLElement>(".chip")].find(c => c.textContent?.includes("Old passwords")) : null, "filter"));
   expect(lines()).toEqual(["github.com · changed 16 months ago"]);
 });
 

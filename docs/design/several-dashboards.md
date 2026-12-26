@@ -14,7 +14,8 @@ stored), `core/starters.ts` (the ready-made ones) and `ui/DashTabs.tsx`, `ui/New
   apps that are installed, and says which it goes without.
 - **Name and look, copy, move and delete** are in a tab's right click menu, and in the menu at the end of the row. Deleting has Undo.
 - **A widget goes to another dashboard** with "Move or copy to…" in its menu, or by dropping it on a tab while editing (with Alt held,
-  a copy goes and it stays). Undo takes it back from there.
+  a copy goes and it stays). Widgets that share a spot go together when their spot is dropped on a tab, and one by one from the menu.
+  Undo takes them back from there.
 - **Keys:** 1 to 9 open a dashboard when no field has the keyboard. In the tabs, arrows, Home and End go to one, Alt with an arrow moves
   it, F2 names it, and Shift+F10 opens its menu. ⌘1 to ⌘9 belong to Mini's own tabs.
 - **The first tab is the start page.** The first card, suggestions, Wrap up the day, The week ahead and the team's cards stand only

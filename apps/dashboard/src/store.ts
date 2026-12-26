@@ -8,6 +8,8 @@ import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAc
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, nothingChanged, undoAnswer } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, oddTiles, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, withOddTiles, toTop, type OddTiles } from "./core/doc";
+import type { Part } from "./core/dayparts";
+import { moveInStack, pinInStack, setStackWhen, stackOf, stackTogether, tidyStacks, unstackAll, unstackOne, wholeOrder } from "./core/stacks";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
 import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
@@ -341,21 +343,29 @@ export class Store {
     return true;
   }
   /**
-   * Take a tile to another dashboard, or put a copy of it there, at the end. It is written there first, so it is never on neither. Undo
-   * takes both back.
+   * Take a tile to another dashboard, or put a copy of it there, at the end. `whole`: with all that share its spot, still in one spot.
+   * It is written there first, so nothing is ever on neither. Undo takes it back from there.
    */
-  async send(id: string, to: string, copy = false): Promise<boolean> {
-    const d = this.doc.peek(), index = d?.items.findIndex((i) => i.id === id) ?? -1, from = this.page.peek(), page = this.pages.list.peek().find((p) => p.id === to);
-    if (!d || index < 0 || !page || to === from) return false;
+  async send(id: string, to: string, copy = false, whole = false): Promise<boolean> {
+    const d = this.doc.peek(), inst = d?.items.find((i) => i.id === id), from = this.page.peek(), page = this.pages.list.peek().find((p) => p.id === to);
+    if (!d || !inst || !page || to === from) return false;
     if (this.fixed.peek()) { this.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); return false; }
-    const inst = d.items[index], title = this.titleOf(inst), custom = inst.ref.t === "custom" ? d.customs[inst.ref.id] : undefined;
-    const item = copy || inst.id.startsWith("team_") ? { ...inst, id: uid() } : inst, tile = { item, index: -1, ...(custom ? { custom } : {}) };
-    const done = await this.pages.give(to, tile);
+    const stack = whole ? stackOf(d.items, id) : null, group = stack ?? [inst], spot = stack ? uid("st") : undefined, ids = new Set(group.map((i) => i.id));
+    const tiles = group.map((i) => {
+      const { stack: _s, stackPin, stackWhen, ...own } = i, custom = i.ref.t === "custom" ? d.customs[i.ref.id] : undefined;
+      const item: Instance = { ...own, ...(spot ? { stack: spot, ...(stackPin ? { stackPin } : {}), ...(stackWhen ? { stackWhen } : {}) } : {}), ...(copy || i.id.startsWith("team_") ? { id: uid() } : {}) };
+      return { item, index: d.items.indexOf(i), ...(custom ? { custom } : {}) };
+    });
+    const there = tiles.map((t) => t.item.id), many = group.length > 1, called = many ? `${group.length} widgets` : this.titleOf(inst);
+    const done = await this.pages.give(to, tiles);
     if (!done.ok) { this.say(done.why, "warn"); return false; }
-    if (copy) { this.say(`${title} is on ${page.name} too.`, "check", undefined, () => { void this.pages.takeBack(to, item.id).then((r) => this.say(r.ok ? `The copy on ${page.name} is gone.` : r.why, r.ok ? "check" : "warn")); }); return true; }
-    if (this.page.peek() !== from || !this.doc.peek()?.items.some((i) => i.id === id)) { void this.pages.takeBack(to, item.id); return false; }
-    this.edit((x) => dropUnusedCustoms(removeInstance(x, id)), { said: `${title} is back.`, tile: id, sent: { page: to, tile } });
-    this.did(`${title} is on ${page.name} now.`);
+    if (copy) {
+      this.say(`${called} ${many ? "are" : "is"} on ${page.name} too.`, "check", undefined, () => { void this.pages.takeBack(to, there).then((r) => this.say(r.ok ? `The copy on ${page.name} is gone.` : r.why, r.ok ? "check" : "warn")); });
+      return true;
+    }
+    if (this.page.peek() !== from || group.some((i) => !this.doc.peek()?.items.some((x) => x.id === i.id))) { void this.pages.takeBack(to, there); return false; }
+    this.edit((x) => dropUnusedCustoms({ ...x, items: tidyStacks(x.items.filter((i) => !ids.has(i.id))), edited: true }), { said: many ? "They are back." : `${called} is back.`, tile: id, sent: { page: to, tiles } });
+    this.did(`${called} ${many ? "are" : "is"} on ${page.name} now.`);
     return true;
   }
 
@@ -623,7 +633,7 @@ export class Store {
     this.sync(); this.saveSoon();
     // A tile that had gone to another dashboard leaves it as it comes back here, and goes there again.
     const { sent } = r.step;
-    if (sent) void (way === "undo" ? this.pages.takeBack(sent.page, sent.tile.item.id) : this.pages.give(sent.page, sent.tile)).then((d) => { if (!d.ok) this.say(d.why, "warn"); });
+    if (sent) void (way === "undo" ? this.pages.takeBack(sent.page, sent.tiles.map((t) => t.item.id)) : this.pages.give(sent.page, sent.tiles)).then((d) => { if (!d.ok) this.say(d.why, "warn"); });
     this.say(way === "undo" ? r.step.said : "Done again.", "check", way === "undo" ? "redo" : "undo");
     return true;
   }
@@ -685,7 +695,9 @@ export class Store {
   /** `moved`: the tile the person took hold of. */
   reorder(order: string[], moved?: string): void {
     // A tile that is set aside keeps its place among the others.
-    const left = [...order], ids = (this.doc.value?.items ?? []).map((i) => (order.includes(i.id) ? left.shift() ?? i.id : i.id));
+    // Where the tile in front of a stack goes, the tiles behind it go too.
+    const all = this.doc.value?.items ?? [], whole = wholeOrder(all, order);
+    const left = [...whole], ids = all.map((i) => (whole.includes(i.id) ? left.shift() ?? i.id : i.id));
     this.edit((d) => setOrder(d, ids), moved ? { said: `${this.name(moved)} is back where it was.`, tile: moved } : { said: "Back to the order from before." });
   }
   /** Bring a tile to the top in one step, show where it went, and offer Undo. */
@@ -696,6 +708,19 @@ export class Store {
     this.reorder(ids, id);
     this.did(`${called} is at the top.`);
   }
+  // ---- widget stacks (core/stacks.ts): several tiles in one spot. Each is one change with its own Undo.
+  /** `id` moves onto `onto`'s spot. False when it can't (a full stack, a dashboard that is set). */
+  stackWith(id: string, onto: string): boolean {
+    const before = this.doc.value;
+    this.edit((d) => stackTogether(d, id, onto), { said: `${this.name(id)} has its own spot again.`, tile: onto });
+    return this.doc.value !== before;
+  }
+  unstack(id: string): void { this.edit((d) => unstackOne(d, id), { said: `${this.name(id)} is back in its stack.`, tile: id }); }
+  unstackAll(id: string): void { this.edit((d) => unstackAll(d, id), { said: "The widgets share one spot again.", tile: id }); }
+  pinInStack(id: string, on: boolean): void { this.edit((d) => pinInStack(d, id, on), { said: on ? `${this.name(id)} is not pinned any more.` : `${this.name(id)} is pinned in front again.`, tile: id }); }
+  stackWhen(id: string, part: Part | null): void { this.edit((d) => setStackWhen(d, id, part), { said: `${this.name(id)} comes forward as before.`, tile: id }); }
+  moveInStack(id: string, delta: 1 | -1): void { this.edit((d) => moveInStack(d, id, delta), { said: "The stack has its old order again.", tile: id }); }
+
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size), { said: `${this.name(id)} is its old size again.`, tile: id }); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input), { said: `${this.name(id)} has its old settings again.`, tile: id }); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) }), { said: `${this.name(id)} has its old name again.`, tile: id }); }

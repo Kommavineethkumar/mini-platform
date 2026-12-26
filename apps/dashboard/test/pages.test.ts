@@ -265,6 +265,17 @@ describe("a widget goes to another dashboard", () => {
     expect([ids(kv, pageKey("home")), b.doc.value?.items.map((i) => i.id), b.doc.value?.items[0].title]).toEqual([["h1", "t1"], ["h1", "t1"], "Mine"]);
     a.dispose(); b.dispose();
   });
+  it("a stack that is dropped on a tab goes whole and stays one; from the menu only the one widget goes", async () => {
+    const kv = storage({ ...TWO, [DOC_KEY]: doc({ ...tile("t1", "one"), stack: "st_a" }, { ...tile("t2", "two"), stack: "st_a", stackPin: true }, tile("t3", "three")) }), s = await open(kv);
+    const there = () => (kv.data.get(pageKey("home")) as { items: Instance[] }).items.map((i) => [i.id, !!i.stack, !!i.stackPin]);
+    await s.send("t1", "home", false, true); await s.flush();
+    expect([ids(kv, DOC_KEY), there(), s.toastText.value]).toEqual([["t3"], [["h1", false, false], ["t1", true, false], ["t2", true, true]], "2 widgets are on Home now."]);
+    s.undo(); await s.flush(); await settle();
+    expect([s.doc.value?.items.map((i) => i.stack), there()]).toEqual([["st_a", "st_a", undefined], [["h1", false, false]]]);
+    await s.send("t1", "home"); await s.flush();
+    expect([s.doc.value?.items.map((i) => [i.id, i.stack]), there()]).toEqual([[["t2", undefined], ["t3", undefined]], [["h1", false, false], ["t1", false, false]]]);
+    s.dispose();
+  });
   it("a copy leaves the first where it is and is its own; a full dashboard takes none", async () => {
     const kv = storage(TWO), s = await open(kv);
     await s.send("t1", "home", true);
@@ -274,7 +285,7 @@ describe("a widget goes to another dashboard", () => {
     expect(ids(kv, pageKey("home"))).toEqual(["h1"]);
     kv.data.set(pageKey("home"), doc(...Array.from({ length: 60 }, (_, i) => tile(`f${i}`))));
     expect(await s.send("t1", "home")).toBe(false);
-    expect([s.doc.value?.items.length, s.toastText.value]).toEqual([2, expect.stringContaining("Home is full")]);
+    expect([s.doc.value?.items.length, s.toastText.value]).toEqual([2, expect.stringContaining("no room on Home")]);
     s.dispose();
   });
 });

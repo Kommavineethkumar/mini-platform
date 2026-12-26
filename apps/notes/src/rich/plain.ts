@@ -1,5 +1,6 @@
 // A note for a reader that knows headings, lists, quotes and tables and nothing of this folder: the organisation's pages and
 // PowerPoint slides. A box becomes a quote with its name in bold, a formula ordinary letters, a diagram what it says. Pure.
+import { underEach } from "../columns/model";
 import { boxSays } from "./box";
 import { drawDiagram, isDiagram } from "./diagram";
 import { CannotDraw } from "./el";
@@ -17,7 +18,7 @@ const inLine = (line: string): string => (line.includes("$") ? line.replace(IN_L
 
 function rewrite(lines: readonly string[]): string[] {
   const out: string[] = [], at = (k: number) => lines[k];
-  const clear = (rows: string[]) => { out.push(...(out.at(-1)?.trim() === "" && !rows[0] ? rows.slice(1) : rows)); };
+  const clear = (rows: string[]) => { out.push(...((!out.length || out.at(-1)?.trim() === "") && !rows[0] ? rows.slice(1) : rows)); };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "", fence = FENCE.exec(line);
     if (fence) {
@@ -34,6 +35,8 @@ function rewrite(lines: readonly string[]): string[] {
     const formula = startsFormula(line) ? formulaAt(at, i) : null;
     if (formula) { clear(rowsOf(formula.tex)); i = formula.to - 1; continue; }
     const box = boxAt(at, i);
+    // Columns have no place there: what is in them goes one under the other.
+    if (box?.head.look === "columns") { clear(["", ...(box.head.title ? [`**${inLine(box.head.title)}**`, ""] : []), ...rewrite(underEach(box.body)), ""]); i = box.to - 1; continue; }
     if (box) {
       const says = inLine(boxSays(box.head)).replace(/\*\*/g, "");
       out.push(`> **${says}**`, ...(box.body.length ? [">"] : []), ...rewrite(box.body).map((l) => (l ? `> ${l}` : ">")));

@@ -11,8 +11,8 @@ export interface Step {
   said: string;
   /** The tile it was about, shown once it is taken back. */
   tile?: string;
-  /** The tile went to another dashboard with this change. */
-  sent?: { page: string; tile: OffTile };
+  /** The tiles that went to another dashboard with this change. */
+  sent?: { page: string; tiles: OffTile[] };
 }
 export interface History { undo: Step[]; redo: Step[] }
 
