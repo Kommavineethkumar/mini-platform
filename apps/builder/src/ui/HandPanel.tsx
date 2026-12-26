@@ -31,6 +31,9 @@ interface Step { ops: readonly HandOp[]; tag: string; at: number }
 const ONE_CHANGE_MS = 1200;
 const NONE: readonly HandOp[] = [];
 
+/** The part a change is on: it is called by the name it had when the first change was made, whatever its words are now. */
+const partKey = (op: HandOp) => (op.k === "look" ? `${op.at.src ?? ""}${op.at.rel}` : op.k === "code" ? opKey(op) : String(op.src));
+
 /** The changes made since the last version, the part in hand, and what the frame is told of them. */
 export function useHand({ html, hand, screens, screen, command }: { html: string | undefined; hand: StageHand | undefined; screens: readonly string[]; /** The one that is open. */ screen: string; command: Command }) {
   const page = useMemo(() => (html !== undefined && hand ? pageOf(html) : ""), [html, Boolean(hand)]);
@@ -59,7 +62,7 @@ export function useHand({ html, hand, screens, screen, command }: { html: string
     setNote("");
     show(next, true);
   };
-  const change = (op: HandOp, name: string, control = "") => { if (now.current.hand?.busy) return; names.current.set(opKey(op), name); set(putOp(now.current.ops, op), `${opKey(op)} ${control}`); };
+  const change = (op: HandOp, name: string, control = "") => { if (now.current.hand?.busy) return; if (!names.current.has(partKey(op))) names.current.set(partKey(op), name); set(putOp(now.current.ops, op), `${opKey(op)} ${control}`); };
   const undo = (): boolean => {
     const old = now.current.steps;
     if (!old.length) return false;
@@ -81,9 +84,9 @@ export function useHand({ html, hand, screens, screen, command }: { html: string
     now.current = { ...now.current, steps: [], ops: [] };
     setSteps([]);
     if (made === from) { show([], true); return Promise.resolve(); }
-    const { ask, say } = handSays(list, (op) => names.current.get(opKey(op)) ?? "a part");
+    const { ask, say } = handSays(list, (op) => names.current.get(partKey(op)) ?? "a part");
     const run = h.onKeep(was, made, ask, say).then((ok) => {
-      if (ok) return;
+      if (ok) { names.current.clear(); return; }
       // Not kept (a change is running, or it is too large): it stays in hand and on the page, with why.
       now.current = { ...now.current, steps: undone, ops: list };
       setSteps(undone);
