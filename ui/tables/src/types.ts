@@ -151,6 +151,8 @@ export interface Question {
   only: Filter[];
   /** The order of the groups. "own" is the order of time, of size for numbers, and of the alphabet for words. "latest" is that of time turned round, for dates and months only. */
   order?: "most" | "least" | "own" | "latest";
+  /** The first of the groups is what was asked for: "which month was the best", and not "every month, the best one first". Only with `order` "most" or "least". Changes no figure. */
+  first?: boolean;
   /** Only the first so many groups; the rest are put together as "Everything else". */
   top?: number;
   /** Each group's figure is also given as a part of the whole (`Group.part`). Only with `by`, and for "rows" and "sum". */

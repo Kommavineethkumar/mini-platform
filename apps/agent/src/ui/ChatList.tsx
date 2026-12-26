@@ -1,8 +1,7 @@
 // The Agent's side list: how to start a chat, the places beside the chats (Tasks, Bots, Shared chats), and the chats themselves,
 // those that wait on the person first. What a row says of itself is one mark at its end and, while there is something to follow,
 // a line under its name. Notes on the look: docs/design/agent-side-list.md.
-import { ago, Button, EmptyPanel, Icon, IconButton, ListRow, MenuItem, Popover, SideHead, Skeleton, Spinner, useAutoChunk, useFocusScope, useListMotion, useMakesRoom, useScrollEdges } from "@mini/kit";
-import { tidyPath } from "@mini/kit/src/nativePath";
+import { ago, Button, EmptyPanel, HoverCard, Icon, IconButton, ListRow, MenuItem, Popover, SideHead, Skeleton, Spinner, useAutoChunk, useFocusScope, useHoverCard, useListMotion, useMakesRoom, useScrollEdges } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { createPortal, memo } from "preact/compat";
@@ -22,7 +21,7 @@ import { DeleteConfirm } from "./DeleteConfirm";
 import { copyChatLink, exportChatFromList } from "./export";
 import { foundWords } from "./foundWords";
 import { KeptAnswers } from "./KeptAnswers";
-import { useRovingRows } from "./keyFocus";
+import { BY_KEY, useRovingRows } from "./keyFocus";
 import { useArrive } from "./motion";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
 import { sendChat } from "./sendTo";
@@ -30,6 +29,8 @@ import { TeamDoor } from "./team/door";
 import { chatOnTask, mayGoOnTask } from "./toTask";
 
 const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", "failed"] };
+
+const lastUsed = (at: number) => `Last used ${new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
 
@@ -89,7 +90,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={14} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
             <button type="button" role="menuitem" class="mrow danger" onClick={() => onKind("delete")}><span class="l"><Icon name="trash" size={14} />Delete…</span></button>
             {/* The rows under a day do not repeat the date; a screen reader hears it on the row. */}
-            <span class="rowmenu-when" aria-hidden="true">Last used {new Date(cv.updatedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+            <span class="rowmenu-when" aria-hidden="true">{lastUsed(cv.updatedAt)}</span>
           </>
         )}
         {kind === "project" && (
@@ -167,7 +168,7 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
   );
 }
 
-/** "28 min", with its "ago" for a screen reader only: in a narrow list the chat's title needs the room more. */
+/** When a chat was last used, as short as it can be said. */
 function ShortAgo({ at }: { at: number }) {
   // `ago` counts hours: the night before last is still "Yesterday" to it. By the calendar, as the list's headings are, it is a weekday.
   const said = ago(at);
@@ -175,8 +176,9 @@ function ShortAgo({ at }: { at: number }) {
   // "Nov 19" for a chat of the year before would read as last month's.
   if (old) return <span title={day.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}>{day.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</span>;
   const full = said === YESTERDAY && daysBetween(at, Date.now()) > 1 ? dayLabel(at) : said;
-  const short = full.replace(/ ago$/, "");
-  return short === full ? <span>{full}</span> : <span title={full}>{short}<span class="visually-hidden"> ago</span></span>;
+  // "20m" and "2h": the name beside it needs the room more. A screen reader hears it whole.
+  const short = full === "Just now" ? "now" : full.replace(/^(\d+) (m|h)\w* ago$/, "$1$2").replace(/ ago$/, "");
+  return short === full ? <span>{full}</span> : <span title={full}><span aria-hidden="true">{short}</span><span class="visually-hidden">{full}</span></span>;
 }
 
 /**
@@ -196,6 +198,31 @@ function followLine(s: UiState, cv: ConversationSummary): string | undefined {
 const botLine = (cv: ConversationSummary): string | undefined =>
   cv.bot && !cv.archived ? cv.botSaid || cv.botIdentity?.tagline?.trim() || cv.botRole?.trim() || undefined : undefined;
 
+/**
+ * What a row has no room for, on a card beside it when the pointer rests there or the keyboard stays: the whole name, what is going
+ * on, where the chat belongs and when it was last used.
+ */
+function RowCard({ cv, line, state, branches }: { cv: ConversationSummary; line: string | undefined; state: string; branches: number }) {
+  const facts = [
+    cv.project || cv.projectId,
+    cv.forkOf && `Forked from ${cv.forkOf.title}`,
+    cv.worktree && `Works on ${cv.worktree.branch}`,
+    branches > 1 && `${branches} branches`,
+    cv.archived && "Archived",
+  ].filter(Boolean);
+  const role = cv.bot ? cv.botIdentity?.tagline?.trim() || cv.botRole?.trim() : undefined;
+  return <>
+    <span class="mini-hovercard-title" dir="auto">{cv.title}</span>
+    {role && role !== line && <span class="ag-card-dim">{role}</span>}
+    {(line || state) && <span class="ag-card-line">{line || state}</span>}
+    {facts.map((f) => <span key={String(f)} class="ag-card-dim">{f}</span>)}
+    <span class="ag-card-dim">{lastUsed(cv.updatedAt)}</span>
+  </>;
+}
+
+/** Whether a row's words are cut, so that its card has something to add. */
+const isCut = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(".t, .conv-line")].some((el) => el.scrollWidth > el.clientWidth + 1);
+
 /** What the heading over a row already says of it: only a screen reader hears it again, and the title gets the room. */
 type Under = "status" | "day" | undefined;
 
@@ -212,11 +239,16 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
   // The open chat's own branches are newer than the list's summary of it.
   const branchCount = (current ? s.conv?.branches?.length : undefined) ?? cv.branchCount ?? 0;
   const renaming = c.state.renaming === cv.id;
-  const follow = renaming ? undefined : followLine(s, cv);
+  // Its run is over and only its session is still closing: there is nothing more to follow, and "Thinking" beside a new answer is untrue.
+  const over = !!sess?.running && cls !== "working" && cls !== "needs";
+  const follow = renaming || over ? undefined : followLine(s, cv);
   const line = follow ?? (renaming ? undefined : botLine(cv));
   // The line under the name says that it works or waits, and only today's chats show when: the rest have a day over them, or are
   // pinned, a bot's or a project's, where the name matters more than the date. The words stay for a screen reader.
   const said = under === "status" || (under === "day" && !cls) || (!cls && !under && !cv.bot && !cv.archived && daysBetween(cv.updatedAt, Date.now()) > 0) || (!!follow && cls !== "failed" && live !== "waiting-slot");
+  const card = useHoverCard({ id: `chat-${cv.id}`, disabled: !!menu || renaming });
+  /** A short name with nothing behind it needs no card. */
+  const worth = (row: HTMLElement) => !!(cv.bot || cv.forkOf || cv.worktree || branchCount > 1 || (cv.project && !inProject)) || isCut(row);
   // A bot's trouble is on its face and in the line under its name: its row's end keeps the time.
   const told = !!cv.bot && !!follow && cls === "failed";
   return (
@@ -224,19 +256,20 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
-        <button type="button" class="conv-open" aria-keyshortcuts="F2 Delete" onClick={() => { void c.open(cv.id); onPicked?.(); }}
+        <button type="button" class="conv-open" aria-keyshortcuts="F2 Delete" aria-describedby={card.describedBy} {...card.props}
+          onPointerEnter={(e) => { if (worth(e.currentTarget)) card.props.onPointerEnter(e); }} onFocus={(e) => { if (worth(e.currentTarget)) card.props.onFocus(e); }} onClick={() => { void c.open(cv.id); onPicked?.(); }}
           onDblClick={() => c.startRename(cv.id)}
           onKeyDown={(e) => { if (e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); c.startRename(cv.id); }
             // Delete (Backspace on a Mac keyboard) asks; nothing goes until the question is answered.
             else if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); setMenu({ id: cv.id, kind: "delete" }); } }}>
           {cv.bot && <BotFace s={s} bot={cv} size="md" />}
           <span class="conv-body">
-            <span class="t" title={cv.title}>{cv.title}</span>
-            {line && <span class="conv-line" title={line}>{line}</span>}
+            <span class="t">{cv.title}</span>
+            {line && <span class="conv-line">{line}</span>}
           </span>
-          {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={12} /></span>}
-          {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={12} />{branchCount}</span>}
-          {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${tidyPath(cv.worktree.path)} on ${cv.worktree.branch}`}><Icon name="branch" size={12} /></span>}
+          {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} ><Icon name="copy" size={12} /></span>}
+          {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`}><Icon name="branch" size={12} />{branchCount}</span>}
+          {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`}><Icon name="branch" size={12} /></span>}
           {((cls === "failed" && !told) || (cls === "needs" && under !== "status")) && <span class={`ag-status-dot ${cls === "failed" ? "failed" : "waiting"}`} aria-hidden="true" />}
           {cls === "working" && !cv.bot && <span class="conv-spin" aria-hidden="true"><Spinner size={12} label="" /></span>}
           {unread && !cls && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
@@ -247,6 +280,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
           somebody and a chat at work or waiting is not done with, so theirs is in the menu only. */}
       {!renaming && !cv.bot && !cv.archived && !cls.match(/needs|working/) && <span class="put-away"><IconButton icon="box" size={14} label={`Archive chat ${cv.title}`} title="Archive" onClick={archive} /></span>}
       {!renaming && <span class="del"><IconButton icon="more" size={14} label={`Actions for chat ${cv.title}`} haspopup="menu" expanded={!!menu} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
+      {card.open && card.anchor && card.describedBy && <HoverCard anchor={card.anchor} id={card.describedBy} beside fits={line ?? ""}><RowCard cv={cv} line={line} state={label} branches={branchCount} /></HoverCard>}
       {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} onArchived={onArchived} running={!!sess?.running} anchor={row.current} />}
     </div>
   );
@@ -426,7 +460,7 @@ function StartRow({ c, onPicked, onNewWorktree }: { c: Controller; onPicked?: ()
       <button type="button" class="ag-new" aria-label="New chat" title={`New chat (${keyLabel("mod+shift+o")})`} onClick={() => { c.newChat(); onPicked?.(); }}>
         <span class="ag-new-plus" aria-hidden="true"><Icon name="plus" size={12} /></span>New chat
       </button>
-      {onNewWorktree && c.mini.git && <span ref={more}><IconButton icon="down" size={14} label="More ways to start" haspopup="menu" expanded={!!at} onClick={() => (at ? close() : open())} /></span>}
+      {onNewWorktree && c.mini.git && <span ref={more} class="ag-start-more"><IconButton icon="down" size={14} label="More ways to start" haspopup="menu" expanded={!!at} onClick={() => (at ? close() : open())} /></span>}
       {at && <Popover x={at.x} y={at.y} width={240} label="More ways to start" onClose={close}>
         <MenuItem icon="branch" onClick={() => { close(); onNewWorktree?.(); }}>New chat with its own branch and folder</MenuItem>
         <MenuItem icon="download" onClick={() => { close(); c.set({ importChats: true }); }}>Import chats</MenuItem>
@@ -547,7 +581,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       const first = chatRows.current?.querySelector<HTMLElement>(".conv-open, .hit") ?? chatRows.current?.querySelector<HTMLElement>(".list-head.toggle");
       if (!first) return;
       e.preventDefault();
-      first.focus();
+      first.focus(BY_KEY);
     } else if (e.key === "Enter" && query) {
       e.preventDefault();
       if (filter === "kept") { chatRows.current?.querySelector<HTMLElement>(".hit")?.click(); return; }

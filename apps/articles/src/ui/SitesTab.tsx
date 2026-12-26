@@ -77,6 +77,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
         <span class="grow" />
         <MoreMenu label="Site options" text="Site options">{(close) => <>
           <MenuItem icon="refresh" onClick={() => { close(); void store.checkSite(site); }}>Look for new posts</MenuItem>
+          <MenuItem icon="check" disabled={!posts?.some((p) => !p.readAt)} onClick={() => { close(); void store.markAll(posts); }}>Mark all as read</MenuItem>
           <MenuItem icon="globe" onClick={() => { close(); void openAddress(site.home); }}>Open the site</MenuItem>
           <MenuItem icon="edit" onClick={() => { close(); setRenaming(true); }}>Rename</MenuItem>
           <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
