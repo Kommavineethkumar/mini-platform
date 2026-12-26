@@ -43,7 +43,7 @@
 .goal-card :is(p, h3) { margin: 0; }
 .goal-card > h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .goal-tile { transition: background-color var(--dur-fast) var(--ease); }
-.goal-tile:hover { background: color-mix(in oklab, var(--goal) 4%, var(--c-card-c, var(--raised))); }
+.goal-card.goal-tile:hover { background-image: linear-gradient(color-mix(in oklab, var(--goal) 5%, transparent), color-mix(in oklab, var(--goal) 5%, transparent)); }
 .goal-tile-head, .goal-tile-now, .goal-now-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
 .goal-tile-title { flex: 1 1 calc(160px * var(--text-scale)); min-width: 0; min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh); text-align: start; }
 /* The whole card opens the goal. */
@@ -112,12 +112,26 @@
 .goal-say[data-on] .goal-dot { background: var(--goal); color: var(--on-peer); }
 .goal-say-words { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh); font-variant-numeric: tabular-nums; }
 .goal-say-title { font-weight: var(--fw-medium); }
+.goal-say-head:has(.goal-dot) > svg { flex: none; color: var(--muted); }
 .goal-say-do { flex: none; color: var(--muted); font-size: var(--fs-sm); }
 .goal-say-head:hover .goal-say-do { color: var(--ink); }
 .goal-say-body { padding-block: var(--sp-1); }
 .goal-say-body > .actions { margin-block-start: var(--sp-2); }
 .goal-fields, .goal-form { display: flex; flex-direction: column; gap: var(--sp-3); }
 .goal-form p { margin: 0; }
+/* A goal the project has on Home or the Dashboard: to pick one, and what one goes with. */
+.goal-others { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.goal-other { display: flex; align-items: center; gap: var(--sp-25); width: 100%; box-sizing: border-box; min-height: var(--hit-lg); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--r-lg); background: var(--goal-soft); color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.goal-other:hover { background: color-mix(in oklab, var(--goal) 22%, var(--raised)); }
+.goal-other:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.goal-other > :first-child, .goal-linked > :first-child, .goal-there > :first-child { flex: none; color: var(--goal); }
+.goal-other-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.goal-other-title { font-weight: var(--fw-medium); }
+.goal-linked { display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--goal-soft); line-height: var(--lh); }
+.goal-linked > :first-child { margin-block-start: var(--sp-05); }
+.goal-linked > p { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.goal-there { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: var(--lh); }
+.goal-there > :first-child { margin-block-start: var(--sp-1); }
 .goal-field { min-width: 0; }
 .goal-field > .mini-seg { max-width: 100%; }
 .goal-number { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-35); }
@@ -137,7 +151,7 @@
 .goal-chip > .hl-glyph { flex: none; color: var(--goal); }
 .goal-chip-title { min-width: 0; font-weight: var(--fw-medium); }
 .goal-chip-moved { font-variant-numeric: tabular-nums; }
-.goal-hush { background: radial-gradient(90% 140px at 0 0, color-mix(in oklab, var(--goal) 11%, transparent), transparent 85%) no-repeat, var(--c-card-c, var(--raised)); }
+.lab-card.goal-hush { background-image: radial-gradient(90% 140px at 0 0, color-mix(in oklab, var(--goal) 11%, transparent), transparent 85%); background-repeat: no-repeat; }
 .goal-hush-head { display: flex; align-items: flex-start; gap: var(--sp-25); }
 .goal-hush-head > div { flex: 1; min-width: 0; }
 .goal-hush-head p { margin-block-start: var(--sp-05); }

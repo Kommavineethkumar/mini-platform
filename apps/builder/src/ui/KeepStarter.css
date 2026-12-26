@@ -1,0 +1,4 @@
+/* Keep as a starter (useStarters.tsx): a picture of what is kept, over its words. */
+.bd-keep { display: flex; flex-direction: column; gap: var(--sp-4); }
+.bd-keep > p { margin: 0; }
+.bd-keep-look { position: relative; display: block; max-width: 100%; overflow: hidden; }

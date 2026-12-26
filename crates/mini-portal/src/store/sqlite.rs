@@ -4432,6 +4432,10 @@ impl SqliteTx<'_> {
     pub fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"), params![project_id, limit], project_update_row)
     }
+    /// The ones that come after the update `id` of the time `at` in `project_updates`. An empty `id` leaves out that whole moment.
+    pub fn project_updates_before(&mut self, project_id: &str, at: i64, id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
+        self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 AND created_at <= ?2 AND (created_at < ?2 OR id < ?3) ORDER BY created_at DESC, id DESC LIMIT ?4"), params![project_id, at, id, limit], project_update_row)
+    }
     pub fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
         self.one("SELECT update_id FROM project_checkin_operations WHERE org_id=?1 AND project_id=?2 AND author_id=?3 AND operation_id=?4",
             params![org, project, author, operation], |r| r.get(0))
