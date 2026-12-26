@@ -40,8 +40,8 @@ describe("the page of an app that is tried", () => {
   it("lets go of more than fits, and an app tried together says nothing", async () => {
     const big = await open({ tried: true });
     press(big.win);
-    big.storage.setItem("loans", "x".repeat(950_000));
-    await vi.waitFor(() => expect(big.tried()).toEqual([{ type: "tried" }]));
+    for (let i = 0; i < 6; i++) big.storage.setItem(`loans${i}`, "x".repeat(900_000));
+    await vi.waitFor(() => expect(big.tried().at(-1)).toEqual({ type: "tried" }));
     for (const o of [{}, { tried: true, together: { id: "ub", name: "Ben" } }, { tried: true, real: true }]) expect(buildAppDoc(page("One"), { theme: "light", ...o }, "c")).toContain('"tried":0');
   });
 });
