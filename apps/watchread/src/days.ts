@@ -34,6 +34,15 @@ export function dateText(day: string, today: string): string {
   const ago = daysBetween(day, today);
   return ago === 0 ? "today" : ago === 1 ? "yesterday" : shortDate(day, yearOf(day) === yearOf(today) ? undefined : yearOf(day));
 }
+/** Days after it came out that this is still worth saying. */
+const OUT_NEWS = 30;
+/** "out 14 Mar", "out tomorrow", "out today", "out since 14 Mar"; nothing once that is old news. */
+export function outText(day: string, today: string): string {
+  const until = daysBetween(today, day), when = shortDate(day, yearOf(day) === yearOf(today) ? undefined : yearOf(day));
+  return until > 1 ? `out ${when}` : until === 1 ? "out tomorrow" : until === 0 ? "out today" : until >= -OUT_NEWS ? `out since ${when}` : "";
+}
+/** "in 12 days", for a day that has not come. */
+export const untilText = (day: string, today: string): string => { const n = daysBetween(today, day); return n === 1 ? "tomorrow" : `in ${n} days`; };
 /** "2 November 2026". */
 export const fullDate = (day: string): string => sayDate(parts(day)[2], monthName(day), yearOf(day));
 

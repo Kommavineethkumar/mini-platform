@@ -30,10 +30,10 @@ ${some.map(row).join("\n")}
 </tbody></table>`;
   const top = `${stamp ? `<p class="stamp">${stamp}</p>` : ""}
 <header><div class="from">${logo && LOGO.test(logo) ? `<img src="${logo}" alt="">` : ""}${s.from.name ? `<p class="name">${esc(s.from.name)}</p>` : ""}${s.from.address ? `<p>${lines(s.from.address)}</p>` : ""}${taxId(s.from.taxNumber)}</div>
-<div class="what"><h1>${esc(s.title)}</h1><dl>${fact("Number", s.number)}${fact("Date", longDay(s.date))}${fact("Due", longDay(s.due))}${s.corrects ? fact("Replaces", s.corrects) : ""}${many ? fact("Page", `1 of ${pages.length}`) : ""}</dl></div></header>
-<section class="to"><h2>For</h2>${s.client.name ? `<p class="name">${esc(s.client.name)}</p>` : ""}${s.client.address ? `<p>${lines(s.client.address)}</p>` : ""}${taxId(s.client.taxNumber)}</section>`;
+<div class="what"><h1>${esc(s.title)}</h1><dl>${fact("Number", s.number)}${fact("Date", longDay(s.date))}${fact(s.quote ? "Holds until" : "Due", longDay(s.due))}${s.corrects ? fact("Replaces", s.corrects) : ""}${many ? fact("Page", `1 of ${pages.length}`) : ""}</dl></div></header>
+<section class="to"><h2>For</h2>${s.client.name ? `<p class="name">${esc(s.client.name)}</p>` : ""}${s.client.address ? `<p>${lines(s.client.address)}</p>` : ""}${taxId(s.client.taxNumber)}</section>${s.quote?.opening ? `<section class="opening"><p>${lines(s.quote.opening)}</p></section>` : ""}`;
   // How to pay and the note stand beside the sums, so an ordinary invoice stays on one page.
-  const aside = `${s.from.howToPay && left > 0 && !stamp ? `<section class="pay"><h2>How to pay</h2><p>${lines(s.from.howToPay)}</p></section>` : ""}${s.note ? `<section><h2>Note</h2><p>${lines(s.note)}</p></section>` : ""}`;
+  const aside = `${s.from.howToPay && left > 0 && !stamp && (!s.quote || s.quote.pay) ? `<section class="pay"><h2>How to pay</h2><p>${lines(s.from.howToPay)}</p></section>` : ""}${s.quote?.terms ? `<section><h2>Terms</h2><p>${lines(s.quote.terms)}</p></section>` : ""}${s.note ? `<section><h2>Note</h2><p>${lines(s.note)}</p></section>` : ""}`;
   const end = `<div class="end"><table class="sums"><tbody>${sumRows(s).map((r) => sum(esc(r.label), money(r.amount))).join("")}${sum(`Total${s.payments.length ? "" : ` (${esc(s.currency)})`}`, money(s.total), "total")}${insideRows(s).map((r) => sum(esc(r.label), money(r.amount), "quiet")).join("")}
 ${s.payments.map((p) => sum(`Paid ${longDay(p.date)}`, money(-p.amount))).join("")}${s.payments.length ? sum(`Still to pay (${esc(s.currency)})`, money(left), "total") : ""}</tbody></table><div class="aside">${aside}</div></div>`;
   return pages.map((n, i) => {

@@ -289,6 +289,10 @@
             "description": "The year it came out",
             "minimum": 0
           },
+          "out": {
+            "type": "string",
+            "description": "The day it comes out, or came out, YYYY-MM-DD"
+          },
           "length": {
             "type": "string",
             "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -387,6 +391,10 @@
                   "type": "string",
                   "description": "How much is left when that is known, like “6 episodes left”"
                 },
+                "soon": {
+                  "type": "boolean",
+                  "description": "It is not out yet"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -402,6 +410,10 @@
                 "year": {
                   "type": "integer",
                   "description": "The year it came out"
+                },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
                 },
                 "length": {
                   "type": "string",
@@ -576,6 +588,10 @@
             "description": "Only what was finished in this year",
             "minimum": 1
           },
+          "soon": {
+            "type": "boolean",
+            "description": "Only what is not out yet, like films that come to the cinema later"
+          },
           "limit": {
             "type": "integer",
             "description": "Most titles to return (50 without it)",
@@ -637,6 +653,10 @@
                   "type": "string",
                   "description": "How much is left when that is known, like “6 episodes left”"
                 },
+                "soon": {
+                  "type": "boolean",
+                  "description": "It is not out yet"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -652,6 +672,10 @@
                 "year": {
                   "type": "integer",
                   "description": "The year it came out"
+                },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
                 },
                 "length": {
                   "type": "string",
@@ -878,6 +902,10 @@
                 "type": "string",
                 "description": "How much is left when that is known, like “6 episodes left”"
               },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -893,6 +921,10 @@
               "year": {
                 "type": "integer",
                 "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
               },
               "length": {
                 "type": "string",
@@ -1079,6 +1111,10 @@
                 "type": "string",
                 "description": "How much is left when that is known, like “6 episodes left”"
               },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1094,6 +1130,10 @@
               "year": {
                 "type": "integer",
                 "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
               },
               "length": {
                 "type": "string",
@@ -1275,6 +1315,10 @@
                 "type": "string",
                 "description": "How much is left when that is known, like “6 episodes left”"
               },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1290,6 +1334,10 @@
               "year": {
                 "type": "integer",
                 "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
               },
               "length": {
                 "type": "string",
@@ -1448,6 +1496,10 @@
             "description": "The year it came out",
             "minimum": 0
           },
+          "out": {
+            "type": "string",
+            "description": "The day it comes out, or came out, YYYY-MM-DD"
+          },
           "length": {
             "type": "string",
             "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -1593,6 +1645,10 @@
                 "type": "string",
                 "description": "How much is left when that is known, like “6 episodes left”"
               },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1608,6 +1664,10 @@
               "year": {
                 "type": "integer",
                 "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
               },
               "length": {
                 "type": "string",
@@ -1924,6 +1984,10 @@
                   "type": "integer",
                   "description": "The year it came out",
                   "minimum": 0
+                },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
                 },
                 "length": {
                   "type": "string",
