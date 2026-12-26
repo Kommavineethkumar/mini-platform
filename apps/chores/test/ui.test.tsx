@@ -196,6 +196,58 @@ describe("first run", () => {
   });
 });
 
+describe("adding from the form", () => {
+  it("reads how often and the last time from the words, and names the chore without them", async () => {
+    await mount();
+    await press("Add chore");
+    const name = await type("What needs doing", "Water the plants every 3 days, last done Monday");
+    expect(dialog()?.textContent).toContain("It is added as “Water the plants”, every 3 days, last done 21 Dec.");
+    expect(dialog()?.querySelector<HTMLInputElement>(".ch-every input")?.value).toBe("3");
+    await key(name, "Enter");
+    expect(group("Due")).toContain("Water the plantsDue today · every 3 days · last done 21 Dec");
+  });
+  it("leaves what was chosen by hand alone, and keeps all the words when that is wanted", async () => {
+    await mount();
+    await press("Add chore");
+    await type("Every how many", "5");
+    await type("What needs doing", "Read the paper daily");
+    expect(dialog()?.querySelector<HTMLInputElement>(".ch-every input")?.value).toBe("5");
+    await press("Keep all of it as the name");
+    expect(dialog()?.textContent).not.toContain("It is added as");
+    await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle();
+    expect(group("Due")).toContain("Read the paper dailyNot done yet · every 5 months");
+  });
+  it("goes back to where it began when the words are taken out again", async () => {
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "Sweep every 2 weeks, done yesterday"); await type("What needs doing", "Sweep");
+    expect(dialog()?.querySelector<HTMLInputElement>(".ch-every input")?.value).toBe("1");
+    expect(dialog()?.textContent).toContain("It starts under Due");
+  });
+  it("stays open for the next one, in the same place, and says what was added", async () => {
+    await mount();
+    await press("Add chore");
+    await press("More details");
+    await type("Place or group", "Garage");
+    await type("What needs doing", "Sweep the floor weekly");
+    await press("Add and start another"); await settle(20);
+    expect(dialog()?.textContent).toContain("Added: Sweep the floor");
+    const name = document.activeElement as HTMLInputElement;
+    expect(name.value).toBe("");
+    await key(await type("What needs doing", "Check the tyres"), "Enter");
+    expect(dialog()).toBeNull();
+    const { chores } = await run("chores.list.v1", {}) as unknown as { chores: { name: string; place: string; rhythm: string }[] };
+    expect(chores.map((c) => `${c.name}, ${c.place}, ${c.rhythm}`).sort()).toEqual(["Check the tyres, Garage, every month", "Sweep the floor, Garage, every week"]);
+  });
+  it("closes without a question once everything typed was added", async () => {
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "Sweep"); await press("Add and start another"); await settle(20);
+    await key(document.activeElement ?? root, "Escape");
+    expect(dialog()).toBeNull();
+  });
+});
+
 describe("the list", () => {
   beforeEach(async () => {
     await run("chores.add.v1", { name: "Change the water filter", rhythm: "3 months", lastDone: "2026-09-21", place: "Kitchen" });
@@ -324,6 +376,43 @@ describe("the list", () => {
     expect(text()).toContain("No chores fit “zzz”");
     await press("Show all");
     expect(root.querySelectorAll(".ch-card > li")).toHaveLength(11);
+  });
+  it("adds what was looked for and is not there, in the place on show", async () => {
+    for (let i = 0; i < 8; i++) await run("chores.add.v1", { name: `Chore ${i}`, rhythm: "1 week" });
+    await mount();
+    const places = document.querySelector<HTMLSelectElement>('select[aria-label="Place"]');
+    await act(async () => { if (places) { places.value = "Kitchen"; places.dispatchEvent(new Event("change", { bubbles: true })); } });
+    await type("Search chores", "clean the oven");
+    await press("Add “Clean the oven”");
+    await key(await type("What needs doing", "Clean the oven"), "Enter");
+    expect((await run("chores.last.v1", { name: "Clean the oven" }) as unknown as { chore: { place: string } }).chore.place).toBe("Kitchen");
+    expect(text()).toContain("Clean the oven");
+  });
+  it("shows a paused chore that is searched for, without a second press", async () => {
+    for (let i = 0; i < 8; i++) await run("chores.add.v1", { name: `Chore ${i}`, rhythm: "1 week" });
+    await mount();
+    await press("More for Service the boiler"); await press("Pause");
+    expect(button("Paused (1)").getAttribute("aria-expanded")).toBe("false");
+    await type("Search chores", "boiler");
+    expect(button("Paused (1)").getAttribute("aria-expanded")).toBe("true");
+    await type("Search chores", "");
+    expect(button("Paused (1)").getAttribute("aria-expanded")).toBe("false");
+  });
+  it("takes a note on what was just marked done, from its message", async () => {
+    await mount();
+    await press("Mark Change the water filter done");
+    await press("Add a note");
+    expect(dialog()?.textContent).toContain("Note on today");
+    await key(await type("Note", "Type C-150"), "Enter");
+    expect(text()).toContain("Note kept: Change the water filter");
+    expect((await run("chores.last.v1", { name: "water" }) as unknown as { history: unknown[] }).history[0]).toEqual({ date: "2026-12-24", note: "Type C-150" });
+  });
+  it("says the day beside words that count from today", async () => {
+    await mount();
+    await press("Change the water filter");
+    expect(dialog()?.querySelector(".ch-state")?.textContent).toBe("Due 3 days ago · Mon 21 Dec");
+    await press("Close"); await press("Service the boiler");
+    expect(dialog()?.querySelector(".ch-state")?.textContent).toBe("Due 1 Nov 2027");
   });
   it("corrects an entry of the history and removes one, with undo", async () => {
     wide = true;

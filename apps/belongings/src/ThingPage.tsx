@@ -13,13 +13,13 @@ import { usePhotos } from "./useThings";
 import { sayMoney } from "./viewMoney";
 
 const COPIED_MS = 2000;
-const MENU = 210;
+const MENU = 230;
 
 export interface ThingPageProps {
   row: ThingRow; today: string; version: number; currency: string; adding: boolean;
   /** The team in front, and what it sees of this thing when it is shared: "Ben has it since 3 Dec". Left out in a personal workspace. */
   team?: { name: string; can: boolean; sees?: string; onShare: () => void; onOpen: () => void };
-  onEdit: (row: ThingRow) => void; onLend: (row: ThingRow) => void; onBack: (row: ThingRow) => void; onGone: (row: ThingRow, gone: boolean) => void; onDelete: (row: ThingRow) => void;
+  onEdit: (row: ThingRow) => void; /** Writes down another one of the same. */ onLike: (row: ThingRow) => void; onLend: (row: ThingRow) => void; onBack: (row: ThingRow) => void; onGone: (row: ThingRow, gone: boolean) => void; onDelete: (row: ThingRow) => void;
   onPictures: (row: ThingRow, files: File[]) => void; onFirst: (row: ThingRow, photo: string) => void; onRemovePhoto: (row: ThingRow, photo: string) => void; onSaved: (words: string) => void; onFail: (message: string) => void;
 }
 
@@ -47,7 +47,7 @@ function notes(r: ThingRow, today: string): string[] {
   ].filter((s): s is string => !!s);
 }
 
-export function ThingPage({ row, today, version, currency, adding, team, onEdit, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onSaved, onFail }: ThingPageProps) {
+export function ThingPage({ row, today, version, currency, adding, team, onEdit, onLike, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onSaved, onFail }: ThingPageProps) {
   const { photos, lost } = usePhotos(row.id, row.photos, version);
   const [past, setPast] = useState<PastLoan[] | null>(null);
   const [large, setLarge] = useState<number | null>(null);
@@ -102,6 +102,7 @@ export function ThingPage({ row, today, version, currency, adding, team, onEdit,
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         {row.lent && !row.gone && <><MenuItem icon="edit" onClick={pick(() => onLend(row))}>Change the loan…</MenuItem><MenuSep /></>}
         {team?.can && !team.sees && !row.gone && <><MenuItem icon="share" onClick={pick(team.onShare)}>{`Share with ${team.name}…`}</MenuItem><MenuSep /></>}
+        <MenuItem icon="plus" onClick={pick(() => onLike(row))}>Add another like this…</MenuItem>
         {!row.gone && <MenuItem icon="box" onClick={pick(() => onGone(row, true))}>Sold or gone</MenuItem>}
         <MenuItem icon="trash" danger onClick={pick(() => onDelete(row))}>Delete</MenuItem>
       </Popover>}
