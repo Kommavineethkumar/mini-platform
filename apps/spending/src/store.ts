@@ -13,7 +13,8 @@ const TRASH = "trash";
 const IMPORTS = "imports";
 const MONTH = "month:";
 
-const TRASH_MAX = 100;
+/** How many deletes can be taken back, several at once counting as one, and the room they have together, well under the 1 MB of a stored value. */
+const TRASH_MAX = 100, TRASH_BYTES = 640_000;
 const TRASH_MS = 7 * 86_400_000;
 const IMPORTS_MAX = 5;
 const TRIES = 5;
@@ -21,6 +22,9 @@ const TRIES = 5;
 export const refuse = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
 type Values = Record<string, unknown>;
+
+/** How much room a value takes in storage. */
+export const bytesOf = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v) ?? "").byteLength;
 
 async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Values> {
   const r = await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys });
@@ -50,7 +54,8 @@ export interface Imported {
   /** Categories it brought, to take back with it while nothing else uses them. */
   made?: { id: string; name: string }[];
 }
-interface Trashed { at: number; scale: number; entry: Entry }
+/** `set`: the same for all that were deleted together. */
+interface Trashed { at: number; scale: number; entry: Entry; set?: string }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const listIn = (v: unknown, key: string): unknown[] => { const l = isObj(v) ? v[key] : undefined; return Array.isArray(l) ? l : []; };
@@ -115,9 +120,29 @@ export class Draft {
   }
 
   /** Keeps a deleted entry for a while, so it can come back. */
-  bin(e: Entry): void {
-    this.trash = [{ at: this.now, scale: this.book.cash.scale, entry: e }, ...this.trash].filter((t) => t.at > this.now - TRASH_MS).slice(0, TRASH_MAX);
+  bin(e: Entry): void { this.keep([{ at: this.now, scale: this.book.cash.scale, entry: e }]); }
+
+  /** The same for several that were deleted together: they are kept, and leave the trash, as one. */
+  binAll(entries: readonly Entry[], set: string): void {
+    if (!this.keep(entries.map((entry) => ({ at: this.now, scale: this.book.cash.scale, entry, set })))) throw refuse("These are too many to delete at once, as they could not all be brought back. Choose fewer.");
   }
+
+  /** Puts them on top and lets the oldest deletes go, each of them whole. False when even the new ones have no room. */
+  private keep(fresh: readonly Trashed[]): boolean {
+    const deletes: Trashed[][] = [];
+    for (const t of [...fresh, ...this.trash]) {
+      if (t.at <= this.now - TRASH_MS) continue;
+      const last = deletes[deletes.length - 1];
+      if (t.set !== undefined && last?.[0]?.set === t.set) last.push(t); else deletes.push([t]);
+    }
+    let room = TRASH_BYTES;
+    const kept = deletes.slice(0, TRASH_MAX), end = kept.findIndex((d) => (room -= bytesOf(d)) < 0);
+    this.trash = (end < 0 ? kept : kept.slice(0, end)).flat();
+    return end !== 0;
+  }
+
+  /** The ids of all that were deleted together. */
+  inTrash(set: string): string[] { return this.trash.flatMap((t) => (t.set === set ? [t.entry.id] : [])); }
 
   fromTrash(id: string): Entry | undefined {
     const t = this.trash.find((x) => x.entry.id === id);
