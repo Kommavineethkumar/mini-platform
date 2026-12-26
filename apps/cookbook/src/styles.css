@@ -317,3 +317,16 @@ body { color: var(--ink); }
 :root:fullscreen .needs strong { font-size: calc(var(--fs-head) * 1.35); }
 :root:fullscreen .needs .need-item { font-size: var(--fs-head); }
 @media (forced-colors: active) { :is(.meal-main, .timer-main, .often-tile):focus-visible { outline-color: Highlight; } .marks i[data-on], .cook-needs li[data-now]::before { background: Highlight; } }
+
+/* What can stand in for something: the thing, then each way under it. */
+.swaps, .swaps ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.swaps { gap: var(--sp-4); }
+.swaps ul { gap: var(--sp-2); margin-top: var(--sp-1); padding-inline-start: var(--sp-3); border-inline-start: var(--bw) solid var(--hair-0); }
+.swaps ul > li { display: grid; }
+.swaps h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+
+/* When each dish has to be begun, the first on top. */
+.starts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-2) var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.start-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.start-at { font-weight: var(--fw-semibold); }
+.with { display: grid; gap: var(--sp-1); margin: 0; padding: 0; border: 0; }

@@ -25,6 +25,14 @@ body { margin: 0; overflow: hidden; }
 .qr-empty { display: grid; place-items: center; padding: var(--sp-5); border: 1px dashed var(--hair); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 /* In a narrow pane the saved codes stand under this: an empty square would push them out of sight. */
 @container (max-width: 560px) { .qr-empty { aspect-ratio: auto; } }
+.qr-svg.drawn { height: auto; border: 0; box-shadow: 0 0 0 1px var(--hair-0); }
+/* A framed code has round corners of its own, which a line around it would cut across. */
+.qr-svg.framed { box-shadow: none; border-radius: 0; }
+.reading { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-1) var(--sp-2); max-width: 300px; color: var(--muted); font-size: var(--fs-meta); }
+.reading p { flex: 0 1 auto; min-width: 0; }
+.reading.good > .ico { color: var(--ok-ink); }
+.reading:not(.good) { flex-direction: column; padding: var(--sp-3); border-radius: var(--r-md); background: var(--warn-wash); color: var(--ink); text-align: center; }
+.reading:not(.good) > .ico { color: var(--warn-ink); }
 .qr-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .qr-out > .qr-acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; max-width: 300px; }
 .qr-out > .qr-acts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
@@ -34,3 +42,32 @@ body { margin: 0; overflow: hidden; }
 /* ---------------------------------------------------------------- saved */
 .qr-search { padding-bottom: var(--sp-2); }
 .qr-card .mini-lr-actions { opacity: 1; }
+
+/* ---------------------------------------------------------------- how it looks */
+.look { margin-top: var(--sp-1); }
+.look-parts { display: flex; flex-direction: column; gap: var(--sp-4); padding-block: var(--sp-2); }
+.look-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.look-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.tiles { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.tile {
+  box-sizing: border-box; display: grid; place-items: center; width: var(--hit-lg); height: var(--hit-lg); padding: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.tile.words { width: auto; padding-inline: var(--sp-3); }
+.tile:hover { border-color: var(--ink); }
+.tile[aria-checked="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tile.words[aria-checked="true"] { background: var(--sel); }
+.tile > span { width: 55%; aspect-ratio: 1; border-radius: var(--r-xs); }
+.tile > svg { width: 60%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tile > img { width: 100%; height: 100%; object-fit: contain; }
+.own { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); }
+/* The code stays beside what changes it. */
+@container (min-width: 561px) { .qr-out { position: sticky; top: var(--sp-4); } }
+/* In a narrow window the code stands under the form, so a small one goes along with the choices. It takes no room of its own. */
+.look-live { display: none; }
+@container (max-width: 560px) {
+  .look-live { position: sticky; top: var(--sp-2); display: block; align-self: flex-end; width: 28cqi; height: 0; margin-bottom: calc(-1 * var(--sp-4)); }
+  .look-part { max-width: calc(100% - 28cqi - var(--sp-3)); }
+  .look-live > .qr-svg { background: var(--raised); box-shadow: var(--card-shadow); }
+}
+@container (max-width: 330px) { .look-live { display: none; } .look-part { max-width: none; } }
