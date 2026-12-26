@@ -27,11 +27,13 @@ export const hitsFromProjects = (out: unknown, q: string, appId: string): CrossH
     return row(appId, "project", str(p.id), oneLine(p.name) || "Project", `Project · ${p.finished === true ? "Finished" : whole ? `${done.toLocaleString()} of ${hours(whole)}` : hours(done)}`, { project: str(p.id) }, oneLine(p.goal, 400));
   });
 
-export const hitsFromUsualDays = (out: unknown, q: string, appId: string): CrossHit[] =>
-  rowsOf(out, "days").filter((d) => str(d.id) && hasWords(q, /\busual\b/i.test(q) ? [d.name, "plan use my usual day days"] : [d.name])).map((d) => {
+/** A usual day by its name, and the page that plans a week from the backlog for somebody who asks to plan one. */
+export const hitsFromUsualDays = (out: unknown, q: string, appId: string): CrossHit[] => [
+  ...(/\bplan/i.test(q) && /\bweek/i.test(q) && hasWords(q, ["plan planning my the this next week"]) ? [row(appId, "plan", "week", "Plan my week", "Put what waits in Capital's backlog on the days ahead", { planWeek: true })] : []),
+  ...rowsOf(out, "days").filter((d) => str(d.id) && hasWords(q, /\busual\b/i.test(q) ? [d.name, "plan use my usual day days"] : [d.name])).map((d) => {
     const list = rowsOf(d, "hours");
     return row(appId, "usual", str(d.id), oneLine(d.name) || "Usual day", `Usual day · ${hours(list.length)}`, { usualDay: str(d.id) }, list.map((h) => oneLine(h.intention)).join(" "));
-  });
+  })];
 
 const day = dateWords({ month: "short", day: "numeric" }), dayYear = dateWords({ month: "short", day: "numeric", year: "numeric" });
 const noon = (date: string): number => new Date(`${date}T12:00:00`).getTime();
@@ -77,6 +79,6 @@ export function hitsFromMonths(out: unknown, period: string, appId: string): Cro
 /** Which list still has to name it before it opens: the action, the key its rows are under and the field they are known by. Null for what is always there. */
 export const listOf = (params: Row | undefined): { action: string; key: string; by: string } | null | undefined =>
   !params ? undefined : params.project ? { action: PROJECTS_LIST, key: "projects", by: "id" } : params.usualDay ? { action: USUAL_DAYS_LIST, key: "days", by: "id" }
-    : typeof params.review === "string" ? { action: REVIEWS_LIST, key: "reviews", by: "from" } : params.review === true || params.months ? null : undefined;
+    : typeof params.review === "string" ? { action: REVIEWS_LIST, key: "reviews", by: "from" } : params.review === true || params.months || params.planWeek ? null : undefined;
 /** Where one of these was, said when it is gone. */
 export const placeOf = (params: Row | undefined): string | undefined => (params?.project ? "projects" : params?.usualDay ? "usual days" : params?.review ? "week reviews" : undefined);

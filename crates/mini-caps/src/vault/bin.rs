@@ -95,7 +95,7 @@ impl Inner {
     }
 
     /// Save, or put the file back as it was.
-    fn save_or(&mut self, was: VaultFile) -> MiniResult<()> {
+    pub(super) fn save_or(&mut self, was: VaultFile) -> MiniResult<()> {
         if let Err(e) = self.save() {
             self.file = Some(was);
             return Err(e);

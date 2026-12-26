@@ -1,0 +1,1 @@
+patch: My buttons work better with a screen reader and the keyboard: results are read once and with what was found, and the keyboard stays in place after Edit, Delete and Undo. A change also shows in the other open Remote

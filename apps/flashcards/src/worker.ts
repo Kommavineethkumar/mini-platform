@@ -6,7 +6,7 @@ import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import {
   addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
-  findCards, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
+  findCards, type How, HOWS, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
 import { cutAgain, keepCut, putCutBack, roomForCut } from "./cut";
@@ -58,6 +58,7 @@ export type Actions = {
   "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: CardRow[] } };
   "flashcards.deck.rename.v1": { input: { deck: string; name: string; expected?: string }; output: { deck: DeckName; before: string; undo: Undo | null } };
   "flashcards.deck.day.v1": { input: { deck: string; day: string; expected?: string }; output: { deck: DeckName; day: string; perDay: number; undo: Undo | null } };
+  "flashcards.deck.how.v1": { input: { deck: string; how: How; expected?: How }; output: { deck: DeckName; how: How; undo: Undo | null } };
   "flashcards.deck.delete.v1": { input: { deck: string }; output: { deck: DeckName; cards: number; undo: Undo } };
   "flashcards.deck.restore.v1": { input: { deck: string; again?: string }; output: { deck: DeckName; undo: Undo } };
   "flashcards.review.list.v1": { input: { deck?: string }; output: { cards: Item[] } };
@@ -327,6 +328,18 @@ export default defineWorker<Actions>({
     });
   },
 
+  /** Turned over, typed or picked. In a shared deck too it is only how this person answers. */
+  async "flashcards.deck.how.v1"(input, ctx) {
+    const { id } = await deckOf(ctx, input.deck), { how, expected } = input;
+    if (!HOWS.includes(how)) throw new Refusal(`how must be one of ${HOWS.join(", ")}.`);
+    return editBooks(ctx, [{ id, chunks: () => [] }], (books) => {
+      const { deck } = oneBook(books), before = deck.how ?? "flip";
+      if (expected !== undefined && expected !== before) throw new Refusal("This was changed since, so it was left as it is.", "conflict");
+      if (how === "flip") delete deck.how; else deck.how = how;
+      return { deck: named(deck), how, undo: before === how ? null : { action: "flashcards.deck.how.v1", input: { deck: id, how: before, expected: how }, title: `Answer ${deck.name} as before`.slice(0, 80) } };
+    });
+  },
+
   async "flashcards.deck.delete.v1"(input, ctx) {
     const { id } = await deckOf(ctx, input.deck);
     const deck = await deleteDeck(ctx, id);
@@ -349,7 +362,7 @@ export default defineWorker<Actions>({
     for (const d of await decksOf(ctx, input.deck)) {
       if (!readyIn(d, t, limit)) continue;
       const book = await readBook(ctx, d.id);
-      for (const card of readyCards(book, t, limit)) cards.push({ deck: d.id, deckName: d.name, card });
+      for (const card of readyCards(book, t, limit)) cards.push({ deck: d.id, deckName: d.name, card, ...(d.how ? { how: d.how } : {}) });
     }
     return { cards };
   },

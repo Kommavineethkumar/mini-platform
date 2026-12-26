@@ -30,6 +30,10 @@ export function mayGo(carries: TakeAsk["carries"], from: Context, to: Context): 
   return !!from.org && to.account === from.account && to.org === from.org;
 }
 
+/** What the view opens with in `to`: the names people gave go along only where their words may. */
+export const takeParams = (ask: Pick<TakeAsk, "params" | "withWords">, from: Context, to: Context): Record<string, unknown> =>
+  (ask.withWords && mayGo("words", from, to) ? ask.withWords : ask.params);
+
 /** Names a place on this device, for the places taken to last: ids only. */
 export const placeKey = (c: Context): string => [c.account ?? "", c.org ?? "", c.workspace, c.project ?? ""].join("|");
 export const placeName = (p: Place): string => p.label.project ?? p.label.workspace;
@@ -78,6 +82,8 @@ export function takeWords(carries: TakeAsk["carries"], what: TakeWhat): string {
 }
 
 export const staysWords = (org: string): string => `Cards from ${org} stay in ${org}. A session's shape can go further.`;
+/** For a shape with names of its own, when some places are outside the organisation. */
+export const namesStayWords = (org: string): string => `The names people gave its parts stay in ${org}. Anywhere else it has the usual ones.`;
 export const nowhereWords = (org: string): string => `You have no other place in ${org} where you can add cards.`;
 
 const LAST = "mini.take.last.v1", LAST_MAX = 5;

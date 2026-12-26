@@ -18,6 +18,7 @@ it("finds a usual day the way people say it, and nothing for a word that says li
   expect(hitsFromUsualDays(days, "plan my usual monday", APP)).toMatchObject([{ title: "Monday", sub: "Usual day · 2 hours", params: { usualDay: "u1" } }]);
   expect(hitsFromUsualDays(days, "usual", APP)).toHaveLength(2);
   expect(hitsFromUsualDays(days, "my", APP)).toEqual([]);
+  expect(hitsFromUsualDays(days, "plan my week", APP)).toMatchObject([{ title: "Plan my week", params: { planWeek: true } }]);
 });
 it("offers the week's review to somebody who asks for it, and finds written ones by their dates or words", () => {
   expect(hitsFromReviews(reviews, "review my week", APP, NOW)[0]).toMatchObject({ title: "Review my week", params: { review: true } });

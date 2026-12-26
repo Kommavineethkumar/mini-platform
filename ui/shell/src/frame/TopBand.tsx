@@ -275,7 +275,7 @@ export function TopBand() {
   // Voice up: the island app covers the whole band (IslandHost passes `keep: 0`), sidebar button and title included. So the
   // whole bar steps out, like a covered one: inert, unread, and hidden (voice.css) so nothing ghosts through the Voice glass.
   const voiceUp = takeover.value !== "rest";
-  const covered = shellStageMode.value === "launcher-strip" || skin === "view" || skin === "sidebar";
+  const covered = shellStageMode.value === "launcher-strip" || skin === "view" || skin === "panes" || skin === "sidebar";
   const collab = focusedCollab.value;
   const others = peerWindows.value.length;
   // A single-surface layout mode (X8) keeps the band to the essentials and offers the way back.

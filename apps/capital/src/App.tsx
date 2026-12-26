@@ -12,7 +12,7 @@ import { planDayOn } from "./planDay";
 import { packTargets, readTargets, suggestion, TARGETS_KEY, targetsOn, weekNow } from "./hourTargets";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
-import { isEmptyField, isMonthsKey, isProjectsKey, isWorkKey, isReviewKey, isTyping } from "./shortcuts";
+import { isEmptyField, isMonthsKey, isPlanWeekKey, isProjectsKey, isWorkKey, isReviewKey, isTyping } from "./shortcuts";
 import { usualFromParams } from "./usual/model";
 import { MonthsPage } from "./months/MonthsPage";
 import { type Period, periodFromParams, periodOf } from "./months/monthsModel";
@@ -65,7 +65,7 @@ function setTitle(title: string): void {
 /** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
 const DONE_WORDS: Record<string, string> = {
   "hour.plan": "Hour planned.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.", "backlog.restore": "Open again.", "hour.done": "Hour closed.",
-  "review.save": "Review saved.", "project.add": "Project made.", "project.update": "Project saved.", "project.put": "Moved.", "backlog.update": "Changes saved.", "usualday.plan": "Hours planned.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
+  "review.save": "Review saved.", "project.add": "Project made.", "project.update": "Project saved.", "project.put": "Moved.", "backlog.update": "Changes saved.", "usualday.plan": "Hours planned.", "week.arrange": "Hours planned.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
 };
 
 interface Undo { action: string; input: object }
@@ -82,9 +82,11 @@ function placeAfterUndo(undos: Undo[]): HTMLElement | null {
   const ids = undos.map(({ input }) => { const { id, hour, item } = input as { id?: unknown; hour?: { id?: unknown }; item?: { id?: unknown } }; return String(hour?.id ?? item?.id ?? id); });
   const row = [...document.querySelectorAll<HTMLElement>("article[data-row]:not([inert])")].find(r => ids.includes(r.dataset.row ?? ""));
   return row?.querySelector<HTMLElement>("[data-close-out]") ?? row?.querySelector<HTMLElement>("button")
-    ?? document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention") ?? document.querySelector<HTMLElement>(".sections [aria-current]");
+    ?? document.querySelector<HTMLElement>("[data-undo-place]") ?? document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention") ?? document.querySelector<HTMLElement>(".sections [aria-current]");
 }
 
+/** How many changes made beside the backlog can be taken back at once: as many as Capital keeps the ways back of (usual/act.ts). */
+const SITTING_MOST = 20;
 /** How long to gather changes made elsewhere before the lists are read again. */
 const GATHER_MS = 150;
 /** What `refresh` calls each stored list. */
@@ -112,10 +114,15 @@ export function App() {
   const [months, setMonths] = useState<Period | null>(null);
   // A usual day a link asked for, until Today has opened it.
   const [usualAsked, setUsualAsked] = useState<{ id: string | null } | null>(null);
+  // The week beside the backlog (planweek/), and the ways back of what was changed there since it opened, so that all of it can be undone.
+  const [planningWeek, setPlanningWeek] = useState(false), [sitting, setSitting] = useState<Undo[]>([]), [forItem, setForItem] = useState<Row | null>(null), sittingNow = useRef(false);
+  sittingNow.current = planningWeek && !reviewing && !projectsAt && !months && !workingAt;
+  const setPlanWeek = useCallback((open: boolean) => { setSitting([]); setPlanningWeek(open); if (open) setSpan("week"); }, []);
+  const openPlanWeek = () => { setReviewing(null); setProjectsAt(null); setMonths(null); setWorkingAt(null); setShownRow(null); setTab("Today"); setAhead(at => Math.max(0, at)); setPlanWeek(true); };
   const showProjects = useCallback((id: string | null) => { setReviewing(null); setMonths(null); setWorkingAt(null); setProjectsAt({ id }); }, []);
   const openMonths = (at: Period | true) => { setReviewing(null); setProjectsAt(null); setWorkingAt(null); setMonths(at === true ? periodOf(today(), false) : at); };
   const closeMonths = () => { setMonths(null); focusSoon(() => document.querySelector<HTMLElement>(".sections [aria-current]")); };
-  const pickTab = useCallback((t: string) => { setShownRow(null); setReviewing(null); setProjectsAt(null); setMonths(null); setWorkingAt(null); setTab(t); }, []);
+  const pickTab = useCallback((t: string) => { setShownRow(null); setReviewing(null); setProjectsAt(null); setMonths(null); setWorkingAt(null); setPlanWeek(false); setTab(t); }, []);
   /** From an empty page to where its first hour is planned. */
   const toToday = () => { pickTab("Today"); focusSoon(() => document.getElementById("intention")); };
   const workspace = useRef(mini.context?.workspace);
@@ -190,7 +197,7 @@ export function App() {
   const [undoable, setUndoable] = useState<{ at: number; text: string; undos: Undo[]; /** Takes back what was done in another app. */ back?: TakeBack } | null>(null);
   /** Take a change back, its newest step first. What changed since is left as it is, and said. */
   async function takeBack(undos: Undo[]) {
-    setUndoable(null); setSaid("");
+    setUndoable(null); setSaid(""); setSitting(all => all.filter(u => !undos.includes(u)));
     let back = 0, failed: unknown;
     for (const undo of [...undos].reverse()) {
       try {
@@ -233,6 +240,7 @@ export function App() {
     } catch (e) { failed = e ?? new Error(); }
     if (saved > 0) {
       await refresh(steps.map(s => s.action));
+      if (sittingNow.current) setSitting(all => [...all, ...undos].slice(-SITTING_MOST));
       const { note, said } = words(saved);
       if (note) setUndoable({ at: Date.now(), text: note, undos });
       else setSaid(said ?? "");
@@ -314,6 +322,7 @@ export function App() {
     };
     const openLookBack = (params: unknown) => { const week = reviewFromParams(params), month = periodFromParams(params); if (week) openReviewNow.current(week); else if (month) openMonths(month); };
     const openHour = (params: unknown) => { const at = workFromParams(params); if (at) void work.read().then(t => { const id = at.id ?? t?.hourId; if (id) setWorkingAt(id); }); };
+    const openWeekPlan = (params: unknown) => { if ((params as { planWeek?: unknown } | undefined)?.planWeek === true) openPlanWeek(); };
     const openProject = (params: unknown) => { const at = projectFromParams(params); if (at) showProjects(at.id); };
     const openUsual = (params: unknown) => { const at = usualFromParams(params); if (at) { pickTab("Today"); setUsualAsked(at); } };
     openCloseOut(mini.view?.params);
@@ -321,9 +330,10 @@ export function App() {
     openLookBack(mini.view?.params);
     openProject(mini.view?.params);
     openHour(mini.view?.params);
+    openWeekPlan(mini.view?.params);
     openRow(mini.view?.params);
     openPlace(mini.view?.params);
-    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openToday(args); openCloseOut(args); openRow(args); openPlace(args); openLookBack(args); openProject(args); openHour(args); openUsual(args); if (rowFromParams(args) || placeFromParams(args).hourId) void refresh(); });
+    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openToday(args); openCloseOut(args); openRow(args); openPlace(args); openLookBack(args); openProject(args); openHour(args); openUsual(args); openWeekPlan(args); if (rowFromParams(args) || placeFromParams(args).hourId) void refresh(); });
     let offSettings = () => {};
     try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); setFill(fillOn(settings)); setWanting(targetsOn(settings)); }); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {
@@ -331,7 +341,7 @@ export function App() {
       workspace.current = mini.context?.workspace;
       generation.current += 1;
       setPlace(workspace.current);
-      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null); setUndoable(null); setShownRow(null); setReviewing(null); setProjectsAt(null); setMonths(null); setWorkingAt(null); setUsualAsked(null); setAsking(null); setForNext(""); setPatternsOf(""); setAhead(0);
+      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null); setUndoable(null); setShownRow(null); setReviewing(null); setProjectsAt(null); setMonths(null); setWorkingAt(null); setUsualAsked(null); setAsking(null); setForNext(""); setForItem(null); setPlanWeek(false); setPatternsOf(""); setAhead(0);
       void refresh();
     });
     // What the Agent, a widget or another window changed shows here at once. Capital's own changes are read again when they are done.
@@ -357,6 +367,7 @@ export function App() {
       if (isReviewKey(e) && !e.defaultPrevented && !isTyping(e.target) && !document.querySelector("dialog[open]")) { e.preventDefault(); openReviewNow.current(true); }
       else if (isWorkKey(e) && !e.defaultPrevented && !isTyping(e.target) && !document.querySelector("dialog[open], [role=dialog]")) { e.preventDefault(); openWork.current(null); }
       else if (isMonthsKey(e) && !e.defaultPrevented && !isTyping(e.target) && !document.querySelector("dialog[open]")) { e.preventDefault(); openMonths(true); }
+      else if (isPlanWeekKey(e) && !e.defaultPrevented && !isTyping(e.target) && !document.querySelector("dialog[open], [role=dialog]")) { e.preventDefault(); openPlanWeek(); }
       else if (isProjectsKey(e) && !e.defaultPrevented && !isTyping(e.target) && !document.querySelector("dialog[open], [role=dialog]")) { e.preventDefault(); showProjects(null); }
       else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyK") { e.preventDefault(); setTab("Today"); setTimeout(() => document.getElementById("intention")?.focus(), 0); }
       else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && undoNow.current && !(isTyping(e.target) && !isEmptyField(e.target)) && !document.querySelector("dialog[open]")) { e.preventDefault(); undoNow.current(); }
@@ -421,11 +432,11 @@ export function App() {
     : reviewing !== null ? <ReviewPage from={reviewing} onWeek={setReviewing} loaded={loaded} hours={hours} held={reviews} keep={reviewKeep.current} workspace={place} now={new Date(minute)} backTo={tab} onBack={closeReview} act={act} actAll={actAll}/>
     : months !== null ? <MonthsPage key={place} period={months} setPeriod={setMonths} loaded={loaded} error={error} onAgain={() => void refresh()} hours={hours} limit={HOUR_LIMIT} call={call} now={new Date(minute)} workspace={place} backTo={tab} onBack={closeMonths} onReview={openReview} onToday={toToday} actAll={actAll}/> : <>
     {tab === "Today" && loaded && <ReviewOffer key={`offer ${place}`} hours={hours} held={reviews} now={new Date(minute)} workspace={place} onOpen={openReview} setError={setError}/>}
-    {tab === "Today" && <TodayView usualAsked={usualAsked} onUsual={() => setUsualAsked(null)} onReview={openReview} work={{ timer: timed ? work.timer : null, hour: timed, start: (hour, events) => void startWork(hour, events), open: hour => setWorkingAt(hour.id), startNow }} key={place} page={page} loaded={loaded} span={span} setSpan={setSpan} ahead={ahead} setAhead={setAhead} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} want={want} firstDay={loaded && !planDay && !fill && !hours.length} drafts={drafts.current} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView usualAsked={usualAsked} onUsual={() => setUsualAsked(null)} planWeek={{ open: planningWeek, set: setPlanWeek, toBacklog: () => pickTab("Backlog"), changes: sitting.length, undoAll: () => void takeBack(sitting).then(() => focusSoon(() => placeAfterUndo([]))) }} forItem={forItem} onReview={openReview} work={{ timer: timed ? work.timer : null, hour: timed, start: (hour, events) => void startWork(hour, events), open: hour => setWorkingAt(hour.id), startNow }} key={place} page={page} loaded={loaded} span={span} setSpan={setSpan} ahead={ahead} setAhead={setAhead} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} want={want} firstDay={loaded && !planDay && !fill && !hours.length} drafts={drafts.current} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && loaded && kept.value && <WantedHours key={place} targets={kept.value} hours={hours} today={today()} now={new Date(minute)} onEditing={setSettingHours} onSave={next => kept.change(() => next)} />}
     {tab === "7-day patterns" && weekly && <PatternsView onReview={() => openReview(true)} onMonths={() => openMonths(true)} quiet={settingHours} weekly={want && namesFrequent(weekly.recommendation) ? { ...weekly, recommendation: "" } : weekly} sentences={sentences} hours={patternHours} onToday={toToday} filter={<ProjectFilter hours={weekHours} value={patternsOf} onChange={setPatternsOf}/>} byProject={!patternsOf} />}
     {tab === "Backlog" && loaded && <ProjectStrip held={held} hours={hours} backlog={backlog} now={new Date(minute)} onOpen={showProjects} onNew={() => setAsking({ form: true })}/>}
-    {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
+    {tab === "Backlog" && <BacklogView hours={hours} onPlanWeek={openPlanWeek} onPlanItem={setForItem} dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & backup" && loaded && hours.length > 0 && <ReviewList title="Week reviews" reviews={reviews.reviews} today={today()} onOpen={openReview} onNew={() => openReview(true)}/>}
     {tab === "History & backup" && <BackupView onToday={toToday} onMonths={() => openMonths(true)} hours={hours} call={call} actAll={actAll} onTookBack={async words => { await refresh(); setUndoable({ at: Date.now(), text: words, undos: [] }); }} setError={setError} />}
