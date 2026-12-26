@@ -26,7 +26,7 @@ import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pag
 import { loadPage, type Blocked, type Loaded } from "./load";
 import { loadPosts, postsHere } from "./posts/load";
 import { knownOf } from "./posts/posts";
-import { settlePosts } from "./posts/step";
+import { knownBefore, settlePosts } from "./posts/step";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
 import { changeWatches, get, mendTimes, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
@@ -232,8 +232,9 @@ const SITES_MAX = 2000;
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
 export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): Blocked {
   const policy = parsePolicy({ policy: ctx.policy });
-  const agent = who.kind === "agent", hosts = (list: readonly string[]) => list.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }).slice(0, SITES_MAX);
-  const sites = hosts(policy.blockedDomains), only = agent ? hosts(policy.agentDomains) : [];
+  const agent = who.kind === "agent", sites = policy.blockedDomains.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }).slice(0, SITES_MAX);
+  // An engine takes no `only` to mean anywhere, so a list where nothing is understood names a site that is none.
+  const only = !agent ? [] : policy.agentDomains.length ? policy.agentDomains.slice(0, SITES_MAX) : policy.agentUnread ? ["none.invalid"] : [];
   return Object.assign((url: string) => !!blockedBy(url, { agent }, policy), { held: { ...(sites.length ? { sites } : {}), ...(only.length ? { only } : {}), ...(policy.httpsOnly ? { httpsOnly: true as const } : {}) } });
 }
 
@@ -266,7 +267,8 @@ async function postsCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadByt
   const memory = await readMemory(ctx, w.id), { etag: _e, modified: _m, ...place } = w.posts ?? { from: "page" as const };
   // Without what was known, "nothing is different" would say nothing.
   const was = w.posts && (memory?.posts ? w.posts : place);
-  const got = await loadPosts(ctx, w.url, { ...(was ? { was } : {}), allowed, waiting: o.waiting, blocked: o.blocked }).catch((e) => {
+  const before = knownBefore(w, memory);
+  const got = await loadPosts(ctx, w.url, { ...(was ? { was } : {}), ...(before ? { before } : {}), allowed, waiting: o.waiting, blocked: o.blocked }).catch((e) => {
     ctx.log?.("page watch: posts could not be read", String((e as { code?: string })?.code ?? "error"));
     return { ok: false as const, problem: "mini_error" as const, bytes: 0 };
   });

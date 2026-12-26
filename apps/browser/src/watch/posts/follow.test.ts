@@ -187,3 +187,89 @@ describe("a site without a feed", () => {
     expect(s.news()).toEqual([]);
   });
 });
+
+describe("more new posts than the first page holds", () => {
+  const at = (n: number) => (n === 1 ? HOME : `${HOME}/page/${n}`), links = `<nav class="pagination">${[1, 2, 3, 4, 5, 6].map((n) => `<a href="/blog/page/${n}">${n}</a>`).join("")}</nav>`;
+  /** The posts from `newest` down to 1, eight to a page, with numbered pages under them. */
+  const paged = (newest: number, o: Parameters<typeof listOf>[1] & { foot?: string } = {}) => Object.fromEntries(Array.from({ length: Math.ceil(newest / 8) }, (_, i) => [at(i + 1), listOf(down(newest - i * 8, Math.max(1, newest - i * 8 - 7)), o).replace("</main>", `${o.foot ?? links}</main>`)]));
+  const urls = (s: ReturnType<typeof site>) => s.asked.map((a) => a.url);
+
+  it("are read on the pages behind it, and only then", async () => {
+    const s = site(paged(30));
+    await s.follow();
+    expect(urls(s)).toEqual([HOME]); // the first look goes no further: old posts are no news
+    expect(s.news()).toEqual([]);
+    Object.assign(s.state.pages, paged(33));
+    await s.later();
+    expect(urls(s)).toEqual([HOME]);
+    expect(s.said()).toEqual(["3 new posts, the newest “Letter 33 from the harbour”"]);
+    Object.assign(s.state.pages, paged(52));
+    await s.later();
+    expect(urls(s)).toEqual([HOME, at(2), at(3)]);
+    expect(s.said()[1]).toBe("19 new posts, the newest “Letter 52 from the harbour”");
+    await s.later();
+    expect(urls(s)).toEqual([HOME]);
+    expect(s.news()).toHaveLength(2);
+  });
+  it("are read past a post that the site holds at the top", async () => {
+    const held = (newest: number) => { const pages = paged(newest); pages[HOME] = (pages[HOME] ?? "").replace("<article", `<article class="post"><h2><a href="/blog/welcome">Welcome to the harbour letters</a></h2><p>What these letters are about, and who writes them, in a few lines for new readers.</p></article><article`); return pages; };
+    const s = site(held(30));
+    await s.follow();
+    Object.assign(s.state.pages, held(41));
+    await s.later();
+    expect(s.said()).toEqual(["11 new posts, the newest “Letter 41 from the harbour”"]);
+  });
+  it("are said to be so many or more when they go on after the last page Mini reads", async () => {
+    const s = site(paged(40, { dates: true }));
+    await s.follow();
+    clock += 35 * 24 * HOUR; // the computer was off, and there was a letter a day
+    s.state.pages = paged(75, { dates: true });
+    await s.later();
+    expect(urls(s)).toEqual([HOME, at(2), at(3), at(4)]);
+    expect(s.news()[0]?.posts).toMatchObject({ n: 32, more: true });
+    expect((await s.run<{ updates: unknown[] }>("browser.watch.updates.v1")).updates).toMatchObject([{ url: HOME, now: "32 or more new posts, the newest “Letter 75 from the harbour”" }]);
+  });
+  it("are said to be so many or more when the site has only a button for the rest, or its next page does not come", async () => {
+    for (const foot of ["<button>Load more</button>", links]) {
+      clock = START;
+      const s = site(paged(40, { dates: true, foot }));
+      await s.follow();
+      Object.assign(s.state.pages, paged(50, { dates: true, foot }));
+      s.state.pages[at(2)] = { status: 503 };
+      clock += 10 * 24 * HOUR;
+      await s.later();
+      expect(urls(s)).toEqual(foot === links ? [HOME, at(2)] : [HOME]);
+      expect(s.said()).toEqual(["8 or more new posts, the newest “Letter 50 from the harbour”"]);
+      expect(s.watch().problem).toBeUndefined();
+    }
+  });
+  it("are never looked for on another site, also when the next page leads there", async () => {
+    const away = "https://other.example/blog/page/2";
+    for (const next of [`<link rel="next" href="${away}">`, `<link rel="next" href="/blog/page/2">`]) {
+      const s = site({ [HOME]: listOf(down(8, 1), { head: next }) });
+      await s.follow();
+      s.state.pages[HOME] = listOf(down(20, 13), { head: next });
+      s.state.pages[at(2)] = { status: 302, headers: { location: away } };
+      s.state.pages[away] = listOf(down(12, 5));
+      await s.later();
+      expect(urls(s).includes(away)).toBe(false);
+      expect(s.news()[0]?.posts?.more).toBe(true);
+    }
+  });
+  it("are read in the parts of a feed that it names, or that WordPress has", async () => {
+    const own = `<atom:link rel="next" href="/blog/feed.xml?page=2"/>`, wordpress = "<generator>https://wordpress.org/?v=6.8</generator>";
+    for (const [head, second] of [[own, `${FEED}?page=2`], [wordpress, `${FEED}?paged=2`]] as const) {
+      clock = START;
+      const part = (numbers: number[]) => feedOf(numbers).replace("<item>", `${head}<item>`);
+      const s = site({ [HOME]: listOf(down(40, 31), { head: LINK }), [FEED]: part(down(40, 31)) });
+      await s.follow();
+      clock += 14 * 24 * HOUR;
+      s.state.pages[FEED] = part(down(54, 45));
+      s.state.pages[second] = part(down(45, 36)); // one more came while Mini read
+      await s.later();
+      expect(urls(s)).toEqual([FEED, second]);
+      expect(s.said()).toEqual(["14 new posts, the newest “Letter 54 from the harbour”"]);
+      expect(s.watch().posts?.feed).toBe(FEED);
+    }
+  });
+});
