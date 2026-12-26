@@ -41,12 +41,12 @@ function Understood({ lines }: { lines: string[] }) {
   );
 }
 
-export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
-  id?: string; /** Begin with a whole recipe as text. */ paste?: boolean; /** What another app handed over. */ sent?: Sent; tags: { name: string; count: number }[];
+export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack }: {
+  id?: string; /** Begin with a whole recipe as text. */ paste?: boolean; /** What a new dish is called to begin with. */ name?: string; /** What another app handed over. */ sent?: Sent; tags: { name: string; count: number }[];
   /** Whether something is typed here and not saved, for App to ask before it opens something else. */ unsaved: MutableRef<boolean>;
   onSaved: (d: DishOut, message: string, undo: Undo | undefined, isNew: boolean) => void; onBack: () => void;
 }) {
-  const first = sent ? draftOf(sent.fields) : EMPTY;
+  const first = sent ? draftOf(sent.fields) : name && !id ? { ...EMPTY, name } : EMPTY;
   const [d, setD] = useState<Draft | null>(id ? null : first), [start, setStart] = useState<Draft>(first);
   /** `reading`: the box for a whole recipe is in place of the fields. */
   const [text, setText] = useState(sent?.text ?? ""), [reading, setReading] = useState(!!paste), [wasPasted, setWasPasted] = useState(!!sent?.text);
@@ -74,7 +74,7 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
       stored.current = true; setStart(w.start); show(w); setCame(true);
     };
     if (!id) {
-      focusSoon(() => field(reading ? "text" : "name"));
+      focusSoon(() => field(reading ? "text" : name ? "ingredients" : "name"));
       if (!sent) void writtenOf(undefined, at.current).then((w) => { if (live) restore(w, first); });
       return () => { live = false; };
     }
