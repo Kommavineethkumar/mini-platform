@@ -2,6 +2,7 @@
 // context (`layout` in render.ts); the engines are pure, so the measuring function
 // is passed in and the default is an estimate good enough to lay a graph out.
 
+import { isMoreKind, MORE_SHAPES, wordShare } from "../moreShapes";
 import { LINE, TEXT_SIZE, wrapLines } from "../textLayout";
 import type { NodeShape, Size } from "./types";
 
@@ -54,6 +55,10 @@ export function nodeSize(label: string, shape: NodeShape = "rect", measure: Meas
   else if (shape === "cylinder") h = th + 48;
   else if (shape === "diamond") { w = tw * 2 + 24; h = th * 2 + 24; }
   else if (shape === "ellipse") { w = tw * Math.SQRT2 + 24; h = th * Math.SQRT2 + 24; }
+  else if (isMoreKind(shape)) {
+    const [, , sw, sh] = wordShare(shape), usual = MORE_SHAPES[shape].size;
+    w = Math.max((tw + 24) / sw, usual.w * 0.75); h = Math.max((th + 16) / sh, usual.h * 0.75);
+  }
   else if (shape === "sticky") w = h = Math.max(tw + 32, th + 32, 120);
   return { w: Math.ceil(Math.max(w, MIN.w)), h: Math.ceil(Math.max(h, MIN.h)) };
 }

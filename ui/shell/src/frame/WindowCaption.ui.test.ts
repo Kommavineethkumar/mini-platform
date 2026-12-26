@@ -264,7 +264,7 @@ describe("what else reaches the window's top-right corner (windowCaption.css)", 
   });
   it("leaves the buttons in the launcher strip, and brings them with the way out of a full-window view", () => {
     has('.shell.frameless[data-stage="launcher-strip"]:not(.host-stage) .sidebar:not(.sheet)', /top: calc\(var\(--win-cap-h, 32px\)/);
-    has(':root:has(:is(.skin-edge:hover, .skin-exit:hover, .skin-exit:focus-within)) .win-caption, :root:has(.shell[data-stage="full-skin"][data-skin="view"]) .win-caption:hover', /transform: none/);
+    has(':root:has(:is(.skin-edge:hover, .skin-exit:hover, .skin-exit:focus-within)) .win-caption, :root:has(.shell[data-stage="full-skin"]:is([data-skin="view"], [data-skin="panes"])) .win-caption:hover', /transform: none/);
   });
   it("cuts a narrow pop-out's name and title instead of pushing its controls under the buttons", () => {
     has(":root[data-win-caption] .pop-bar > .app", /min-width: 0; overflow: hidden; text-overflow: ellipsis/);

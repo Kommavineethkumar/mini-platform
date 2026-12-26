@@ -2,6 +2,10 @@
 // is used or pictured (made.ts).
 import type { ReadyApp } from "./index";
 
+/** The one shown large at the top of the list: another each day, the same all day for everyone. */
+export const appOfTheDay = (now: Date = new Date()): ReadyApp =>
+  TOOLS[Math.floor((now.getTime() / 60_000 - now.getTimezoneOffset()) / 1440) % TOOLS.length] as ReadyApp;
+
 export const TOOLS: readonly ReadyApp[] = [
   { id: "meeting", name: "Meeting timer", group: "Team", find: "agenda minutes clock stand-up time keeper cost overrun facilitator", icon: "clock",
     text: "A meeting timer with an agenda, minutes for each item, a large clock, the time left in all, what the meeting costs so far and a summary of planned and actual time.",

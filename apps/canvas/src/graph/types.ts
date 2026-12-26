@@ -2,8 +2,10 @@
 // board agent all speak. Nothing here knows the document model, so a later step
 // converts a `Graph` to shapes and connectors (and a group to a frame) and back.
 
-export const NODE_SHAPES = ["rect", "pill", "diamond", "hexagon", "cylinder", "ellipse", "sticky"] as const;
-export type NodeShape = (typeof NODE_SHAPES)[number];
+import { MORE_KINDS, type MoreKind } from "../moreShapes";
+
+export type NodeShape = "rect" | "pill" | "diamond" | "hexagon" | "cylinder" | "ellipse" | "sticky" | MoreKind;
+export const NODE_SHAPES: readonly NodeShape[] = ["rect", "pill", "diamond", "hexagon", "cylinder", "ellipse", "sticky", ...MORE_KINDS];
 
 /** Theme colour names, the drawable ones of the model's `FILLS`. */
 export const GRAPH_COLORS = ["neutral", "accent", "ok", "progress", "danger", "private"] as const;

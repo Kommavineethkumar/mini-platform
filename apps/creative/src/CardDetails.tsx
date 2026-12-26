@@ -9,6 +9,9 @@ import type { ComponentChildren, JSX } from "preact";
 import { Avatar, Button, Checkbox, Dialog, Icon, IconButton, LinkButton, modPressed, RadioGroup } from "@mini/kit";
 import { COVER_NAME, COVERS, DETAIL_LIMITS, NO_DETAIL, pastedSteps, progressText, saysMore, type CardDetail, type StepView } from "./cardDetailRules";
 import { CardAnswers } from "./CardAnswers";
+import { CardSizePick } from "./SizeStage";
+import { sizeText, splitSize } from "./sizes";
+import { SizesContext } from "./useSizes";
 import { CardMedia } from "./CardMedia";
 import { TASK_ICON } from "./addToTask";
 import { CardWords, shortLinks } from "./CardWords";
@@ -37,12 +40,13 @@ export function CardCover({ id }: { id: string }) {
 
 /** What a card's details hold, under its words: how far its checklist is, and that it has notes. A press opens them. */
 export function CardDetailMarks({ id, text }: { id: string; text: string }) {
-  const b = useContext(CardDetailsContext), d = b?.details.get(id);
-  if (!b || !saysMore(d)) return null;
+  const b = useContext(CardDetailsContext), d = b?.details.get(id) ?? NO_DETAIL, size = useContext(SizesContext)?.sizes.get(id);
+  if (!b || (!saysMore(d) && !size)) return null;
   const notes = d.notes.trim() !== "", steps = d.steps.length > 0, all = steps && d.done === d.steps.length;
   return (
     <button type="button" class="detail-marks" data-all={all ? "" : undefined} title="Open details (D)"
-      aria-label={`Details of ${oneLine(text, 40)}: ${[steps && progressText(d), notes && "has notes"].filter(Boolean).join(", ")}`} onClick={() => b.open(id)}>
+      aria-label={`Details of ${oneLine(text, 40)}: ${[size && sizeText(size.scale, size.size), steps && progressText(d), notes && "has notes"].filter(Boolean).join(", ")}`} onClick={() => b.open(id)}>
+      {size && <span class="size-mark"><Icon name="layers" size={12} />{sizeText(size.scale, size.size)}</span>}
       {steps && <><Icon name={all ? "check" : "list"} size={12} /><span class="num">{d.done}/{d.steps.length}</span><Bar d={d} /></>}
       {notes && <span class="detail-notes-mark"><Icon name="note" size={12} />Notes</span>}
     </button>
@@ -51,10 +55,12 @@ export function CardDetailMarks({ id, text }: { id: string; text: string }) {
 
 const STEP_LINE = /^\[([ x])\] /, RECAP_STEPS = 6;
 /** What a card's details say, under it in the recap: its notes, short, and its steps with their ticks. The copies have all of it. */
-export function RecapDetails({ lines }: { lines: readonly string[] }) {
+export function RecapDetails({ lines: all }: { lines: readonly string[] }) {
+  const { size, rest: lines } = splitSize(all);
   const notes = lines.filter((l) => !STEP_LINE.test(l)).join(" "), steps = lines.filter((l) => STEP_LINE.test(l)), more = steps.length > RECAP_STEPS + 1 ? steps.length - RECAP_STEPS : 0;
   return (
     <div class="recap-details">
+      {size && <span class="recap-size">{`Size: ${size}`}</span>}
       {notes && <p dir="auto">{shortLinks(notes)}</p>}
       {steps.length > 0 && (
         <ul>
@@ -266,7 +272,7 @@ export function CardDetailsDialog(p: CardDetailsDialogProps) {
 }
 
 function Window({ b, view, lane, veiled, here, answers, onEdit, task, onNote }: CardDetailsDialogProps & { b: CardDetailsHere }) {
-  const { card, id } = view, d = b.details.get(id) ?? NO_DETAIL, writes = b.writes(id), short = oneLine(card.text, 60);
+  const { card, id } = view, d = b.details.get(id) ?? NO_DETAIL, writes = b.writes(id), size = useContext(SizesContext)?.sizes.get(id), short = oneLine(card.text, 60);
   const label = isLabel(card.label) ? card.label : null;
   const [last, setLast] = useState<(Took & { n: number }) | null>(null), [said, setSaid] = useState(""), held = useRef(false);
   const say = (text: string) => { setSaid(""); setTimeout(() => setSaid(text), 0); };
@@ -314,6 +320,7 @@ function Window({ b, view, lane, veiled, here, answers, onEdit, task, onNote }: 
           <p class="detail-meta">
             <span>{dateText(card.at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
             {!veiled && view.votes > 0 && <span title={view.voters.join(", ")}><Icon name="up" size={12} />{view.votes === 1 ? "1 vote" : `${view.votes} votes`}</span>}
+            {!writes && size && <span><Icon name="layers" size={12} />{sizeText(size.scale, size.size)}</span>}
             {here.length > 0 && <span class="detail-here"><span class="detail-dot" aria-hidden="true" />{here.length === 1 ? `${here[0]} is here too` : `${here.length} others are here`}</span>}
             {onEdit && writes && <LinkButton size="inline" onClick={go(onEdit)}>Edit the words</LinkButton>}
           </p>
@@ -331,7 +338,9 @@ function Window({ b, view, lane, veiled, here, answers, onEdit, task, onNote }: 
           {answers && <section aria-label="Answers"><h3 class="detail-h">Answers</h3><CardAnswers id={id} text={card.text} /></section>}
         </div>
         {writes && (
-          <section class="detail-side" aria-label="Cover">
+          <div class="detail-side">
+          <CardSizePick id={id} took={took} />
+          <section aria-label="Cover">
             <h3 class="detail-h">Cover</h3>
             <RadioGroup label="Cover" class="detail-covers">
               {/* biome-ignore lint/a11y/useSemanticElements: colour dots in a roving radio group, as in the report's choices */}
@@ -342,6 +351,7 @@ function Window({ b, view, lane, veiled, here, answers, onEdit, task, onNote }: 
               ))}
             </RadioGroup>
           </section>
+          </div>
         )}
         <span class="sr-only" role="status">{said}</span>
       </div>
