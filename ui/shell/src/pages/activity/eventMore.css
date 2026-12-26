@@ -17,3 +17,5 @@
 .act-near-t { display: grid; min-width: 0; }
 .act-near-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-near-t .muted, .act-near-w { font-size: var(--fs-meta); }
+.act-app-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); margin-block: calc(-1 * var(--sp-05)); }
+.act-app-row > span { margin-inline-end: var(--sp-1); }

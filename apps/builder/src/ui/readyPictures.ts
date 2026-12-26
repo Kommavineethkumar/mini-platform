@@ -51,6 +51,8 @@ export function firstScreen(html: string, theme: Theme, o: {
 export function pictureTaker(onTaken: () => void, take: (id: string, theme: Theme) => Promise<string | null> = async (id, theme) => firstScreen((await makeReady(id)).html, theme)) {
   let wanted: { id: string; theme: Theme }[] = [];
   let busy = false, over = false;
+  /** How many places in sight show an app: one large and one in its group. */
+  const places = new Map<string, number>();
   const next = async () => {
     if (busy || over) return;
     const now = wanted.shift();
@@ -65,11 +67,16 @@ export function pictureTaker(onTaken: () => void, take: (id: string, theme: Them
   };
   return {
     want(id: string, theme: Theme) {
+      places.set(id, (places.get(id) ?? 0) + 1);
       wanted = wanted.filter((w) => w.id !== id || w.theme !== theme);
       if (!kept.has(keyOf(id, theme))) wanted.push({ id, theme });
       void next();
     },
-    leave(id: string) { wanted = wanted.filter((w) => w.id !== id); },
+    leave(id: string) {
+      const left = (places.get(id) ?? 1) - 1;
+      places.set(id, left);
+      if (left < 1) wanted = wanted.filter((w) => w.id !== id);
+    },
     stop() { over = true; wanted = []; },
   };
 }

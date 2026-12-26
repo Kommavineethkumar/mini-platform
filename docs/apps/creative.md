@@ -81,6 +81,21 @@ Each kind starts with three lanes, which people can make their own (see [Your ow
 - **Drag.** With a mouse or a pen, a card can be dragged onto another lane. Lanes that take it are marked, the one under the pointer says `Drop here`, and a line shows where the card will stand: in the gap under the pointer while the lanes go by when cards were written, or where the votes put it under `Most votes first`. With several cards selected, the picture under the pointer says how many go (`3 cards`), and they land together. A lane's list scrolls when the card is held near its top or bottom. Escape calls the drag off. A drop is one step with one `Undo`, which gives back both the lane and the place, and the status line says `Moved to <lane>.`
 - **Order.** A lane shows its cards in the order they were written. While it does (not under `Most votes first`, and not while a card is being looked for), a card can be dragged up or down its own lane, with a line where it will land, or moved one place with Alt+↑ and Alt+↓ (Option on a Mac). `Card moved in <lane>` shows with `Undo` for 6 seconds, also for several presses in a row on one card. Everyone sees the new order, a card written later still goes to the foot, and the recap and what is copied follow it among cards with as many votes. The place is kept in the room's arrangement (`place:<card>`, `src/places.ts`), not on the card, so an older copy of Creative reads the board as before and shows it as written.
 
+### Size the work
+
+A session can agree how big its cards are. `Size the work` in the session's `More` menu asks what sizes are measured in (`Points`, `Shirt sizes` or `Days`) and which cards to size: the selected ones when there are any, else the ones without a size. A table then opens above the board, for everyone in the session, and goes card by card.
+
+- **Choose.** Everyone picks a size, or `?` for not sure, and can change it. Each person at the table shows that they have chosen, never what. Choosing the same size again takes the choice back.
+- **Show the sizes.** Whoever runs the session turns every choice over at once, whenever they like. The row of sizes says how many chose each. When people differ by more than one step, the smallest and the largest are marked and named, since those two may know something the others do not. With names off, nobody is named.
+- **Choose again** starts the same card over. `Keep 5 points and go on` gives the card the size that is picked in the row (at first the one most people chose, the larger of two that are level) and goes on. `Back` and `Skip` move without keeping anything, and `Undo` takes the last kept size back and returns to its card.
+- **The end** adds it all up, lane by lane. `Done` closes the table; so do its ✕ and `Stop sizing` in the menu, at any time. Sizes that were kept stay.
+
+One person alone does the same without the waiting: a choice shows at once, and Enter on it keeps it. Someone who can only look follows along, and nobody waits for them. Anyone can fold the table away on their own screen. By keyboard, the arrow keys go along the sizes and Tab goes to the buttons; Ctrl+Z (Command+Z) with the keyboard in the table takes back the last kept size.
+
+A card shows its size in the line under its words. A lane says what its cards come to and how many have no size, and the recap says it for the session. The size goes with the card into the recap, the summary, what is copied or sent, a task, the report (and its spreadsheet, where points and days are numbers), and a copy in another session. A size can also be set, changed or taken off under `Size` in the card's details. A size goes with its card when that is deleted, and comes back with it.
+
+A choice is in the session's room as soon as it is made, like a hidden vote: no screen shows it before the sizes are shown, but it is a courtesy and not a lock. The list of changes leaves the choices out.
+
 ### Timeline
 
 P, `Timeline` in the session's `More` menu, or `Plan on a timeline` in `What next` shows the session's cards by when they happen in place of the lanes; `Lanes`, P or Escape goes back. It is a view for each person: nobody else's screen changes.
@@ -119,8 +134,8 @@ Whoever runs the session (the host while it runs, else anyone who can write) can
 
 - **The lane menu.** The `⋯` at the head of a lane holds `Rename`, its colour, `Move left`, `Move right`, `Add a lane after this`, `Edit lanes` and `Remove lane`. A lane locked by Keep the room calm (Labs) has none.
 - **Name.** `Rename` turns the heading into a field, up to 32 characters. Enter or leaving it keeps the name, Escape does not. The add field then says `Add to <lane>`.
-- **Colour.** Eight colours, or the session's own. A lane with a colour has a line along its top and wears it on its mark and count. A colour changes with no notice, as pressing another puts it back.
-- **Order.** Drag a lane by its heading with a mouse, or use the menu. A line shows the side it will land on.
+- **Colour.** Eight colours, or the session's own. A lane with a colour is a soft tray in it, with its cards resting on top, and wears it on its mark and count. A colour changes with no notice, as pressing another puts it back.
+- **Order.** Drag a lane by its heading with a mouse, or use the menu. A tilted picture of the lane goes along, a hatched slot stays where it stood, and a line shows the side it will land on. The lanes then glide to their new places on every screen, and simply stand there under reduced motion.
 - **A new lane.** The slim `+` beside the last lane opens a name and a colour nobody uses yet; the keyboard then goes to the new lane's add field. A session holds up to 8 lanes. With more than three, each keeps room for its words and the board scrolls sideways.
 - **Removing one.** Its cards show in the lane beside it, and the notice says where: `Wild ideas removed. Its 3 cards are in Decided now.` `Undo` puts the lane and its cards back. The last lane cannot be removed.
 - **Edit lanes.** One sheet with every lane: names, colours, order (drag a row by its handle, or use its arrows), a new lane, and `Removed lanes`, where `Bring back` returns a lane at any time, with the cards nobody has moved since. In a narrow window, the pencil beside the lane tabs opens it.
@@ -1040,6 +1055,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Save as file | `apps/creative/src/saveFile.ts` |
 | Make a report | `apps/creative/src/report.ts` (what is in it, the choices, the suggested opening), `reportPaper.ts` (the document and its looks, with colours of its own since a saved file has none of Mini's tokens), `reportTable.ts` (the table), `reportPrint.ts` (the print window), `ReportDialog.tsx`, `report.css`, `Session.tsx` (`reportSource`); checked in the built app by `tools/e2e/creative-report.e2e.mjs` |
 | Add and edit field | `apps/creative/src/CardField.tsx` |
+| Size the work | `apps/creative/src/sizeItems.ts` (what the room holds: the round at `sizing`, a choice under `sp:<person>`, a size under `size:<card>`), `sizes.ts` (the table, what a spread says, sums and words), `useSizes.tsx` (what is stored and taken back), `SizeStage.tsx` (the table, the window that picks the cards, a lane's total, the size in a card's details), `sizes.css` |
 | A card's details | `apps/creative/src/detailItems.ts` (what the room holds), `cardDetails.ts` (reading them, words, what a copy takes), `mergeWords.ts` (two versions of one text), `sharedWords.ts` (one text several people write in), `useCardDetails.tsx` (what is stored and taken back), `CardDetails.tsx` (the marks and the window), `cardDetails.css`; checked in the built app by `tools/e2e/creative-card-details.e2e.mjs` |
 | Answers on a card | `apps/creative/src/answers.ts` (which cards ask, what is open, words), `answerItems.ts` (what the room holds), `CardAnswers.tsx`, `answers.css` |
 | A task from a card, and where it stands | `apps/creative/src/cardTaskItems.ts` (what the room holds), `cardTasks.ts` (making it once, reading the Board, words), `whoWhen.ts` (who and when a card's words say), `CardTask.tsx` (the chip, the dialog), `cardTask.css` |

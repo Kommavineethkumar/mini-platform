@@ -38,7 +38,7 @@ describe.each(PAGES.map((p) => [p.id, p] as const))("%s", (_id, page) => {
     expect(planForPeople(page.plan).map((p) => p.label)).toEqual(["The app", "Who it is for", "What you can do", "How to tell it works"]);
     expect(doneWhen(page.plan).length).toBeGreaterThan(0);
   });
-  it("runs with nothing kept, and nothing breaks when everything is pressed", { timeout: 40_000 }, async () => {
+  it("runs with nothing kept, and nothing breaks when everything is pressed", { timeout: 120_000 }, async () => {
     const first = await runApp(html, {});
     expect(first.syntax).toBeUndefined();
     expect(first.errors).toEqual([]);

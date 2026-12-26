@@ -6,6 +6,7 @@
 //
 // The search is forgiving the way a person is: case, accents and runs of spaces are ignored, and a shape matches when
 // its text holds the words you typed in that order (sticky notes, labels on shapes and lines, and frame names).
+import { artName } from "./art";
 import { wordsIn } from "./table";
 import { isDrawn, isKnown, type Rect, type ShapeId } from "./model";
 import { readRows } from "./lineup";
@@ -50,7 +51,7 @@ export function findMatches(layout: Pick<Layout, "doc" | "hidden" | "visible">, 
   const hidden = layout.hidden;
   for (const [id, s] of layout.doc) {
     if (!isKnown(s) || !isDrawn(s) || hidden.has(id)) continue;
-    const text = wordsIn(s);
+    const text = wordsIn(s) || artName(s);
     if (!text || !foldText(text).includes(q)) continue;
     const box = layout.visible(id);
     if (!box) continue;

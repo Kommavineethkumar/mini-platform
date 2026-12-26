@@ -29,6 +29,9 @@ import { readLook, wordLook, type WordLook } from "./wordStyle";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
 import { TABLE_ROUND, tableInk, tableParts } from "./tableDraw";
+import { artSvg } from "./art";
+import { innerOf, MORE_KINDS, outlineOf, wordBox, type MoreKind } from "./moreShapes";
+import { segsText } from "./segs";
 import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
 import { inkMarkup } from "./ink/paint";
 import { isTranslation } from "./transform";
@@ -204,6 +207,7 @@ function labelled(body: ShapeWriter): ShapeWriter {
     if (!s.text) return out;
     const look = wordLook(s);
     if (laidHere(s.kind, s.text, look)) return [...out, ...worded(s, box, cx, look)];
+    box = wordBox(s.kind, box);
     const pad = labelPad(box.w), px = textPx(s), clip = cx.uid("clip");
     const list = checkText(s), width = (t: string) => cx.text.width(t, px), middle = box.x + box.w / 2;
     const lines = wrapLines(list ?? s.text, Math.max(1, box.w - pad * 2), width, box.w);
@@ -301,9 +305,20 @@ const table: ShapeWriter = (s, box, cx, id) => {
   ];
 };
 
+/** A shape of the library (moreShapes.ts): its outline, and the lines inside it when it has an outline. */
+const more = (kind: MoreKind): ShapeWriter => (s, box, cx) => {
+  const p = bodyPaint(s, cx.palette);
+  if (!p) return [];
+  const inner = innerOf(kind, box.w, box.h), stroke = s.stroke !== "none" ? shown(cx.palette.fills[s.stroke]?.stroke) : undefined;
+  return [`<path d="${segsText(outlineOf(kind, box.w, box.h), box.x, box.y)}" ${p}/>`, ...(inner.length && stroke ? [`<path d="${segsText(inner, box.x, box.y)}" fill="none" ${edgePaint(s, stroke)}/>`] : [])];
+};
+/** An icon or a sticker (art.ts); one this build does not have leaves nothing. */
+const art: ShapeWriter = (s, box, cx) => artSvg(s, box.x, box.y, (s.fill === "none" || s.fill === "neutral" ? undefined : shown(cx.palette.fills[s.fill]?.stroke)) ?? cx.palette.ink) ?? [];
+
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
   text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
-  cylinder: outlined(cylinder), sticky: outlined(rect), table, drawing: (s, r, cx) => inkMarkup(s, r, cx.palette),
+  cylinder: outlined(cylinder), sticky: outlined(rect), table, icon: art, sticker: art, drawing: (s, r, cx) => inkMarkup(s, r, cx.palette),
+  ...(Object.fromEntries(MORE_KINDS.map((k) => [k, outlined(more(k))])) as Record<MoreKind, ShapeWriter>),
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);
