@@ -72,6 +72,7 @@ export function inlinePieces(text: string): Piece[] {
       out.push(m[11] ?? "", part("t", `#${tag}`), m[12].slice(tag.length));
     } else if (m[13] !== undefined) pair("b", m[13], 2);
     else if (m[14] !== undefined) pair("i", m[14], 1);
+    else if (m[16] !== undefined) out.push(part("c", mark("$"), m[16], mark("$")));
   }
   out.push(text.slice(at));
   return some(out);
@@ -112,6 +113,9 @@ export function readLine(text: string, next: string | undefined, open: Open): Li
   if (h) return plain(`h${h[2]?.length ?? 1}`, [mark(h[1] ?? ""), ...inlinePieces(h[3] ?? ""), mark(h[4] ?? "")]);
   if (RULE.test(text)) return plain("rule", [mark(text)]);
   const q = QUOTE.exec(text);
+  // The first line of a box (rich/box.ts): what it is steps back, its title comes forward.
+  const box = q && !open.quote && /^(\[![^\]\n]{1,32}\][+-]?\s*)(.*)$/.exec(q[2] ?? "");
+  if (q && box) return plain("quote", [mark(`${q[1] ?? ""}${box[1] ?? ""}`), part("b", ...inlinePieces(box[2] ?? ""))], next !== undefined && QUOTE.test(next) ? { quote: {} } : {});
   if (q) {
     const under = next === undefined ? undefined : QUOTE.exec(next)?.[2];
     const inner = readLine(q[2] ?? "", under, open.quote ?? {});
