@@ -3,10 +3,11 @@
    colours as --mt-* custom properties. The textures repeat the chrome's own (frame/materials.css) at the swatch's scale. */
 .mt-host { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .mt-tray { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: var(--sp-15); }
-.mt-sw { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: var(--sp-1) var(--sp-05); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: transparent; color: var(--ink2); font: inherit; cursor: grab; touch-action: manipulation; }
+.mt-sw { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: var(--sp-1); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: transparent; color: var(--ink2); font: inherit; cursor: grab; touch-action: manipulation; }
 .mt-sw:active { cursor: grabbing; }
 .mt-sw:hover { background: var(--ns-row-active, var(--hover)); }
-.mt-sw[aria-checked="true"] { color: var(--ink); background: color-mix(in srgb, var(--sys-accent) 10%, transparent); }
+/* The ring round the face says which one is on; a wash under it as well showed as a loose block round the name. */
+.mt-sw[aria-checked="true"] { color: var(--ink); font-weight: var(--fw-semibold); background: transparent; }
 .mt-cap { font-size: var(--fs-meta); white-space: nowrap; }
 
 .mt-face { --mt-plane: var(--side); --mt-ink: var(--ink); --mt-hair: var(--hair2); --mt-grain: transparent; --mt-tex: none;

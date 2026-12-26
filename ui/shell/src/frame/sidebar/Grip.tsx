@@ -38,6 +38,8 @@ const label = (id: Detent["id"]) => DETENTS.find((d) => d.id === id)!;
 export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onReset, onCollapse, registerCancel }: GripProps) {
   const [active, setActive] = useState(false);
   const [willHide, setWillHide] = useState(false);
+  // The pointer is on the edge. Pointer events and not :hover: a drag and drop that passes over it sends none, so the line cannot stay lit.
+  const [over, setOver] = useState(false);
   const cancelRef = useRef<() => void>();
   const tick = useRef<ReturnType<typeof setTimeout>>();
   /** The width when the keyboard came to the grip: Escape puts it back, as it does on the panes' grips. */
@@ -153,6 +155,7 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
       aria-valuemin={SIDEBAR_MIN} aria-valuemax={SIDEBAR_MAX} aria-valuenow={width} aria-valuetext={willHide ? "Release to hide the sidebar" : widthText(width)}
       aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Enter Escape"
       data-active={active ? "" : undefined} data-detent={detent ?? undefined} data-release={willHide ? "hide" : undefined}
+      data-over={over ? "" : undefined} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}
       onFocus={() => { atFocus.current = width; }} onPointerDown={down as any} onKeyDown={key as any} onDblClick={reset} />
   );
 }

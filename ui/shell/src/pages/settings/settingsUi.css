@@ -40,7 +40,7 @@
 /* The tip a "?" opens: floats under it, over the rows below, so nothing on the page moves. It looks like the kit's tooltip
    but holds a sentence or two (and the odd code word), so it is wider and wraps; it takes presses (it can be pinned open). */
 .set-tip-wrap { position: relative; display: inline-flex; flex: none; }
-.set-tip { position: absolute; top: calc(100% + var(--sp-15)); left: -6px; z-index: 30; /* style-ok: the tip floats over the rows below it, under the page's dialogs */ box-sizing: border-box; width: max-content; max-width: min(340px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-regular); line-height: var(--lh); overflow-wrap: break-word; white-space: normal; }
+.set-tip { position: absolute; top: calc(100% + var(--sp-15)); left: -6px; z-index: 30; /* style-ok: the tip floats over the rows below it, under the page's dialogs */ box-sizing: border-box; width: max-content; max-width: min(340px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: var(--pop-shadow); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-regular); line-height: var(--lh); overflow-wrap: break-word; white-space: normal; }
 @media (forced-colors: active) { .set-tip { border: 1px solid ButtonText; } }
 /* A row that is not how Mini came: a small quiet dot after its title, and Put back at the foot of its "?" bubble. The strip over the
    bubble bridges the gap to the "?", so the pointer can go down into it. */
@@ -226,7 +226,7 @@
 .set-search-k { position: absolute; right: var(--sp-15); display: inline-flex; pointer-events: none; color: var(--faint); }
 :root[data-pointer="coarse"] .set-search-k { display: none; }
 /* Settings opened lately, under the empty field: over the section list, so nothing under the pointer moves. */
-.set-recent { position: absolute; z-index: 5; /* style-ok: over the section list below it, under menus and dialogs */ top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); padding: var(--sp-15); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.set-recent { position: absolute; z-index: 5; /* style-ok: over the section list below it, under menus and dialogs */ top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); padding: var(--sp-15); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: var(--pop-shadow); }
 .set-layout > nav .set-recent { left: var(--sp-35); right: var(--sp-35); } /* as wide as the field above it */
 .set-recent-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-left: var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .set-recent-l { display: flex; flex-direction: column; gap: 1px; }

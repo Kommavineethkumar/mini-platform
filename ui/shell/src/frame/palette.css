@@ -31,6 +31,8 @@
 .pal-head .mini-seg .thumb { top: 0; bottom: 0; background: var(--fill2); box-shadow: none; }
 .pal-head .mini-seg [data-fallback] { background: var(--fill2); box-shadow: none; }
 .pal-head .mini-seg > button { padding: 0 var(--sp-2); }
+/* The row scrolls, so it clips: the ring goes inside a scope. */
+.pal-head .mini-seg > button:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
 /* The first five (Palette.tsx, SCOPES_SHOWN), until More or a scope past them. */
 .pal-head .scopes[data-few] [role="tab"]:nth-of-type(n + 6) { display: none; }
 .pal-scopes-more { flex: none; min-height: var(--seg-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); }

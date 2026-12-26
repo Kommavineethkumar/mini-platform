@@ -5,7 +5,7 @@
 .tidy-head .grow { flex: 1; min-width: 0; }
 .tidy-line { margin: 0; font-size: var(--fs-meta); color: var(--sb-label2); }
 .tidy-stacks, .tidy-tabs { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
-.tidy-stack { display: grid; gap: var(--sp-05); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-sm); background: var(--sb-fill2); border-left: 3px solid var(--c, var(--sb-label3)); }
+.tidy-stack { display: grid; gap: var(--sp-05); padding: var(--sp-1) var(--sp-15) var(--sp-1) calc(var(--sp-15) + var(--bw-heavy)); border-radius: var(--r-sm); background: linear-gradient(var(--c, var(--sb-label3)), var(--c, var(--sb-label3))) left / var(--bw-heavy) 100% no-repeat, var(--sb-fill2); }
 .tidy-stack.dropped { opacity: .7; }
 .tidy-stack.dropped .nm { flex: 1; min-width: 0; text-decoration: line-through; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tidy-sh { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); }

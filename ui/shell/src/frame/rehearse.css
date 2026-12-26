@@ -17,7 +17,7 @@
 /* ───────────── list and card ───────────── */
 .rh-wrap { position: fixed; z-index: 32; /* style-ok: over panes (1) and occlusion pictures (20), under menus (35) and dialogs */
   display: flex; align-items: flex-start; gap: var(--sp-2); -webkit-app-region: no-drag; }
-.rh-list, .rh-card { box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow));
+.rh-list, .rh-card { box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   animation: rh-pop var(--dur-fast) var(--ease); }
 .rh-list { width: 252px; padding: var(--sp-15); }
 @keyframes rh-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
@@ -46,7 +46,7 @@
 .rh-card-b { margin: var(--sp-1) 0 0; color: var(--ink2); overflow-wrap: anywhere; }
 .rh-card-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
 .rh-seen { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh-tight); }
-.rh-go { flex: none; padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent);
+.rh-go { flex: none; padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-md)); background: var(--accent-fill); color: var(--on-accent);
   font: inherit; font-weight: var(--fw-semibold); cursor: default; }
 .rh-go:hover { filter: brightness(1.07); }
 

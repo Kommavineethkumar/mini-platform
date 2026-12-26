@@ -43,8 +43,8 @@
 .qs-look-x { display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); margin-left: -6px; padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: default; }
 .qs-look-x:hover { color: var(--danger-ink); }
 .qs-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
-.qs-input { flex: 1; min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, none); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-sm)); }
-.qs-input:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.qs-input { flex: 1; min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, var(--field-ring)); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-sm)); }
+.qs-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .qs-err { flex-basis: 100%; color: var(--danger-ink); }
 
 /* Theme tiles with a wireframe of the shell in each theme (fixed colours: it previews the other theme too) */

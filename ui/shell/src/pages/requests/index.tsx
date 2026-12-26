@@ -288,7 +288,7 @@ function sameRowWords(a: RowWords, b: RowWords): boolean {
 function RowLead({ lead }: { lead: RowLeadView }) {
   if (lead.kind === "app") return <span class="rq-lead" style={{ display: "inline-flex", flex: "none" }}><AppIcon appId={lead.appId} name={lead.name} size={30} /></span>;
   if (lead.kind === "agent") return <span class="rq-lead" style={{ display: "inline-flex", flex: "none" }}><BotAvatar seed={lead.seed} size={30} /></span>;
-  return <Tile icon={lead.icon} size={30} radius={9} color="var(--muted)" bg="var(--wash)" />;
+  return <Tile icon={lead.icon} size={30} radius={8} color="var(--muted)" bg="var(--wash)" />;
 }
 
 /** A request's row. Round two hundred and ninety-two: its press picks it by id through the page's own setter, which never changes. */
@@ -407,7 +407,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
       <div style={{ flex: 1, padding: `var(--sp-5) ${side}`, display: "flex", flexDirection: "column", gap: "var(--sp-4)", maxWidth: 860 }}>
         {/* In a narrow pane the risk and the countdown drop below the title instead of squeezing it to a word a line. */}
         <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
-          <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
+          <Tile icon={k.icon} size={40} radius={10} color="var(--agent-ink)" bg="var(--wash)" />
           <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
             <h2 class="t-title" style={{ margin: 0 }}>{summaryShown(r)}</h2>
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {dayHeading(r.createdAt, now) === "Today" ? clock(r.createdAt) : `${dayHeading(r.createdAt, now)} at ${clock(r.createdAt)}`}</div>
@@ -426,7 +426,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
             <>
               {i > 0 && <span style={{ color: "var(--faint)", display: "flex" }}><Icon name="right" size={13} /></span>}
               <span title={n.exact} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-25) 5px var(--sp-15)", borderRadius: "var(--r-lg)", background: "var(--fill)" }}>
-                <Tile icon={n.icon} size={24} radius={7} color="var(--muted)" />
+                <Tile icon={n.icon} size={24} radius={6} color="var(--muted)" />
                 <span style={{ lineHeight: "var(--lh-tight)", fontSize: "var(--fs-sm)" }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
               </span>
             </>

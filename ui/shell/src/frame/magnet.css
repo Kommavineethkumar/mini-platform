@@ -88,7 +88,7 @@
 .lab-step .body b { display: block; color: var(--ink); }
 .lab-step .body span { color: var(--muted); font-size: calc(12.5px * var(--text-scale, 1)); }
 .lab-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-4) 0 0; }
-.lab-demo { position: relative; max-width: 720px; height: 54px; margin: 0 0 18px; border-radius: 9px; background: var(--hair2); overflow: hidden; }
+.lab-demo { position: relative; max-width: 720px; height: 54px; margin: 0 0 18px; border-radius: var(--r-lg); background: var(--hair2); overflow: hidden; }
 .lab-demo > .a { position: absolute; left: 0; top: 0; bottom: 0; background: var(--progress-wash); border-right: 3px solid var(--progress); }
 
 :root[data-motion="reduced"] .zone.ins.hot, :root[data-motion="reduced"] .pane.absorbing,

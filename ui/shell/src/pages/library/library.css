@@ -156,7 +156,10 @@
 .st-shop:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 .st-aw {
   position: absolute; inset: 0 0 auto 0; height: var(--st-aw-height);
-  border-radius: var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  /* Its top corners are the shop's own, one border in; what is left of its height is the curve of its hem. More than the height in all,
+     and the browser shrinks every corner, so the shop's white showed beside the stripes. */
+  --st-aw-r: calc(var(--r-md) - var(--bw));
+  border-radius: var(--st-aw-r) var(--st-aw-r) var(--r-2xl) var(--r-2xl) / var(--st-aw-r) var(--st-aw-r) calc(var(--st-aw-height) - var(--st-aw-r)) calc(var(--st-aw-height) - var(--st-aw-r));
   background: repeating-linear-gradient(90deg, var(--st-aw-a) 0 var(--st-aw-stripe), var(--st-aw-b) var(--st-aw-stripe) calc(var(--st-aw-stripe) * 2));
   pointer-events: none;
 }
@@ -199,9 +202,10 @@
 .st-door {
   display: flex; flex-direction: column; gap: var(--sp-25);
   padding: var(--sp-35);
-  border: var(--bw) solid var(--line); border-top: var(--bw-heavy) solid hsl(var(--h) 55% 50%);
+  border: var(--bw) solid var(--line);
   border-radius: var(--r-lg);
-  background: var(--raised);
+  /* The lane's colour is a stripe inside the edge, so it ends on the corner's curve. As a thick top border it thinned out down the sides. */
+  background: linear-gradient(hsl(var(--h) 55% 50%), hsl(var(--h) 55% 50%)) top / 100% var(--bw-heavy) no-repeat, var(--raised);
   animation: st-walk var(--dur-slow) var(--ease) 1;
 }
 @keyframes st-walk { from { transform: translateY(var(--sp-2)) scale(0.98); opacity: var(--op-dim); } to { transform: none; opacity: 1; } }

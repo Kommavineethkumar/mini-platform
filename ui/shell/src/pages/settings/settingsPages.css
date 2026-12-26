@@ -101,7 +101,7 @@
 .relay-kind-note { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
 .relay-needs { margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-5); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); }
 .relay-link-how { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-3); }
-.relay-save { position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the cards it passes, under dialogs */ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.relay-save { position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the cards it passes, under dialogs */ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: var(--pop-shadow); }
 
 /* Channels: a platform that is not set up is one row; its form opens under it. */
 .chan-add { border-top: 1px solid var(--hair-0); }

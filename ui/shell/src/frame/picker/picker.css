@@ -20,7 +20,7 @@
 .lp-crumb > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Wide enough to read what goes in it; the ones that do not fit beside the name go on the next line of the head. */
 .lp-arg { display: inline-flex; flex: 1 1 130px; min-width: 0; }
-.lp-arg :is(input, select) { width: 100%; min-width: 0; height: 30px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--field, transparent); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }
+.lp-arg :is(input, select) { width: 100%; min-width: 0; height: 30px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-field-r, var(--r-md)); box-shadow: var(--c-field-sh, var(--field-ring)); background: var(--field, transparent); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }
 .lp-arg :is(input, select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .lp-arg[data-bad] :is(input, select) { border-color: var(--danger-ink); }
 .lp-error { color: var(--danger-ink); font-size: var(--fs-sm); }
@@ -82,7 +82,7 @@
 
 /* The Actions menu sits over the list, at the foot's end, where its button is. */
 .lp-actions-away { position: absolute; inset: 0; z-index: 1; /* style-ok: over the list inside the launcher only */ }
-.lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
+.lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
 /* Its edge is the shadow's ring, which More contrast strengthens by itself; forced colours draw no shadow, so there it gets a line. */
 @media (forced-colors: active) { .lp-actions { border: 1px solid CanvasText; } }
 .lp-actions.top { bottom: auto; top: var(--sp-2); }

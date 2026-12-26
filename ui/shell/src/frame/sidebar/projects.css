@@ -116,7 +116,7 @@
 .pj-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-3) var(--sp-4); color: var(--sb-label2); font-size: var(--fs-meta); }
 .pj-empty p { margin: 0; }
 .pj-empty .lead { color: var(--sb-label); font-size: var(--fs-body); font-weight: var(--fw-medium); }
-.pj-go { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-medium); }
+.pj-go { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, var(--r-md)); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-medium); }
 .pj-go:hover { filter: brightness(1.07); }
 
 /* ---- pop-ups */

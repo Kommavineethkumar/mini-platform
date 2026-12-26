@@ -1,9 +1,9 @@
 /* Arrange and saved layouts (frame/LayoutPicker.tsx), and the layout glyph the sidebar's pinned layouts share. A Night
    Shift popover over the kit's menu. Its surface is the kit's regular material (legible over live pages, opaque
    when transparency is reduced); only the hairlines use the --ns-* tokens. */
-.mini-menu:has(.lp) { padding: var(--sp-2); border: 1px solid transparent; }
+.mini-menu:has(.lp) { padding: var(--sp-2); }
 /* While it takes another size its ground is drawn by an empty copy (kit menuSize.ts), so the menu itself draws none. */
-.mini-menu:has(.lp):not([data-ground-lent]) { background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); border-color: var(--ns-glass-border, var(--hair)); }
+.mini-menu:has(.lp):not([data-ground-lent]) { background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); }
 .lp { display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
 .lp-h { padding: var(--sp-1) var(--sp-1) 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
 .lp-empty { padding: var(--sp-05) var(--sp-1) var(--sp-1); color: var(--muted); line-height: var(--lh); }
@@ -56,9 +56,9 @@
 /* The two checks and the two buttons do not fit one 328px row: the buttons wrap onto their own line, kept right. */
 .lp-save-row .lp-savebtn.ghost { margin-left: auto; }
 .lp-save-glyph { color: var(--muted); display: flex; }
-.lp-input { text-overflow: ellipsis; flex: 1; min-width: 0; min-height: var(--hit-sm, 26px); padding: 0 var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, none); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs, 13px), var(--fs-sm)); }
+.lp-input { text-overflow: ellipsis; flex: 1; min-width: 0; min-height: var(--hit-sm, 26px); padding: 0 var(--sp-2); border: 0; border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, var(--field-ring)); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs, 13px), var(--fs-sm)); }
 .lp-input::placeholder { color: var(--faint); opacity: 1; }
-.lp-input:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.lp-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .lp-check { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
 .lp-check.off { color: var(--faint); }
 .lp-check input { margin: 0; accent-color: var(--sys-accent); }
@@ -77,7 +77,7 @@
 :root[data-motion="reduced"] .lp-preset, :root[data-motion="reduced"] .lp-ib { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lp-preset, :root:not([data-motion="full"]) .lp-ib { transition: none; } }
 @media (forced-colors: active) {
-  .mini-menu:has(.lp) { background: Canvas; border-color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mini-menu:has(.lp) { background: Canvas; border: var(--bw) solid CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .lp-preset.on, .lp-row.on .lp-apply { outline: 2px solid Highlight; }
   .lp-ib { opacity: 1; }
 }

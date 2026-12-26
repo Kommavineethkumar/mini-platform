@@ -25,7 +25,7 @@
 .seam-badge .n { font-variant-numeric: tabular-nums; }
 
 .seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 300px; pointer-events: auto;
-  padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); }
+  padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); }
 .seam-ledger[hidden] { display: none; }
 /* The open list draws over the next divider's count, which stands later in the same layer. */
 .seam-mark:has(> .seam-badge[data-open]) { z-index: 8; /* style-ok: one above the other seam marks (7) */ }
