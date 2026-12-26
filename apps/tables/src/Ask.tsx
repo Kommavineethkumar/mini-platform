@@ -26,7 +26,7 @@ export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, 
         starters={question || v.talk.busy ? NO_STARTERS : v.starters ?? NO_STARTERS} onStart={(q) => { asker.drop(); desk.start(q); requestAnimationFrame(() => (answerRef as { current: HTMLElement | null }).current?.focus({ preventScroll: true })); }}
         busy={!!v.talk.busy} wait={v.talk.wait} onStop={() => asker.stop()} note={v.talk.note} />
       {question && <section class="answer" ref={answerRef} tabIndex={-1} aria-label="The question and its answer">
-        <AnswerTools desk={desk} file={file} view={v} canSave={canSave} onAway={onAway} say={say} />
+        <AnswerTools desk={desk} file={file} view={v} canSave={canSave} onAway={onAway} onBack={v.past.length ? () => { asker.drop(); desk.back(); } : undefined} say={say} />
         <Sentence sheet={sheet} question={question} onChange={(q) => { asker.drop(); desk.change(q); }} />
         {a && <AnswerView sheet={sheet} answer={a} chosen={v.chosen === "all" ? "all" : v.chosen ? placeOfGroup(a, v.chosen) : null} onChoose={(g) => desk.choose(g)} onRow={(row) => onRow(row, a.question.pick?.column)} note={note} origin={v.byModel || v.talk.sent ? modelLine(!!v.byModel) : undefined} />}
         {onTidy && <TidyLine file={file} view={v} onTidy={onTidy} />}
@@ -60,13 +60,14 @@ function saysTotal(v: SheetView): boolean {
 }
 
 const MENU_W = 220;
-function AnswerTools({ desk, file, view: v, canSave, onAway, say }: { desk: Desk; file: OpenFile; view: SheetView; canSave: boolean; onAway: () => void; say: Say }) {
+function AnswerTools({ desk, file, view: v, canSave, onAway, onBack, say }: { desk: Desk; file: OpenFile; view: SheetView; canSave: boolean; onAway: () => void; /** Left out while this is the first question. */ onBack?: () => void; say: Say }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const a = v.answer, pick = (go: () => void) => () => { setAt(undefined); go(); };
   const copy = async () => { if (a) { if (await copyTable(forms(answerTable(v.shown, a), true))) say.toast("Copied. Paste it into a spreadsheet, a letter or a chat."); else say.error("This device did not let Mini copy. Save the answer as a file instead."); } };
   const toNote = () => { const sheets = file.table?.sheets ?? []; if (a) say.note(answerNote(v.shown, a, { file: file.name, sheet: sheets.length > 1 ? sheets[file.sheet]?.name : undefined, when: new Date(), caveat: caveat(v) })); };
   return (
     <span class="answer-tools">
+      {onBack && <IconButton icon="undo" label="Back to the last question" onClick={onBack} />}
       {!!a?.rows.length && <IconButton icon="more" label="More for this answer" haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? undefined : { x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />}
       <IconButton icon="x" label="Close the answer" onClick={onAway} />
       {at && <Popover x={at.x} y={at.y} width={MENU_W} label="More for this answer" onClose={() => setAt(undefined)}>
