@@ -44,7 +44,7 @@ beforeEach(() => {
     return { announcements: list, next: null, mayPost };
   });
 });
-afterEach(async () => { await act(async () => { render(null, root); }); await settle(); document.querySelectorAll("dialog,[role=dialog]").forEach((d) => d.remove()); });
+afterEach(async () => { await act(async () => { render(null, root); }); await settle(); document.querySelectorAll("dialog,[role=dialog]").forEach((d) => { d.remove(); }); });
 
 it("a short one is read and confirmed on Home, with the words that were read", async () => {
   await show(h(AnnouncementsHome, null));

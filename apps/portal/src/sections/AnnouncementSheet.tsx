@@ -27,7 +27,7 @@ export function AnnouncementSheet({ id, first, onClose }: { id: string; /** What
   const seen = useRef("");
   useEffect(() => {
     const at = res.data;
-    if (!at || !at.forMe || at.mine || at.seenAt || at.state !== "live" || seen.current === at.id) return;
+    if (!at?.forMe || at.mine || at.seenAt || at.state !== "live" || seen.current === at.id) return;
     seen.current = at.id;
     void markAnnouncementSeen(s.account, org, at.id).then(() => tellAnnouncements("confirmed"), () => { seen.current = ""; });
   }, [res.data]);
