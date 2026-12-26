@@ -16,7 +16,7 @@ vi.mock("@mini/sdk", async (actual) => ({
   },
 }));
 import { App } from "../src/App";
-import type { CanvasRoom } from "../src/collab";
+import { liveCell, type CanvasRoom } from "../src/collab";
 import { commands } from "../src/commands";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
 import { cellKey, makeTable, sizedTable, tableOf, tableRows, withCells, type Table } from "../src/table";
@@ -125,6 +125,20 @@ it("keeps a teammate's cell when both type at once, and when one of them takes t
   expect(words()).toEqual([["Owner", "Budget"], ["Priya", "1200"], ["Devika", "950"]]);
 });
 
+it("tells a teammate which cell someone is in, and draws the ring of theirs", async () => {
+  const asha = await board(), me = () => { const p = asha.presence().find((x) => x.id === "usr_me"); return p ? liveCell(p) : null; };
+  const t = table(), spot = (r: number, c: number) => cellKey(must(t.rows[r]).id, must(t.cols[c]).id);
+  expect(me()).toBeNull();
+  await into(150, 160); await tick(120);
+  expect(me()).toEqual({ id: T, cell: spot(1, 0) });
+  await key("ArrowRight"); await key("5"); await type("50"); await tick(120);
+  expect(me()?.cell).toBe(spot(1, 1));
+  await key("Escape"); await key("Escape"); await tick(120);
+  expect(me()).toBeNull();
+  // Theirs: a cell that is there, one that is not, and one that does not read all leave the board standing.
+  for (const cell of [spot(2, 1), "gone.gone", 7]) { asha.setPresence({ selection: [T], live: { cell: { id: T, cell } } } as never); await tick(120); }
+  expect(host.querySelector("canvas")).not.toBeNull();
+});
 it("hands back what was typed for a cell someone else changed, and never writes over theirs", async () => {
   const asha = await board(), t = table();
   await into(120, 160);

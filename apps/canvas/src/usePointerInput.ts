@@ -2,7 +2,7 @@
 // machine (tools.ts), whose effects are applied here; the cursor and a drag in flight are sent to teammates.
 import { useEffect, useRef } from "preact/hooks";
 import { measure, measureWords } from "./measure";
-import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
+import { liveOf, type CanvasRoom, type LiveCell, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { frameNameAt, frameNameOf } from "./frameLabel";
 import { groupHandleAt, groupNow, type GroupStart } from "./groupResize";
@@ -198,6 +198,8 @@ export interface PointerApi {
   vote(v: LiveVote | null): void;
   /** Dot vote (Labs): my dots in the running vote, or null to take them down. Sent at once. */
   ballot(b: LiveBallot | null): void;
+  /** The cell of a table I am in, for everyone on the board; null when I step out. */
+  cell(c: LiveCell | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
   onPointerUp(e: PointerEvent): void;
@@ -231,7 +233,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
-  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null; vote: LiveVote | null; ballot: LiveBallot | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null });
+  const liveParts = useRef<{ drag: LiveDrag | null; cell: LiveCell | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null; vote: LiveVote | null; ballot: LiveBallot | null }>({ drag: null, cell: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null });
   const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
     room: null, last: 0, timer: null,
   });
@@ -245,7 +247,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       cancelLive();
       live.room = room;
       live.last = 0;
-      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null };
+      liveParts.current = { drag: null, cell: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null };
     }
     return room;
   };
@@ -344,6 +346,13 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const room = bindLive();
     liveParts.current.ballot = b;
     sendLiveNow(room);
+  };
+  /** The cell of a table I am in, for everyone on the board; null when I step out. */
+  const cell = (c: LiveCell | null) => {
+    const room = bindLive();
+    if (!c && !liveParts.current.cell) return;
+    liveParts.current.cell = c;
+    sendLiveThrottled(room);
   };
   const present = (state: PresentState | null) => {
     const room = bindLive();
@@ -997,5 +1006,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     create("text", { x: at.x, y: at.y - (TEXT_SIZE * LINE) / 2, ...DEFAULT_SIZE.text });
   };
 
-  return { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, cell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

@@ -7,7 +7,7 @@ import { FOCUS_MS, focusAlpha, focusAmount, focusKeep, type FocusLook } from "./
 import { measure } from "./measure";
 import { frameHidden, onDisplayScale, reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
-import { liveDrag, type CanvasRoom } from "./collab";
+import { liveCell, liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
@@ -851,7 +851,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const scene: Scene = {
       // The outline belongs to what the hand moves; while that is a copy, the shapes left behind go without.
       layout, moved: placed, selection: picked, things: host.thingsRef?.current ?? null,
-      peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
+      peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)), cell: liveCell(p) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
       link: m.kind === "connecting" ? { path: drafted, over: "shape" in m.tip ? m.tip.shape : null }

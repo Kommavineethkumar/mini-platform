@@ -33,6 +33,7 @@ import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
+import { layoutOf, tableOf } from "./table";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
@@ -64,7 +65,7 @@ export const FILL_TOKENS: Record<Fill, [string, string]> = {
   danger: ["--danger-wash", "--danger"], private: ["--private-wash", "--private"], none: ["", ""],
 };
 
-export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[] }
+export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[]; /** The cell of a table they are in, by "row.column". */ cell?: { id: ShapeId; cell: string } | null }
 
 export interface Scene {
   layout: Layout;
@@ -954,6 +955,15 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
   g.restore();
 }
 
+/** The four corners of one cell of a table on the board, turned as the table is; null when it has no such cell. */
+function cellOf(layout: Layout, id: ShapeId, cell: string): [Pt, Pt, Pt, Pt] | null {
+  const s = layout.doc.get(id), t = tableOf(s), m = layout.transform(id), [row, col] = cell.split(".");
+  const r = t?.rows.findIndex((x) => x.id === row) ?? -1, c = t?.cols.findIndex((x) => x.id === col) ?? -1;
+  if (!t || !m || r < 0 || c < 0) return null;
+  const l = layoutOf(s as BoxShape, t), [x0 = 0, x1 = 0] = l.xs.slice(c, c + 2), [y0 = 0, y1 = 0] = l.ys.slice(r, r + 2);
+  return [apply(m, { x: x0, y: y0 }), apply(m, { x: x1, y: y0 }), apply(m, { x: x1, y: y1 }), apply(m, { x: x0, y: y1 })];
+}
+
 /** Someone's (or a moment's) mark on a connector: a soft band along the line itself, as a box round a bent line would hold half the board. */
 function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: string, zoom: number) {
   g.save();
@@ -1412,6 +1422,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A teammate's stale selection must not outline the parts a frame hides from this view.
       const b = moved.has(id) ? boundsOf(id) : layout.visible(id);
       if (!b || layout.hidden.has(id)) continue;
+      // In a table it is the cell that says where they are, not the whole of it.
+      const cell = p.cell?.id === id && !moved.has(id) ? cellOf(layout, id, p.cell.cell) : null;
+      if (cell) {
+        g.save(); g.strokeStyle = color ?? pal.accent; g.lineWidth = 2 / zoom; g.lineJoin = "round";
+        g.beginPath(); cell.forEach((q, i) => { if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); g.closePath(); g.stroke(); g.restore();
+        if (first) { tag(g, cell[0].x - 1 / zoom, cell[0].y + 3 / zoom, p.name, color, pal, zoom); first = false; }
+        continue;
+      }
       const line = isConnector(doc.get(id)) ? lineOf(id) : null;
       if (line) traceMark(g, line, color, zoom); else outline(g, b, color, zoom, true, dpr);
       // Over a frame the tag stands above the frame's own name, not on it.

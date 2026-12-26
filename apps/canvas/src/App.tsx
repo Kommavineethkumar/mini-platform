@@ -1526,7 +1526,7 @@ export function App() {
       .then(result => { if (result !== "confirmed") keep(); }, keep)
       .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
   };
-  const { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, cell: sendCell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create: (kind, rect) => { create(kind, clickedOn(store.current, kind, rect)); }, moveBy, copyBy, resizeTo, connect, mind, portsRef,
     inTable, sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
@@ -2236,7 +2236,7 @@ export function App() {
     picking: () => mode.current.kind === "idle" && toolRef.current === "select" && !spaceDown.current && !annotating.current.picking && !laserRef.current && !voteTaking.current,
     commit: (ops, extend) => commit(ops, extend), commitTyped: (ops, text) => commitWords(ops, text),
     keepText: (text, reason) => { const original = roomRef.current; if (original) rememberLabel(original, boardEpoch.current, text, reason); },
-    setSelection, travel, show: showBox, copyTarget: readableCopyTarget, tell: sayEdit, say: sayDone,
+    setSelection, travel, show: showBox, copyTarget: readableCopyTarget, tell: sayEdit, say: sayDone, here: sendCell,
   });
   tablesHere.current = tables;
   inTable.current = tables.inside;

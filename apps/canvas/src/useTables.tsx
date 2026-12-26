@@ -24,6 +24,7 @@ import {
   TABLE_FULL, TABLE_MAX, tableBytes, tableHtml, tableOf, tableText, tidyCell, TITLE_H, tooLarge, withAlign, withCells, withFill, withHeading, withSize,
   type Axis, type CellAlign, type CellRange, type StoredTable, type Table,
 } from "./table";
+import type { LiveCell } from "./collab";
 import { cellsFrom } from "./tablePaste";
 import { wrapLines } from "./textLayout";
 import type { Pt, Viewport } from "./tools";
@@ -61,6 +62,8 @@ export interface TablesHost {
   /** For a screen reader. */
   tell(text: string): void;
   say(text: string, ok: boolean): void;
+  /** Tells the others on the board which cell this person is in. */
+  here(cell: LiveCell | null): void;
 }
 
 export interface Tables {
@@ -362,6 +365,11 @@ export function useTables(host: TablesHost): Tables {
   // It is as tall as what is typed, over the cells below, until the row makes room.
   useLayoutEffect(() => { const el = field.current; if (typing && el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } }, [typing, draft, host.vp.zoom]);
   useLayoutEffect(() => { const el = field.current; if (typing && el) { const n = el.value.length; el.setSelectionRange(n, n); } }, [typing]);
+
+  // Teammates see which cell someone is in, and that they are typing.
+  const hereCell = within && on && (!typing || typing.spot) ? cellKey(within.to.row, within.to.col) : null;
+  useEffect(() => { live.current.here(within && hereCell ? { id: within.id, cell: hereCell, ...(typing ? { typing: true } : {}) } : null); }, [within?.id, hereCell, !!typing]);
+  useEffect(() => () => live.current.here(null), []);
 
   // ------------------------------------------------------------------ commands
 

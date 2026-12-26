@@ -153,15 +153,23 @@ export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null
   return { slide: p.slide, index: p.index };
 }
 
+/** The cell of a table (table.ts) this person is in, by "row.column", and whether they are typing there. */
+export interface LiveCell { id: ShapeId; cell: string; typing?: true }
+/** A peer's cell, when their presence carries a well-formed one. */
+export function liveCell(peer: Pick<CollabPeer, "live">): LiveCell | null {
+  const c = (peer.live as { cell?: unknown } | null | undefined)?.cell as Partial<LiveCell> | null | undefined;
+  return c && typeof c === "object" && isShapeId(c.id) && typeof c.cell === "string" && c.cell.length <= 32 ? { id: c.id, cell: c.cell, ...(c.typing === true ? { typing: true } : {}) } : null;
+}
+
 /**
  * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
  * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
  */
-export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined; vote?: LiveVote | null | undefined; ballot?: LiveBallot | null | undefined }): Record<string, unknown> | null {
-  const { drag, present, say, laser, view, spot, cheer, timer, vote, ballot } = parts;
-  if (!drag && !present && !say && !laser && !view && !spot && !cheer && !timer && !vote && !ballot) return null;
+export function liveOf(parts: { drag?: LiveDrag | null | undefined; cell?: LiveCell | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined; vote?: LiveVote | null | undefined; ballot?: LiveBallot | null | undefined }): Record<string, unknown> | null {
+  const { drag, cell, present, say, laser, view, spot, cheer, timer, vote, ballot } = parts;
+  if (!drag && !cell && !present && !say && !laser && !view && !spot && !cheer && !timer && !vote && !ballot) return null;
   return {
-    ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
+    ...(drag ? { drag } : {}), ...(cell ? { cell } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
     // Cursor chat (Labs, cursorSay.ts): the words beside this person's pointer.
     ...(say ? { say: { text: say.text, done: say.done } } : {}),
     // Laser (Labs, laser.ts): the latest points of this person's trail, and the shapes a loop of theirs ringed.
