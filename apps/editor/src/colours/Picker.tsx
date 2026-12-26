@@ -109,8 +109,8 @@ export function Picker({ field, view, found, x, y, up, offers, onClose }: { fiel
             <input type="range" class="cp-alpha" min={0} max={100} step={1} value={Math.round(hsv.a * 100)} aria-label="How solid" aria-valuetext={percent(hsv.a)} onInput={(e) => go({ a: Number(e.currentTarget.value) / 100 })} />
           </div>
         </div>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears that the box was left */}
-        <div class="cp-value" onFocusOut={() => setTyped(null)}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears that the box was entered and left */}
+        <div class="cp-value" onFocusIn={(e) => { if (e.target instanceof HTMLInputElement) e.target.select(); }} onFocusOut={() => setTyped(null)}>
           <TextField ariaLabel="Value" mono value={typed ?? text} onInput={type} onEnter={close} invalid={typed !== null && !readColour(typed) && !readColour(`#${typed.trim()}`)} />
         </div>
         <Segmented<Kind | "name"> kind="choice" label="Written as" items={KINDS} value={form.kind} onChange={(k) => { if (k !== "name") kind(k); }} />
