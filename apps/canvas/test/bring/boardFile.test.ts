@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readBoardFile, writeBoard } from "../../src/bring/boardFile";
 import { readBoardText } from "../../src/bring/read";
 import { BOX_KINDS, FILLS, type Doc, type Shape, type ShapeId, validShape } from "../../src/model";
+import { makeTable, sizedTable, tableOf, withFill, type Table } from "../../src/table";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 /** A board with every kind, colour, line and field a file may hold. */
@@ -12,7 +13,9 @@ function everything(): Doc {
   const frame = id(), inner = id();
   doc.set(frame, { kind: "frame", parent: { id: "root", pos: "V" }, x: -40.5, y: 12.25, w: 900, h: 700, rot: 0.3, fill: "neutral", stroke: "neutral", text: "Plan", clip: true, skip: true, notes: "Say hello\nthen wait", timeline: { v: 1, from: "2026-12-01", by: "week", count: 6 } });
   doc.set(inner, { kind: "frame", parent: { id: frame, pos: "V" }, x: 10, y: 20, w: 300, h: 200, rot: 0, fill: "none", stroke: "neutral" });
-  BOX_KINDS.forEach((kind, i) => { doc.set(id(), { kind, parent: { id: i % 2 ? inner : "root", pos: `W${String.fromCharCode(97 + i)}` }, x: i * 10.75, y: 1 - i, w: 100 + i, h: 50, rot: i / 7, fill: FILLS[i % FILLS.length] ?? "none", stroke: FILLS[(i + 1) % FILLS.length] ?? "none", text: `“Ünïcode” ${i} <b>&amp;</b>\n=1+1`, ...(i % 3 ? { textSize: i % 2 ? "small" : "large" } : {}), ...(i === 1 ? { locked: true } : {}), ...(i === 2 ? { hidden: true } : {}) }); });
+  BOX_KINDS.forEach((kind, i) => { doc.set(id(), { kind, parent: { id: i % 2 ? inner : "root", pos: `W${i + 1}V` }, x: i * 10.75, y: 1 - i, w: 100 + i, h: 50, rot: i / 7, fill: FILLS[i % FILLS.length] ?? "none", stroke: FILLS[(i + 1) % FILLS.length] ?? "none", text: `“Ünïcode” ${i} <b>&amp;</b>\n=1+1`, ...(i % 3 ? { textSize: i % 2 ? "small" : "large" } : {}), ...(i === 1 ? { locked: true } : {}), ...(i === 2 ? { hidden: true } : {}) }); });
+  const table = withFill(tableOf({ kind: "table", table: makeTable([["Owner", "Budget"], ["Priya", "1,200"]], { head: true }) }) as Table, { r0: 1, r1: 1, c0: 0, c1: 0 }, "ok");
+  doc.set(id(), sizedTable({ kind: "table", parent: { id: "root", pos: "WV" }, x: 3, y: 4, w: 1, h: 1, rot: 0, fill: "neutral", stroke: "neutral", text: "Costs", table }));
   const a = id(), b = id();
   doc.set(a, { kind: "rect", parent: { id: "root", pos: "X" }, x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "neutral", stroke: "none", text: "Harbour", picture: { src: PNG, w: 10, h: 10, tone: "#aabbcc" }, source: { kind: "page", url: "https://example.org/a", title: "A" } });
   doc.set(b, { kind: "pill", parent: { id: "root", pos: "Y" }, x: 5, y: 5, w: 10, h: 10, rot: 0, fill: "ok", stroke: "ok", mind: { dir: "left", folded: true } });

@@ -364,8 +364,8 @@ describe("the board's keys", () => {
     expect(did()).toEqual([`setTool("${value}")`]);
   });
 
-  it("the tool keys are the fourteen the toolbar and the drawing tray show, and C is not one of them", () => {
-    expect(TOOL_ENTRIES.map((t) => t.key).join(" ")).toBe("v r o t f d p h y s l b m x");
+  it("the tool keys are the ones the toolbar shows, and C is not one of them", () => {
+    expect(TOOL_ENTRIES.map((t) => t.key).join(" ")).toBe("v r o t f d p h y s g l b m x");
   });
 
   it("a tool key picks nothing on a read-only board, or with Mod or Alt held", () => {

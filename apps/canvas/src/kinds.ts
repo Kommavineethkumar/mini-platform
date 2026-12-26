@@ -27,6 +27,8 @@ export const KINDS = {
   hexagon: { name: "Hexagon", fill: "private", stroke: "private", size: { w: 140, h: 100 }, tool: { label: "Hexagon", key: "h" } },
   cylinder: { name: "Cylinder", fill: "neutral", stroke: "neutral", size: { w: 100, h: 120 }, tool: { label: "Cylinder", key: "y" } },
   sticky: { name: "Sticky note", fill: "progress", stroke: "none", size: { w: 160, h: 160 }, tool: { label: "Sticky note", key: "s" } },
+  // Its cells are in a field of its own, and its size follows from them (table.ts).
+  table: { name: "Table", fill: "neutral", stroke: "neutral", size: { w: 420, h: 152 }, tool: { label: "Table", key: "g" } },
   // A pen or highlighter stroke (ink/ink.ts). Drawn by hand, never placed at a size.
   drawing: { name: "Drawing", fill: "none", stroke: "neutral", size: { w: 100, h: 60 } },
 } satisfies Record<string, KindDef>;
