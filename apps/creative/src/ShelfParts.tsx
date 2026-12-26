@@ -91,6 +91,7 @@ function ColorChoice({ value, onChange }: { value: GroupColor; onChange: (c: Gro
         e.currentTarget.querySelector<HTMLElement>(`[data-color="${next.value}"]`)?.focus();
       }}>
         {GROUP_COLORS.map((c) => (
+          // biome-ignore lint/a11y/useSemanticElements: a round colour with a tick is one radio; a native radio cannot be drawn that way without a hidden input.
           <button key={c} type="button" role="radio" data-color={c} aria-checked={c === value} aria-label={GROUP_COLOR_NAME[c]} title={GROUP_COLOR_NAME[c]} tabIndex={c === value ? 0 : -1}
             class="group-swatch" style={{ "--g": GROUP_COLOR_TOKEN[c] }} onClick={() => onChange(c)}>{c === value && <Icon name="check" size={12} />}</button>
         ))}

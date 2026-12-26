@@ -55,7 +55,7 @@ export function BoardDrawing({ picture, kind }: { picture: BoardPicture | null; 
             return (
               <g key={c.id} class="bd-card" data-label={c.label} style={{ "--n": n }}>
                 <rect class="bd-paper" x={cx} y={y} width={cw} height={h} rx="4" />
-                {image && <svg x={cx + 2} y={y + 2} width={cw - 4} height="25" viewBox="0 0 100 25" preserveAspectRatio="none"><image href={c.image} width="100" height="25" preserveAspectRatio="xMidYMid slice" /></svg>}
+                {image && <image href={c.image} x={cx + 2} y={y + 2} width={cw - 4} height="25" preserveAspectRatio="xMidYMid slice" />}
                 {c.label && <rect class="bd-label" x={cx} y={y + 3} width="2" height={h - 6} rx="1" />}
                 {words ? lines.map((t, k) => <text key={k} class="bd-words" font-size="6.8" x={cx + 6} y={top + 9.4 + k * LINE}>{t}</text>)
                   : lines.map((_, k) => <rect key={k} class="bd-line" x={cx + 4} y={top + 5 + k * LINE} width={(cw - 8) * (k ? 0.55 : 0.85)} height="3" rx="1.5" />)}
