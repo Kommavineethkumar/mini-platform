@@ -62,7 +62,7 @@ import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { openAgentsInbox } from "../state/agentAttention";
 import { agentInstalled, askToOpenBuilder, builderInstalled, openAgentToBuild } from "../state/builderHook";
-import { navigate, openView, paletteOpen, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp, goHome } from "../state/store";
+import { navigate, openView, paletteOpen, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, closedPane, itemTitle, reopenPane, agentApp, goHome } from "../state/store";
 import { protection } from "../state/lock";
 import { checkFromMenu } from "../state/appUpdate";
 import { launcherApps, openLauncher } from "../state/launcher";
@@ -100,7 +100,7 @@ import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as lay
 
 import { sendMenubarAction, toggleMenubarWindow } from "../state/desktopBridge";
 import { isDesktop } from "../state/popWindows";
-import { MENUBAR_COMMAND, PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
+import { MENUBAR_COMMAND, PANE_KEYS, REOPEN_PANE, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
 import { stepPane } from "../state/gesturesModel";
 import { announce } from "../state/announce";
@@ -226,6 +226,11 @@ export const COMMANDS: Record<string, () => void> = {
     if (f?.appId === MINI.browser) notifyView(f.id, "browser.closeTab");
     else if (f) closeView(f.id);
     else closeMainWindow();
+  },
+  /** Back comes the pane closed last, in the column it had. */
+  [REOPEN_PANE]: () => {
+    const name = reopenPane();
+    if (name) announce(`${name} is back.`); else toast("No closed pane to bring back.");
   },
   reloadView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
@@ -439,6 +444,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "toggleSkin", title: "Exit full window", sub: "Bring the sidebar and panes back", keywords: ["exit", "full", "skin", "restore"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-skin" },
   { name: "openWindows", title: "Windows…", sub: "Go to another window, or bring it here", keywords: ["windows", "runtimes", "runtime", "detach", "switcher", "merge", "attach"], icon: "window", available: () => true, shortcut: "Mod+Shift+M" },
   { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
+  { name: REOPEN_PANE, title: "Reopen closed pane", get sub() { const c = closedPane.value; return c ? `Bring back ${itemTitle(c.item).app}` : "Bring back the pane you just closed"; }, keywords: ["reopen", "closed", "pane", "view", "app", "undo close", "restore", "bring back", "get back"], icon: "undo", available: () => !!closedPane.value, shortcut: "Mod+Shift+T" },
   { name: "detachPane", title: "Open this pane in a new window", sub: "It leaves this window; bring it back from Windows…", keywords: ["detach", "pop out to its own window", "focused", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
   { name: "openAsApp", title: "Open this pane as an app", sub: onLinux("Its own window and its own icon in the taskbar and app launcher", `Its own window and its own icon in ${dockName()}`), keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
   { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › General › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
