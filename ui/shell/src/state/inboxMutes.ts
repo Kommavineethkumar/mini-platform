@@ -14,4 +14,12 @@ export async function mute(m: Mute): Promise<void> {
   toast(`Muted ${m.title}. What is given to you still shows.`, { icon: "mute", action: "Undo", undo: true, onAction: () => { void unmute(muteKey(m)); } });
 }
 
+/** Mute several things at once. Undo unmutes only what was not muted before. */
+export async function muteAll(list: readonly Mute[]): Promise<void> {
+  const fresh = list.filter((m) => !mutes.peek().some((x) => muteKey(x) === muteKey(m)));
+  if (!fresh.length || !await kept.save(fresh.reduce<Mute[]>(withMute, mutes.peek()))) return;
+  const undo = () => kept.save(fresh.map(muteKey).reduce<Mute[]>(withoutMute, mutes.peek()));
+  toast(`Muted ${fresh.length === 1 ? fresh[0].title : `${fresh.length} things`}. What is given to you still shows.`, { icon: "mute", action: "Undo", undo: true, onAction: () => { void undo(); } });
+}
+
 export const unmute = (key: string): Promise<boolean> => kept.save(withoutMute(mutes.peek(), key));

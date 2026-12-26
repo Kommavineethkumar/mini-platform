@@ -10,8 +10,8 @@ import { arrivalSentence, arrivals, applyPresence, hush, leadsTo, markRead, merg
 import { bellWaiting, wireBell } from "./inboxBell";
 import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
-import { backWords, beyond, putAway } from "./inboxSnoozeLogic";
-import { snoozeNow, snoozes, unsnooze, wireSnoozes } from "./inboxSnoozes";
+import { backWords, beyond, putAway, snoozeKey } from "./inboxSnoozeLogic";
+import { resnooze, snoozeNow, snoozes, unsnooze, wireSnoozes } from "./inboxSnoozes";
 import { noteWords, openDiscussed } from "./itemDiscussions";
 import { openShared } from "./sharedItems";
 import { resolveContext, sameContext } from "./contextSwitch";
@@ -95,29 +95,63 @@ export async function refreshInbox(): Promise<void> {
   }
 }
 
-/**
- * `POST /orgs/{org}/notifications/{id}/read` for every unread notification about the same work as `key` (one row of the
- * inbox). They are marked read at once; any the portal refuses are put back. Read state lives on the portal, so it holds
- * across reopen, reconnect and other devices. `which`: only these of them.
- */
-export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY, which: (n: InboxNote) => boolean = () => true): Promise<void> {
-  const it = inboxItems.peek().find((i) => i.key === key);
-  if (it) void unsnooze(workKey(it));
-  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo && which(i.note));
-  if (!unread.length) return;
-  const at = Date.now();
-  let next = inboxItems.peek();
-  for (const it of unread) { locallyRead.add(it.key); next = markRead(next, it.key, at); }
-  inboxItems.value = next;
-  const results = await Promise.allSettled(unread.map((it) => api.portal(it.account, "POST", `orgs/${encodeURIComponent(it.org)}/notifications/${encodeURIComponent(it.note.id)}/read`, {})));
-  const refused = unread.filter((_, i) => results[i].status === "rejected");
-  if (!refused.length) return;
-  const back = new Map(refused.map((it) => [it.key, it]));
-  for (const k of back.keys()) locallyRead.delete(k);
-  inboxItems.value = inboxItems.peek().map((i) => back.get(i.key) ?? i);
-  const why = results.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason;
-  failToast(why, { lead: "Could not mark it read. " });
+/** Rows read here that the Portal is not told of yet: it has no way to make one unread again, so Undo is possible until `send`. */
+export interface HeldRead {
+  /** Unread again, with the snooze it came back from. False when the Portal knows already. */
+  undo(): Promise<boolean>;
+  /** Tell the Portal. `last`: the page is going, and the request has to outlive it. */
+  send(last?: boolean): Promise<void>;
 }
+const held = new Set<HeldRead>();
+/** Tell the Portal of every row that still could be taken back. */
+export const flushReads = (last = false): void => { for (const h of [...held]) void h.send(last); };
+let flushing = false;
+/** What is held goes out before this page can: a window that is hidden may never say that it closes. */
+function flushOnLeave(): void {
+  if (flushing) return;
+  flushing = true;
+  window.addEventListener("pagehide", () => flushReads(true));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushReads(true); });
+}
+
+/**
+ * Mark every unread notification about the same work as `key` (one row of the inbox) read here, and tell the Portal when `send` is
+ * called: `POST /orgs/{org}/notifications/{id}/read` for each. Any it refuses are put back. `which`: only these of them.
+ */
+export function holdRead(key: string, upTo = Number.POSITIVE_INFINITY, which: (n: InboxNote) => boolean = () => true): HeldRead {
+  const it = inboxItems.peek().find((i) => i.key === key), work = it && workKey(it), asleep = work && snoozes.peek().find((s) => snoozeKey(s) === work);
+  if (work) void unsnooze(work);
+  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo && which(i.note)), at = Date.now();
+  let next = inboxItems.peek(), over = false;
+  for (const u of unread) { locallyRead.add(u.key); next = markRead(next, u.key, at); }
+  if (unread.length) inboxItems.value = next;
+  const end = (): boolean => { const was = over; over = true; held.delete(h); return !was; };
+  const putBack = (rows: readonly InboxItem[]): void => {
+    const keys = new Set(rows.map((r) => r.key));
+    for (const k of keys) locallyRead.delete(k);
+    inboxItems.value = inboxItems.peek().map((i) => (keys.has(i.key) ? { ...i, note: { ...i.note, readAt: null } } : i));
+  };
+  const h: HeldRead = {
+    async undo() {
+      if (!end()) return false;
+      putBack(unread);
+      return !asleep || resnooze(asleep);
+    },
+    async send(last = false) {
+      if (!end() || !unread.length) return;
+      const results = await Promise.allSettled(unread.map((u) => api.portal(u.account, "POST", `orgs/${encodeURIComponent(u.org)}/notifications/${encodeURIComponent(u.note.id)}/read`, {}, last ? { keepalive: true } : undefined)));
+      const refused = unread.filter((_, i) => results[i].status === "rejected");
+      if (!refused.length) return;
+      putBack(refused);
+      failToast(results.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason, { lead: "Could not mark it read. " });
+    },
+  };
+  if (unread.length || asleep) { held.add(h); flushOnLeave(); }
+  return h;
+}
+
+/** The same with no Undo: the Portal is told at once. Read state lives there, so it holds across reopen, reconnect and other devices. */
+export const markInboxRead = (key: string, upTo?: number, which?: (n: InboxNote) => boolean): Promise<void> => holdRead(key, upTo, which).send();
 
 /**
  * Open what a row is about through `openView` (Team Board's task sheet, Canvas's chat, or Portal's Messages), and mark
@@ -210,6 +244,7 @@ export function wireInbox(): void {
     const k = team ? `${team.account}|${team.org}` : "";
     if (k === teamKey) return;
     teamKey = k;
+    flushReads();
     known = null;
     locallyRead.clear();
     inboxItems.value = [];
