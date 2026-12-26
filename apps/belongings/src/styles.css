@@ -46,8 +46,9 @@ body { margin: 0; overflow: hidden; }
 .bl-places { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bl-place-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: var(--sp-3); }
 .bl-place-grid > li { display: grid; min-width: 0; }
-.bl-place { display: flex; flex-direction: column; align-items: stretch; min-width: 0; margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
-.bl-place:hover { background: linear-gradient(var(--hover), var(--hover)), var(--c-card-c, var(--raised)); }
+.bl-place { display: flex; flex-direction: column; align-items: stretch; min-width: 0; margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-3); border: 0; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.bl-place:hover .bl-place-name { text-decoration: underline; text-underline-offset: .2em; }
+.bl-place:active .bl-faces { opacity: .8; }
 .bl-place:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .bl-place > :not(.bl-faces, .sr-only) { padding-inline: var(--sp-15); overflow-wrap: anywhere; }
 /* A few of the things that are in it. One fills the picture, two share it, three and four stand in quarters. */

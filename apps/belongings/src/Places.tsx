@@ -31,7 +31,7 @@ export function PlaceCards({ places, currency, version, onOpen }: { places: read
         const note = noteText(p);
         return (
           <li key={p.key}>
-            <button type="button" class="bl-place" data-place={p.key || "nowhere"} onClick={() => onOpen(p.key)}>
+            <button type="button" class="bl-place mini-home-card" data-place={p.key || "nowhere"} onClick={() => onOpen(p.key)}>
               <span class="bl-faces" data-count={Math.min(FACES, p.things.length)} aria-hidden="true">{faces(p, FACES).map((r) => <Thumb key={r.id} row={r} version={version} />)}</span>
               <span class="bl-place-name">{placeName(p)}</span><span class="sr-only">, </span>
               <span class="bl-place-line">{[thingsText(p.things.length), p.worth && sayMoney(p.worth, currency)].filter(Boolean).join(", ")}</span>
