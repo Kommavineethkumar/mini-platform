@@ -203,7 +203,7 @@ export const STARTERS: readonly Starter[] = [
     make: own({ id: "x", title: "Focus on", icon: "clock", asks: [WHAT, { key: "minutes", title: "Minutes", options: ["15", "25", "50", "90"] }], do: "steps", steps: [
       { do: "run", action: "focus.session.start.v1", input: { title: "{what}", minutes: "{minutes}" } },
       { do: "run", action: "notes.create.v1", input: { text: "{what}\n\n" } },
-      { do: "open", app: MINI.notes },
+      { do: "open", app: MINI.notes, params: { noteId: "{step2.id}" } },
     ] }) },
   { id: "morning", title: "Start my day", says: "Starts today’s note, then asks the Agent to plan your day.", icon: "sun", needs: ["notes.create.v1"],
     make: own({ id: "x", title: "Start my day", icon: "sun", do: "steps", steps: [

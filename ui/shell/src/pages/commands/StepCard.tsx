@@ -6,7 +6,7 @@ import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Select } f
 import { LAUNCHER_ASKS_MAX, type LauncherStep } from "@mini/types/launcherSettings";
 import { api } from "../../api/client";
 import type { ShellApp } from "../../api/client";
-import { BY_ITSELF, IN_WORDS, tokens } from "../../frame/picker/ownFill";
+import { BY_ITSELF, IN_WORDS, namesIn, stepOf, tokens } from "../../frame/picker/ownFill";
 import type { Field } from "../../state/schema";
 import { RowMenu } from "../settings/SettingsUi";
 import { TokenField, type TokenHandle } from "./TokenField";
@@ -85,6 +85,7 @@ export function StepCard({ s, index, draft, actions, apps, wrong, ways, moving }
     return { onDraft: (make: (d: Draft) => Draft) => { next = make(next); }, onValue: (v: unknown) => ways.change({ ...next, steps: next.steps.map((x) => (x.uid === s.uid ? { ...x, step: setStep(next, v) } : x)) }) };
   };
   const detail = (f: Field) => <Detail key={f.key} f={f} id={`${uid}-${f.key}`} value={input[f.key]} draft={draft} index={index} actions={actions} {...both((_d, v) => { const { [f.key]: _, ...rest } = input; return { ...step, input: v === undefined ? rest : { ...rest, [f.key]: v } } as LauncherStep; })} />;
+  const opens = step.do === "open" && step.params ? [...namesIn(step)].map(stepOf).find((x) => x !== null) : undefined;
   const careful = a && (a.sideEffect === "external" || a.sideEffect === "destructive");
   return (
     <li class="cmd-step" data-flip-key={s.uid} data-moving={moving ? "" : undefined} data-wrong={wrong ? "" : undefined}>
@@ -118,6 +119,7 @@ export function StepCard({ s, index, draft, actions, apps, wrong, ways, moving }
               {(app?.manifest.views.filter((v) => !v.unlisted).length ?? 0) > 1 && <Select label="View" value={step.view ?? ""} options={[{ value: "", label: "The main one" }, ...app!.manifest.views.filter((v) => !v.unlisted).slice(1).map((v) => ({ value: v.id, label: v.title }))]} onChange={(v) => ways.set({ do: "open", app: step.app, ...(v ? { view: v } : {}) })} />}
             </div>
           )}
+          {opens && <p class="hint">Opens at what step {opens} made.</p>}
           {step.do === "link" && <Detail f={TEXT("url", "Address")} id={`${uid}-url`} value={step.url} draft={draft} index={index} actions={actions} hint="Like example.com/search?q= and then an answer." {...both((_d, v) => ({ do: "link", url: typeof v === "string" ? v : "" }))} />}
           {step.do === "ask" && <Detail f={TEXT("prompt", "What to ask", true)} id={`${uid}-prompt`} value={step.prompt} draft={draft} index={index} actions={actions} {...both((_d, v) => ({ do: "ask", prompt: typeof v === "string" ? v : "" }))} />}
           {wrong && <p class="cmd-wrong" role="alert">{wrong}</p>}
