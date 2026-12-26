@@ -354,6 +354,9 @@ export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> &
   // "Tester used storage.kv.getMany": said in words, and as an attempt when it did not work.
   const call = e.kind === "capability.call" && / used [a-z.]+\.[A-Za-z]+$/.test(e.summary) ? plainCall(e.action, e.appId ? apps[e.appId] ?? appWords(e.appId) : undefined, e.result !== "error" && e.result !== "denied") : undefined;
   if (call) return call;
+  // "Notes worker logged 2 lines": the lines themselves are in the sheet's Technical details.
+  const logged = e.kind === "worker.log" ? /^(.+) worker logged (\d+ lines?)$/.exec(e.summary) : null;
+  if (logged) return `${summaryShown(logged[1] ?? "")} wrote ${logged[2]} to its log`;
   let s = eventWhatShown(e);
   s = s.replace(/ \((user|workspace:([^\s)]+))\)$/, (_m, scope: string, ws: string | undefined) => (scope === "user" ? "" : ` for ${(ws && workspaceName(ws)) || "one workspace"}`));
   return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? (isMiniAppId(id) || (e.actor.kind === "app" && e.actor.appId === id) ? appWords(id) : id));

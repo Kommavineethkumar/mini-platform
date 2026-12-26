@@ -8,7 +8,7 @@ const CALLS: Record<string, [string, string]> = {
   "storage.kv.write": ["Saved something in {app}", "save something in {app}"],
   "storage.kv.delete": ["Removed something {app} had saved", "remove something {app} had saved"],
   "storage.docs.search": ["Searched in {app}", "search in {app}"],
-  "storage.docs.put": ["Added to {app}'s search", "add to {app}'s search"],
+  "storage.docs.put": ["Added to the search in {app}", "add to the search in {app}"],
   "host.fs.read": ["Read a file", "read a file"],
   "host.fs.stat": ["Looked at a file", "look at a file"],
   "host.fs.list": ["Looked in a folder", "look in a folder"],
@@ -46,7 +46,7 @@ const CALLS: Record<string, [string, string]> = {
 /** Any other call, by what it belongs to. Every capability Mini has stands here (plainCalls.test.ts). */
 const ANY: Record<string, [string, string]> = {
   "storage.kv": ["Used what {app} had saved", "use what {app} had saved"],
-  "storage.docs": ["Used {app}'s search", "use {app}'s search"],
+  "storage.docs": ["Used the search in {app}", "use the search in {app}"],
   "storage.person": ["Used your own data from every workspace", "use your own data from every workspace"],
   "host.fs": ["Used your files", "use your files"],
   "host.git": ["Used Git in a project", "use Git in a project"],

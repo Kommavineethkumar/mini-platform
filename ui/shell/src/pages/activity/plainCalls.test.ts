@@ -31,6 +31,9 @@ describe("a call in plain words", () => {
       expect(words, id).toMatch(worked ? /^[A-Z][^{}.]+$/ : /^Tried to [a-z][^{}.]+$/);
     }
   });
+  it("says a background line of an app's log without the word for how it runs", () => {
+    expect(line("x", { kind: "worker.log", summary: "Notes worker logged 2 lines" })).toBe("Notes wrote 2 lines to its log");
+  });
   it("keeps an app's name as it is written", () => {
     expect(plainCall("cap:storage.kv.get", "Cash $& Co", true)).toBe("Read what Cash $& Co had saved");
   });
