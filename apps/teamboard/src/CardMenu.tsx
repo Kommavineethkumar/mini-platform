@@ -46,9 +46,10 @@ export function useCardMenu(page: RefObject<HTMLElement>, on: boolean): CardMenu
 /** The most rows it shows before the last ones go under a name. */
 const MOST_ROWS = 10;
 
-export function CardMenu({ menu, tasks, columns, done, today, first, onMove, onTop, onDue, onTake, onDuplicate, onDelete }: {
+export function CardMenu({ menu, tasks, columns, done, today, first, onMove, onTop, onDue, onTake, onRename, onDuplicate, onDelete }: {
   menu: CardMenuState; tasks: readonly Task[]; columns: readonly Column[]; done: string | undefined; today: string;
   /** Whether a card is the first of its column. Undefined where the order of the column does not show. */ first: ((t: Task) => boolean) | undefined;
+  /** Renames it on its card. Undefined where it is not drawn as one. */ onRename: ((t: Task) => void) | undefined;
   onTop: (t: Task) => void; onDuplicate: (t: Task) => void;
   /** Deletes it, with an Undo. Undefined where a deletion is looked over first, in the task (a team's board). */ onDelete: ((t: Task) => void) | undefined;
   onMove: (id: string, column: string) => void; onDue: (t: Task, due: string | null) => void;
@@ -65,7 +66,7 @@ export function CardMenu({ menu, tasks, columns, done, today, first, onMove, onT
   const pick = (act: (t: Task) => void) => () => { const t = shown.current; menu.close(); if (t) act(t); };
   const to = columnsFor(task, columns, done), finished = task.column === done;
   const days = finished ? [] : daysFor(task, today), take = !finished && onTake && !assigneeValue(task), top = first && !first(task);
-  const rows = to.length + days.length + (take ? 1 : 0) + (top ? 1 : 0) + 1 + (onDelete ? 1 : 0);
+  const rows = to.length + days.length + (take ? 1 : 0) + (top ? 1 : 0) + 1 + (onRename ? 1 : 0) + (onDelete ? 1 : 0);
   return (
     <Popover x={menu.at.x} y={menu.at.y} width={WIDTH} label={task.title} onClose={menu.close}>
       {to.map((c) => <MenuItem key={c.id} icon={c.id === done ? "check" : "right"} onClick={pick((t) => onMove(t.id, c.id))}>Move to {c.name}</MenuItem>)}
@@ -75,6 +76,7 @@ export function CardMenu({ menu, tasks, columns, done, today, first, onMove, onT
       {days.map((d) => <MenuItem key={d.label} icon={d.due ? "cal" : "x"} sub={d.day} onClick={pick((t) => onDue(t, d.due))}>{d.label}</MenuItem>)}
       <MenuSep />
       <MenuGroup id="more" label="More" icon="more" groups={groups} flat={rows <= MOST_ROWS}>
+        {onRename && <MenuItem icon="text" shortcut="F2" onClick={pick(onRename)}>Rename</MenuItem>}
         <MenuItem icon="copy" onClick={pick(onDuplicate)}>Duplicate</MenuItem>
         {onDelete && <MenuItem icon="trash" danger onClick={pick(onDelete)}>Delete</MenuItem>}
       </MenuGroup>
