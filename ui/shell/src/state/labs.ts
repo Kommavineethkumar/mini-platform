@@ -618,6 +618,7 @@ export type LabId =
   | "warmups"
   | "watchwork"
   | "weekahead"
+  | "weekboard"
   | "weekreview"
   | "weekwent"
   | "welcome"
@@ -2554,6 +2555,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Pick the few tasks you mean to do today, in order, and see whether they fit in the time you have left. Tasks that slipped are added or given a new date in one press, and on your own board dated to-dos from your notes can be picked too. What you pick stays on this device.",
     where: "Board, More menu: Plan today, or press T",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
+  },
+  {
+    id: "weekboard",
+    name: "The week on the board",
+    sentence: "See the board's tasks by the day they are due, and drag a card to a day to give it that date. Tasks that slipped can be spread over the week: you see where each would go before anything changes, and one undo takes it back.",
+    where: "Board, the view named Week",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWeekBoard" },
   },
   {
     id: "taskseverywhere",

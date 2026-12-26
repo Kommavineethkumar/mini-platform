@@ -119,8 +119,10 @@ export class Marks {
   private start = Number.POSITIVE_INFINITY;
   /** The earliest day with anything on it, of what is loaded. */
   first: number | undefined;
-  /** `week`: the day this person's weeks begin on, 1 for Monday to 7 for Sunday. */
-  constructor(readonly week = 1) {}
+  /** `week`: the day this person's weeks begin on, 1 for Monday to 7 for Sunday. `rests`: the days off that hold for this habit (daysOff.ts). */
+  constructor(readonly week = 1, private readonly rests: readonly { from: number; to: number }[] = []) {}
+  /** A day off the person planned: nothing is asked, and no run ends on it. */
+  rest(day: number): boolean { return this.rests.some((r) => r.from <= day && day <= r.to); }
 
   /** Takes in one more year. Years come from the newest back, without a gap. */
   add(year: number, page: YearPage, unread = false): this {
@@ -132,6 +134,8 @@ export class Marks {
     for (const key of page.skipped) this.set(at(key), { n: page.days[key] ?? 0, skip: true });
     return this;
   }
+  /** Every year there ever was is in: a day before them has nothing on it, and there is no more to load. */
+  whole(): this { this.start = Number.NEGATIVE_INFINITY; this.short = false; return this; }
   unread(day: number): boolean { return this.lost.has(yearOf(day)); }
   private set(day: number, mark: Mark) {
     this.days.set(day, mark);
@@ -154,9 +158,11 @@ export const pauseOn = (h: Habit, day: number): Pause | undefined => h.pauses.fi
 /** The pause that has not begun yet. */
 export const plannedPause = (h: Habit, today: number): Pause | undefined => h.pauses.find((p) => p.from > today);
 export const pausedOn = (h: Habit, day: number): boolean => pauseOn(h, day) !== undefined;
-/** Tracked on that day at all: started, not stopped, not paused. */
-const trackedOn = (h: Habit, day: number): boolean => day >= h.from && (h.stopped === undefined || day < h.stopped) && !pausedOn(h, day);
-const doneOn = (h: Habit, marks: Marks, day: number): boolean => { const m = marks.at(day); return !m.skip && m.n >= planOn(h, day).amount; };
+/** Started and not stopped, whether or not the day was off. */
+const keptOn = (h: Habit, day: number): boolean => day >= h.from && (h.stopped === undefined || day < h.stopped);
+/** Asked for on that day at all: started, not stopped, not paused, and not a day off. */
+export const trackedOn = (h: Habit, marks: Marks, day: number): boolean => keptOn(h, day) && !pausedOn(h, day) && !marks.rest(day);
+export const doneOn = (h: Habit, marks: Marks, day: number): boolean => { const m = marks.at(day); return !m.skip && m.n >= planOn(h, day).amount; };
 
 function weekCount(h: Habit, marks: Marks, from: number, until: number): number {
   let n = 0;
@@ -166,7 +172,7 @@ function weekCount(h: Habit, marks: Marks, from: number, until: number): number 
 
 /** Whether today asks for it. A habit with a number of times a week stops asking once the other days have reached it. */
 export function dueToday(h: Habit, marks: Marks, today: number): boolean {
-  if (!trackedOn(h, today)) return false;
+  if (!trackedOn(h, marks, today)) return false;
   const p = planOn(h, today);
   if (p.every === "days") return p.days.includes(weekdayOf(today));
   return p.every === "day" || weekCount(h, marks, weekOf(today, marks.week), today - 1) < p.times;
@@ -174,9 +180,9 @@ export function dueToday(h: Habit, marks: Marks, today: number): boolean {
 
 /**
  * What a day counts as. `open`: today, due and not done yet. `notdone`: it was due and was not done. `off`: nothing was asked,
- * because the habit was not due, had not started or had ended. `unread`: there may be a tick, and it could not be read.
+ * because the habit was not due, had not started or had ended. `dayoff`: a day off the person planned. `unread`: there may be a tick, and it could not be read.
  */
-export type DayState = "done" | "partly" | "open" | "notdone" | "skipped" | "paused" | "off" | "unread";
+export type DayState = "done" | "partly" | "open" | "notdone" | "skipped" | "paused" | "dayoff" | "off" | "unread";
 
 export function stateOn(h: Habit, marks: Marks, day: number, today: number): DayState {
   const mark = marks.at(day), plan = planOn(h, day);
@@ -184,7 +190,8 @@ export function stateOn(h: Habit, marks: Marks, day: number, today: number): Day
   if (mark.n >= plan.amount) return "done";
   if (mark.n > 0) return "partly";
   if (pausedOn(h, day)) return "paused";
-  if (!trackedOn(h, day)) return "off";
+  if (keptOn(h, day) && marks.rest(day)) return "dayoff";
+  if (!trackedOn(h, marks, day)) return "off";
   if (marks.unread(day)) return "unread";
   if (day === today) return dueToday(h, marks, today) ? "open" : "off";
   if (plan.every === "week") return "off";
@@ -198,6 +205,16 @@ export type RunUnit = "days" | "times" | "weeks";
 export interface Run { count: number; unit: RunUnit }
 const unitOf = (p: Plan): RunUnit => (p.every === "day" ? "days" : p.every === "days" ? "times" : "weeks");
 
+/** Lengths worth a word, for a run of days and for one of weeks. */
+const LONG_RUNS: Record<"days" | "weeks", readonly number[]> = { days: [7, 14, 21, 30, 50, 75, 100, 150, 200, 250, 300, 365, 500, 730, 1000, 1500, 2000, 3000], weeks: [4, 8, 12, 26, 39, 52, 78, 104, 156, 208, 260, 520] };
+const lengths = (unit: RunUnit) => LONG_RUNS[unit === "weeks" ? "weeks" : "days"];
+/** The next length a run is on its way to, and the one it passed last. */
+export function nextLength({ count, unit }: Run): { from: number; to: number } | null {
+  const to = lengths(unit).find((n) => n > count);
+  return to === undefined ? null : { from: lengths(unit).filter((n) => n <= count).at(-1) ?? 0, to };
+}
+export const isLongRun = ({ count, unit }: Run): boolean => lengths(unit).includes(count);
+
 /** What one day or one week does to a run: adds to it, leaves it as it is, or ends it. */
 type Step = "adds" | "keeps" | "ends";
 
@@ -208,10 +225,10 @@ function dayStep(h: Habit, marks: Marks, day: number, today: number): Step {
   if (day < h.from) return "ends";
   if (s === "notdone" || s === "unread") return "ends";
   // Some of the amount on a day that asked for all of it: a run ends there, but not before today is over.
-  if (s === "partly" && day !== today && trackedOn(h, day) && planned(planOn(h, day), day)) return "ends";
+  if (s === "partly" && day !== today && trackedOn(h, marks, day) && planned(planOn(h, day), day)) return "ends";
   return "keeps";
 }
-const planned = (p: Plan, day: number): boolean => p.every === "day" || (p.every === "days" && p.days.includes(weekdayOf(day)));
+export const planned = (p: Plan, day: number): boolean => p.every === "day" || (p.every === "days" && p.days.includes(weekdayOf(day)));
 
 function weekStep(h: Habit, marks: Marks, from: number, today: number): Step {
   const last = Math.min(from + 6, today), plan = planOn(h, last);
@@ -220,14 +237,39 @@ function weekStep(h: Habit, marks: Marks, from: number, today: number): Step {
   if (from + 6 >= today) return "keeps";
   if (last < h.from) return "ends";
   // A week with a day off in it (skipped, paused, before the start, or under another rule) is never held against the person.
-  for (let d = from; d <= last; d++) if (marks.at(d).skip || !trackedOn(h, d) || planOn(h, d).every !== "week") return "keeps";
+  for (let d = from; d <= last; d++) if (marks.at(d).skip || !trackedOn(h, marks, d) || planOn(h, d).every !== "week") return "keeps";
   return "ends";
 }
+
+/** What a day does to a run, or the week that begins on it for a habit with a number of times a week now. */
+export const dayStepOf = (h: Habit, marks: Marks, day: number, today: number): Step => (planOn(h, today).every === "week" ? weekStep(h, marks, day, today) : dayStep(h, marks, day, today));
 
 /** Where the weeks of a run begin. Weeks were once counted from Monday for everyone, so a run that is longer that way keeps its length. */
 const weekStarts = (day: number, week: number): number[] => (week === 1 ? [mondayOf(day)] : [weekOf(day, week), mondayOf(day)]);
 
-/** The run that is on now. Days not due, skipped days and pauses do not end it, and neither does today while it is not over. */
+/** The run of days that reaches up to `day`, today or one before it. For a habit counted by the week it is none. */
+export function runUpTo(h: Habit, marks: Marks, day: number, today: number): number {
+  for (let d = day, count = 0; ; d--) {
+    const step = marks.short ? "ends" : dayStep(h, marks, d, today);
+    if (step === "ends") return count;
+    if (step === "adds") count++;
+  }
+}
+
+/** The day that ended a run of `least` or more in the last few days, with how long it was. One such day can be put right; two in a row are a new start. */
+export interface Broken { day: number; run: Run }
+const MEND_DAYS = 3;
+export function brokenRun(h: Habit, marks: Marks, today: number, least = 3): Broken | null {
+  if (planOn(h, today).every === "week" || h.stopped !== undefined || pausedOn(h, today)) return null;
+  for (let d = today - 1; d >= Math.max(h.from, today - MEND_DAYS); d--) {
+    if (dayStep(h, marks, d, today) !== "ends") continue;
+    const state = stateOn(h, marks, d, today), count = state === "notdone" || state === "partly" ? runUpTo(h, marks, d - 1, today) : 0;
+    return count >= least ? { day: d, run: { count, unit: unitOf(planOn(h, today)) } } : null;
+  }
+  return null;
+}
+
+/** The run that is on now. Days not due, skipped days, days off and pauses do not end it, and neither does today while it is not over. */
 export function runNow(h: Habit, marks: Marks, today: number): Run {
   const unit = unitOf(planOn(h, today));
   const weeks = unit === "weeks";
@@ -276,7 +318,7 @@ export function last30(h: Habit, marks: Marks, today: number): Last30 {
   let done = 0, of = 0;
   for (let d = end - 29; d <= end; d++) {
     const s = stateOn(h, marks, d, today);
-    if (s === "done") { done++; of++; } else if (s === "notdone" || (s === "partly" && trackedOn(h, d) && planned(planOn(h, d), d))) of++;
+    if (s === "done") { done++; of++; } else if (s === "notdone" || (s === "partly" && trackedOn(h, marks, d) && planned(planOn(h, d), d))) of++;
   }
   return planOn(h, today).every === "week" ? { done } : { done, of };
 }
@@ -315,7 +357,7 @@ const offWords = (habit: Pick<HabitView, "every" | "from">, date: string): strin
 export function dayWords(day: { date: string; state: DayState; amount: number }, habit: Pick<HabitView, "amount" | "unit" | "every" | "from">, today: number): string {
   const n = parseDate(day.date) ?? today;
   const amount = `${day.amount} of ${habit.amount}${habit.unit ? ` ${habit.unit}` : ""}`;
-  const words: Record<DayState, string> = { done: "done", partly: amount, open: "not done yet", notdone: "not done", skipped: "skipped", paused: "paused", off: offWords(habit, day.date), unread: "could not be read" };
+  const words: Record<DayState, string> = { done: "done", partly: amount, open: "not done yet", notdone: "not done", skipped: "skipped", paused: "paused", dayoff: "a day off", off: offWords(habit, day.date), unread: "could not be read" };
   return `${longDate(n, today)}: ${words[day.state]}`;
 }
 
@@ -354,7 +396,7 @@ function noteFor(v: Omit<HabitView, "note">, h: Habit, plan: Plan, today: number
   if (v.status === "paused") return on("Paused since", h.pauses.find((p) => p.to === undefined || today < p.to)?.from);
   if (v.status === "later") return on("Starts on", h.from);
   if (v.today.state === "unread") return `The ticks of ${yearOf(today)} could not be read`;
-  const now = v.today.state === "skipped" ? "Skipped today"
+  const now = v.today.state === "skipped" ? "Skipped today" : v.today.state === "dayoff" ? "Day off today"
     : plan.every === "week" ? `${v.week.done} of ${plan.times} this week`
     : !v.today.due && v.today.state === "off" ? nextDue(plan, today) : "";
   const amount = plan.amount > 1 && v.today.state !== "skipped" && (v.today.due || v.today.amount > 0) ? `${v.today.amount} of ${plan.amount}${plan.unit ? ` ${plan.unit}` : ""}` : "";
@@ -391,7 +433,7 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
 export function todayWords(h: HabitView): string {
   if (h.status !== "active" || h.today.state === "unread") return h.note;
   const { state, amount } = h.today;
-  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today", unread: h.note };
+  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", dayoff: "Day off today", off: "Not due today", unread: h.note };
   if (h.every === "week" && state === "off") return `${h.week.done} of ${h.week.of} this week`;
   return h.every === "week" ? `${words[state]} · ${h.week.done} of ${h.week.of} this week` : words[state];
 }
@@ -402,7 +444,7 @@ export function tally(habits: readonly Pick<HabitView, "today">[]): Tally {
   const due = habits.filter((h) => h.today.due);
   const skipped = due.filter((h) => h.today.state === "skipped").length, done = due.filter((h) => h.today.state === "done").length;
   const unread = due.filter((h) => h.today.state === "unread").length, total = due.length - skipped - unread;
-  const text = [total ? `${done} of ${total} done` : skipped ? "" : unread ? "Ticks could not be read" : "Nothing due today", skipped ? `${skipped} skipped` : ""].filter(Boolean).join(", ");
+  const text = [total ? `${done} of ${total} done` : skipped ? "" : unread ? "Ticks could not be read" : habits.some((h) => h.today.state === "dayoff") ? "A day off today" : "Nothing due today", skipped ? `${skipped} skipped` : ""].filter(Boolean).join(", ");
   return { done, total, skipped, text };
 }
 
@@ -428,7 +470,7 @@ export function historyView(h: Habit, marks: Marks, today: number, weeks: number
   const days = Array.from({ length: today - start + 1 }, (_, i) => dayView(h, marks, start + i, today));
   const count = (s: DayState) => days.filter((d) => d.state === s).length;
   const says = (n: number, what: string) => (n ? `${what} on ${n} ${n === 1 ? "day" : "days"}` : "");
-  const parts = [says(count("done"), "done"), says(count("partly"), "partly done"), says(count("skipped"), "skipped"), says(count("notdone"), "not done")].filter(Boolean);
+  const parts = [says(count("done"), "done"), says(count("partly"), "partly done"), says(count("skipped"), "skipped"), says(count("dayoff"), "off"), says(count("notdone"), "not done")].filter(Boolean);
   const text = `${weeks === 1 ? "This week" : `In the last ${weeks} weeks`}: ${wordList(parts) || "nothing marked yet"}.`;
   return {
     habit: habitView(h, marks, today), best: { ...best, text: runText(best) }, from: dateText(start), to: dateText(today), days,
