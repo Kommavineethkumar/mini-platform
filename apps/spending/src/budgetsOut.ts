@@ -18,7 +18,7 @@ export const NONE: Carried = new Map();
 export interface StandingOut { limit: number; carried: number; spent: number; left: number; count: number; state: BudgetState; projected: number | null; note: string }
 export interface BudgetOut extends StandingOut { category: string; carryOver: boolean; carriesSince?: string; basis: string; usual: number | null }
 export interface BudgetsOut {
-  month: string; when: "over" | "now" | "to come"; currency: CurrencyOut;
+  month: string; when: "past" | "now" | "future"; currency: CurrencyOut;
   whole: StandingOut | null;
   budgets: BudgetOut[];
   without: { category: string; spent: number; count: number; usual: number | null }[];
@@ -76,7 +76,7 @@ export function budgetsOut(month: string, entries: readonly Entry[], before: rea
   const without = book.categories.filter((c) => !c.limit && (under.has(c.id) || (!c.hidden && usual.by.has(c.id))))
     .map((c) => { const list = under.get(c.id) ?? []; return { category: c.name, spent: dec(spentBy(list, book).get(c.id) ?? 0), count: list.length, usual: usually(c.id) }; })
     .sort((a, b) => b.spent - a.spent || (b.usual ?? 0) - (a.usual ?? 0) || a.category.localeCompare(b.category));
-  const whole = book.limit === null ? null : stand(entries, book.limit, 0), when = month < monthOf(today) ? "over" as const : month > monthOf(today) ? "to come" as const : "now" as const;
+  const whole = book.limit === null ? null : stand(entries, book.limit, 0), when = month < monthOf(today) ? "past" as const : month > monthOf(today) ? "future" as const : "now" as const;
   const text = !whole && !all.length ? `There are no budgets for ${monthName(month, today)}.` : [
     `Budgets for ${monthName(month, today)}:`, ...(whole ? [`- Everything: ${whole.note}`] : []), ...all.map((b) => `- ${b.category}: ${b.note}${b.carryOver ? ` ${b.basis}.` : ""}`),
   ].join("\n");

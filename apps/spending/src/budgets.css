@@ -1,0 +1,43 @@
+/* The Budgets place (BudgetsView.tsx) and the tabs that lead to it. It stands on the month's own layout, bars and tokens (styles.css). */
+.places { display: flex; margin-top: var(--sp-2); }
+.places > * { max-width: 100%; }
+
+/* A bar with a mark for today, which stands a little out of it so that it shows on a full one too. */
+.budget-bar { position: relative; display: block; padding-block: var(--sp-05); }
+.budget-bar .track > span { min-width: 2px; }
+.budget-today { display: block; width: 2px; height: 12px; border-radius: var(--r-pill); background: var(--ink2); }
+.budget-bar > .budget-today { position: absolute; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px var(--raised); }
+.side[data-over] .track > span { background: var(--warn); }
+.side[data-over] .budget-pace { color: var(--warn-ink); }
+.budget-key { display: flex; align-items: center; gap: var(--sp-2); }
+
+/* The words over and under a bar go on in a second line in a narrow window or with larger text, and never push the row wider. */
+.budget { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.budget-main { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--sp-3); min-width: 0; padding: var(--sp-25) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-lg)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.budget-main:hover { background: var(--c-row-hov-c, var(--hover)); }
+.budget-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.budget-words { display: grid; gap: var(--sp-05); min-width: 0; }
+.budget-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-2); min-width: 0; }
+.budget-name { min-width: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.budget-line { font-size: var(--fs-sm); text-wrap: pretty; overflow-wrap: anywhere; }
+.budget-main .track > span { background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
+.budget[data-over] .track > span { background: var(--warn); }
+.budget[data-over] :is(.budget-left, .budget-pace) { color: var(--warn-ink); }
+.budget-more { padding-top: var(--sp-3); }
+.budget-amount { display: grid; gap: var(--sp-2); }
+
+/* Categories without a budget: quieter, with no card and no bar. */
+.unplanned { display: grid; gap: var(--sp-1); min-width: 0; padding-top: var(--sp-5); }
+.unplanned li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); min-height: var(--hit); padding-inline: var(--sp-3) var(--sp-1); font-size: var(--fs-body); }
+.unplanned .budget-name { flex: 1 1 auto; font-weight: var(--fw-regular); }
+.unplanned li .muted { font-size: var(--fs-sm); }
+.unplanned-more { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); padding-inline: var(--sp-3); }
+
+@container page (min-width: 640px) {
+  /* Under the list, not under the numbers beside it. */
+  .unplanned[data-side] { margin-inline-start: calc(clamp(220px, 32%, 280px) + var(--sp-6)); }
+}
+@media (forced-colors: active) {
+  .budgets { border: 1px solid CanvasText; }
+  .budget-today { background: Highlight; forced-color-adjust: none; }
+}
