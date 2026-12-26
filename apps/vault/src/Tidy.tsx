@@ -18,11 +18,10 @@ const SHOWN = 5;
 const PRESS: Record<TidyPress, string> = { compare: "Compare", change: "Change password", settings: "Edit in Settings", show: "Show how" };
 /** The picture and the colour of a group: those of its count at the top (Health.tsx), or none for what is not about a password. */
 const LOOK: Record<TidyKind, { icon: IconName; part?: Standing }> = { kept: { icon: "key" }, weak: { icon: "warn", part: "weak" }, reused: { icon: "copy", part: "shared" }, old: { icon: "clock", part: "old" }, twins: { icon: "user" }, gaps: { icon: "edit" }, http: { icon: "globe" } };
-const NOTE: Partial<Record<TidyKind, string>> = {
-  old: "Any change counts, such as a new name, so a password can be older.",
-};
+/** For logins from before Mini kept the date of a password: the last change of anything stands in for it. */
+const OLD_NOTE = "Where only “last changed” is known, any change counts, such as a new name.";
 
-function Compare({ row, same, onBack, onDelete, openSettings }: { row: TidyRow; /** Whether they all have one password. Undefined when Mini did not say. */ same: boolean | undefined; onBack: () => void; onDelete: (item: Item) => void; openSettings: () => void }) {
+function Compare({ row, same, onBack, onDelete, keeps, openSettings }: { keeps: boolean; row: TidyRow; /** Whether they all have one password. Undefined when Mini did not say. */ same: boolean | undefined; onBack: () => void; onDelete: (item: Item) => void; openSettings: () => void }) {
   const [asking, setAsking] = useState<string | null>(null);
   const withCodes = row.items.filter(item => item.hasTotp);
   const card = useRef<HTMLDivElement>(null);
@@ -41,7 +40,7 @@ function Compare({ row, same, onBack, onDelete, openSettings }: { row: TidyRow; 
           <div><dt>2FA codes</dt><dd>{item.hasTotp ? "Yes" : "No"}</dd></div>
         </dl>
         {asking === item.id ? <>
-          <p>Delete {item.name} permanently?{item.hasTotp && withCodes.length < row.items.length && " It is the one with 2FA codes, and they go with it."}</p>
+          <p>{keeps ? `Delete ${item.name}?` : `Delete ${item.name} permanently?`}{item.hasTotp && withCodes.length < row.items.length && " It is the one with 2FA codes, and they go with it."}{keeps && " It stays in Recently deleted for 30 days."}</p>
           <div class="change-actions">
             <Button size="sm" kind="danger" onClick={() => onDelete(item)}>Confirm delete</Button>
             <Button size="sm" kind="ghost" class="tidy-keep" onClick={() => setAsking(null)}>Cancel</Button>
@@ -56,7 +55,7 @@ function Compare({ row, same, onBack, onDelete, openSettings }: { row: TidyRow; 
   </div>;
 }
 
-export function Tidy({ groups, head, foot, onlyNews, samePassword, place, onPlace, onPress, onLeave, onDelete, openSettings, onClose }: {
+export function Tidy({ groups, head, foot, onlyNews, samePassword, place, onPlace, onPress, onLeave, onDelete, keeps, openSettings, onClose }: {
   groups: TidyGroup[];
   /** The score, and the logins that need nothing. */
   head: ComponentChildren;
@@ -71,6 +70,8 @@ export function Tidy({ groups, head, foot, onlyNews, samePassword, place, onPlac
   /** The person says this one is fine as it is. */
   onLeave: (row: TidyRow) => void;
   onDelete: (item: Item) => void;
+  /** Mini keeps what is deleted for a while. */
+  keeps: boolean;
   openSettings: () => void;
   onClose: () => void;
 }) {
@@ -110,7 +111,7 @@ export function Tidy({ groups, head, foot, onlyNews, samePassword, place, onPlac
       <h2 id="tidy-title">{comparing ? "Compare" : "Password health"}</h2>
       <IconButton icon="x" label="Close password health" onClick={onClose} />
     </div>
-    {comparing ? <Compare key={comparing.key} row={comparing} same={samePassword(comparing.items)} onBack={() => onPlace({ ...place, comparing: null })} onDelete={onDelete} openSettings={openSettings} />
+    {comparing ? <Compare key={comparing.key} row={comparing} same={samePassword(comparing.items)} onBack={() => onPlace({ ...place, comparing: null })} onDelete={onDelete} keeps={keeps} openSettings={openSettings} />
       : <>
         {head}
         <p class={onlyNews ? "transfer-text" : "sr-only"} role="status">{count ? `${count} ${count === 1 ? "thing is" : "things are"} worth a look.` : place.left.size ? "Nothing is left to look at." : "Nothing here needs a look."}</p>
@@ -127,7 +128,7 @@ export function Tidy({ groups, head, foot, onlyNews, samePassword, place, onPlac
               </div>
             </li>)}</ul>
             {rows.length > shown.length && <Button size="sm" kind="ghost" onClick={e => { at.current = nextRow(e); onPlace({ ...place, more: new Map([...place.more, [kind, shown.length + PAGE]]) }); }}>{`Show ${Math.min(PAGE, rows.length - shown.length)} more`}</Button>}
-            {NOTE[kind] && <p class="transfer-note">{NOTE[kind]}</p>}
+            {kind === "old" && rows.some(row => !row.items[0]?.passwordChangedAt) && <p class="transfer-note">{OLD_NOTE}</p>}
           </section>;
         })}
         {foot}

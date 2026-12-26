@@ -92,5 +92,5 @@
 @media (prefers-reduced-motion: reduce) { .views-turn { transition: none; } }
 @media (forced-colors: active) { .views-looks .mini-ib[aria-pressed="true"], .views-icons .file-row.tile.picked, .views-column .on-way { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* The heading at the top stands whole, where the list's edge would fade it. */
-.file-list.views-grouped { mask-image: none; -webkit-mask-image: none; }
+.files .file-list.views-grouped { mask-image: none; -webkit-mask-image: none; }
 @media (max-width: 860px) { .views-column:not(.ahead) { flex-basis: 160px; } }

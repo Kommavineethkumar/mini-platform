@@ -44,6 +44,7 @@ The rows are the list itself in the Browser layout. The other layouts sort items
 | Key | What it does |
 | --- | --- |
 | Ctrl+` | Back to the last app; again, and you are back where you were |
+| Alt+Q (Mac: ⌃⌘S) | "Switch apps": the open apps with pictures of what they show ([app-switcher.md](app-switcher.md)) |
 | Ctrl+Shift+` | Into the sidebar, on the row in front; again, and you are back where you were, or in what you opened meanwhile. A hidden sidebar comes up over the page for it (`frame/sidebarKey.ts`) |
 | no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
 | Hyper+E, with the Hyper lab | The launcher on everything that is open, the view used last first. Typing "go to", "switch" or "open" there does the same (`frame/palette/openNow.ts`). It has no plain key by default, since every one that would suit it belongs to an app or a terminal |
