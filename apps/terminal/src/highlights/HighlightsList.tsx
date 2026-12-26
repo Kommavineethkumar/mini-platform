@@ -39,7 +39,7 @@ export function HighlightsList({ app, sample, setSample, back, onEdit, onImport 
   const offers = (
     <div class="hl-ready"><span class="hl-h" id="hl-ready">Ready-made</span>
       <ul aria-labelledby="hl-ready">{left.map((s) => (
-        <li key={s.id}><button type="button" class="hl-offer" disabled={!ready} onClick={() => take(s)} aria-label={`Add ${s.label.toLowerCase()}: ${s.says}`}>
+        <li key={s.id}><button type="button" class="hl-offer" disabled={!ready} onClick={() => take(s)} aria-label={`Add ${s.label.toLowerCase()}. ${s.says}`}>
           <Icon name="plus" size={14} /><span><b>{s.label}</b><small>{s.says}</small></span><Swatch rule={s.rules[0]!} theme={app.theme} /></button></li>
       ))}</ul>
     </div>
@@ -54,9 +54,10 @@ export function HighlightsList({ app, sample, setSample, back, onEdit, onImport 
       <div class="hl-body" ref={body}>
         {app.state === "unavailable" && <p class="hl-problem" role="alert">Mini couldn’t read your highlights. Nothing was changed. <Button size="sm" onClick={() => void app.reload()}>Try again</Button></p>}
         {app.state === "loading" && <EmptyPanel size="compact" kind="loading" title="Reading your highlights" />}
-        {ready && (app.gone || said) && (
-          <div class="hl-said" role="status"><span>{app.gone ? `Deleted “${app.gone.rule.name}”` : said}</span>
-            {app.gone && <Button size="sm" icon="undo" label={`Undo deleting ${app.gone.rule.name}`} onClick={() => void app.undoRemove().then((id) => { if (id) go(id); })}>Undo</Button>}</div>
+        <p class="sr-only" role="status">{app.gone ? `Deleted ${app.gone.rule.name}` : said}</p>
+        {ready && app.gone && (
+          <div class="hl-said"><span>{`Deleted “${app.gone.rule.name}”`}</span>
+            <Button size="sm" icon="undo" label={`Undo deleting ${app.gone.rule.name}`} onClick={() => void app.undoRemove().then((id) => { if (id) go(id); })}>Undo</Button></div>
         )}
         {ready && !!rules.length && (
           <ul class="hl-list" aria-label="Your highlights, the first one first">{rules.map((r) => {

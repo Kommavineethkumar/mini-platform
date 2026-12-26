@@ -11,10 +11,10 @@ import type { HighlightsApp } from "./useHighlights";
 export function HighlightEditor({ app, start, fresh, sample, setSample, onDone }: { app: HighlightsApp; start: Rule; fresh: boolean; sample: SampleId; setSample: (s: SampleId) => void; onDone: (id?: string) => void }) {
   const [r, setR] = useState<Rule>(start);
   const [busy, setBusy] = useState(false);
-  /** What is wrong is said once there is something to say it about: not of an empty box. */
   const patch = (p: Partial<Rule>) => setR((was) => ({ ...was, ...p }));
   const checked = useMemo(() => compile(r), [r]);
-  const wrong = !checked.ok && r.find.trim() ? checked.why : undefined;
+  // Said once there is something to say it about: not of an empty box.
+  const wrong = !checked.ok && r.find.trim() ? `${r.kind === "pattern" ? "This pattern can’t be used. " : ""}${checked.why}` : undefined;
   const lines = sampleLines(app, sample), rules = useMemo(() => [r], [r]), { matched } = useMemo(() => look(rules, lines), [rules, lines]);
   const painter = useMemo(() => new Painter(app.theme), [app.theme]);
   // A profile that was deleted stays in the rule until the person takes it out: without it the rule would be for every terminal.

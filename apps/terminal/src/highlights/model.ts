@@ -62,9 +62,9 @@ export interface ReadySet { id: "errors" | "warnings" | "addresses"; label: stri
 const ready = (id: string, name: string, find: string, color: Color, look: Look): Rule => ({ id, name, kind: "pattern", find, matchCase: false, wholeWord: false, color, look, on: true, tell: false, profiles: [] });
 const PART = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
 export const READY: readonly ReadySet[] = [
-  { id: "errors", label: "Errors", says: "error, failed, fatal and words like them, but not “0 errors”", rules: [ready("ready-errors", "Errors", "(?<!\\b(?:0|no) |\\w)(?:\\w*error|errors|err!|fail(?:ed|ure|ures|s)?|fatal|panic|\\w*exception|denied)(?!\\w)", "red", "text")] },
-  { id: "warnings", label: "Warnings", says: "warning, deprecated and words like them, but not “0 warnings”", rules: [ready("ready-warnings", "Warnings", "(?<!\\b(?:0|no) |\\w)(?:warn|\\w*warning|warnings|deprecated)(?!\\w)", "yellow", "text")] },
-  { id: "addresses", label: "Addresses", says: "web addresses and IP addresses", rules: [
+  { id: "errors", label: "Errors", says: "Words such as error, failed and fatal, but not “0 errors”", rules: [ready("ready-errors", "Errors", "(?<!\\b(?:0|no) |\\w)(?:\\w*error|errors|err!|fail(?:ed|ure|ures|s)?|fatal|panic|\\w*exception|denied)(?!\\w)", "red", "text")] },
+  { id: "warnings", label: "Warnings", says: "Words such as warning and deprecated, but not “0 warnings”", rules: [ready("ready-warnings", "Warnings", "(?<!\\b(?:0|no) |\\w)(?:warn|\\w*warning|warnings|deprecated)(?!\\w)", "yellow", "text")] },
+  { id: "addresses", label: "Addresses", says: "Web addresses and IP addresses", rules: [
     ready("ready-web", "Web addresses", "\\b(?:https?|wss?|ftp)://[^\\s\"'`<>]*[^\\s\"'`<>.,;:!?)\\]}]", "blue", "underline"),
     ready("ready-ip", "IP addresses", `(?<![\\w.])(?:${PART}\\.){3}${PART}(?::\\d{1,5})?(?!\\w|\\.\\d)|(?<![\\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\\w:])`, "cyan", "text"),
   ] },
@@ -73,7 +73,7 @@ const SAYS = new Map(READY.flatMap((s) => s.rules.map((r) => [r.id, s] as const)
 /** What a rule looks for, in a line under its name. A ready-made one that was not changed says it in words. */
 export function saysOf(r: Rule): string {
   const from = SAYS.get(r.id)?.rules.find((x) => x.id === r.id);
-  if (from && from.find === r.find) return r.id === "ready-web" ? "Starts with http://, https:// or the like" : r.id === "ready-ip" ? "Such as 192.168.1.20" : `Finds ${SAYS.get(r.id)!.says}`;
+  if (from && from.find === r.find) return r.id === "ready-web" ? "Starts with http://, https:// or the like" : r.id === "ready-ip" ? "Such as 192.168.1.20" : SAYS.get(r.id)!.says;
   return r.kind === "pattern" ? r.find : wordsOf(r.find).join(", ");
 }
 /** The sets of which nothing is in the list yet. */

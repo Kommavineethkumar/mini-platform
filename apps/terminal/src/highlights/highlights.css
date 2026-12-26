@@ -17,7 +17,7 @@
 .hl-row:focus-visible, .hl-offer:focus-visible, .hl-see:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -2px; /* style-ok: inside, so the rows beside it do not cut it */ }
 .hl-list > li[data-off] .hl-row > * { opacity: var(--op-dim); }
 .hl-words, .hl-offer > span:not(.hl-swatch) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.hl-words b, .hl-offer b { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.hl-words b, .hl-offer b { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .hl-words small, .hl-offer small, .hl-files small, .hl-profiles small { color: var(--muted); font-size: var(--fs-sm); }
 .hl-words small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-words small[data-bad] { color: var(--danger-ink); white-space: normal; }
@@ -43,7 +43,7 @@
 .hl-find > :first-child, .hl-more > * { align-self: stretch; }
 .hl-opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 .hl-colors { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.hl-color { position: relative; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-lg); padding-inline: var(--sp-2) var(--sp-3); border-radius: var(--r-round); font-size: var(--fs-sm); cursor: pointer; }
+.hl-color { position: relative; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-lg); padding-inline: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-sm); cursor: pointer; }
 .hl-color:hover { background: var(--hover); }
 .hl-color input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .hl-color i { width: var(--sp-4); height: var(--sp-4); border-radius: var(--r-round); forced-color-adjust: none; }

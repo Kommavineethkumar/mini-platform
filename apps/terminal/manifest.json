@@ -375,7 +375,7 @@
         "privacy": "private", "expiresSec": 900, "compact": { "icon": "term", "text": "{rule}", "tint": "accent" },
         "expanded": { "body": "{line}", "rows": [{ "label": "Session", "value": "{session}" }] },
         "actions": [{ "id": "show", "label": "Show", "action": "terminal.show.v1", "input": { "sessionId": "{sessionId}" } }],
-        "triggers": [{ "id": "matched", "on": "app:highlight.matched", "minIntervalSec": 5 }]
+        "triggers": [{ "id": "matched", "on": "app:highlight.matched", "minIntervalSec": 30 }]
       }
     ]
   },

@@ -57,8 +57,8 @@ export class NewLines {
 const alike = (a: string, b: string): number => { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; return n; };
 
 export interface Alert { rule: string; name: string; session: string; line: string }
-/** Two alerts are this far apart, */
-export const GAP_MS = 10_000;
+/** Two alerts are this far apart: the host leaves out one that comes sooner (`minIntervalSec` in the manifest), */
+export const GAP_MS = 31_000;
 /** and there are no more than this many in this time. */
 export const MOST = 6, MOST_IN_MS = 600_000;
 /** One that had to wait longer than this is not told any more. */
@@ -98,13 +98,14 @@ export class Gate {
   }
 }
 
-const SAID_MAX = 160;
+const SAID_MAX = 160, KEY_ROW_MIN = 32;
 export const LEFT_OUT = "The line is not shown here because it may hold a password or key.";
 /** The line as an alert may show it: what looks like a secret in it is covered, and a line that is one is left out. */
 export function shownLine(line: string): string {
   const s = line.trim().replace(/\s+/g, " ");
   // Masked whole and then cut, so a value at the cut is not shown in part.
-  if (keyRow(s) || (isSecretLine(s) && maskedText(s) === s)) return LEFT_OUT;
+  // A row of a private key is one long run of letters: a single short word looks like one to `keyRow` too.
+  if ((s.length >= KEY_ROW_MIN && keyRow(s)) || (isSecretLine(s) && maskedText(s) === s)) return LEFT_OUT;
   const masked = maskedText(s);
   return masked.length > SAID_MAX ? `${masked.slice(0, SAID_MAX - 1).trimEnd()}…` : masked;
 }
