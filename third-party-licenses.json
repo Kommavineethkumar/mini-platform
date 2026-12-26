@@ -9980,7 +9980,8 @@
         "windows"
       ],
       "usedBy": [
-        "apps/qrcodes"
+        "apps/qrcodes",
+        "apps/vault"
       ],
       "source": "npm",
       "repository": "https://github.com/cozmo/jsQR",
