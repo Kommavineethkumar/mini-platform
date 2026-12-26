@@ -25,6 +25,8 @@ export interface BarProps {
   onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onTidy: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void; onBring: (what: Bringing) => void;
   /** The team workspace or project a copy can go to, and the way there. Left out in a personal one. */
   shareWith?: string; onShare: () => void;
+  /** The table is about to be seen as a saved view has it. */
+  onPut: () => void;
   /** Hands the table to Builder. Left out while that is not offered. */
   onMakeApp?: () => void;
 }
@@ -36,7 +38,7 @@ export function Bar(p: BarProps) {
     <div class="tbar" role="toolbar" aria-label={`Table ${file.name}`}>
       <FileButton {...p} />
       <span class="grow" />
-      {ready && (desk.view(file)?.shown.columns.length ?? 0) > 0 && <ViewSwitch kind={desk.view(file)?.look.kind ?? ""} onKind={(kind) => desk.setLook(kind)} />}
+      {ready && (desk.view(file)?.shown.columns.length ?? 0) > 0 && <ViewSwitch kind={desk.view(file)?.look.kind ?? ""} onKind={(kind) => desk.setLook(kind)} desk={desk} file={file} onPut={p.onPut} />}
       {ready && <>
         <div class="find" data-open={p.finding || p.words ? "" : undefined}>
           <Icon name="search" size={14} />
