@@ -25,7 +25,8 @@ export class Alerts {
   private notify() { for (const l of this.listeners) l(); }
 
   async start(): Promise<void> {
-    this.feed.subscribe(() => { if (this.now() - this.readAt >= MINUTE) void this.read(); });
+    // Only while a card shows them: the sidebar panel has none.
+    this.feed.subscribe(() => { if (this.listeners.size > 0 && this.now() - this.readAt >= MINUTE) void this.read(); });
     await this.read();
   }
 

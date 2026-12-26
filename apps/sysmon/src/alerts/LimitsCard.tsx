@@ -25,10 +25,10 @@ function Form({ alerts, live, first, busy, onSave, onCancel }: { alerts: Alerts;
   const computer = { memory: snap?.host.totalMemoryBytes ?? 8 * 1024 ** 3, cores: snap?.host.cores ?? 1 };
   // Where it starts, and how far each slider goes, are settled when the choosing opens: neither moves under a person's hand.
   const start = useMemo(() => {
-    const s = suggest(record, computer, now), kept = alerts.state?.limits, draft = {} as Draft;
-    for (const w of WHATS) draft[w] = { on: first ? true : (kept?.[w] ?? null) !== null, at: kept?.[w]?.at ?? s.at[w] };
+    const s = suggest(record, computer, now), kept = alerts.state?.limits, own = WHATS.some((w) => kept?.[w]), draft = {} as Draft;
+    for (const w of WHATS) draft[w] = { on: !own || (kept?.[w] ?? null) !== null, at: kept?.[w]?.at ?? s.at[w] };
     const scale = (w: What) => scaleOf(w, computer, [s.at[w], draft[w].at, now[w] ?? 0]);
-    return { suggested: s, draft, scale: { mem: scale("mem"), cpu: scale("cpu"), disk: scale("disk") } };
+    return { suggested: s, own, draft, scale: { mem: scale("mem"), cpu: scale("cpu"), disk: scale("disk") } };
   }, []);
   const usual = useMemo(() => ({ mem: usualOf(record?.slots ?? [], "mem"), cpu: usualOf(record?.slots ?? [], "cpu"), disk: null }), []);
   const [draft, setDraft] = useState(start.draft), form = useRef<HTMLFormElement>(null);
@@ -45,7 +45,9 @@ function Form({ alerts, live, first, busy, onSave, onCancel }: { alerts: Alerts;
   return (
     <form ref={form} class="lim-form" aria-label={first ? "Set limits" : "Change limits"} onSubmit={(e) => { e.preventDefault(); if (!none && !busy) onSave({ mem: draft.mem.on ? draft.mem.at : null, cpu: draft.cpu.on ? draft.cpu.at : null, disk: draft.disk.on ? draft.disk.at : null }); }}
       onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
-      <p class="muted lim-small">{start.suggested.learned ? `These start well above what is usual for Mini here, going by ${days > 1 ? `the last ${plural(Math.min(7, days), "day")}` : "the last hours"}.` : "Mini has not recorded enough yet to know what is usual here, so these are a careful guess. Look at them again in a day or two."}</p>
+      <p class="muted lim-small">{start.own ? (first ? "These are the limits you had." : "What you change counts from when you save it.")
+        : start.suggested.learned ? `These start well above what is usual for Mini here, going by ${days > 1 ? `the last ${plural(Math.min(7, days), "day")}` : "the last hours"}.`
+        : "Mini has not recorded enough yet to know what is usual here, so these are a careful guess. Look at them again in a day or two."}</p>
       {WHATS.map((w) => {
         const s = start.scale[w], row = draft[w], u = usual[w], at = (v: number) => `${Math.min(100, Math.max(0, ((v - s.min) / (s.max - s.min)) * 100))}%`, warn = row.on ? warnOf(w, row.at, now[w], u) : null;
         return (

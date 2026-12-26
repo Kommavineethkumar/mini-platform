@@ -108,7 +108,8 @@ describe("Limits", () => {
     expect(kept().quietUntil).toBe(0);
     await press("More for Limits"); await press("Turn off limits");
     expect(kept()).toMatchObject({ on: false, limits: { mem: { at: GB } } });
-    expect(find("Set limits…")).toBeDefined();
+    await press("Set limits…");
+    expect(card().textContent).toMatch(/These are the limits you had\..*No limit/);
   });
   it("says what it cannot work without, with the way to it", async () => {
     const { feed } = await mount({ off: true, alerts: on });

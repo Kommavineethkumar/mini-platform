@@ -52,7 +52,7 @@
 .lim .lim-past li svg { flex: none; color: var(--muted); }
 .lim-past-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .lim .lim-past-t .muted, .lim .lim-past-d { font-size: var(--fs-sm); }
-.lim-past-d { flex: none; }
+.lim .lim-past-d { flex: none; }
 .lim-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--series-rest); }
 .lim-dot[data-live] { background: var(--danger); }
 
