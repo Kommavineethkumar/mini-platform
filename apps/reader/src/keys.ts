@@ -7,7 +7,7 @@ import { formatShortcut, isApplePlatform, platformKind, type PlatformKind } from
 
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "goBack" | "toggleView" | "cycleMode" | "toggleHdr"
-  | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
+  | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "findNext" | "findPrev" | "escape"
   | "present" | "selectText" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
 /** Keys that are not commands of the Reader's own: each works with its lab on, one while presenting (stage/), one on the pages (cutout/),
  *  two with a review open (tasks/). */
@@ -38,9 +38,10 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "toggleView", keys: ["r"], label: "Reading view", group: "View" },
   { id: "cycleMode", keys: ["t"], label: "Next colour mode", group: "View" },
   { id: "toggleHdr", keys: ["h"], label: "Extra contrast", group: "View" },
-  { id: "sizeUp", keys: ["+", "="], label: "Zoom in, or larger text", group: "View" },
-  { id: "sizeDown", keys: ["-", "_"], label: "Zoom out, or smaller text", group: "View" },
-  { id: "zoomReset", keys: ["0"], label: "Reset zoom", group: "View", view: "page" },
+  // With Ctrl or ⌘, as every other reader and browser zooms.
+  { id: "sizeUp", keys: ["+", "=", "Mod++"], label: "Zoom in, or larger text", group: "View" },
+  { id: "sizeDown", keys: ["-", "_", "Mod+-"], label: "Zoom out, or smaller text", group: "View" },
+  { id: "zoomReset", keys: ["0", "Mod+0"], label: "Reset zoom", group: "View", view: "page" },
   // Plain R is the reading view, so rotating takes Shift.
   { id: "rotateRight", keys: ["Shift+R"], label: "Rotate right", group: "View", view: "page" },
   { id: "rotateLeft", keys: [], label: "Rotate left", group: "View", view: "page" },
@@ -54,6 +55,9 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "selectText", keys: ["m"], label: "Select a paragraph (Shift and arrows take more)", group: "Tools" },
   { id: "bookmark", keys: ["b"], label: "Bookmark this page, or remove its bookmark", group: "Tools" },
   { id: "find", keys: ["Mod+f", "/"], label: "Find in PDF", group: "Find", noDocument: true },
+  // Before `findNext`: a plain key lets Shift through.
+  { id: "findPrev", keys: ["Shift+F3"], label: "Previous match", group: "Find" },
+  { id: "findNext", keys: ["F3", "Mod+g"], label: "Next match", group: "Find" },
   { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
   { id: "print", keys: ["Mod+p"], label: "Print", group: "Tools" },
   { id: "saveCopy", keys: [], label: "Save a copy", group: "Tools" },
@@ -85,7 +89,7 @@ function parse(spec: string): Parsed {
 
 const PARSED = BINDINGS.map((b) => ({ b, specs: b.keys.map(parse) }));
 
-// While typing, a `Mod` chord stays live (it types nothing) and a plain key does not; Escape is always live and ignores
+// While typing, a `Mod` chord and a function key stay live (they type nothing) and a plain key does not; Escape is always live and ignores
 // modifiers. With no document ready, only a binding marked `noDocument` is.
 export function matchKey(e: KeyLike, ctx: KeyContext): CommandId | null {
   const mod = e.metaKey || e.ctrlKey;
@@ -97,7 +101,9 @@ export function matchKey(e: KeyLike, ctx: KeyContext): CommandId | null {
     for (const s of specs) {
       if (b.id === "escape") { if (e.key === s.key) return b.id; continue; }
       if (s.mod !== mod) continue;
-      if (ctx.typing && !s.mod) continue;
+      if (ctx.typing && !s.mod && !/^F\d+$/.test(s.key)) continue;
+      // Ctrl and plus is pressed as Ctrl and "=" on most keyboards, with Shift or without.
+      if (s.mod && s.key === "+") { if (!e.altKey && (e.key === "+" || e.key === "=")) return b.id; continue; }
       if (s.mod ? e.shiftKey !== s.shift || e.altKey !== s.alt : e.altKey !== s.alt || (s.shift && !e.shiftKey) || (s.alt && e.shiftKey !== s.shift)) continue;
       if (s.mod ? e.key.toLowerCase() === s.key.toLowerCase() : e.key === s.key) return b.id;
     }

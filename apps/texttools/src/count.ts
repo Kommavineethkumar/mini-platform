@@ -60,5 +60,10 @@ export function count(raw: string): Counts {
 /** A number with a comma at each thousand, the same wherever it is written. */
 export const num = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 export const counted = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
+/** The lines of a result, and how many more or fewer they are than in the text: "3 lines, 2 fewer". */
+export function linesLeft(text: string, result: string): string {
+  const n = result.split("\n").length, more = n - text.split(/\r\n?|\n/).length;
+  return `${counted(n, "line")}${more ? `, ${num(Math.abs(more))} ${more > 0 ? "more" : "fewer"}` : ""}`;
+}
 export const readingTime = (c: Counts): string => (!c.words ? "nothing to read" : c.minutes < 1 ? "under a minute to read" : `about ${c.minutes < 90 ? counted(c.minutes, "minute") : counted(Math.round(c.minutes / 60), "hour")} to read`);
 export const countLine = (c: Counts): string => [counted(c.words, "word"), counted(c.characters, "character"), counted(c.sentences, "sentence"), readingTime(c)].join(", ");

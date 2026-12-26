@@ -43,6 +43,13 @@ export class CommandHistory {
     return true;
   }
 
+  /** Take a line out. The shell's own history is not touched. */
+  remove(line: string): boolean {
+    const i = this.items.indexOf(line);
+    if (i >= 0) this.items.splice(i, 1);
+    return i >= 0;
+  }
+
   list(): string[] { return [...this.items].reverse(); }
   /** The line is kept: what is noted beside it (desk/ran.ts) goes when it goes. */
   has(line: string): boolean { return this.items.includes(line); }

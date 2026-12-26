@@ -151,7 +151,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                       const leading = v.end > now && !!leads?.(o);
                       return (
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
-                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time || whole ? `${whole ? wholeSaid(v) : time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
+                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} data-occ={o.id} tabIndex={tabIndex} title={`${time || whole ? `${whole ? wholeSaid(v) : time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
                             {/* Most events are meetings: only the other kinds spend some of the title's room on their icon. */}
                             {v.kind !== "meeting" && <Icon name={iconFor(v)} size={12} />}<span class="sr-only">{kindSaid(v)}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>

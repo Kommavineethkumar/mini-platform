@@ -14,6 +14,7 @@ import { guessCurrency } from "@mini/types/currencies";
 import { dateText } from "./days";
 import { FillForm, PaperForm, VehicleForm, WorkForm } from "./dialogs";
 import { ImportVehicle } from "./ImportVehicle";
+import { gone, nextOf, spentIn } from "./known";
 import { toKept } from "./money";
 import { useChanged, useShown } from "./motion";
 import { useBook } from "./useBook";
@@ -31,7 +32,7 @@ const MORE_WIDTH = 220;
 const FEW = 5;
 const PAPER_STARTERS = ["Insurance", "Pollution check", "Road tax", "Next service"];
 
-type Open = { kind: "import"; brought?: BroughtFile[] } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string };
+type Open = { kind: "import"; brought?: BroughtFile[] } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string; /** It was done on this day: the next one is counted from here. */ done?: string };
 type Save = "vehicles.vehicle.v1" | "vehicles.fill.v1" | "vehicles.work.v1" | "vehicles.paper.v1";
 
 const vehicleOf = (params: unknown): string => { const v = (params as { vehicle?: unknown } | null | undefined)?.vehicle; return typeof v === "string" ? v : ""; };
@@ -83,13 +84,13 @@ export function App() {
     else setWanted(car.id);
   }, [linked, shown]);
   useEffect(() => { mini.shared?.linkable?.(book ? { key: mineKey(book.vehicle.id), title: book.vehicle.name } : null); }, [book?.vehicle.id, book?.vehicle.name]);
-  function tell(text: string, { undo, vehicle }: Added) {
+  function tell(text: string, { undo, vehicle }: Added, more?: { label: string; run: () => void }) {
     const id = ++toastId.current;
     const back = async () => {
       drop(id);
       try { await vehicles.call("vehicles.restore.v1", { id: String(undo?.input.id) }); setWanted(vehicle); await reload(vehicle); } catch (e) { failed(e); }
     };
-    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: () => void back() }] } : {}) }]);
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, actions: [...(more ? [{ label: more.label, run: () => { drop(id); more.run(); } }] : []), ...(undo ? [{ label: "Undo", run: () => void back() }] : [])] }]);
   }
   /** An import is taken back by its own action, which says what stayed. */
   async function brought(text: string, vehicle: string | undefined, undo?: Undo): Promise<void> {
@@ -121,7 +122,9 @@ export function App() {
     close();
     if (action === "vehicles.vehicle.v1") setWanted(done.vehicle);
     await reload(done.vehicle);
-    tell(typeof words === "string" ? words : words(input.what), done);
+    // What was just done often has a next time: it is one press away, on the row that is there or on a new one.
+    const next = action === "vehicles.work.v1" && !input.id && book ? nextOf(String(input.what), book.papers) : null, day = typeof input.day === "string" ? input.day : today;
+    tell(typeof words === "string" ? words : words(input.what), done, next ? { label: "Set the next one", run: () => setDialog({ kind: "paper", ...next, done: day }) } : undefined);
   };
   const remove = (id: string, words: string) => async () => {
     const done = await vehicles.call("vehicles.delete.v1", { id });
@@ -140,13 +143,15 @@ export function App() {
     : !common ? null
     : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
     : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
-    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
+    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} {...(dialog.done ? { done: dialog.done } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
   );
 
-  const figures = v && book ? [
+  const year = today.slice(0, 4), spent = v && book ? spentIn(book, year) : null;
+  const figures: { name: string; value: string; sub?: string }[] = v && book ? [
     ...(book.economy === undefined ? [] : [{ name: v.fuel === "kwh" ? "On one kWh" : "How far it goes", value: economyText(book.economy, v) }]),
     ...(book.costPerDistance === undefined ? [] : [{ name: v.fuel === "kwh" ? "Charging cost" : "Fuel cost", value: `${say(book.costPerDistance)} per ${v.distance === "km" ? "km" : "mile"}` }]),
     ...(book.odometer === undefined ? [] : [{ name: "Odometer", value: distanceText(book.odometer, v) }]),
+    ...(spent ? [{ name: `Spent in ${year}`, value: sayMoney(spent.all, v.currency), sub: [spent.fuel && spent.work ? `${sayMoney(spent.fuel, v.currency)} on ${v.fuel === "kwh" ? "charging" : "fuel"}` : "", spent.without ? `${spent.without} ${spent.without === 1 ? "has" : "have"} no cost` : ""].filter(Boolean).join(", ") }] : []),
   ] : [];
   // Another vehicle settles as one, and so does the first; a figure that can be worked out from now on settles in beside the others.
   useShown(whole, shown ? v?.id ?? "none" : "");
@@ -170,8 +175,9 @@ export function App() {
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "fill" })}>Add fill-up</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
+            {shown.elsewhere.length > 0 && <p class="vh-others"><span class="muted">Also due or soon</span>{shown.elsewhere.map((o) => <LinkButton key={o.id} onClick={() => setWanted(o.id)}>{`${o.name}: ${o.coming.length === 1 ? `${o.coming[0]?.what}, ${(o.coming[0]?.text ?? "").split(" · ")[0]}` : `${o.coming.length} things`}`}</LinkButton>)}</p>}
             <div ref={whole} class="vh-book">
-              {figures.length > 0 && <dl ref={top} class="vh-figures">{figures.map((f) => <div key={f.name} data-flip-key={f.name}><dt>{f.name}</dt><dd class="num"><RollingFigures text={f.value} /></dd></div>)}</dl>}
+              {figures.length > 0 && <dl ref={top} class="vh-figures">{figures.map((f) => <div key={f.name} data-flip-key={f.name}><dt>{f.name}</dt><dd class="num"><RollingFigures text={f.value} /></dd>{f.sub && <dd class="vh-sub num">{f.sub}</dd>}</div>)}</dl>}
               <Part of={v.id} title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
                 <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, PAPER)} />} title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
               )}>
@@ -184,7 +190,7 @@ export function App() {
                 {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : "How far it goes shows after two full tanks, with nothing left out between them."}</p>}
               </Part>
               <Part of={v.id} title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
-                <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, WORK)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v)]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
+                <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, WORK)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v), ...((book.odometer ?? 0) > r.odometer ? [`${distanceText(gone(book.odometer ?? 0, r.odometer), v)} since`] : [])]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
               )}>
                 {book.works.length === 0 && <p class="muted">A service, new tyres, a battery: when it was, and what it cost.</p>}
               </Part>

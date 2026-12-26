@@ -2,10 +2,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 
-const LONG = 20_000, WAIT_MS = 350;
+const LONG = 20_000, WAIT_MS = 350, PICK_MS = 80;
 
-export function TextBox({ label, value, onText, placeholder, head, children }: {
-  label: string; value: string; /** Without it the text is only to read. */ onText?: (v: string) => void; placeholder?: string; head?: ComponentChildren; children?: ComponentChildren;
+export function TextBox({ label, value, onText, onPick, placeholder, head, children }: {
+  label: string; value: string; /** Without it the text is only to read. */ onText?: (v: string) => void; /** The part a person selected, a moment after they did; empty when none is. */ onPick?: (part: string) => void; placeholder?: string; head?: ComponentChildren; children?: ComponentChildren;
 }) {
   const box = useRef<HTMLTextAreaElement>(null), wait = useRef(0), given = useRef("");
   useLayoutEffect(() => {
@@ -14,6 +14,17 @@ export function TextBox({ label, value, onText, placeholder, head, children }: {
   }, [value]);
   const read = () => { const el = box.current; if (!el) return; given.current = el.value; onText?.(given.current); };
   useEffect(() => () => window.clearTimeout(wait.current), []);
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  useEffect(() => {
+    if (!pick.current) return;
+    let timer = 0;
+    const look = () => { const el = box.current; if (el) pick.current?.(document.activeElement === el ? el.value.slice(el.selectionStart, el.selectionEnd) : ""); };
+    const soon = () => { window.clearTimeout(timer); timer = window.setTimeout(look, PICK_MS); };
+    const kinds = ["selectionchange", "select", "input", "focusout"];
+    for (const k of kinds) document.addEventListener(k, soon);
+    return () => { window.clearTimeout(timer); pick.current?.(""); for (const k of kinds) document.removeEventListener(k, soon); };
+  }, []);
   return (
     <section class="box" aria-label={label}>
       <div class="box-head"><h2>{label}</h2>{head}</div>

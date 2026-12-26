@@ -5,12 +5,14 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { explain, vehicles } from "./api";
 import type { Book, VehicleRow } from "./core";
 import { localDay } from "./days";
+import type { Coming } from "./worker";
 
 const DAY_CHECK_MS = 30_000;
 /** One change can write several records: they are read once. */
 const GATHER_MS = 60;
 
-export interface Shown { today: string; cars: VehicleRow[]; book: Book | null; dueSoon: number }
+/** `elsewhere`: what is due or soon on the vehicles that are not on screen, by vehicle, the most pressing first. */
+export interface Shown { today: string; cars: VehicleRow[]; book: Book | null; dueSoon: number; elsewhere: { id: string; name: string; coming: Coming[] }[] }
 
 export function useBook(wanted: string): { shown: Shown | null; error: string; reload: (id?: string) => Promise<void> } {
   const [state, setState] = useState<{ shown: Shown | null; error: string }>({ shown: null, error: "" });
@@ -23,7 +25,9 @@ export function useBook(wanted: string): { shown: Shown | null; error: string; r
       const book = car ? await vehicles.call("vehicles.get.v1", { vehicle: car.id }) : null;
       if (mine !== turn.current) return; // a later read is on its way
       day.current = list.today;
-      setState({ shown: { today: list.today, cars: list.vehicles, book, dueSoon: list.coming.filter((c) => c.state !== "later").length }, error: "" });
+      const due = list.coming.filter((c) => c.state !== "later"), others = [...new Set(due.map((c) => c.vehicle))].filter((v) => v !== car?.id);
+      const elsewhere = others.flatMap((of) => { const c = list.vehicles.find((x) => x.id === of); return c ? [{ id: of, name: c.name, coming: due.filter((x) => x.vehicle === of) }] : []; });
+      setState({ shown: { today: list.today, cars: list.vehicles, book, dueSoon: due.length, elsewhere }, error: "" });
     } catch (e) {
       if (mine === turn.current) setState((s) => ({ ...s, error: explain(e) }));
     }

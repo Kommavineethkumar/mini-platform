@@ -73,6 +73,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "alt+up", label: "Move the selected queued message up", group: "Message box" },
   { keys: "alt+down", label: "Move the selected queued message down", group: "Message box" },
   { keys: "/", label: "Saved prompts, commands, templates and skills", group: "Message box" },
+  { keys: "mod+f", label: "Find in this chat", group: "This chat" },
   { keys: "/", label: "Find in this chat (outside the message box)", group: "This chat" },
   { keys: "end", label: "Jump to the latest message (outside the message box)", group: "This chat" },
   { keys: "home", label: "Go to the top of the chat (outside the message box)", group: "This chat" },
@@ -146,7 +147,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (typeof c.toggleFollowRemote === "function") {
     out.push({ id: "remote.follow", label: s.followRemote !== false ? "Stop following chats started from another device" : "Follow chats started from another device", group: "Workspace", icon: "sync", words: "switch remote prompt phone another device open here", run: () => c.toggleFollowRemote() });
   }
-  if (conv) out.push({ id: "chat.find", label: "Find in this chat", group: "This chat", icon: "search", keys: "/", words: "search messages answers text", run: () => openFindInChat() });
+  if (conv) out.push({ id: "chat.find", label: "Find in this chat", group: "This chat", icon: "search", keys: "mod+f", words: "search messages answers text", run: () => openFindInChat() });
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
   const preset = chatModeOf(s.interactionMode, s.mode);
   for (const m of CHAT_MODES) {

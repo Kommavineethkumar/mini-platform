@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Closing by mistake: a tab with a command that still runs asks first, a closed tab can come back from the page the last one leaves, and
-// a shell that ended by itself says so, with a way on.
+// a shell that ended by itself says so, with a way on. Closing the other tabs, a new one from the empty room beside them, and where a dragged one goes.
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
@@ -103,4 +103,44 @@ it("says that a shell is over, stops its clock, and starts again in its place", 
   expect(tabs()).toHaveLength(1);
   // Nothing is asked for a shell that is over.
   expect(dialog()).toBeNull();
+});
+
+const tabMenu = async (i: number, words: string) => {
+  await act(async () => { tabs()[i]?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.startsWith(words))?.click(); });
+};
+
+it("closes the other tabs at once, and keeps one where a command runs", async () => {
+  const { mini } = await import("@mini/sdk");
+  await open([{ id: "a", status: "running", cwd: "/w/a" }, { id: "b", status: "running", cwd: "/w/b", commandRunning: true, foreground: { name: "npm" } }, { id: "c", status: "running", cwd: "/w/c" }]);
+  await tabMenu(2, "Close other tabs");
+  await vi.waitFor(() => expect(tabs()).toHaveLength(2));
+  expect(h.kill.mock.calls).toEqual([["a"]]);
+  expect(dialog()).toBeNull();
+  await vi.waitFor(() => expect(mini.ui.toast).toHaveBeenLastCalledWith(expect.stringMatching(/^A command is running in .+, so it stays open$/)));
+  expect(tabs()[1]?.getAttribute("aria-selected")).toBe("true");
+});
+
+it("opens a tab on a double press beside the tabs", async () => {
+  await open([{ id: "a", status: "running", cwd: "/w/a" }]);
+  h.spawn.mockResolvedValue({ id: "n" });
+  await act(async () => { root.querySelector(".tab-room")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+  await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledOnce());
+});
+
+it("a line says where a dragged tab goes, and nothing else dropped there gets one", async () => {
+  await open(["a", "b", "c"].map((id) => ({ id, status: "running", cwd: `/w/${id}` })));
+  const cells = () => [...root.querySelectorAll<HTMLElement>(".tab-cell")], marks = () => cells().map((x) => x.dataset.drop ?? "");
+  // Preact listens under the name it was given where the page has no such event (happy-dom has none for dragging).
+  const fire = (el: Element | null | undefined, name: string) => act(async () => { const type = el && `on${name.toLowerCase()}` in el ? name.toLowerCase() : name; el?.dispatchEvent(new Event(type, { bubbles: true, cancelable: true })); });
+  await fire(cells()[2], "DragOver"); expect(marks()).toEqual(["", "", ""]); // a file, say
+  await fire(tabs()[1], "DragStart");
+  await fire(cells()[2], "DragOver"); expect(marks()).toEqual(["", "", "after"]);
+  await fire(cells()[0], "DragOver"); expect(marks()).toEqual(["before", "", ""]);
+  await fire(cells()[1], "DragOver"); expect(marks()).toEqual(["", "", ""]);
+  await fire(tabs()[1], "DragEnd");
+  await fire(cells()[0], "DragOver"); expect(marks()).toEqual(["", "", ""]);
+  const name = tabs()[1]?.textContent;
+  await fire(tabs()[1], "DragStart"); await fire(cells()[0], "DragOver"); await fire(cells()[0], "Drop");
+  expect([tabs()[0]?.textContent, marks()]).toEqual([name, ["", "", ""]]);
 });
