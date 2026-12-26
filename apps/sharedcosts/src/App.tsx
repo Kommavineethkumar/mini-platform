@@ -10,7 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
 import { DeletedCosts } from "./DeletedCosts";
 import { homeCurrency } from "@mini/types/region";
-import { BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
+import { BudgetDialog } from "./BudgetDialog";
+import { DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import type { FirstCostValues } from "./readFirst";
 import { GroupPage, type Ask } from "./GroupPage";
 import { GroupsPage } from "./GroupsPage";
@@ -24,7 +25,7 @@ import { EntryDialog, ExplainDialog, SummaryDialog } from "./InfoDialogs";
 import { AskDialog } from "./Questions";
 import { PaymentForm } from "./PaymentForm";
 import { ENTRIES_MAX, groupOfTrip } from "./group";
-import { budgetIn, costs, type Desk, type EntryOut, type GroupFull, type GroupRow, messageOf, minorOf, personCalled, saveFile, showing, type Sharing, type Undo } from "./shared";
+import { budgetAfter, budgetIn, costs, type Desk, type EntryOut, type GroupFull, type GroupRow, messageOf, minorOf, personCalled, saveFile, showing, type Sharing, type Undo } from "./shared";
 import { ShareDialog, StopDialog } from "./ShareDialog";
 import { SpendingDialog } from "./SpendingDialog";
 import { type CostStart, type ForTrip, tripAsked } from "./trip";
@@ -211,12 +212,14 @@ export function App() {
   const amountOf = (e: EntryOut): string => say(minorOf(e.amount, e.currency), e.currency);
   const wordsOf = (g: GroupFull, e: EntryOut): string => (e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what);
   const remove = (g: GroupFull, e: EntryOut): Promise<void> => run(`delete ${e.id}`, async () => { close(); const r = await costs.call("sharedcosts.entry.delete.v1", { id: e.id }); return { text: `Deleted ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo, sub: r.spending }; });
+  /** Under what was done: that the group is near its budget or over it now, and what became of the share in Spending. */
+  const alsoSaid = (was: GroupFull, r: { group: GroupRow; spending?: string }): string | undefined => [budgetAfter(was, r.group, moneyIn(was.currency), today), r.spending].filter(Boolean).join(" ") || undefined;
   /** After a dialog kept its entry: it closes, and the list shows it. */
-  async function kept(g: GroupFull, verb: string, saved: Promise<{ entry: EntryOut; undo: Undo; spending?: string }>): Promise<void> {
+  async function kept(g: GroupFull, verb: string, saved: Promise<{ entry: EntryOut; group: GroupRow; undo: Undo; spending?: string }>): Promise<void> {
     const r = await saved;
     close();
     setNewest(r.entry.id);
-    tell(`${verb} ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, r.undo, r.spending);
+    tell(`${verb} ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, r.undo, alsoSaid(g, r));
     await refresh();
   }
   const toSpending = (e: EntryOut): Promise<void> => run(`spending ${e.id}`, async () => { const r = await costs.call("sharedcosts.spending.set.v1", { id: e.id }); return { text: r.message, undo: r.undo }; });
@@ -229,7 +232,7 @@ export function App() {
   }
   const unask = (g: GroupFull, e: EntryOut): Promise<void> => run(`question ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.question.v1", { id: e.id, open: false }); return { text: `Took back the question about ${wordsOf(g, e)}.`, undo: r.undo }; });
   const right = (g: GroupFull, e: EntryOut): Promise<void> => run(`right ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.answer.v1", { id: e.id }); return { text: `Kept as it is: ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
-  const again = (g: GroupFull, e: EntryOut): Promise<void> => run(`again ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.again.v1", { id: e.id }); setNewest(r.entry.id); return { text: `Added ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo, sub: r.spending }; });
+  const again = (g: GroupFull, e: EntryOut): Promise<void> => run(`again ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.again.v1", { id: e.id }); setNewest(r.entry.id); return { text: `Added ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo, sub: alsoSaid(g, r) }; });
   /** With the switch on, shares that waited are written when the group opens: Spending may have been away. */
   async function writeWaiting(id: string): Promise<void> {
     try {
@@ -290,7 +293,7 @@ export function App() {
     : dialog.kind === "deleted" ? team && <DeletedCosts desk={desk} team={team} group={group} place={sharing?.place ?? ""} onClose={close} onBack={async (item) => { await team.bringBack(group.id, item); setTold(null); await refresh(); }} />
     : dialog.kind === "edit" ? <EditGroupDialog group={group} onClose={close} onSave={async (v) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, ...v }); close(); tell("Group saved.", r.undo, group.budget && !r.group.budget ? NO_BUDGET : undefined); await refresh(); }} />
     : dialog.kind === "day" ? <DayDialog desk={desk} group={group} onClose={close} onSave={async (day) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, settleBy: day }); close(); tell(day ? `${settleWords(day, today)}.` : "No day to settle up by any more.", r.undo); await refresh(); }} />
-    : dialog.kind === "budget" ? <BudgetDialog desk={desk} group={group} onClose={close} onSave={async (budget) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, budget }); close(); tell(r.group.budget ? `${budgetIn(r.group, desk.say)}.` : "No budget any more.", r.undo); await refresh(); }} />
+    : dialog.kind === "budget" ? <BudgetDialog desk={desk} group={group} onClose={close} onSave={async (budget) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, ...budget }); close(); tell(r.group.budget ? `${budgetIn(r.group, desk.say, today)}.` : "No budget any more.", r.undo); await refresh(); }} />
     : dialog.kind === "spending" ? <SpendingDialog desk={desk} group={group} onClose={close} onSave={async (on) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, intoSpending: on }); close(); tell(on ? "Your shares go into Spending from today." : "Your shares no longer go into Spending. What is there stays.", r.undo); await refresh(); }} />
     : <SummaryDialog desk={desk} group={group} asked={dialog.kind === "summary" ? dialog.asked : undefined} myName={lists?.myName ?? null} onClose={close} />
   ));
@@ -303,7 +306,7 @@ export function App() {
           <>
             {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => void refresh()}>Try again</Button>}>{error}</Banner>}
             {group && looking ? (
-              <InsightsPage key={`${group.id} ${insights?.period}`} desk={desk} group={group} start={insights?.period} onBack={() => look(null)} onEntry={(entry) => setDialog({ kind: "entry", entry })} onExplain={(person) => setDialog({ kind: "explain", person })} onCopy={(asked) => setDialog({ kind: "summary", asked })} onPrint={(o) => void print(group, o)} />
+              <InsightsPage key={`${group.id} ${insights?.period}`} desk={desk} group={group} start={insights?.period} onBack={() => look(null)} onEntry={(entry) => setDialog({ kind: "entry", entry })} onExplain={(person) => setDialog({ kind: "explain", person })} onBudget={group.archived || (group.shared && !sharing?.canWrite) ? undefined : () => setDialog({ kind: "budget" })} onCopy={(asked) => setDialog({ kind: "summary", asked })} onPrint={(o) => void print(group, o)} />
             ) : group ? (
               <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => setDialog({ kind: "entry", entry })} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onConfirm={(e, came) => void confirm(group, e, came)} onQuestion={(entry, on) => { if (on) setDialog({ kind: "question", entry }); else void unask(group, entry); }} onRight={(e) => void right(group, e)} onAgain={(e) => void again(group, e)} onExplain={(person) => setDialog({ kind: "explain", person })} onInsights={() => look(group.id)}
                 onPaid={(p) => void run(`paid ${p.from} ${p.to}`, async () => {

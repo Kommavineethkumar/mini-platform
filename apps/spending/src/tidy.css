@@ -1,0 +1,35 @@
+/* Choosing several entries, and the split of one (EntryList, SelectBar, SplitDialog). */
+
+/* While entries are chosen, the tile in front of each says whether it is. */
+.pick-mark { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-xs); color: transparent; }
+li[data-picked] .pick-mark { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
+.days li[data-picked] .mini-lr { background: var(--c-row-sel-c, var(--sel)); }
+/* Its own button waits, and keeps its place so that no amount moves. */
+.days[data-picking] .mini-lr-actions { visibility: hidden; }
+
+/* It ends where the list ends, and lies over the list's foot before that. */
+.pick-bar { position: sticky; bottom: calc(var(--sp-3) + var(--bottom-inset)); z-index: var(--z-sticky, 1); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-4); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.pick-sum { flex: 1 1 auto; min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.pick-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+
+.found-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.found-head > .found-line { min-width: 0; }
+
+.split-rows { display: grid; gap: var(--sp-2); list-style: none; }
+.split-rows > li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--sp-15) var(--sp-2); }
+.split-rows > li[data-more] { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; }
+.split-rows > li > * { min-width: 0; }
+.split-rows .mini-ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
+.split-words { grid-column: 1 / 3; }
+.split-rows:has(.split-words) > li + li { padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair-0); }
+.split-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); min-height: var(--hit-sm); }
+.split-left > p { font-weight: var(--fw-medium); }
+.split-left[data-over] > p { color: var(--danger-ink); }
+.split-left > .btn { min-width: 0; max-width: 100%; }
+.split-to { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+
+@media (forced-colors: active) {
+  .pick-bar { border: 1px solid CanvasText; }
+  li[data-picked] .pick-mark { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}

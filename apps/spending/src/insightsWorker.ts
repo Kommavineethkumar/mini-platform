@@ -96,7 +96,7 @@ export async function insights(ctx: WorkerCtx, input: InsightsIn | undefined): P
   };
   const name = only === null ? "" : `${categoryName(book, only)}, `, average = s.average === null ? "" : `, about ${say(roughly(s.average, book.cash))} in a month that is over`;
   const text = [
-    `${name}${spanName(s.months, today)}: ${say(s.total)} in ${entriesWord(s.count)}${average}.${comparison ? ` ${comparison}. ${fairWords(id, today)}`.trimEnd() : ""}`,
+    `${name}${spanName(s.months, today)}: ${s.count ? `${say(s.total)} in ${entriesWord(s.count)}${average}` : "nothing written down"}.${comparison ? ` ${comparison}. ${fairWords(id, today)}`.trimEnd() : ""}`,
     list("Months:", s.months.map((m) => `${monthName(m.month, today)}: ${say(m.total)}${m.running ? " so far" : ""}`)),
     only === null ? list("Categories:", s.byCategory.map((c) => `${c.name}: ${say(c.total)}, ${c.share}%${c.compared ? `, ${changeWords(c.compared.now, c.compared.before, say)}` : ""}`)) : "",
     list("Where most went:", s.shops.slice(0, 8).map((x) => `${x.name}: ${say(x.total)} in ${entriesWord(x.count)}`)),
