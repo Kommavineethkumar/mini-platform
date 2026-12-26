@@ -93,7 +93,7 @@ const linked = async (input: object, caller: object = HERE, actor: object = { ki
 it("can be linked to items of other apps by the key a teammate's link has, beside my own, and never with an amount", async () => {
   const { bill } = await run<{ bill: { id: string } }>("bills.add.v1", HERE, { name: "Figma", amount: 99, howOften: "1 year", next: "2026-12-28" });
   sub(bill.id, { start: "2025-12-30" }); kept("s:w", { kind: "wish", name: "Miro", amount: 1000, currency: "EUR", every: 1, unit: "month", by: asha, on: "2026-12-22" });
-  const mine = { key: `mine:${bill.id}`, title: "Figma", kind: "Bill", detail: "Next payment in 4 days, 28 Dec" }, theirs = { key: `s:${bill.id}`, title: "Figma", kind: "Subscription", detail: "Shared in Studio" };
+  const mine = { key: `mine:${bill.id}`, title: "Figma", kind: "Bill", detail: "Next payment in 4 days, 28 Dec", state: { label: "Soon", tone: "progress" }, facts: [{ label: "How often", value: "Every year" }] }, theirs = { key: `s:${bill.id}`, title: "Figma", kind: "Subscription", detail: "Shared in Studio" };
   expect(await linked({ keys: [mine.key, theirs.key] })).toEqual([mine, theirs]);
   expect(await linked({ query: "figma" }, HERE, { kind: "agent" })).toEqual([mine, { ...theirs, key: "s:1" }, theirs]);
   expect(await linked({ keys: ["s:w", "s:gone", "mine:1", "mine:s:1", "u:1~u2"] })).toEqual([{ key: "s:w", title: "Miro", kind: "Subscription", detail: "Asked for in Studio" }]);

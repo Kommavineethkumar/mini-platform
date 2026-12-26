@@ -79,7 +79,10 @@ import { AgentsStrip } from "./agents/AgentsStrip";
 import { AgentViewContext } from "./agents/view";
 import { shownRunStatus } from "./childRequests";
 import { Composer, LiveRunBody, NoModels, PRIVATE_CHIP, StatusPill, attIcon, chipIcon, chipLock, openRun, useCtl } from "./parts";
-import { turnBranches, type TurnBranches } from "./run/branches";
+import { directionName, turnBranches, type TurnBranches } from "./run/branches";
+import { BranchBar, DirectionEnd, TryAfter, TurnVersions, canTryIn, tryFrom } from "./map/Directions";
+import { useDirectionPlace } from "./map/place";
+import { BRANCH_REASONS, MAP_LABEL } from "./map/words";
 import { compareChoices } from "./run/compare";
 import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
 import { WorksIn } from "./WorksIn";
@@ -134,18 +137,7 @@ const LazyImportChats = lazyModule(() => import("./ImportChats").then((m) => m.I
 const LazyWorktreeDialog = lazyModule(() => import("./WorktreeDialog").then((m) => m.WorktreeDialog));
 const LazyBranchCompare = lazyModule(() => import("./BranchCompare").then((m) => m.BranchCompare));
 
-/** "◀ 1/2 ▶" on a message that exists in more than one version: step between the branches that start here. */
-function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: boolean }) {
-  const go = (d: 1 | -1) => { const to = v.members[v.index + d]; if (to) void c.switchChatBranch(to.id); };
-  const why = busy ? "Wait for the run to finish before switching versions" : undefined;
-  return (
-    <span class="turn-branch" role="group" aria-label={`Version ${v.index + 1} of ${v.members.length} of this message`}>
-      <button type="button" aria-label="Previous version" title={why ?? v.members[v.index - 1]?.label ?? "Previous version"} disabled={busy || v.index <= 0} onClick={() => go(-1)}><Icon name="left" size={12} /></button>
-      <span class="num">{v.index + 1}/{v.members.length}</span>
-      <button type="button" aria-label="Next version" title={why ?? v.members[v.index + 1]?.label ?? "Next version"} disabled={busy || v.index >= v.members.length - 1} onClick={() => go(1)}><Icon name="right" size={12} /></button>
-    </span>
-  );
-}
+const LazyChatMap = lazyModule(() => import("./map/ChatMap").then((m) => m.ChatMap));
 
 /** Edits closed before they were sent, by chat and message. */
 const unsentEdits = keptWords<string>();
@@ -242,8 +234,8 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
       {(canEdit || menu) && (
         <span class="msg-user-acts">
           {canEdit && typeof c.branchChatFromItem === "function" && (
-            <span class="ag-turn-actions" role="group" aria-label="Branch from this message">
-              <IconButton icon="branch" size={14} label="Branch from this message: try it another way and keep this thread" onClick={() => void c.branchChatFromItem(it.id, { edit: true })} />
+            <span class="ag-turn-actions" role="group" aria-label="Try another direction">
+              <IconButton icon="branch" size={14} label="Try another direction from this message" title="Try another direction: change this message. What came next is kept" onClick={() => void tryFrom(c, it.id)} />
             </span>
           )}
           {canEdit && <IconButton icon="edit" size={14} label="Edit and resend this message" onClick={edit} />}
@@ -541,40 +533,7 @@ export function FolderCollisionNote({ conv, s, onWorktree, onMove }: { conv: Con
   );
 }
 
-/** The chat's branches (when it has more than one) and where it was forked from. */
-export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState; conv: Conversation; /** Open Compare branches; absent: not offered. */ onCompare?: () => void }) {
-  const branches = conv.branches ?? [];
-  if (branches.length < 2 && !conv.forkOf) return null;
-  const canCompare = !!onCompare && compareChoices(conv, s.convs).length > 0;
-  const activeId = conv.activeBranchId ?? MAIN_BRANCH_ID;
-  const busy = !!s.sessions[conv.id]?.running;
-  const origin = conv.forkOf;
-  // Replay (labs): look at a branch set aside without switching to it (ReplayBranchPeek); absent while the lab is off.
-  const look = typeof c.replayEnabled === "function" && c.replayEnabled() && typeof c.openReplayPeek === "function";
-  return (
-    <div class="ag-branch-bar" role="group" aria-label="Branches of this chat" data-mini-region="branch-bar" data-mini-region-label="Branches">
-      {origin && (
-        <button type="button" class="ag-fork-badge" title={`Open the chat this was forked from: ${origin.title}`} disabled={!s.convs.some((x) => x.id === origin.conversationId)} onClick={() => void c.open(origin.conversationId)}>
-          <Icon name="split" size={12} />Forked from <span class="ag-fork-name">{origin.title}</span>{conv.worktree && " · shares worktree"}
-        </button>
-      )}
-      {branches.length > 1 && <Icon name="branch" size={12} color="var(--muted)" />}
-      {branches.length > 1 && branches.flatMap((b) => [
-        <button key={b.id} type="button" aria-pressed={b.id === activeId} disabled={busy && b.id !== activeId} title={busy && b.id !== activeId ? "Wait for the run to finish before switching branches" : b.id === activeId ? "The branch you are on" : `Switch to ${b.label}`}
-          onClick={() => { if (b.id !== activeId) void c.switchChatBranch(b.id); }}>
-          {b.label}
-        </button>,
-        ...(look && b.id !== activeId ? [<IconButton key={`look-${b.id}`} icon="eye" size={12} label={`Look at ${b.label} in Replay without switching`} onClick={() => void c.openReplayPeek(b.id)} />] : []),
-      ])}
-      {canCompare && (
-        <>
-          <span style={{ flex: 1 }} />
-          <button type="button" class="ag-compare-open" title="See this thread beside another one, from where they split" onClick={onCompare}><Icon name="columns" size={12} />Compare branches</button>
-        </>
-      )}
-    </div>
-  );
-}
+export { BranchBar };
 
 export function Chat({ c }: { c: Controller }) {
   const s = useCtl(c);
@@ -646,7 +605,7 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
   // Compare branches (AGT-23) stands in for the thread and composer of the chat it was opened on, until Back.
   const [compare, setCompare] = useState<{ convId: string; initial?: string } | null>(null);
-  useEffect(() => { if (s.branchCompare) { if (s.conv) setCompare({ convId: s.conv.id }); c.set({ branchCompare: false }); } }, [s.branchCompare]);
+  useEffect(() => { if (s.branchCompare) { if (s.conv) setCompare({ convId: s.conv.id, ...(typeof s.branchCompare === "string" ? { initial: s.branchCompare } : {}) }); c.set({ branchCompare: false }); } }, [s.branchCompare]);
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   const shares = useShares(c, team, convId);
@@ -666,7 +625,7 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => { setLookOpen(false); setAsideOpen(false); }, [convId]);
   // Replay's look at a set-aside branch belongs to the chat it was opened on: another chat puts it away.
   useEffect(() => { if (s.replayPeek && s.replayPeek.convId !== convId && typeof c.closeReplayPeek === "function") c.closeReplayPeek(); }, [convId]);
-  useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
+  useEffect(() => { setCompare((cur) => (cur && cur.convId !== convId ? null : cur)); if (c.state.chatMap) c.toggleChatMap(false); }, [convId]);
   useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
   const underAnswer = useLiveCards(c, conv); // Labs: an app's own widget under an answer about it
@@ -680,7 +639,7 @@ export function Chat({ c }: { c: Controller }) {
     c.set({ keptOpen: undefined });
     setPage("chat");
     setCompare(null);
-    if (!conv.items.some((it) => it.id === to.item)) { toast(c, "That answer is not in the part of the chat on screen. It may be on another branch."); return; }
+    if (!conv.items.some((it) => it.id === to.item)) { toast(c, "That answer is not in the part of the chat on screen. It may be in another direction."); return; }
     // From a search the find bar takes the thread to the words themselves, and goes on from there.
     setTimeout(() => { if (to.find) openFindInChat({ query: to.find, item: to.item }); else scrollToItem(to.item); }, 60);
   }, [s.keptOpen, conv]);
@@ -741,6 +700,7 @@ export function Chat({ c }: { c: Controller }) {
     if (delta > 0) el.scrollTop = a.top + delta;
   }, [mountKey, scroll]);
   useScrollEdges(scroll, tick);
+  useDirectionPlace(conv, () => scroll.current);
   useThreadSettle(scroll, page === "chat" ? convId : page, () => !!items?.some((x) => x.kind === "user" && justSent(x.at)));
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
   const [paneRoom, setPaneRoom] = useState(true);
@@ -859,6 +819,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(c.hooks ? [{ icon: "shield", label: "Your rules", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, extra: !!team.door, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
     ...(page === "chat" && conv?.items.length && checkpoints ? [{ icon: "history", label: "Go back", on: !!s.checkpointsOpen, onPick: () => c.toggleCheckpoints() }] : []),
+    ...(v2 && page === "chat" && conv?.items.length ? [{ icon: "map", label: MAP_LABEL, on: !!s.chatMap, extra: branchCount < 2 || !!team.door, onPick: () => c.toggleChatMap() }] : []),
     ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, extra: !!team.door, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
     // In a team the menu would go past ten rows: what is set once waits behind More….
     ...(team.door ? [{ icon: "pin", label: "Team prompts", extra: true, onPick: () => team.door?.prompts() }, { icon: "doc", label: "Team guidelines", extra: true, onPick: () => team.door?.guide() }] : []),
@@ -907,7 +868,7 @@ export function Chat({ c }: { c: Controller }) {
           {page === "chat" && (imode !== "act" || activeBranch || conv?.forkOf || conv?.worktree) && (
             <span class="ag-topbar-badges">
               {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label} mode</Pill>}
-              {activeBranch && <Pill kind="neutral" icon="branch">{activeBranch.label}</Pill>}
+              {activeBranch && <Pill kind="neutral" icon="branch">{directionName(conv!, activeBranch.id)}</Pill>}
               {conv?.forkOf && <Pill kind="neutral" icon="split">Fork</Pill>}
               {conv?.worktree && (
                 <button type="button" class="ag-wt-pill" title={`Works in ${tidyPath(conv.worktree.path)}. Show the changes`} onClick={() => c.toggleInspector(true, "files")}>
@@ -948,7 +909,7 @@ export function Chat({ c }: { c: Controller }) {
         {replay !== undefined && page === "chat" && conv && <ReplayBranchPeek c={c} s={s} conv={conv} locked={replay}
           {...(v2 ? { onCompare: (id: string) => { c.closeReplayPeek(); setCompare({ convId: conv.id, initial: `branch:${id}` }); } } : {})} />}
         {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
-        {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
+        {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: (key?: string) => setCompare({ convId: conv.id, ...(key ? { initial: key } : {}) }) } : {})} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} onLooks={() => setLooksOf(conv.id)} studio={!v2} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
@@ -986,7 +947,7 @@ export function Chat({ c }: { c: Controller }) {
                 </div>
                 )) :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} />{!conv.bot && !it.attachments?.length && !conv.items.slice(i + 1).some((x) => x.kind === "user") && <RuleOffer c={c} text={it.text} open={!!s.hooksOpen} />}</div>
+                  <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id) : undefined} busy={!!s.sessions[conv.id]?.running} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} />{!conv.bot && !it.attachments?.length && !conv.items.slice(i + 1).some((x) => x.kind === "user") && <RuleOffer c={c} text={it.text} open={!!s.hooksOpen} />}</div>
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} data-item={it.id} {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
@@ -999,8 +960,8 @@ export function Chat({ c }: { c: Controller }) {
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                       ...(i === conv.items.length - 1 && !conv.mailOf && !scrubbing ? { next: (r: Run, reply: string) => <AnswerNext c={c} run={r} reply={reply} chat={conv} itemId={it.id} sources={keptSources(r, runWasPrivate)} /> } : {}),
                     } : {})}
-                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} keepSteps={() => keepSteps(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
-                      /> } : {})}
+                    {...(v2 ? { menu: (r: Run, reply: string) => <>{canTryIn(conv) && typeof c.branchChatFromItem === "function" && <TryAfter c={c} itemId={it.id} blocked={s.sessions[conv.id]?.running ? BRANCH_REASONS.busy : undefined} />}<MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} keepSteps={() => keepSteps(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
+                      /></> } : {})}
                     {...(v2 && rewindable(conv, it.runId) && !onlyInGroups(s.runs[it.runId]?.steps ?? [], rewindable(conv, it.runId)!.files) ? { undo: (listed: boolean) => <Rewind c={c} cp={rewindable(conv, it.runId)!} listed={listed} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} /> } : {})} />
                     {!conv.mailOf && !scrubbing && underAnswer(s.runs[it.runId], i === conv.items.length - 1 && !s.session.running, conv.items[i - 1]?.kind === "user" ? (conv.items[i - 1] as { text: string }).text : "")}
@@ -1023,6 +984,7 @@ export function Chat({ c }: { c: Controller }) {
               {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
                 <WorktreeDoneCard key={`${conv.id}:${currentRun.id}`} c={c} conv={conv} run={currentRun} running={!!s.sessions[conv.id]?.running} />
               )}
+              {v2 && !scrubbing && <DirectionEnd c={c} conv={conv} busy={!!s.sessions[conv.id]?.running} />}
               {placeNote && <div class="note-line" role="status" data-place-note=""><span>{placeNote}</span></div>}
               {s.contextReview && s.contextReview.convId === conv.id && <RunSummaryCard review={s.contextReview} />}
             </div>
@@ -1044,7 +1006,7 @@ export function Chat({ c }: { c: Controller }) {
         {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} todo={lines} where={onPlan ? conv.activePlan?.status === "draft" ? "draft" : "plan" : "list"} onHelp={setHelped} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <div class="ag-above-box"><GoBackNote c={c} s={s} lab={replay !== undefined} /></div>}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} onCanvas={onCanvas} {...(helped && !onPlan ? { help: helped } : {})} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), now: <IdeasNow c={c} s={s} />, below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
+        <Composer key={convId ? `${convId}/${conv?.activeBranchId ?? MAIN_BRANCH_ID}` : `new-${s.newChatKey}`} c={c} s={s} onCanvas={onCanvas} {...(helped && !onPlan ? { help: helped } : {})} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), now: <IdeasNow c={c} s={s} />, below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
@@ -1055,6 +1017,8 @@ export function Chat({ c }: { c: Controller }) {
         {s.answerPick && <LazyAnswerPick c={c} s={s} />}
         {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
         {checkpoints && page === "chat" && s.goBack && <GoBack c={c} s={s} locked={replayLocked(s)} />}
+        {v2 && s.chatMap && page === "chat" && conv && <LazyChatMap key={conv.id} c={c} s={s} conv={conv} onClose={() => c.toggleChatMap(false)}
+          onGo={(item) => c.set({ keptOpen: { chat: conv.id, item } })} onCompare={(key) => setCompare({ convId: conv.id, initial: key })} />}
         {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
         <AgentBarDryRun c={c} />
       </main>

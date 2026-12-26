@@ -732,8 +732,10 @@ export interface UiState {
   importChats?: boolean;
   /** The export it was opened with, from Mini's "Bring something in". */
   broughtChats?: import("@mini/bring/drop").BroughtFile[];
-  /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
-  branchCompare?: boolean;
+  /** Ask the chat view to open Compare directions for the open chat (the palette sets it); a string names what to compare with (run/compare.ts). */
+  branchCompare?: boolean | string;
+  /** The map of the open chat is on screen (map/ChatMap.tsx). */
+  chatMap?: boolean;
   studioOpen: boolean;
   /** The bot Bot Studio shows (absent: a new bot). */
   studioBotId?: string;

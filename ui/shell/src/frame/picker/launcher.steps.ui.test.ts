@@ -3,13 +3,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { agentApp, apps, layout, paletteOpen, paletteSeed, reviewRequestId, toasts } from "../../state/store";
+import { agentApp, apps, layout, paletteOpen, paletteSeed, pendingRequests, reviewRequestId, toasts } from "../../state/store";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
 import { paletteSession } from "../../state/desktopBridge";
 import { protection } from "../../state/lock";
 import { NO_LAUNCHER_SETTINGS } from "@mini/types/launcherSettings";
 import { handlePaletteDispatch } from "../commands";
 import { Palette } from "../Palette";
+import { HostError } from "../../api/client";
+import "./StepsPlace";
 import "./stepsRun"; // loaded on demand in the app; here before the first press
 
 const opened = vi.hoisted(() => [] as string[]);
@@ -36,6 +38,7 @@ vi.mock("../../api/client", async (orig) => {
   return { ...m, api: {
     ...m.api, actions: async () => ACTIONS, iconUrl: () => "",
     coreSettings: async () => stored, saveCoreSettings: async (s: Record<string, unknown>) => { stored = { ...stored, ...s }; },
+    requests: async () => [],
     invoke: async (r: { action: string; input: unknown }) => { calls.push({ action: r.action, input: r.input }); return (await reply(r.action)) ?? { status: "ok", invocation: "i", output: {} }; },
   } };
 });
@@ -51,7 +54,11 @@ const yes = async () => { await act(async () => { shown()!.querySelector<HTMLEle
 const back = async () => { await act(async () => { shown()!.querySelector<HTMLElement>(".lp-back")!.click(); }); await flush(); };
 const own = async (steps: unknown[], more: object = {}) => { stored = { launcher: { ...NO_LAUNCHER_SETTINGS, commands: [{ id: "start", title: "Start my day", do: "steps", steps, ...more }] } }; await act(async () => { await loadLauncherSettings(); }); };
 const press = async () => { await type("start my day"); await key("Enter"); await flush(20); };
-const said = () => toasts.value.at(-1)?.text;
+/** How it ended, on the screen that shows the steps (under the command's name) or in the notice when that is not open. */
+const line = () => shown()?.querySelector(".stp-line")?.textContent;
+const said = () => { const l = line(); return l ? `“Start my day”${/^(Both|All)/.test(l) ? ":" : ""} ${l[0].toLowerCase()}${l.slice(1)}` : toasts.value.at(-1)?.text; };
+const button = (word: string) => [...(shown()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === word);
+const click = async (word: string) => { await act(async () => { button(word)!.click(); }); await flush(20); };
 const views = () => layout.value.items.map((i) => i.appId);
 
 const add = (title: string) => ({ do: "run", action: "books.add.v1", input: { title } });
@@ -124,10 +131,11 @@ describe("a command of several steps", () => {
     reply = (action) => ({ status: "ok", output: { id: `b${calls.length}`, title: calls.at(-1)!.input.title, undo: { action: "books.burn.v1", input: { id: `b${calls.length}` } }, ...(action === "books.burn.v1" ? { undo: null } : {}) } });
     await type("start my day Dune"); await key("Enter"); await flush(20);
     expect(calls.map((c) => c.input)).toEqual([{ title: "Dune" }, { title: "Next to Dune, b1" }]);
-    expect([said(), toasts.value.at(-1)!.action]).toEqual(["“Start my day”: both steps are done.", "Undo all"]);
-    await act(async () => { toasts.value.at(-1)!.onAction!(); }); await flush(20);
+    expect(said()).toBe("“Start my day”: both steps are done.");
+    expect(toasts.value).toEqual([]);
+    await click("Undo all");
     expect(calls.slice(2)).toEqual([{ action: "books.burn.v1", input: { id: "b2" } }, { action: "books.burn.v1", input: { id: "b1" } }]);
-    expect(said()).toBe("“Start my day” is taken back.");
+    expect([line(), toasts.value.at(-1)!.text]).toEqual(["Taken back.", "“Start my day” is taken back."]);
   });
 
   it("stops at a step that lacks what an earlier one was to give, and offers what was done back", async () => {
@@ -135,7 +143,7 @@ describe("a command of several steps", () => {
     reply = () => ({ status: "ok", output: { undo: { action: "books.burn.v1", input: { id: "b1" } } } });
     await press();
     expect(calls).toHaveLength(1);
-    expect([said(), toasts.value.at(-1)!.action]).toEqual(["“Start my day” stopped at step 2 of 2, “Add to books”: step 1 did not give what it needs. Step 1 is done.", "Undo"]);
+    expect([said(), button("Undo")?.textContent]).toEqual(["“Start my day” stopped at step 2 of 2, “Add to books”: step 1 did not give what it needs. Step 1 is done.", "Undo"]);
   });
 
   it("stops where one waits for approval, with a way to it", async () => {
@@ -144,7 +152,7 @@ describe("a command of several steps", () => {
     await press();
     expect(views()).toEqual([]);
     expect(said()).toBe("“Start my day” waits at step 1 of 2, “Add to books”: it needs your approval first. Step 2 was not started.");
-    toasts.value.at(-1)!.onAction!();
+    await click("Review");
     expect(reviewRequestId.value).toBe("req_1");
     reviewRequestId.value = null;
   });
@@ -172,6 +180,97 @@ describe("a command of several steps", () => {
     expect(asked()).toBe("Step 2 of 2 cannot be done. That app is not in Mini any more. Nothing was done.");
     await yes();
     expect([shown(), calls, paletteOpen.value]).toEqual([null, [], true]);
+  });
+});
+
+describe("while its steps are done", () => {
+  const ask = (id: string) => ({ id, kind: "action", action: "books.add.v1", appId: M.id, actor: { kind: "app", appId: M.id }, status: "pending", createdAt: 1, expiresAt: 2 }) as never;
+  let answer: (v: unknown) => void;
+  const holds = () => new Promise((ok) => { answer = ok; });
+  const labels = () => [...shown()!.querySelectorAll(".stp-steps li")].map((l) => (l as HTMLElement).dataset.state ?? "");
+  beforeEach(() => { pendingRequests.value = []; });
+
+  it("says where its app asks the person, and goes on with the answer of that one call", async () => {
+    await start(); await own([add("Dune"), add("Next to {step1.id}")]);
+    reply = () => (calls.length === 1 ? holds() : undefined);
+    await press();
+    expect([labels(), line()]).toEqual([["going", ""], "Step 1 of 2"]);
+    await act(async () => { pendingRequests.value = [ask("r1")]; }); await flush();
+    expect([labels(), line()]).toEqual([["waits", ""], "Step 1 of 2 waits for your OK."]);
+    await click("Look and answer");
+    expect([reviewRequestId.value, paletteOpen.value]).toEqual(["r1", false]);
+    reviewRequestId.value = null;
+    act(() => render(null, root)); // as the shell does with a launcher that closed
+    await act(async () => { pendingRequests.value = []; answer({ status: "ok", output: { id: "b7" } }); }); await flush(20);
+    // The step went on in the call that was open: it is not sent again.
+    expect(calls.map((c) => c.input.title)).toEqual(["Dune", "Next to b7"]);
+    expect(toasts.value.at(-1)!.text).toBe("“Start my day”: both steps are done.");
+  });
+
+  it("stops with the reason when the person says no", async () => {
+    await start(); await own([add("Dune"), add("Emma")]);
+    reply = () => holds();
+    await press();
+    await act(async () => { pendingRequests.value = [ask("r1")]; }); await flush();
+    await act(async () => { pendingRequests.value = []; answer({ status: "denied", error: { code: "request_denied", message: "The request was denied." } }); }); await flush(20);
+    expect([calls.length, line()]).toEqual([1, "Stopped at step 1 of 2, “Add to books”: The request was denied. Step 2 was not started."]);
+  });
+
+  it("takes no question of another app for its own", async () => {
+    await start(); await own([add("Dune"), add("Emma")]);
+    reply = () => holds();
+    await press();
+    await act(async () => { pendingRequests.value = [{ ...(ask("r1") as object), actor: { kind: "app", appId: "dev.t.other" } } as never]; }); await flush();
+    expect(line()).toBe("Step 1 of 2");
+  });
+
+  it("ends the step that is going before it stops", async () => {
+    await start(); await own([add("Dune"), add("Emma")]);
+    reply = () => holds();
+    await press(); await click("Stop");
+    expect(line()).toBe("Stopping after this step…");
+    await act(async () => { answer({ status: "ok", output: {} }); }); await flush(20);
+    expect([calls.length, labels()]).toEqual([1, ["ok", "bad"]]);
+  });
+
+  it("tries again from the step that failed, with what the ones before it gave", async () => {
+    await start(); await own([add("Dune"), add("Next to {step1.id}")]);
+    reply = () => (calls.length === 2 ? { status: "denied", error: { code: "denied_by_rule", message: "Your rules say no." } } : { status: "ok", output: { id: `b${calls.length}` } });
+    await press();
+    expect(labels()).toEqual(["ok", "bad"]);
+    await click("Try again from step 2");
+    expect(calls.map((c) => c.input.title)).toEqual(["Dune", "Next to b1", "Next to b1"]);
+    expect(line()).toBe("Both steps are done.");
+  });
+
+  it("stops at a recipe that did not finish, though it answered", async () => {
+    ACTIONS = [...ACTIONS, { ...ACTIONS[0], id: "recipes.run.v1", title: "Run a recipe", input: {} }];
+    await start(); await own([{ do: "run", action: "recipes.run.v1", input: {} }, add("Emma")]);
+    reply = () => ({ status: "ok", output: { status: "partial", summary: "It stopped part way.", undo: { action: "books.burn.v1", input: { id: "r" } } } });
+    await press();
+    expect([calls.length, line()]).toEqual([1, "Stopped at step 1 of 2, “Run a recipe”: It stopped part way. Step 2 was not started."]);
+    expect(button("Undo")).toBeTruthy();
+    await click("Try again from step 1");
+    expect([calls.length, line()]).toEqual([1, "Part of step 1 was done already. Do all of it again?"]);
+  });
+
+  it("names no action by its id when the host refuses it, and does not call that unsure", async () => {
+    await start(); await own([add("Dune"), add("Emma")]);
+    reply = () => (calls.length === 2 ? Promise.reject(new HostError(403, { code: "denied_by_rule", message: "A rule blocks books.add.v1" })) : undefined);
+    await press();
+    expect(line()).toBe("Stopped at step 2 of 2, “Add to books”: A rule blocks this. Step 1 is done.");
+    expect(labels()).toEqual(["ok", "bad"]);
+  });
+
+  it("asks before it repeats a step that may have happened", async () => {
+    await start(); await own([add("Dune"), add("Emma")]);
+    reply = () => (calls.length === 2 ? Promise.reject(new Error("lost")) : undefined);
+    await press();
+    expect(line()).toContain("It may have happened all the same.");
+    await click("Try again from step 2");
+    expect([calls.length, line()]).toEqual([2, "Step 2 may have happened already. Do it again?"]);
+    await click("Yes, do it again");
+    expect([calls.length, line()]).toEqual([3, "Both steps are done."]);
   });
 });
 
