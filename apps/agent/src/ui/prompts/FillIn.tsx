@@ -64,9 +64,12 @@ export function PromptFillIn({ c, fill, running }: { c: Controller; fill: Prompt
     c.prompts.put(prompt, fillPrompt(prompt.words, prompt.blanks, said), go && !c.state.error);
   };
   /** Enter in a one-line box goes on: to the next box without an answer, and from the last one into the message box. */
-  const next = (b: PromptBlank) => {
-    const rest = prompt.blanks.slice(prompt.blanks.indexOf(b) + 1), to = rest.find((x) => !said[keyOf(x)]);
-    if (to) goTo(keyOf(to)); else void finish(false);
+  const after = (b: PromptBlank) => prompt.blanks.slice(prompt.blanks.indexOf(b) + 1).find((x) => !said[keyOf(x)]);
+  const next = (b: PromptBlank) => { const to = after(b); if (to) goTo(keyOf(to)); else void finish(false); };
+  /** Something was picked: the keyboard goes on too, and waits on the main button when that was the last. */
+  const pickedOne = (b: PromptBlank) => {
+    const to = after(b);
+    if (to) goTo(keyOf(to)); else root.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".pl-put")?.focus();
   };
 
   const ask = (b: PromptBlank) => {
@@ -91,7 +94,7 @@ export function PromptFillIn({ c, fill, running }: { c: Controller; fill: Prompt
               {error && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Choose one.</div>}
             </>
               : b.kind === "choice" ? <Select label={label} value={v.text} invalid={bad} hint={bad ? "Choose one." : undefined} options={[{ value: "", label: b.optional ? "None" : "Choose…" }, ...options.map((o) => ({ value: o, label: o }))]} onChange={(text) => put(b, { text })} />
-                : APP_BLANKS.includes(b.kind) && canFill(c, b.kind) ? <PickOne c={c} b={b} label={label} value={v} error={error} onPick={(x) => put(b, x)} onNext={() => next(b)} />
+                : APP_BLANKS.includes(b.kind) && canFill(c, b.kind) ? <PickOne c={c} b={b} label={label} value={v} error={error} onPick={(x) => put(b, x)} onNext={() => next(b)} onTaken={() => pickedOne(b)} />
                   : <Field label={label} value={v.text} error={error} hint={APP_BLANKS.includes(b.kind) ? "That app is not here, so write its name." : undefined} onInput={(text) => put(b, { text })} onEnter={() => next(b)} />}
       </div>
     );
@@ -106,7 +109,7 @@ export function PromptFillIn({ c, fill, running }: { c: Controller; fill: Prompt
         <span style={{ flex: 1 }} />
         <Button onClick={() => c.prompts.closeFill()}>Cancel</Button>
         {!running && <Button icon="send" busy={busy === "send"} onClick={() => void finish(true)}>Send now</Button>}
-        <Button kind="primary" busy={busy === "put"} onClick={() => void finish(false)}>Put in the message box</Button>
+        <Button kind="primary" class="pl-put" busy={busy === "put"} onClick={() => void finish(false)}>Put in the message box</Button>
       </>}>
       <div ref={root} class="pl-edit">
         <div class="pl-form">{prompt.blanks.map(ask)}</div>
@@ -123,7 +126,7 @@ export function PromptFillIn({ c, fill, running }: { c: Controller; fill: Prompt
 type Row = { id: string; title: string; sub?: string; value: Filled };
 
 /** A box that finds something in another app of Mini as its name is typed, and holds the one that was picked. */
-function PickOne({ c, b, label, value, error, onPick, onNext }: { c: Controller; b: PromptBlank; label: string; value: Filled; error: string | undefined; onPick: (v: Filled) => void; onNext: () => void }) {
+function PickOne({ c, b, label, value, error, onPick, onNext, onTaken }: { c: Controller; b: PromptBlank; label: string; value: Filled; error: string | undefined; onPick: (v: Filled) => void; onNext: () => void; onTaken: () => void }) {
   const id = useFieldId("pick"), kind = b.kind as "note" | "task" | "event" | "app";
   const [q, setQ] = useState("");
   const [found, setFound] = useState<{ q: string; rows: Row[]; silent?: boolean }>();
@@ -142,7 +145,7 @@ function PickOne({ c, b, label, value, error, onPick, onNext }: { c: Controller;
     }, found ? WAIT_MS : 0);
     return () => { stale = true; clearTimeout(t); };
   }, [open, q, kind, !!picked]);
-  const take = (r: Row) => { setOpen(false); setQ(""); onPick(r.value); requestAnimationFrame(() => (document.getElementById(`${id}-chip`)?.querySelector("button") ?? input.current)?.focus()); };
+  const take = (r: Row) => { setOpen(false); setQ(""); onPick(r.value); requestAnimationFrame(onTaken); };
   if (picked) {
     return (
       <div id={`${id}-chip`}>
