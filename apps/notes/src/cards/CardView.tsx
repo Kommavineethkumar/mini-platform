@@ -75,6 +75,8 @@ export interface CardViewProps {
   stop: boolean; pictures: boolean; covers: boolean; size: CardSize; made: boolean; picked: boolean | undefined; changed: boolean; peer: NoteRowPeer | undefined;
   box: ((note: NoteView) => ComponentChildren) | undefined;
   tick: TickTask | undefined; open: (note: NoteView) => void;
+  /** On the board (tagboard/): it can be dragged to another group, and what else stands in its corner. The same function each time. */
+  drag?: boolean; tools?: ((note: NoteView) => ComponentChildren) | undefined;
 }
 
 /** It draws again only when something of its own changed, so a scroll draws only the cards that come in. */
@@ -91,7 +93,7 @@ export class CardView extends Component<CardViewProps> {
     if (tick && block?.k === "task") { tick(note, block, !block.done); return; }
     open(note);
   };
-  render({ note: n, query, id, keyName, at, of, x, y, w, h, roomy, stop, pictures, covers, size, made, picked, changed, peer, box, tick }: CardViewProps) {
+  render({ note: n, query, id, keyName, at, of, x, y, w, h, roomy, stop, pictures, covers, size, made, picked, changed, peer, box, tick, drag, tools }: CardViewProps) {
     const card = cardOf(n, query), re = marker(query), kind = card.kind, next = tick ? nextTask(card) : undefined;
     const top = topOf(card, { pictures, covers, size }), { icon } = card.look, day = ago(made ? n.createdAt : n.updatedAt);
     // The tag that was looked for is the one that is named.
@@ -99,7 +101,7 @@ export class CardView extends Component<CardViewProps> {
     const said = [picked && "Picked", card.title, changed && "changed since you read it", n.pinned && "pinned", kind !== "note" && KIND_LABEL[kind].toLowerCase(), agentsOnlyRead(n) && "agents can only read",
       card.open > 0 && `${card.open} open ${card.open === 1 ? "to-do" : "to-dos"}`, day].filter(Boolean).join(", ");
     const item = (
-      <button type="button" class="item note-card" data-row={n.id} data-perch={top && icon ? "" : undefined} data-short={card.short ? "" : undefined} tabIndex={stop ? 0 : -1} aria-label={said} aria-describedby={`${id}-body`} aria-keyshortcuts={next ? "Space" : undefined} onClick={this.press}>
+      <button type="button" class="item note-card" data-row={n.id} draggable={drag} data-perch={top && icon ? "" : undefined} data-short={card.short ? "" : undefined} tabIndex={stop ? 0 : -1} aria-label={said} aria-describedby={`${id}-body`} aria-keyshortcuts={next ? "Space" : undefined} onClick={this.press}>
         {top && (top.own ? <span class="card-cover" style={{ height: top.height }}><Cover cover={top.cover} at={top.at} /></span> : <CardPicture path={top.cover} height={top.height} />)}
         {top && icon && <span class="look-icon card-perch" aria-hidden="true">{icon}</span>}
         <span class="card-in">
@@ -123,6 +125,7 @@ export class CardView extends Component<CardViewProps> {
       <li class={`card-cell${box ? " pickable" : ""}`} data-card={keyName} data-picked={picked ? "" : undefined} aria-posinset={at} aria-setsize={of} style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h }}>
         {peer ? <PeerSelection peer={peer} editing={peer.editing === n.id} block>{item}</PeerSelection> : item}
         {box?.(n)}
+        {tools?.(n)}
       </li>
     );
   }
