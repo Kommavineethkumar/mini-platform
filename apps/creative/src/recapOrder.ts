@@ -6,7 +6,7 @@
 // favourites are in more than one lane (each lane opens with its own). Its cards are told there, with their lane, and not again below.
 // The board handed in is veiled already while the votes are hidden, so no count and no order made from them is in here.
 import { sourceMarkdown } from "./cardSource";
-import type { DetailLines } from "./cardDetails";
+import type { DetailLines } from "./cardDetailRules";
 import { LEAD } from "./handoff";
 import { cardLine, cardOrigin, heldBy, isLabel, isTask, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, NO_ANSWERS, NO_TASKS, oneLine, RECAP_LANE_CARDS, RECAP_TOP, tallyOf, taskBox, voteCount, type AnswersFor, type Board, type CardView, type Kind, type Lane, type RecapCard, type TaskMark, type TasksFor } from "./model";
 
