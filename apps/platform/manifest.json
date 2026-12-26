@@ -2497,6 +2497,9 @@
                 "keep": {
                   "type": "boolean"
                 },
+                "missed": {
+                  "type": "boolean"
+                },
                 "again": {
                   "type": "number"
                 }

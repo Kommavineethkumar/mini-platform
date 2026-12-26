@@ -46,3 +46,9 @@ describe("put off from the notice", () => {
     wentOff.value = []; answers.done = undefined;
   });
 });
+import { syncCame } from "./reminderWent";
+it("one that came while Mini was closed is known as missed", () => {
+  syncCame([{ id: "m", text: "Call mum", at: Date.now() - 60_000, missed: true }, { id: "s", text: "Stretch", at: Date.now() - 30_000 }]);
+  expect(wentOff.value.map((w) => [w.id, w.missed === true])).toEqual([["m", true], ["s", false]]);
+  wentOff.value = [];
+});

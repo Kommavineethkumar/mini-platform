@@ -20,7 +20,7 @@ export interface Kept {
   keep?: true;
 }
 /** One that has been shown and that nobody has answered yet. It is no longer set, unless it repeats. */
-export interface Came { id: string; text: string; /** When it was shown. */ at: number; timer?: number; about?: ReminderAbout; /** It is said again until it is done; `again`: how often it has been so far. */ keep?: true; again?: number }
+export interface Came { id: string; text: string; /** When it was shown. */ at: number; /** It came long after its time, while Mini was closed: told with the others, in one notice. */ missed?: true; timer?: number; about?: ReminderAbout; /** It is said again until it is done; `again`: how often it has been so far. */ keep?: true; again?: number }
 
 export const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const CAME_KEY = "reminders-came", CAME_MOST = 20;
@@ -55,7 +55,7 @@ export function readCame(v: unknown, now: number): Came[] {
   return v.flatMap((c: Partial<Came> | null) => {
     if (!c || typeof c.id !== "string" || !c.id || !words(c.text) || !isMs(c.at) || now - c.at >= (c.timer ? RANG_MS : CAME_MS)) return [];
     const about = readAbout(c.about);
-    return [{ id: c.id, text: c.text, at: c.at, ...(isMs(c.timer) ? { timer: c.timer } : {}), ...(about ? { about } : {}), ...(c.keep === true ? { keep: true as const, ...(isMs(c.again) && c.again <= AGAIN_WAITS.length ? { again: c.again } : {}) } : {}) }];
+    return [{ id: c.id, text: c.text, at: c.at, ...(isMs(c.timer) ? { timer: c.timer } : {}), ...(c.missed === true ? { missed: true as const } : {}), ...(about ? { about } : {}), ...(c.keep === true ? { keep: true as const, ...(isMs(c.again) && c.again <= AGAIN_WAITS.length ? { again: c.again } : {}) } : {}) }];
   });
 }
 

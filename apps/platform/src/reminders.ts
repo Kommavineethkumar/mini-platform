@@ -347,7 +347,7 @@ export async function fireReminder(ctx: WorkerCtx, input: { id: string; due?: bo
     // (A day back less a moment is today's own, come a breath early.)
     const was = lastDaily(k, now, zoneHere()), late = waits !== null && was !== null && now - was > LATE_MS && now - was < 24 * 60 * MIN - LATE_MS;
     if (!late) await tell(ctx, words, about, k.keep);
-    if (waits) await putCame(ctx, id, waits);
+    if (waits) await putCame(ctx, id, late ? { ...waits, missed: true } : waits);
     if (late) await missedOne(ctx, { id, text: words, at: was });
     const next = onward(k, now, now, zoneHere());
     if (next?.at || (k.zone !== undefined && offsetFor(k, now) !== minutesAhead(now, k.zone))) await keep(ctx, id, next ?? k);
@@ -367,7 +367,7 @@ export async function fireReminder(ctx: WorkerCtx, input: { id: string; due?: bo
   const next = onward(k, at, now, zoneHere());
   if (next) await keep(ctx, id, next);
   else await ctx.cap("storage.kv", "delete", { key: REMINDER_PREFIX + id });
-  if (waits && !stale) await putCame(ctx, id, waits);
+  if (waits && !stale) await putCame(ctx, id, late ? { ...waits, missed: true } : waits);
   if (waits && late) await missedOne(ctx, { id, text: words, at });
   return { shown: !stale && !late };
 }

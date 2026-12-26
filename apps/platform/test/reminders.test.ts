@@ -313,6 +313,8 @@ describe("through the actions", () => {
     expect(await fireReminder(h.own, { id: "missed-summary", summary: true })).toEqual({ shown: true });
     expect(h.told.at(-1)).toBe("While Mini was closed, 2 reminders came: Call mum and Put the bins out");
     expect([h.rows.has("reminder-missed"), (await waitingOf(h.ctx)).map((c) => c.id), await list()]).toEqual([false, ["mum", "bins", "soon"], []]);
+    // They stay marked as missed, so the page can show them under their own words until each is answered.
+    expect((await waitingOf(h.ctx)).map((c) => c.missed === true)).toEqual([true, true, false]);
     // A daily one whose time passed hours ago is told the same way, and one that comes on time by itself.
     await setReminder(h.ctx, { id: "walk", text: "Walk", daily: "09:00", tzOffsetMinutes: 0 });
     vi.setSystemTime(Date.UTC(2026, 11, 25, 9, 0, 20));
