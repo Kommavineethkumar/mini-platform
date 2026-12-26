@@ -9,7 +9,13 @@ const named = (label: string) => rows().find((b) => b.textContent?.trim() === la
 const press = async (el: HTMLElement) => { await act(async () => { el.click(); await Promise.resolve(); }); };
 
 /** The chat list's own row for a page (Tasks, Bots, Shared chats), while the list is open. */
-export const placeRow = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".ag-places .mini-lr button.mini-lr-main, .ag-places button.mini-lr")].find((b) => b.querySelector(".mini-lr-title")?.textContent === label);
+export const placeRow = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".ag-place")].find((b) => b.querySelector(".ag-place-word")?.textContent === label);
+
+/** Something made from the arrow beside New in the chat list ("New bot", "Import chats"). */
+export async function makeFromList(label: string): Promise<void> {
+  await press(document.querySelector<HTMLButtonElement>('.ag-start button[aria-label="More ways to start"]') as HTMLButtonElement);
+  await press([...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More ways to start"] [role="menuitem"]')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement);
+}
 
 /** The row named `label`: the chat list's, or the More menu's, with the menu left open; undefined when there is no such row. */
 export async function moreRow(label: string): Promise<HTMLButtonElement | undefined> {

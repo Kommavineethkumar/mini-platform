@@ -5278,7 +5278,7 @@
       "id": "net.fetch",
       "hosts": ["*"],
       "publicOnly": true,
-      "reason": "Check the pages you asked Mini to watch or to get something from, those your team watches that you asked to be told of, pages of Read later you want ready to read, and the data you saved from a page, and, in a web browser, whether a page you open may be shown inside Mini. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
+      "reason": "Check the pages you asked Mini to watch or to get something from, those your team watches that you asked to be told of, pages of Read later you want ready to read, the data you saved from a page, and, in a web browser, whether a page you open may be shown inside Mini. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
     },
     {
       "id": "web.data",

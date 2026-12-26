@@ -119,7 +119,8 @@ try {
   await sleep(1000);
   // Hosted in a shell frame the chat list starts closed: open it to reach the bots.
   await f.getByRole("button", { name: "Show chats" }).click();
-  await f.getByRole("button", { name: "New bot" }).click({ timeout: 15000 });
+  await f.getByRole("button", { name: "More ways to start" }).click();
+  await f.getByRole("menuitem", { name: "New bot" }).click();
   console.log("after click", await f.locator("body").innerText());
   // The create flow is four steps (Start, Identity, Behaviour, First words):
   // the name is asked for on Identity, the role and instructions on Behaviour,

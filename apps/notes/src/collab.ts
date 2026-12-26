@@ -6,6 +6,7 @@
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import type { api } from "./api";
+import { lookOf, lookPatch, patched, sameLook, withLook } from "./look/model";
 import { MAX_TEXT, kindOf, newId, optionalKind, requireText, searchNotes, sortNotes, view, withKind, type Note } from "./core";
 
 /** `pinned`: shared order of the pinned notes. `sort`: how the rest is sorted (each person's own, through `room.personal`). */
@@ -63,11 +64,13 @@ export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | un
     list: async () => all().map(view),
     // The kind narrows the notes before the best 100 are taken, as the worker's search does.
     search: async (query, kind) => searchNotes(kind ? all().filter((n) => kindOf(n) === kind) : all(), query, 100),
-    async create(text, pinned = false, _expectedWorkspace, forkOf, kind) {
+    async create(text, pinned = false, _expectedWorkspace, forkOf, kind, look) {
       const now = Date.now(), id = newId(now);
       // Match the worker: an explicit kind wins, otherwise a copy keeps its original kind and new notes are plain.
       const original = forkOf ? room.get(forkOf)?.value : undefined;
       const note = withKind<Note>({ id, text: requireText(text), pinned, createdAt: now, updatedAt: now }, optionalKind(kind) ?? kindOf(original));
+      const asked = lookPatch(look), looks = asked ? patched({}, asked) : lookOf(original);
+      if (looks.icon || looks.cover) note.look = looks;
       await room.batch([{ op: "set", id, value: note }, ...(pinned ? pinOp(id, true) : [])]);
       return { id, note: view(note) };
     },
@@ -80,9 +83,11 @@ export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | un
       // no `kind` key, and a kind this version does not know is left as stored by a text edit or a pin.
       const kind = optionalKind(patch.kind);
       const rekind = kind !== undefined && kind !== kindOf(cur);
-      if (text === cur.text && pinned === cur.pinned && !rekind) return view(cur);
+      // Another icon or cover is no edit of the words: the note keeps the time it was last changed.
+      const asked = lookPatch(patch.look), looks = asked && patched(lookOf(cur), asked), relook = !!looks && !sameLook(lookOf(cur), looks);
+      if (text === cur.text && pinned === cur.pinned && !rekind && !relook) return view(cur);
       const edited: Note = { ...cur, text, pinned, updatedAt: text !== cur.text || rekind ? Date.now() : cur.updatedAt };
-      const next = rekind ? withKind(edited, kind) : edited;
+      const kinded = rekind ? withKind(edited, kind) : edited, next = relook ? withLook(kinded, looks) : kinded;
       const ifSeq = ifSeqOf?.(id), order = pinned !== cur.pinned ? pinOp(id, pinned) : [];
       // On top of an offline edit of mine whose version is not known here: the room names the one it was made on.
       if (ifSeqOf && ifSeq === undefined) { await room.update(id, next); if (order.length) await room.batch(order); return view(next); }
@@ -92,7 +97,9 @@ export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | un
     async remove(id) {
       const cur = room.get(id)?.value;
       if (!cur) return false;
-      await room.batch([{ op: "del", id }, ...(cur.pinned ? pinOp(id, false) : [])]);
+      // The note as it is seen here, and not with what a teammate writes in it before this arrives.
+      const ifSeq = ifSeqOf?.(id);
+      await room.batch([{ op: "del", id, ...(ifSeq !== undefined ? { ifSeq } : {}) }, ...(cur.pinned ? pinOp(id, false) : [])]);
       return true;
     },
   };

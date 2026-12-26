@@ -26,7 +26,7 @@ export interface LoadCtx { cap(capability: string, op: string, args?: Record<str
  * same page is read from it (`fromLook`), so that the site is asked once.
  */
 export interface OneLook { url: string; plain?: Extract<Loaded, { ok: true }>; page?: { reading: Reading; tree?: PageTree; shop?: NonNullable<Reading["shop"]> } }
-export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string; /** The table that was asked for. */ table?: PageTable; look?: OneLook; /** What the page's own script asked its site for, as addresses. */ asked?: string[] } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
+export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string; /** The table that was asked for. */ table?: PageTable; /** What the page's own script asked its site for, as addresses. */ asked?: string[]; look?: OneLook } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
 
 const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500, HOPS_MAX = 5;
 /** The view instance of pages opened out of sight: no Browser view has this name, so none ever shows or closes them. */

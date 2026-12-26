@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release.",
+  "description": "Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, thank a teammate and keep what went well, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -425,6 +425,157 @@
         },
         "required": [
           "checkin"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.highlights.list.v1",
+      "title": "Read highlights and thanks",
+      "description": "Lists the finished lines that were marked as highlights and the thanks people gave, newest first, in the project or workspace in front. Use this when the person asks what went well, or writes a review or a report. For whole check-ins, use checkin.list.v1. In a project `known` is false until Highlights has been open on this computer.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "description": "Only from check-ins of this day on, like 2026-12-01 (YYYY-MM-DD)"
+          },
+          "until": {
+            "type": "string",
+            "description": "Only up to and including this day (YYYY-MM-DD)"
+          },
+          "query": {
+            "type": "string",
+            "description": "Words that must all be in the line, the thanks or a name"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "At most this many. 50 when left out"
+          }
+        },
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "known": {
+            "type": "boolean",
+            "description": "false when this computer has not read them yet, which is not the same as there being none"
+          },
+          "highlights": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "checkin": {
+                  "type": "string",
+                  "description": "The id of the check-in it is from"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "The day of that check-in, YYYY-MM-DD"
+                },
+                "line": {
+                  "type": "string",
+                  "description": "The line as it was written. Empty when the thanks were for the whole check-in"
+                },
+                "author": {
+                  "type": "string",
+                  "description": "Who wrote the line"
+                },
+                "mine": {
+                  "type": "boolean",
+                  "description": "Whether it is the person’s own"
+                },
+                "highlight": {
+                  "type": "boolean",
+                  "description": "Whether somebody marked it, and not only gave thanks"
+                },
+                "thanks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Who gave thanks, with their words"
+                }
+              }
+            }
+          },
+          "more": {
+            "type": "number",
+            "description": "How many more fit what was asked"
+          },
+          "untrusted": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "known",
+          "highlights",
+          "more"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.highlight.set.v1",
+      "title": "Keep a finished line as a highlight",
+      "description": "In the person’s own workspace only. Marks a finished line of one of their check-ins as a highlight, or takes the mark off. Use this when they want to remember something they did. In a team’s project it is refused: there the person marks it, or thanks a teammate, in Check-ins. Find the check-in with checkin.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "checkin": {
+            "type": "string",
+            "description": "The check-in’s id, from checkin.list.v1"
+          },
+          "line": {
+            "type": "string",
+            "description": "One line of what got done, as it was written"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "false to take the mark off. true when left out"
+          }
+        },
+        "required": [
+          "checkin",
+          "line"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "highlight": {
+            "type": "boolean",
+            "description": "Whether the line is a highlight now"
+          },
+          "line": {
+            "type": "string",
+            "description": "The line"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: one of Check-ins’ own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "highlight",
+          "line"
         ]
       },
       "sideEffect": "local",

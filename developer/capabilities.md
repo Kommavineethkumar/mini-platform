@@ -62,6 +62,8 @@ Read and write files inside folders you name. Every path is resolved by the oper
 
 `roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`, and the ones for [a SQLite file](#a-sqlite-file). Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
 
+Three places are closed whatever your roots are, and fail with `forbidden` and a `detail.reason`: Mini's own folder (`mini_profile`), places that hold sign-in keys or passwords, such as `.ssh`, `.npmrc` or a browser's profile (`credential_store`), and, for ops that change something, git's own files, `.git` and what is in it (`git_metadata`). Reading `.git` is allowed; use `host.git` to change a repository.
+
 ```ts file=examples/cap-tour/src/worker.ts region=fs
 // host.fs: paths must stay inside the roots the manifest declared. A relative path starts at the first root,
 // so with roots ["${workspace}"] "captour.txt" is a file in the workspace's folder.
@@ -261,7 +263,7 @@ ls.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params }))
 
 ## vault
 
-Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, also when the person pressed the button that led to it. A rule covers the one kind of use it names: a yes to `list` does not cover `fill`. If the person declined `vault`, calls are refused without a question. Show a waiting state, because the call can take up to two minutes.
+Access to saved logins without ever seeing a secret. `list` returns metadata; `health` says how strong each password is and which logins share one, by id only; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, also when the person pressed the button that led to it. A rule covers the one kind of use it names: a yes to `list` does not cover `fill`. If the person declined `vault`, calls are refused without a question. Show a waiting state, because the call can take up to two minutes.
 
 ```ts file=examples/cap-tour/src/views.ts region=vault
 // vault: metadata only. Listing and filling raise a request each time, so be ready to wait for the person.

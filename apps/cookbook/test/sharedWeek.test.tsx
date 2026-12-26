@@ -787,6 +787,15 @@ describe("what people do not eat", () => {
     expect(text()).toContain("Mini cannot reach your team just now."); expect((find("You do not eat") as HTMLInputElement).value).toBe("meat");
     expect(team.all("eaters")).toEqual([]);
   });
+  it("keeps what you typed when you may only look from now on, and saves it once you may write again", async () => {
+    await open(); await press("More"); await press("What people do not eat"); await write("You do not eat", "meat");
+    await act(async () => { team.become("viewer"); }); await settle();
+    expect((find("You do not eat") as HTMLInputElement).value).toBe("meat"); expect(has("Save")).toBe(false);
+    expect(text()).toContain("You can only look at this now, so it cannot be saved. Copy your words if you still need them.");
+    await act(async () => { team.become("member"); }); await settle();
+    await press("Save");
+    expect(team.all("eaters")).toMatchObject([{ id: "n:me1", value: { words: ["meat"] } }]);
+  });
   it("says it on the dinner and on its page, from today on, and not for someone who is not in", async () => {
     await says("asha", "Asha", "onions", "fish"); await says("me1", "Ben", "Lentils");
     await dinner("a1", "Dal", { serves: 4 }, dal); await dinner("b1", "Fish and chips", { date: "2026-12-25" }); await dinner("c1", "Eating out", { date: "2026-12-26" });
