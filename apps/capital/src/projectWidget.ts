@@ -44,12 +44,14 @@ function shown(p: Project, f: ProjectFacts, r: ProjectRows, now: number): Omit<W
     open: openCapital(f.next.date === today ? (at > now ? { hourId: f.next.id } : { closeHourId: f.next.id }) : { project: p.id }) }] : [];
   const late = f.late.slice(-2).reverse().map((h): WidgetItem => ({ id: h.id, title: line(h.intention, "Planned hour"), subtitle: "Not closed", time: hourStart(h) ?? now, tint: "warn", action: closeAction(h.id), open: openCapital({ closeHourId: h.id }) }));
   const todo = f.items.map((b): WidgetItem => ({ id: b.id, title: line(b.title, "Backlog item"), subtitle: `From your backlog · ${span(Number(b.minutes) || 60)}`, icon: "flag", open: openCapital({ backlogId: b.id }) }));
-  const items = over ? [] : [...late, ...next, ...todo].slice(0, ROWS);
-  const said = over ? "Finished" : [restWords(progress), !items.length || !p.due ? "" : dueWords(p.due, today)].filter(Boolean).join(" · ") || (p.due && dueWords(p.due, today)) || (done ? "Nothing planned for it" : "No hour of it yet");
+  // With nothing to list, one row says so: the figure alone leaves the medium card no room for its words beside the box.
+  const none: WidgetItem = { id: p.id, title: over ? "Finished" : done || p.expectedHours !== null ? "Nothing planned for it" : "No hour of it yet", icon: over ? "check" : "clock", open: openCapital({ project: p.id }) };
+  const rows = over ? [] : [...late, ...next, ...todo].slice(0, ROWS), items = rows.length ? rows : [none];
+  const said = over ? "" : [restWords(progress), p.due ? dueWords(p.due, today) : ""].filter(Boolean).join(" · ");
   const from = addDays(today, -6), bars = Array.from({ length: 7 }, (_, i) => f.closed.filter((h) => h.date === addDays(from, i)).length), lately = bars.reduce((a, b) => a + b, 0);
   return {
-    ...(p.expectedHours === null ? { value: done, unit: done === 1 ? "hour" : "hours", ...(items.length ? { kind: "list" as const, subtitle: said, items } : { kind: "metric" as const, caption: said }) }
-      : { kind: "progress" as const, progress: { value: Math.min(done, p.expectedHours), max: p.expectedHours, label: spentWords(p, done) }, subtitle: said, ...(items.length ? { items } : {}) }),
+    ...(p.expectedHours === null ? { value: done, unit: done === 1 ? "hour" : "hours", kind: "list" as const, ...(said ? { subtitle: said } : {}), items }
+      : { kind: "progress" as const, progress: { value: Math.min(done, p.expectedHours), max: p.expectedHours, label: spentWords(p, done) }, ...(said ? { subtitle: said } : {}), items }),
     ...(lately && !over ? { days: { text: `${count(lately, "hour")} in the last 7 days`, from, bars, values: bars.map(hoursWord) } } : {}),
     ...(over || !start ? {} : { add: { id: "capital.hour.plan.v1", label: live ? "Plan the hour after this for it" : "Plan an hour of it from now", field: "intention", placeholder: "What will you do on it?",
       input: { ...start, category: (categories as readonly unknown[]).includes(last?.category) ? last?.category : USUAL_CATEGORY, workMode: "human", project: p.id }, done: live ? "Planned for after this hour" : "Planned, starting now" } }),

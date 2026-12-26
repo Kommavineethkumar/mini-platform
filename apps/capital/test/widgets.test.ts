@@ -123,9 +123,9 @@ describe("Project", () => {
     expect(JSON.stringify({ ...w, chosen: undefined })).not.toContain("Project a");
   });
   it("keeps to the one chosen, finished or not, and says when that one is gone", () => {
-    expect(show("b")).toMatchObject({ kind: "metric", value: 1, unit: "hour", caption: "Nothing planned for it", chosen: { text: "Project b" }, days: { bars: [0, 0, 0, 0, 1, 0, 0] } });
+    expect(show("b")).toMatchObject({ kind: "list", value: 1, unit: "hour", items: [{ title: "Nothing planned for it" }], chosen: { text: "Project b" }, days: { bars: [0, 0, 0, 0, 1, 0, 0] } });
     const old = show("old");
-    expect([old.caption, old.add]).toEqual(["Finished", undefined]);
+    expect([old.items?.[0]?.title, old.add]).toEqual(["Finished", undefined]);
     expect(show("lost").chosen).toEqual({ text: "Project a", gone: "project" });
   });
   it("without a project takes the name of one, and offers the open ones to choose from", () => {
