@@ -22,6 +22,7 @@ import { AGENT_APP, labById, labHyper, labOn, readLab } from "../state/labs";
 import { CUE_GO, CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { PIN_KEY } from "./palette/pins";
+import { KEEP_KEY } from "./palette/useKeptSearches";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { homeRequests } from "../state/homeShown";
@@ -362,7 +363,7 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["General", [["Command bar", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["Show or hide side panel", sc("Mod+;")], ["Hide side panels (full view)", sc("Mod+Shift+;")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
   ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Start a workspace from a template", inPalette("template")], ["Save this workspace as a template", inPalette("save template")]]],
-  ["Palette", [["Move through results", ["↑", "↓"]], ["Move a page", ["Page Up", "Page Down"]], ["Next group of results", sc("Mod+ArrowDown")], ["Previous group of results", sc("Mod+ArrowUp")], ["First or last result", "Home or End, with the caret already at that end"], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
+  ["Palette", [["Move through results", ["↑", "↓"]], ["Move a page", ["Page Up", "Page Down"]], ["Next group of results", sc("Mod+ArrowDown")], ["Previous group of results", sc("Mod+ArrowUp")], ["First or last result", "Home or End, with the caret already at that end"], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Look in one kind of thing, or everywhere", ["Alt", "↑ ↓"]], ["Keep this search", sc(KEEP_KEY)], ["Everything you can do with the result", sc("Mod+K")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"], ...ARRANGE_CHORDS.map((c): [string, Keys] => [c.does, sc(c.chord)])]],
 ];
 /** Said under the Ctrl+Alt rows: they are a fixed accessibility spec, so Settings › Shortcuts does not list them (docs/design/collaborative-sdk-and-accessibility.md § 6.2). */
@@ -450,8 +451,8 @@ export function ShortcutsSheet() {
   const named = useLauncherTitles(rows.some((e) => !e.cmd.startsWith(`${ROW_KEY}own:`)));
   const own = ownSheetGroup(rows.map((e) => ({ ...e, title: named.get(e.cmd.slice(ROW_KEY.length)) ?? e.title })), overrides, os);
   const apps = which === "here" ? [] : launcherApps.value.filter((a) => a.id !== front?.id).flatMap((a) => appSheetGroup({ id: a.id, name: a.manifest.name }, overrides, os));
-  const all = [...appSheetGroup(front, overrides, os), ...own, ...mini, ...apps]
-    .map(([g, r]): SheetGroup => [g, which === "changed" ? r.filter((x) => changedKey(x.cmd)) : r]).filter(([, r]) => r.length);
+  const ofFront = appSheetGroup(front, overrides, os), listed = [...ofFront, ...own, ...mini, ...apps];
+  const all = which === "changed" ? listed.map(([g, r]): SheetGroup => [g, r.filter((x) => changedKey(x.cmd))]).filter(([, r]) => r.length) : listed;
   const groups = filterSheet(all, query, os), theirs = takenHere(front, overrides, os);
   const close = () => { shortcutsOpen.value = false; };
   /** The sheet goes first, so what runs finds the window as the person left it. */
@@ -462,7 +463,7 @@ export function ShortcutsSheet() {
     const before = shortcutPrefs.peek().overrides;
     if (await saveShortcutPrefs({ ...shortcutPrefs.peek(), overrides: next })) setDone({ text, back: before });
   };
-  const nameOf = (cmd: string) => all.flatMap(([, r]) => r).find((r) => r.cmd === cmd)?.name ?? reg.titles.get(cmd)?.title ?? "The other action";
+  const nameOf = (cmd: string) => listed.flatMap(([, r]) => r).find((r) => r.cmd === cmd)?.name ?? reg.titles.get(cmd)?.title ?? "The other action";
   const give = (r: SheetRow, k: WantedKey) => void keep(assign(shortcutPrefs.peek().overrides, r.cmd!, "key", k.chord, { os, hyper: labHyper.peek() }, k.from),
     k.chord ? `${r.name} is now ${formatChord(k.chord, os)}.${k.from ? ` ${nameOf(k.from.cmd)} has no key now.` : ""}` : `${r.name} has no key now.`);
   const putBack = (r: SheetRow) => void keep(resetTo(shortcutPrefs.peek().overrides, r.cmd!), `${r.name} has its own keys again.`);
@@ -480,14 +481,14 @@ export function ShortcutsSheet() {
   };
   const uses = useMemo(() => {
     const m = new Map<string, string[]>();
-    for (const [, rs] of all) for (const r of rs) for (const c of r.chords.length ? r.chords : r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) ? [canonical(r.keys.sc, os) ?? ""] : []) if (c && !m.get(c)?.includes(r.name)) m.set(c, [...(m.get(c) ?? []), r.name]);
+    for (const [, rs] of listed) for (const r of rs) for (const c of r.chords.length ? r.chords : r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) ? [canonical(r.keys.sc, os) ?? ""] : []) if (c && !m.get(c)?.includes(r.name)) m.set(c, [...(m.get(c) ?? []), r.name]);
     return m;
   }, [overrides, which, front?.id, reg, activeBindings.value, settings]);
   const picked = looksLikeKeys(query) ? [...uses.keys()].find((c) => formatChord(c, os) === query) ?? null : null;
   const count = groups.reduce((n, [, r]) => n + r.length, 0);
   return (
     <Dialog title="Keyboard map" label="Keyboard shortcuts" class="km" width={860} onClose={close}
-      sub={front && all[0]?.[0] === `In ${front.name}` ? `Everything you can press now, in ${front.name} and in Mini` : "Everything you can press now"}
+      sub={front && ofFront.length ? `Everything you can press now, in ${front.name} and in Mini` : "Everything you can press now"}
       footer={<>
         <span class="km-said" role="status">{done ? done.text : top ? <>Press <Kbd>{formatShortcut("Enter")}</Kbd> for {top.name}</> : ""}</span>
         {undo && <Button size="sm" onClick={undo}>Undo</Button>}

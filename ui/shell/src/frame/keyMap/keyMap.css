@@ -2,7 +2,7 @@
 .km-body { display: grid; align-content: start; min-height: min(480px, 60vh); gap: var(--sp-3); container-type: inline-size; }
 .km-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 /* The field stays while the list goes under it. */
-.km-top { position: sticky; top: 0; z-index: 1; padding-block: var(--sp-1); background: var(--menu, var(--raised)); }
+.km-top { position: sticky; top: 0; z-index: 1; padding-block: var(--sp-1); background: var(--menu, var(--raised)); } /* style-ok: only over the rows that go under it, inside the dialog */
 .km-find { flex: 1; min-width: 200px; }
 .km-board .kbm { padding-block: 0; }
 .km-board .kbm-board { grid-auto-rows: 34px; padding: var(--sp-2); }
