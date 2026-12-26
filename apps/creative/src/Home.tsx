@@ -744,7 +744,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     setNotice(null);
     const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME;
     const collab = (() => { try { return (mini as { collab?: MiniCollab }).collab; } catch { return undefined; } })();
-    void copySettings(collab, row.session, session, by).then(async (copied) => {
+    void copySettings(collab, row.session, session, by, row.kind).then(async (copied) => {
       await room.update(session, { title: copyTitle(row.title), kind: row.kind, by, at: Date.now() });
       reveal.current = session;
       offerUndo(room, { text: "Session duplicated, without its cards", items: [], failed: "The new session could not be removed from the list", restore: async () => {

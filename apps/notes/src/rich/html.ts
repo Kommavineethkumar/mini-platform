@@ -1,6 +1,7 @@
 // Boxes, formulas and diagrams as text for a file: a web page and paper show them drawn; a mail or a document they are pasted
 // into takes only what those keep, a quote with its name in bold, a formula in ordinary letters and a diagram as a picture. Pure.
 import { BOX_KINDS, boxName, boxSays, boxTitle, type BoxHead } from "./box";
+import { columnsCss } from "../columns/html";
 import { drawDiagram } from "./diagram";
 import { CannotDraw, esc, markup } from "./el";
 import { mathOf } from "./mathml";
@@ -58,7 +59,7 @@ export const opened = (html: string): string => html.replace(/<details class="bo
 const tints = (dark: boolean): string => Object.entries(INKS).map(([k, c]) => `.box.${k}{--ink:${c[dark ? 1 : 0]}}`).join("");
 /** The look of what is in `html`: a page without any of this gets nothing more. */
 export function richCss(html: string, on: "page" | "paper"): string {
-  const css: string[] = [], paper = on === "paper";
+  const css: string[] = [columnsCss(html, on)], paper = on === "paper";
   if (html.includes('class="box ')) css.push(
     `.box{--ink:${paper ? "#444" : "CanvasText"};margin:0 0 1em;padding:.65em .9em;border-radius:10px;background:color-mix(in srgb,var(--ink) 9%,transparent);border:1px solid color-mix(in srgb,var(--ink) 28%,transparent)}${paper ? ".box{break-inside:avoid}" : ""}`, // style-ok: the exported page stands alone, without Mini's tokens
     tints(false), paper ? "" : `@media(prefers-color-scheme:dark){${tints(true)}}`,
