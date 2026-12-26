@@ -65,13 +65,15 @@ app's lists; press one to ask for one more detail in it. The pictures have sampl
 
 **Test**, in the row under the app, shows it live on a phone, a tablet and a wide screen, or at a width you drag to, in light, dark
 or both. Beside it is what is wrong in plain words: errors, parts that run off the side, small buttons, faint words, buttons
-without a name, blank screens. Press one to see where it is, `Fix` to have it put right and tested again, or `Fix all`. Each fix is
-a version, so Undo takes it back. Some fixes need no AI model. The button has a number only when there is something to fix
+without a name, blank screens. Press one to see where it is, `Fix` to have it put right and tested again, or `Fix all`. For an app with tables, choose what it has in it
+while you look: `As it is`, `Nothing yet`, `A lot`, or `Awkward` (long names, very large numbers, gaps). These records are made up
+and never saved. The test tries them too. Each fix is a version, so Undo takes it back. Some fixes need no AI model. The button has a number only when there is something to fix
 ([how it works](../design/builder-test.md)).
 
 **Data** shows what the app has saved, a list at a time: search, sort, change a value where it stands, open one record, tick several
 to change or delete them, import a spreadsheet and export one. `Undo` follows each, and `Changes` lists the ones before. It starts
-with what you put in while trying the app; when the app is in your Mini, switch to `In your Mini` for its own records
+with what you put in while trying the app; when the app is in your Mini, switch to `In your Mini` for its own records, or
+tick some and press `Copy to your Mini`. What you put in stays when Builder closes, until `Start over` under `More`
 ([more](../design/builder-saved-data.md)).
 
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the

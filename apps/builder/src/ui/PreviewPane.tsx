@@ -16,6 +16,7 @@ import type { RealRead, RealReads } from "../core/app/realPreview";
 import { keepFramesHere, LOCKED_SANDBOX } from "../core/app/lockPage";
 import { RealData } from "./RealData";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
+import type { TrialStore } from "../core/keptTrial";
 import { DataStage, type StageSaved, useKeepsData } from "./DataStage";
 import { FieldsPanel, type StageFields } from "./FieldsPanel";
 import { HandMade, HandPanel, type StageHand, useHand } from "./HandPanel";
@@ -174,6 +175,8 @@ export interface AppStageProps {
   map?: { on: boolean; onToggle: (on: boolean) => void; node: ComponentChildren };
   /** Saved data (ui/DataView.tsx): the app as it is in the person's Mini. Absent: only what was put in while trying it here shows. */
   saved?: StageSaved;
+  /** Where what was put in is kept when Builder closes. */
+  keptTrial?: TrialStore;
   /**
    * App first (docs/design/builder-no-code.md): the stage has no bar of its own. How the app is shown (Try it, Edit, Map) goes in
    * the header and the rest in the row under the app, both drawn here since the stage knows their state. Null until on screen.
@@ -245,7 +248,7 @@ export interface StagePoint {
  * builder-no-code.md, Part 4): Edit puts those ways on the bar in place of what only matters while trying. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, hand: byHand, fields, screens, test, answer, real, where, watch, pointAt, beside, views, map, saved, slots }: AppStageProps) {
+export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, hand: byHand, fields, screens, test, answer, real, where, watch, pointAt, beside, views, map, saved, keptTrial, slots }: AppStageProps) {
   // Fields (FieldsPanel.tsx): the page with the changes so far runs in place of the kept one while the panel is open.
   const [trial, setTrial] = useState<string | null>(null);
   const draft = useMemo(() => (trial !== null && kept.app ? { ...kept, app: { ...kept.app, html: trial } } : kept), [kept, trial]);
@@ -366,6 +369,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   const shown = useMemo(() => (arranged !== null && draft.app ? { ...draft, app: { ...draft.app, html: arranged } } : draft), [draft, arranged]);
   const p = usePreview(shown, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers || real || keeps ? {
     seat: data,
+    ...(keptTrial ? { trial: keptTrial } : {}),
     ...(own ? { real: own } : {}),
     noted: Boolean(real),
     ...(answers ? { answer: answers } : {}),
@@ -640,7 +644,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
       {inEdit && byHand && !hand.part && draft.app && !listing && !screening && (
         <HandMade html={draft.app.html} busy={byHand.busy} onBack={(html, name) => { if (kept.app) void byHand.onKeep(kept.app.html, html, `Put back ${name}`, "Took back what was changed by hand."); }} />
       )}
-      {p.putIn && !inEdit && !on && !showTest && !p.real && !showData && <p class="bd-point-hint" role="status">What you add here is only for trying the app. It isn't kept.</p>}
+      {p.putIn && !inEdit && !on && !showTest && !p.real && !showData && <p class="bd-point-hint" role="status">{p.data.kept === "kept" ? "What you add here is only for trying the app. It stays here until you start over, under Data." : "What you add here is only for trying the app. It isn't kept."}</p>}
       {data === "sample" && sample && Object.keys(sample).length === 0 && (
         <p class="muted small" role="status">The app saved nothing in its test run, so there is no sample data yet.</p>
       )}

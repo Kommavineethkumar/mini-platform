@@ -40,7 +40,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   ],
   [FILES_APP]: [
     ["Looking at files", ["filestart", "fileviews", "filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
-    ["Finding things out", ["quicklook", "filefinder", "askfolder", "filespace", "comparefiles", "filesgit", "newhere", "filestory", "filestable"]],
+    ["Finding things out", ["quicklook", "filefinder", "askfolder", "filespace", "fileovertime", "comparefiles", "filesgit", "newhere", "filestory", "filestable"]],
     ["Keeping order", ["pickseveral", "filerules", "filenames", "clearcopies", "foldercheckpoint", "fileflags", "filecollections", "filehistory", "foldersetup", "copyacross"]],
     ["Pictures", ["editpicture", "picturesready", "cleanpapers", "lookphotos"]],
     ["PDFs", ["pdfpages", "smallpdf"]],

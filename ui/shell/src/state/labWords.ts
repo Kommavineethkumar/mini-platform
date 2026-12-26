@@ -147,6 +147,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   filelines: ["Lines you can work with", "Sort lines", "Remove duplicate lines", "Trim spaces", "Upper case"],
   filemake: ["Make something from a file", "Note about a file", "Task from a file", "Event from a file"],
   filenames: ["Names from what is inside", "Suggest file names", "Better file names", "Rename scans and photos"],
+  fileovertime: ["How the space changed in Files", "Storage over time", "Disk usage history", "What grew", "Which folder got bigger", "Size of my files last month", "Growth chart"],
   filepreviews: ["See a folder's pictures as a grid", "See files, not just names", "Picture preview", "See pictures in Files", "Thumbnails", "Picture grid", "Markdown page in Files"],
   fileproblems: ["Say what is wrong in this file", "Broken JSON", "Missing comma", "Fix JSON", "Check a CSV", "YAML indentation"],
   filerules: ["Folder rules", "Sort files automatically", "File rules", "Tidy Downloads by itself", "Move new files to a folder", "Automatic folders", "Watch a folder"],
