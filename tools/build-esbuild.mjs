@@ -618,8 +618,8 @@ export async function buildAppWithEsbuild(appDir) {
     })());
   }
 
-  // 2. Worker bundle (when src/worker.ts or src/worker.js exists), and the small one its widgets read from (manifest `entry.widgetWorker`)
-  for (const name of ["worker", "widget-worker"]) {
+  // 2. Worker bundle (when src/worker.ts or src/worker.js exists), the small one its widgets read from (manifest `entry.widgetWorker`), and the one the host asks for website data (webdata.rs)
+  for (const name of ["worker", "widget-worker", "data-worker"]) {
     const workerEntry = [`src/${name}.ts`, `src/${name}.js`].map((f) => join(appDir, f)).find(existsSync);
     if (!workerEntry) continue;
     tasks.push((async () => {

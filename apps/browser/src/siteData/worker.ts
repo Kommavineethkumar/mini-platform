@@ -2,7 +2,7 @@
 // Other apps do not: they ask the host (`web.data`), which lets each app at the sources the person said yes to and calls `HOST_CALL` here.
 import { addressKey } from "../../../articles/src/core/url";
 import { hostName } from "../watch/core/page";
-import { flag, ownerOf, pageToWatch } from "../watch/limits";
+import { BROWSER, flag, ownerOf, pageToWatch } from "../watch/limits";
 import { get } from "../watch/stored";
 import { bring } from "./bring";
 import { filled, inputKey, inputsOf, slotsFor, slotted, withSlot, type Slot } from "./core/address";
@@ -11,6 +11,7 @@ import { findSets, titleOf, type DataSet } from "./core/find";
 import { readRecipe, readSource, siteOf, sitesOf, type Recipe } from "./core/source";
 import { DATA_LIMITS, leastEvery, type Field, type Input, type Source, type Way } from "./core/types";
 import { dataWords, fail, serve, siteFor, type DataAnswer, type DataCtx, type Wants } from "./service";
+import { dropLive, LIVE_ACTION, refreshLive, setLive, tick, TICK_ACTION } from "./live";
 import { changeSources, dropKept, findLook, keepLook, newId, readKept, readSources, setName, writeKept } from "./store";
 
 const RECIPES = "dev.mini.recipes";
@@ -22,6 +23,8 @@ export function mine(ctx: DataCtx): { kind: "person" | "agent" } {
   if (who.kind === "app" && who.appId !== RECIPES) throw fail("forbidden", "Another app reads website data with the web.data capability, which asks the person about each source.", { reason: "use_web_data" });
   return { kind: who.kind === "agent" ? "agent" : "person" };
 }
+/** What the host holds of a source is old now (crates/mini-host/src/webdata.rs). A host without website data has nothing of it. */
+const changed = async (ctx: DataCtx, id: string): Promise<void> => { await ctx.cap("web.data", "changed", { id }).catch(() => {}); };
 const by = (ctx: DataCtx): string => (ownerOf(ctx).kind === "agent" ? "agent" : "person");
 
 // ------------------------------------------------------------------ what is shown of a source
@@ -124,7 +127,7 @@ export const dataActions = {
    * What data a page has, before anything is saved: each list, table or thing on it with its first rows. The page is read signed in
    * nowhere. `deep`: also open it out of sight and look at what its script brings, for a page whose data is not in its text.
    */
-  async "browser.data.look.v1"(input: LookInput | undefined, ctx: DataCtx): Promise<{ look: string; url: string; title: string; site: string; sets: FoundSet[]; inputs: Slot[]; deep: boolean; shy?: true; note?: string }> {
+  async "browser.sitedata.look.v1"(input: LookInput | undefined, ctx: DataCtx): Promise<{ look: string; url: string; title: string; site: string; sets: FoundSet[]; inputs: Slot[]; deep: boolean; shy?: true; note?: string }> {
     mine(ctx);
     const url = await pageToWatch(ctx, input ?? {}), deep = flag(input?.deep, "deep") === true, byPerson = by(ctx) === "person", site = await siteFor(ctx, url, byPerson);
     if (site.rules.blocked(url)) throw fail("forbidden", dataWords("blocked"), { reason: "blocked" });
@@ -138,7 +141,7 @@ export const dataActions = {
   },
 
   /** Save one of the sets a look found. Whoever saves names it by the look and its number, so no address and no rule comes from them. */
-  async "browser.data.save.v1"(input: SaveInput | undefined, ctx: DataCtx): Promise<{ source: ShownSource; created: boolean }> {
+  async "browser.sitedata.save.v1"(input: SaveInput | undefined, ctx: DataCtx): Promise<{ source: ShownSource; created: boolean }> {
     const who = mine(ctx), look = await findLook(ctx, input?.look, who.kind);
     if (!look) throw fail("not_found", "That look at the page is over an hour old. Look at the page again.", { reason: "look_gone" });
     const set = look.sets[typeof input?.set === "number" ? input.set : 0];
@@ -156,7 +159,7 @@ export const dataActions = {
     return { source: shown(source), created };
   },
 
-  async "browser.data.list.v1"(_input: unknown, ctx: DataCtx): Promise<{ sources: (ShownSource & { at?: number; count?: number; problem?: { code: string; says: string; since: number } })[] }> {
+  async "browser.sitedata.list.v1"(_input: unknown, ctx: DataCtx): Promise<{ sources: (ShownSource & { at?: number; count?: number; problem?: { code: string; says: string; since: number } })[] }> {
     const who = mine(ctx), all = (await readSources(ctx)).filter((s) => who.kind === "person" || (s.agent && s.owner.kind !== "app"));
     return { sources: await Promise.all(all.map(async (s) => {
       const k = await readKept(ctx, s.id, inputKey(inputsOf(undefined, s.inputs)));
@@ -164,34 +167,54 @@ export const dataActions = {
     })) };
   },
 
-  async "browser.data.read.v1"(input: { id?: unknown; input?: unknown; fresh?: unknown } | undefined, ctx: DataCtx): Promise<DataAnswer> {
+  async "browser.sitedata.read.v1"(input: { id?: unknown; input?: unknown; fresh?: unknown } | undefined, ctx: DataCtx): Promise<DataAnswer> {
     const who = mine(ctx), s = one(await readSources(ctx), input?.id);
     if (who.kind === "agent" && (!s.agent || s.owner.kind === "app")) throw fail("forbidden", "The person turned this data off for the Agent.", { reason: "agent_off" });
-    return serve(ctx, s, { input: input?.input, fresh: flag(input?.fresh, "fresh") === true, byPerson: who.kind === "person" && ctx.actor?.kind === "user" });
+    const from = Date.now(), a = await serve(ctx, s, { input: input?.input, fresh: flag(input?.fresh, "fresh") === true, byPerson: who.kind === "person" && ctx.actor?.kind === "user" });
+    if (a.at >= from) await changed(ctx, s.id);
+    return a;
   },
 
-  async "browser.data.edit.v1"(input: { id?: unknown; name?: unknown; every?: unknown; agent?: unknown; live?: unknown; fields?: unknown } | undefined, ctx: DataCtx): Promise<{ source: ShownSource }> {
+  async "browser.sitedata.edit.v1"(input: { id?: unknown; name?: unknown; every?: unknown; agent?: unknown; fields?: unknown } | undefined, ctx: DataCtx): Promise<{ source: ShownSource }> {
     if (mine(ctx).kind !== "person") throw fail("forbidden", "Only the person changes saved website data.");
     const agent = flag(input?.agent, "agent");
     const source = await changeSources(ctx, (all) => {
-      const was = one(all, input?.id), picked = fieldsOf(input?.fields, was), { live: _l, ...rest } = was, live = input?.live === undefined ? was.live : (input.live as Source["live"] | null);
-      const next = readSource({ ...rest, ...picked, name: name(input?.name, was.name), every: everyOf(input?.every, was.ways, was.every), ...(agent === undefined ? {} : { agent }), ...(live ? { live } : {}) });
+      const was = one(all, input?.id), picked = fieldsOf(input?.fields, was), next = readSource({ ...was, ...picked, name: name(input?.name, was.name), every: everyOf(input?.every, was.ways, was.every), ...(agent === undefined ? {} : { agent }) });
       if (!next) throw invalid("That is not something this data can be changed to.");
       return { sources: all.map((x) => (x.id === was.id ? next : x)), result: next };
     });
     if (!source) throw fail("internal", "It could not be saved. Try again.");
+    await changed(ctx, source.id);
     return { source: shown(source) };
   },
 
-  async "browser.data.remove.v1"(input: { id?: unknown } | undefined, ctx: DataCtx): Promise<{ removed: boolean; name: string }> {
+  /** The top bar's entry for one: `show` a value of it, `refresh` it, or `stop`. */
+  async [LIVE_ACTION](input: { id?: unknown; do?: unknown; field?: unknown; key?: unknown } | undefined, ctx: DataCtx): Promise<{ source: ShownSource; message?: string }> {
+    if (mine(ctx).kind !== "person") throw fail("forbidden", "Only the person puts website data in the top bar.");
+    const s = one(await readSources(ctx), input?.id);
+    if (input?.do === "refresh") { await refreshLive(ctx, s); await changed(ctx, s.id); return { source: shown(s) }; }
+    if (input?.do === "stop") return { source: shown(await setLive(ctx, s.id, null)), message: `“${s.name}” is out of the top bar.` };
+    if (input?.do !== "show") throw invalid("do must be show, refresh or stop.");
+    if (!s.fields.some((f) => f.id === input.field)) throw invalid(`field must be one of ${s.fields.map((f) => f.id).join(", ")}.`);
+    if (input.key !== undefined && (typeof input.key !== "string" || input.key.length > 200)) throw invalid("key must be the name of a row.");
+    return { source: shown(await setLive(ctx, s.id, { field: input.field as string, ...(input.key ? { key: input.key as string } : {}) })) };
+  },
+  /** Mini runs this by itself while something is shown. */
+  async [TICK_ACTION](_input: unknown, ctx: DataCtx) {
+    if (ownerOf(ctx).kind !== "person") throw fail("forbidden", "Mini runs this by itself.");
+    return tick(ctx);
+  },
+
+  async "browser.sitedata.remove.v1"(input: { id?: unknown } | undefined, ctx: DataCtx): Promise<{ removed: boolean; name: string }> {
     if (mine(ctx).kind !== "person") throw fail("forbidden", "Only the person removes saved website data.");
     const gone = await changeSources(ctx, (all) => { const s = one(all, input?.id); return { sources: all.filter((x) => x.id !== s.id), result: s, drop: [s.id] }; });
     if (gone) await ctx.cap("storage.kv", "set", { key: REMOVED, value: [...(await removed(ctx)).filter((x) => x.id !== gone.id), gone].slice(-REMOVED_MAX) });
+    if (gone) { await dropLive(ctx, gone); await changed(ctx, gone.id); }
     return { removed: !!gone, name: gone?.name ?? "" };
   },
 
   /** Take back: a removed one comes back; one that Mini or the person changed goes to how it was before. */
-  async "browser.data.undo.v1"(input: { id?: unknown } | undefined, ctx: DataCtx): Promise<{ source: ShownSource }> {
+  async "browser.sitedata.undo.v1"(input: { id?: unknown } | undefined, ctx: DataCtx): Promise<{ source: ShownSource }> {
     if (mine(ctx).kind !== "person") throw fail("forbidden", "Only the person changes saved website data.");
     const had = (await removed(ctx)).find((x) => x.id === input?.id);
     const source = await changeSources(ctx, (all) => {
@@ -204,6 +227,8 @@ export const dataActions = {
     });
     if (!source) throw fail("internal", "It could not be saved. Try again.");
     if (!had) await dropKept(ctx, source.id);
+    else if (source.live) await setLive(ctx, source.id, source.live);
+    await changed(ctx, source.id);
     return { source: shown(source) };
   },
 };
@@ -212,7 +237,7 @@ const removed = async (ctx: DataCtx): Promise<Source[]> => { const v = await get
 // ------------------------------------------------------------------ for other apps, by way of the host
 
 /** The handler the host calls. It is in no manifest, so nobody else can: the host adds it to its own copy of the app for the call. */
-export const HOST_CALL = "browser.data.host.v1";
+export const HOST_CALL = "browser.sitedata.host.v1";
 /** What an app gets to know of a source before it may read it, and all it needs to say which one it means. */
 export interface HostSource { id: string; name: string; site: string; sites: string[]; page: string; fields: Field[]; inputs: Input[]; one?: true; every: number; least: number; opens: boolean }
 const forHost = (s: Source): HostSource => { const x = shown(s); return { id: x.id, name: x.name, site: x.site, sites: sitesOf(s), page: x.page, fields: x.fields, inputs: x.inputs, ...(x.one ? { one: true } : {}), every: x.every, least: x.least, opens: x.opens }; };
@@ -238,7 +263,7 @@ const APP_SOURCES = 12;
 export const hostCall = {
   async [HOST_CALL](ask: HostAsk | undefined, ctx: DataCtx): Promise<unknown> {
     const a = ctx.actor;
-    if (ctx.task || a?.kind !== "app" || a.appId !== "dev.mini.browser") throw fail("forbidden", "Mini runs this by itself.");
+    if (ctx.task || a?.kind !== "app" || a.appId !== BROWSER) throw fail("forbidden", "Mini runs this by itself.");
     if (ask?.op === "list") return { sources: (await readSources(ctx)).filter((s) => s.owner.kind !== "app").map(forHost) };
     if (ask?.op === "find" || ask?.op === "read") {
       if (typeof ask.appId !== "string" || !ask.appId) throw invalid("appId is missing.");

@@ -1,6 +1,6 @@
 //! Capability calls: declared + granted check, agent rules, routing to providers, built-ins
 //! (`actions.invoke`, `shell.views`, `activity.read`, `portal.api`, `browser.data`, `skills.write`,
-//! `shell.launcher`).
+//! `shell.launcher`, `web.data`).
 
 use crate::dispatch::{self, Verdict};
 use crate::state::S;
@@ -12,7 +12,7 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY];
 const CAP_WAIT_MS: u64 = 120_000;
 pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
@@ -286,6 +286,7 @@ async fn call_as(
     if cap == "storage.kv" && op == "compareExchangeMany" {
         crate::packet_presence::append_fact(state, &app, &mut call)?;
     }
+    let entry = (cap == "notify" && op == "activity").then(|| call.args.get("id").and_then(Value::as_str).unwrap_or_default().to_string());
     let result = match cap {
         "shell.views" if op == "readPacketCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Browser),
         "shell.views" if op == "readAgentCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Agent),
@@ -304,6 +305,7 @@ async fn call_as(
         "skills.write" => skills_write(state, &app, call).await,
         crate::launcher::CAPABILITY => crate::launcher::call(state, &app, &call, relay_session),
         crate::everyday::CAPABILITY => crate::everyday::call(state, &app, &call),
+        crate::webdata::CAPABILITY => crate::webdata::call(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
@@ -320,6 +322,14 @@ async fn call_as(
                 format!("The {other} capability is not available in this host."),
             )),
         },
+    };
+    // An update of an entry that is not up does nothing, which only the host can tell the app (CONTRACT § 3.11).
+    let result = match (result, entry) {
+        (Ok(CapOutput::Json(mut out)), Some(id)) => {
+            out["up"] = json!(state.live_entries.is_up(&app.id, &id));
+            Ok(CapOutput::Json(out))
+        }
+        (r, _) => r,
     };
     if let (Some(fetch_args), Ok(CapOutput::Json(out))) = (&fetch_args, &result) {
         crate::stain_origins::note_fetch(state, &actor, fetch_args, out);

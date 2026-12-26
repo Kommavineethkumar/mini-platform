@@ -42,6 +42,8 @@ import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { laterReadyActions } from "./laterReadyRun";
 import { answerActions } from "./pageAnswer/worker";
+import { dataActionsForAll } from "./siteData/agents";
+import { hostCall } from "./siteData/worker";
 import { watchActionsForAll } from "./watch/agents";
 import { phoneUpdates } from "./watch/phone";
 import { watchChoices } from "./watch/recipes";
@@ -292,6 +294,9 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
   ...watchActionsForAll,
+  /** Data from websites (docs/design/website-data.md). `hostCall` is what the host asks for other apps; it runs from src/data-worker.ts where that file is known. */
+  ...dataActionsForAll,
+  ...hostCall,
   /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
   ...answerActions,
   /** A few pages of Read later, ready at a time the person set: src/laterReadyRun.ts, documented in docs/design/reading-ready.md. */

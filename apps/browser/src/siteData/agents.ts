@@ -25,24 +25,24 @@ const ago = (at: number, now: number): string => { const m = Math.max(0, Math.ro
 export interface AgentRead { id?: unknown; input?: unknown; fresh?: unknown; match?: unknown; limit?: unknown; offset?: unknown }
 
 const agentActions = {
-  async "browser.data.look.v1"(input: LookInput | undefined, ctx: DataCtx) {
-    const r = await dataActions["browser.data.look.v1"](input, ctx);
+  async "browser.sitedata.look.v1"(input: LookInput | undefined, ctx: DataCtx) {
+    const r = await dataActions["browser.sitedata.look.v1"](input, ctx);
     return marked({ ...r, sets: r.sets.map((s) => ({ ...s, rows: safe(s.rows) })), summary: r.sets.length ? `${r.sets.length} sets of data on ${r.site}` : `No data found on ${r.site}`, ...(r.sets.length ? { hint: "These rows answer a question now. Save a set only when the person wants to use it again, in a widget, an app or the top bar." } : {}) }, r.sets.flatMap((s) => s.rows), [r.title, ...r.sets.flatMap((s) => [s.name, ...s.fields.map((f) => f.name)])], ["title", "sets"]);
   },
-  async "browser.data.save.v1"(input: SaveInput | undefined, ctx: DataCtx) {
+  async "browser.sitedata.save.v1"(input: SaveInput | undefined, ctx: DataCtx) {
     if (!personAsked(ctx, input)) throw Object.assign(notAsked(), { message: "An agent saves website data only in the person's own chat, when they ask for it. Say in your report what you would save, and leave it to them." });
-    const r = await dataActions["browser.data.save.v1"](input, ctx);
+    const r = await dataActions["browser.sitedata.save.v1"](input, ctx);
     return { ...r, summary: r.created ? `Saved “${r.source.name}”` : "It was saved already", hint: "The person sees it in the Browser under Website data. It can go on the Dashboard, in the top bar, or into an app made in Builder." };
   },
-  async "browser.data.list.v1"(_input: unknown, ctx: DataCtx) {
-    const { sources } = await dataActions["browser.data.list.v1"](undefined, ctx), now = Date.now();
+  async "browser.sitedata.list.v1"(_input: unknown, ctx: DataCtx) {
+    const { sources } = await dataActions["browser.sitedata.list.v1"](undefined, ctx), now = Date.now();
     return marked({ summary: sources.length === 1 ? "1 saved website data" : `${sources.length} saved website data`, sources: sources.map(({ at, ...s }) => ({ ...s, ...(at ? { read: ago(at, now) } : {}) })) }, [], sources.flatMap((s) => [s.name, ...s.fields.map((f) => f.name)]), ["sources"]);
   },
-  async "browser.data.read.v1"(input: AgentRead | undefined, ctx: DataCtx) {
+  async "browser.sitedata.read.v1"(input: AgentRead | undefined, ctx: DataCtx) {
     const limit = number(input?.limit, "limit", 1, 200, 50), offset = number(input?.offset, "offset", 0, 500, 0), want = typeof input?.match === "string" ? input.match.toLowerCase().trim() : "";
-    const { rows: all, at, changedAt, ...r } = await dataActions["browser.data.read.v1"]({ id: input?.id, input: input?.input, fresh: input?.fresh }, ctx), now = Date.now();
-    const fits = want ? all.filter((x) => Object.values(x).some((v) => v !== null && String(v).toLowerCase().includes(want))) : all, rows = safe(fits.slice(offset, offset + limit));
-    return marked({ ...r, rows, count: fits.length, read: ago(at, now), sameSince: ago(changedAt, now), summary: `${fits.length} ${fits.length === 1 ? "row" : "rows"} from ${r.site}, read ${ago(at, now)}`, ...(r.stale ? { hint: `These rows are old: ${r.stale.says} Say so when you use them.` } : {}) }, rows, [r.name], ["rows", "name", "fields"]);
+    const { rows: all, at, changedAt, ...r } = await dataActions["browser.sitedata.read.v1"]({ id: input?.id, input: input?.input, fresh: input?.fresh }, ctx), now = Date.now();
+    const fits = want ? all.filter((x) => Object.values(x).some((v) => v !== null && String(v).toLowerCase().includes(want))) : all, raw = fits.slice(offset, offset + limit);
+    return marked({ ...r, rows: safe(raw), count: fits.length, read: ago(at, now), sameSince: ago(changedAt, now), summary: `${fits.length} ${fits.length === 1 ? "row" : "rows"} from ${r.site}, read ${ago(at, now)}`, ...(r.stale ? { hint: `These rows are old: ${r.stale.says} Say so when you use them.` } : {}) }, raw, [r.name], ["rows", "name", "fields"]);
   },
 };
 type Acts = typeof dataActions;
