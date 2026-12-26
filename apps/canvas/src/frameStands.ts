@@ -78,7 +78,7 @@ function seen(s: Shape): unknown {
   if (isConnector(s)) return [s.kind, s.parent.id, endOf(s.from), endOf(s.to), s.route, s.fromHead, s.toHead, s.stroke, s.line ?? "", s.text ?? "", s.labelAt ?? 0.5, s.cable ?? "", s.hidden === true, ...styled([s.curve, s.fromMark, s.toMark, s.weight, s.dash])];
   if (!isBox(s)) { const { parent, ...own } = s; return [parent.id, own]; }
   const { made: _made, ...card } = rec(s.card) ?? {};
-  return [s.kind, s.parent.id, near(s.x), near(s.y), near(s.w), near(s.h), near(s.rot), s.fill, s.stroke, s.kind === "sticky" ? withoutVotes(s.text ?? "") : s.text ?? "", s.clip === true, s.hidden === true, card, s.thing ?? null, ...styled([s.weight, s.dash, s.corners, s.sheer, s.shadow])];
+  return [s.kind, s.parent.id, near(s.x), near(s.y), near(s.w), near(s.h), near(s.rot), s.fill, s.stroke, s.kind === "sticky" ? withoutVotes(s.text ?? "") : s.text ?? "", s.clip === true, s.hidden === true, card, s.thing ?? null, ...(s.kind === "table" ? [s.table ?? null] : []), ...styled([s.weight, s.dash, s.corners, s.sheer, s.shadow])];
 }
 /** A shape is never changed in place, so each is read once however often the board changes. */
 const read = new WeakMap<Shape, string>();

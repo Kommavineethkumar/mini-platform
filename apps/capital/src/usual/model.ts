@@ -15,7 +15,7 @@ export const HOURS_MOST = 16, DAYS_MOST = 40, LAY_MOST = 31, PLAN_MOST = 200;
 export const REPEAT_DAYS = 366;
 
 /** One hour of a usual day. `id` is its own within that day. */
-export interface UsualHour { id: string; startTime: string; intention: string; category: string; workMode: string; expectedOutput: string }
+export interface UsualHour { id: string; startTime: string; intention: string; category: string; workMode: string; expectedOutput: string; /** The project its hours go in, when it has one. */ projectId?: string }
 export type UsualDay = Row & { name: string; /** Where it stands in the list. */ place: number; hours: UsualHour[] };
 /** The rule of a repeating hour. Its hours are on the plan, each with `repeatId` and `repeatDate`, the day the rule put it on. */
 export type Repeat = Row & { intention: string; category: string; workMode: string; expectedOutput: string; startTime: string; /** 1 for Monday to 7 for Sunday. */ weekdays: number[]; from: string; until: string };
@@ -30,6 +30,8 @@ export const isDate = (v: unknown): v is string => {
 };
 const MODES = ["human", "agent", "oversight"];
 
+/** The project an hour is in, as something to put in another one like it; nothing when it is in none. */
+export const inProject = (h?: Row | UsualHour | Record<string, unknown>): { projectId?: string } => { const id = str(h?.projectId).slice(0, 100); return id ? { projectId: id } : {}; };
 /** One hour of a usual day as it can be kept, or null. A category or a mode Capital does not know becomes the common one. */
 export function usualHour(v: unknown, id: string): UsualHour | null {
   const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null, intention = oneLine(r?.intention, WORDS_MAX);
@@ -37,7 +39,7 @@ export function usualHour(v: unknown, id: string): UsualHour | null {
   return {
     id: str(r.id).slice(0, 40) || id, startTime: str(r.startTime), intention,
     category: (categories as readonly string[]).includes(str(r.category)) ? str(r.category) : USUAL_CATEGORY,
-    workMode: MODES.includes(str(r.workMode)) ? str(r.workMode) : "human", expectedOutput: str(r.expectedOutput).trim().slice(0, OUTPUT_MAX),
+    workMode: MODES.includes(str(r.workMode)) ? str(r.workMode) : "human", expectedOutput: str(r.expectedOutput).trim().slice(0, OUTPUT_MAX), ...inProject(r),
   };
 }
 /** Hours in clock order, each with an id of its own. */

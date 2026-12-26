@@ -55,7 +55,8 @@ try {
   });
 
   await check("a new bot gets an icon drawn for it, shown to the model once", async () => {
-    await f.getByRole("button", { name: "New bot" }).first().click();
+    await f.getByRole("button", { name: "More ways to start" }).click();
+    await f.getByRole("menuitem", { name: "New bot" }).click();
     const d = f.getByRole("dialog").first();
     await d.getByRole("tab", { name: "Identity" }).click();
     await d.getByLabel("Bot name").fill("Tea time");

@@ -42,7 +42,7 @@ export function lookPatch(s: Shape, look: Look): ShapePatch | null {
     return c === "none" ? null : { stroke: c };
   }
   if (!isBox(s)) return null;
-  if (look.from === "box") return s.kind === "text" ? { stroke: look.stroke } : { fill: look.fill, stroke: look.stroke, ...boxLook(look), ...(cornered(s) ? {} : { corners: s.corners }) };
+  if (look.from === "box") return s.kind === "text" ? { stroke: look.stroke } : { fill: look.fill, stroke: look.stroke, ...(s.kind === "table" ? {} : boxLook(look)), ...(cornered(s) ? {} : { corners: s.corners }) };
   // A connector's colour on a box: its fill takes it, and its outline too unless the box has none (a sticky keeps none).
   return s.kind === "text" ? null : { fill: look.stroke, ...(s.stroke !== "none" ? { stroke: look.stroke } : {}) };
 }

@@ -52,7 +52,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </span>
 </button>
 </div>
-<button type="button" aria-label="Pick a shape" title="Pick a shape (R, O, D, P, H, Y, F)" aria-expanded="false" aria-haspopup="menu" class="ib mini-ib">
+<button type="button" aria-label="Pick a shape" title="Pick a shape (R, O, D, P, H, Y, G, F)" aria-expanded="false" aria-haspopup="menu" class="ib mini-ib">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="m6 9 6 6 6-6">
 </path>
@@ -352,7 +352,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </span>
 </button>
 </div>
-<button type="button" aria-label="Pick a shape" title="Pick a shape (R, O, D, P, H, Y, F)" aria-expanded="false" aria-haspopup="menu" class="ib mini-ib">
+<button type="button" aria-label="Pick a shape" title="Pick a shape (R, O, D, P, H, Y, G, F)" aria-expanded="false" aria-haspopup="menu" class="ib mini-ib">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="m6 9 6 6 6-6">
 </path>

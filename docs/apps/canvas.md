@@ -12,7 +12,7 @@ A canvas is an unbounded board made of shapes. A shape is one box on the board: 
 
 ### The toolbar
 
-The row along the top of the Canvas starts with a group labelled `Tool`. It shows five tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note` and `Connector`. The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder` and `Frame`, each with its key; it shows as active while one of them is the tool. Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
+The row along the top of the Canvas starts with a group labelled `Tool`. It shows five tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note` and `Connector`. The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Table` and `Frame`, each with its key; it shows as active while one of them is the tool. Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
 
 After the tools, the toolbar holds the following controls, left to right. It stays one calm row: controls that apply only now and then appear when they apply, and everything else is in `More` (the `...` button at the end).
 
@@ -78,6 +78,7 @@ When your access to a canvas is view only, the `Tool` group, `Undo`, `Redo`, `De
 | `Hexagon` | 140 × 100 | Purple fill and outline | A six-sided box, conventionally a preparation step. |
 | `Cylinder` | 100 × 120 | Neutral fill and outline | A can shape, conventionally a database or store. |
 | `Sticky note` | 160 × 160 | Blue fill, no outline | A square note. |
+| `Table` | 420 × 152 | Neutral lines | Rows and columns you type in on the board. See [Tables](#tables). |
 
 Sizes are in canvas units, which are the pixels at 100% zoom. The colour names are the theme's own (`Neutral`, `Accent`, `Green`, `Blue`, `Red`, `Purple` and `None`), so the actual colours follow the light or dark theme. Any colour can be changed afterwards in Inspect, under `Colours`.
 
@@ -91,7 +92,7 @@ A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a
 
 ### Changing a shape's kind
 
-Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, connectors and the cards of a session board in it are left as they are.
+Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, tables, connectors and the cards of a session board in it are left as they are.
 
 ### Shape style
 
@@ -105,7 +106,7 @@ Select one or more shapes and press the button with three lines (`Shape style`),
 | `Corners` | Square, rounded or very rounded. For rectangles and sticky notes. |
 | `Shadow` | `None` or `Soft` |
 
-A pick changes every selected shape that can take it, as one undo step. A shape always keeps a fill or an outline: with `None` for its fill, a sticky note gets an outline in its colour, and the outline of a shape with no fill cannot be taken away. When lines and shapes are selected together the picker has the rows of both, under `2 lines` and `3 shapes`. Text, pictures, cards of other apps, web pages and locked shapes have no style of their own to pick. `Copy look` and `Paste look` carry a style, and so do copies, team layouts and board files.
+A pick changes every selected shape that can take it, as one undo step. A shape always keeps a fill or an outline: with `None` for its fill, a sticky note gets an outline in its colour, and the outline of a shape with no fill cannot be taken away. When lines and shapes are selected together the picker has the rows of both, under `2 lines` and `3 shapes`. Text, tables, pictures, cards of other apps, web pages and locked shapes have no style of their own to pick. `Copy look` and `Paste look` carry a style, and so do copies, team layouts and board files.
 
 PNG, SVG and slides show the same styles. PowerPoint draws a hollow triangle filled. A Canvas from before there were styles keeps them and draws the nearest thing it can: see Older versions on the same board.
 
@@ -119,7 +120,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text size…` (for shapes with words), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Edit the cells` for a table, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text size…` (for shapes with words), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -150,6 +151,7 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 - A copied frame brings everything it holds, and the lines between two copied shapes come along even if you did not select them. A line to a shape that stays behind is not copied, so a line copied on its own says `Select the shapes a line joins to copy it with them.`
 - A paste goes under the pointer while it is over the board, and otherwise in the middle of the view. Each shape goes into the frame under its middle, as if you had dropped it there. Pasting again at the same place steps 24 canvas units aside, so no copy hides another. The new shapes are selected, and one `Undo` takes them all off.
 - The words of the shapes go on the clipboard too, top to bottom, so the same copy can be pasted into a note or a message.
+- Cells copied from a spreadsheet, a web page or a document, and a Markdown table, become a table. See [Tables](#tables).
 - Words copied anywhere else become a `Text` box, as wide as their longest line (up to 480 canvas units, then they wrap). Mermaid text, an outline and, with its Labs setting on, a list are still read as a diagram, a mind map and sticky notes. More than 4000 characters is refused with `Text is at most 4000 characters. Paste it in parts.`
 - A copy, a duplicate and a paste keep where a shape came from (see Where a shape came from).
 - A cut takes the shapes off the board with the same notice as a delete, so `Undo` is one press away.
@@ -208,6 +210,69 @@ Say of a frame whether it is being worked on, waits for a look or is settled. Ri
 A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline. The next one you place takes the colour you last gave a sticky note on this device.
 
 To write several in a row, press `Tab` while typing: what you typed is kept, and a new note in the same colour opens for typing to the right. A spot that is taken is passed over, and at the edge of a frame the notes go on in a new row. In an empty note `Tab` leaves the note instead. `Add a sticky note beside this one` in the command menu does the same for a selected note.
+
+## Tables
+
+A table is one thing on the board, with rows and columns you type in where it stands. Pick `Table` under `Pick a shape` (or press `G`) and click, or drag out a box, which is filled with as many columns and rows as fit it. A new table has three columns, a heading row and three rows under it, and its first cell is ready to type in. `Add a table` in the command menu puts one in the middle of the view.
+
+### Typing in the cells
+
+One click selects the table as a whole, to move, copy or join with a line. A second click, a double-click or `Enter` steps into it: the cell you pressed has a ring, and typing writes in it. `Escape`, or a press outside, steps out. A row grows with the words in it, so nothing is cut off. A cell holds up to 2,000 characters.
+
+| Keys, with a cell picked | Action |
+| --- | --- |
+| Any letter | Write in the cell, in place of what was there. |
+| `Enter`, `F2` or a double-click | Change the words that are there. |
+| `Tab`, `Shift+Tab` | The next cell, or the one before. `Tab` in the last cell adds a row. |
+| `Arrow`, `Home`, `End` | Move by a cell, or to the end of the row. With `Mod`, to the edge of the table. With `Shift`, pick a range. |
+| `Mod+A` | Pick every cell. |
+| `Delete` or `Backspace` | Empty the picked cells. |
+| `Alt+Arrow` | Move the picked rows up or down, or the picked columns left or right. |
+| `Mod+Shift+Arrow` | Make the picked columns wider or narrower, or the picked rows taller or shorter. |
+| `Mod+C`, `Mod+X`, `Mod+V` | Copy, cut and paste cells. |
+| `Shift+F10` | The table's menu. |
+
+While you type, `Enter` keeps the words and goes down, `Tab` keeps them and goes right, `Shift+Enter` starts a new line, and `Escape` leaves the cell as it was.
+
+### Rows, columns and colours
+
+While you are in a table, a strip stands over each column and beside each row. Press one to pick the whole column or row, and drag it to move it. Drag the edge between two strips to change a width or a height; a double-click on it fits the words. The `+` under the table adds a row, and the one at its side adds a column.
+
+The bar over the table has `Cell colour`, `Align`, `Heading row`, `Add a row under this one` and `Add a column to the right`. The rest is behind `...`: rows and columns before or after, moving, deleting, a heading column, and pasting. Each step is one undo. The colours are the board's own, so they follow light and dark. Heading cells are bold on a tinted ground.
+
+Dragging a side or a corner handle of the whole table shares the new size among its columns and rows. A row never gets lower than its words.
+
+A table has a name when you give it one: its row in `Layers`, `F2`, changes it, and it stands in a line over the cells.
+
+### To and from a spreadsheet
+
+- Copy cells in a spreadsheet and press `Mod+V` on the board, and they become a table in the place you point at. The first row becomes a heading row when it reads as one (every cell in it is words, with something under it), and columns of numbers stand to the right. A Markdown table does the same.
+- Inside a table, the paste starts at the cell you are in and adds the rows and columns it needs.
+- `Mod+C` on picked cells, or on a table alone, puts them on the clipboard as cells, so they land in cells in Sheets, Excel or Numbers. They are also there as a table for a document or an email.
+- Tab-separated words with the Labs setting for notes from a list on still become notes. `Paste as a table` in the command menu makes a table of what is on the clipboard either way.
+
+A table holds up to 200 rows, 30 columns and about 30,000 characters in all. What goes over is refused whole, with a message, and nothing is half pasted.
+
+### With others
+
+The cell a teammate is in has a ring in their colour, with their name. Two people can type in different cells of one table, and add, move and size rows and columns, at the same time: each cell, row and column is kept on its own. When two people change the same cell at once, the first one saved stays and the other is told, as with the words of a shape. `Undo` takes back your own cells and leaves what a teammate wrote since. On a view-only board you can step in, pick cells and copy them.
+
+A table is found by the words in its cells, joined by lines, copied, duplicated, put in frames, kept in Board history, and drawn in PNG, SVG and slides as it stands on the board. In PowerPoint its cells are boxes and words you can change. The Agent reads its rows, and `Write up as a note…` writes it as a table.
+
+### What is stored
+
+A table is one shape of the kind `table`, with its name in `text` and the rest in `table`:
+
+```ts
+{ v: 1,
+  cols:  { "k3f9": { p: "V", w: 140, a: "right" } },   // place, width, and how its words stand (absent = left)
+  rows:  { "q81z": { p: "V", h: 48 } },                 // place, and the least height it was given (absent = as its words need)
+  cells: { "q81z.k3f9": "Priya" },                      // words, by "row.column"; an empty cell is absent
+  fills: { "q81z.k3f9": "ok" },                         // colours, the same way
+  head: true, side: true }                              // the first row, the first column, are headings
+```
+
+Columns and rows are in order of `p`, a fractional index like a shape's own place. Each key is separate because the portal merges a shape's fields one inside the other, which is what lets two people work in one table. The width and height of the shape are not stored as anyone's choice: they are the sum of the columns and rows (`sizedTable`). To read the cells from code, use `tableOf(shape)` and `tableRows(table)` in `apps/canvas/src/table.ts`.
 
 ## Checklists
 
@@ -420,7 +485,9 @@ There are no section headings. The menu is one list. When the search box is empt
 
 | Commands | Listed when |
 | --- | --- |
-| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `L`) | You can edit the board. |
+| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Table tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `G`, `L`) | You can edit the board. |
+| `Add a table`, `Paste as a table` | You can edit the board. |
+| `Edit the cells of this table`, `Add a row`, `Add a column`, `Heading row on or off`, `Heading column on or off` | One table is selected. All but the first need edit access. |
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
 | `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`), `Bring forward` (`Shift+]`), `Send backward` (`Shift+[`) | You can edit and something is selected. |
 | `Select all of the same kind`, `Select all in the same colour` | Something is selected and there is more like it. |
@@ -1545,6 +1612,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `H` | Hexagon tool. |
 | `Y` | Cylinder tool. |
 | `S` | Sticky note tool. |
+| `G` | Table tool. |
 | `L` | Connector tool. |
 | `C` | With the Labs setting `Labs: Comments to the Agent` on, edit access and exactly one shape selected, opens the comment box for that shape. Otherwise it does nothing: `C` is not a tool key. |
 | `Mod+Z` | Undo. |
@@ -1562,7 +1630,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Shift+Arrow` | Move the selection by 10 canvas units. |
 | `Arrow` or `Shift+Arrow` with nothing selected | Move the view, further with `Shift`. Works on a view-only canvas. |
 | `Mod+Shift+Arrow` | With exactly one shape selected (not a connector): make it wider or narrower (`Right`, `Left`), taller or shorter (`Down`, `Up`) by 8 canvas units. Its top-left corner stays where it is. |
-| `Enter` | With one shape selected, type in it: its words, a connector's label or a frame's name. |
+| `Enter` | With one shape selected, type in it: its words, a connector's label or a frame's name. In a table, step into its cells: see [Tables](#tables) for the keys there. |
 | `Enter` with a drawing tool picked | Put that shape, at its default size, in the middle of the view. With the Connector tool, join the two selected shapes. |
 | `Delete` or `Backspace` | Delete the selection. |
 | `]` | Bring the selection to the front. |
@@ -1858,6 +1926,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 - The styles of lines and shapes added after that (curves, marks at the ends, widths, dots, corners, see-through fills, shadows) are optional fields too, stored only where they are not plain. Each stands beside the nearest thing an older version knows: there a curved line is an elbow, any mark is an arrow, a dotted line is dashed and an extra thick one is thick, and a shape has a thin solid outline and square corners. The older version keeps the fields, and a head it takes off or a line it straightens is off or straight here too. A line that carries any of these is not shown by a build that shows no dashed line either.
 - Clipping is stored on the frame as one optional field, only on a frame that clips. A version without clipping (0.2.0 as released, and 0.3.0 builds from before it was added) keeps the field through moves, edits, duplication and undo, and draws the frame's contents whole; shapes it hides on a newer version can be clicked there. Nothing is lost either way.
 - A pre-release build of this branch from before these two fixes (it also reported 0.2.0) hid a dashed or thick connector and could delete history moments built on one once they were 24 hours old. It was never released. Do not share a board between such a build and 0.3.0.
+- A table is a kind of its own. A Canvas from before tables shows a plain box in its place, keeps it as it is, and shows the table again once it is updated.
 
 ## Where this lives in the code
 
@@ -1865,6 +1934,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `groupResize.ts`, `layerFlags.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Line and shape style | `apps/canvas/src/drawStyle.ts` (what is stored and what it means), `styling.ts` (what a pick writes, the style of the next line), `StylePicker.tsx`, `curve.ts`, `marks.ts` |
+| Tables | `apps/canvas/src/table.ts` (stored form, reading, every change), `tableDraw.ts`, `tablePaste.ts`, `useTables.tsx`, `table.css`, `edits.ts` (`besideOthers`) |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
