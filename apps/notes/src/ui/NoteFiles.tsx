@@ -58,7 +58,7 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const pagePictures = async () => (labSwitchOn("labsPictures") && draft.includes("![") ? picturesForPage(draft) : undefined);
   const save = (format: ExportFormat, said?: string, pictures?: ReadonlyMap<string, string>, as?: WrittenAs) => {
     const now = Date.now();
-    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format, pictures, as);
+    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now, look: current?.look }, format, pictures, as);
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
     if (saveTextFile(file)) void mini.ui.toast(said ?? `Saving as ${file.fileName}`);
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");

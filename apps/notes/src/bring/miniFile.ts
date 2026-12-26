@@ -1,6 +1,7 @@
 // A note as a file that comes back exactly as it was: its text untouched under a small header that any tool can read (title,
 // tags, when it was made and last edited), with what only Notes knows beside it. Pure: the worker writes, the window reads.
 import { agentsOnlyRead, extractTags, kindOf, titleOf, type Note, NOTE_KINDS, type NoteKind } from "../core";
+import { hasLook, lookFromHeader, lookLines } from "../look/model";
 import type { BackupFile } from "../backup";
 import { exportFileName } from "../portable";
 import type { NewNote } from "./model";
@@ -24,6 +25,7 @@ export function miniFile(note: Note): BackupFile {
     ...(note.pinned ? ["pinned: true"] : []),
     ...(kind === "note" ? [] : [`kind: ${kind}`]),
     ...(agentsOnlyRead(note) ? ["agents: read"] : []),
+    ...lookLines(note),
     OWN,
     "---",
   ];
@@ -46,6 +48,7 @@ export function readMiniFile(raw: string): NewNote | null {
   if (!m || !lines.includes(OWN)) return null;
   const of = (key: string): string | undefined => lines.find((l) => l.startsWith(`${key}: `))?.slice(key.length + 2).trim();
   const kind = NOTE_KINDS.find((k): k is NoteKind => k === of("kind"));
+  const { look } = lookFromHeader(of);
   const createdAt = time(of("created")), updatedAt = time(of("updated"));
   return {
     text: file.slice(m[0].length).replace(/\n$/, ""),
@@ -54,5 +57,6 @@ export function readMiniFile(raw: string): NewNote | null {
     ...(of("pinned") === "true" ? { pinned: true } : {}),
     ...(kind && kind !== "note" ? { kind } : {}),
     ...(of("agents") === "read" ? { agentAccess: "read" as const } : {}),
+    ...(hasLook(look) ? { look } : {}),
   };
 }

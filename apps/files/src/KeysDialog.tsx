@@ -26,7 +26,12 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
   ]],
 ];
 
-export function KeysDialog({ onClose }: { onClose: () => void }) {
-  const groups: KeyListGroup[] = GROUPS.map(([name, rows]) => [name, rows.map(([does, keys, words]) => ({ does, keys: keys.map((k) => formatShortcut(k)), ...(words ? { words } : {}) }))]);
+/** Quick look and details (Labs: look/), and what Space does for picking while that is on. */
+const LOOK: readonly Row[] = [["Quick look", ["Space", "Mod+Y"], "preview large see peek"], ["Show or hide details", ["Alt+Enter"], "info size facts properties get info"]];
+const PICK: Row = ["Pick a file, or let it go", ["Ctrl+Space"], "select several"];
+
+export function KeysDialog({ onClose, look, picks }: { onClose: () => void; look?: boolean; picks?: boolean }) {
+  const all = look ? GROUPS.map(([name, rows], i) => [name, i ? rows : [...rows.slice(0, 3), ...LOOK, ...(picks ? [PICK] : []), ...rows.slice(3)]] as const) : GROUPS;
+  const groups: KeyListGroup[] = all.map(([name, rows]) => [name, rows.map(([does, keys, words]) => ({ does, keys: keys.map((k) => formatShortcut(k)), ...(words ? { words } : {}) }))]);
   return <Dialog title="Keyboard shortcuts" width={480} onClose={onClose}><KeyList groups={groups} /></Dialog>;
 }

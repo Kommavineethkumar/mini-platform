@@ -8,12 +8,13 @@ import { boxHtml, diagramHtml, formulaHtml, richCss, type Mail } from "./rich/ht
 import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
 import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
+import { LOOK_KEYS, hasLook, lookFromHeader, lookLines, lookOf, type NoteLook } from "./look/model";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
 
 export type ExportFormat = "markdown" | "html";
 /** A note as a file: what to call it, what it is, and its whole text. */
 export interface ExportedFile { fileName: string; mime: string; text: string; title: string }
-type Exportable = Pick<Note, "text" | "createdAt" | "updatedAt">;
+type Exportable = Pick<Note, "text" | "createdAt" | "updatedAt" | "look">;
 
 /** The `format` an export was asked for: Markdown when left out. */
 export function exportFormat(v: unknown): ExportFormat {
@@ -53,6 +54,7 @@ export function noteMarkdown(note: Exportable, text = note.text): string {
     `tags: [${extractTags(note.text).join(", ")}]`,
     ...(created ? [`created: ${created}`] : []),
     ...(updated ? [`updated: ${updated}`] : []),
+    ...lookLines(note),
     "---",
   ];
   return `${head.join("\n")}\n\n${text}${text.endsWith("\n") ? "" : "\n"}`;
@@ -284,6 +286,7 @@ const PAGE_STYLE = [
   "table{border-collapse:collapse}th,td{border:1px solid;padding:.3em .6em}", // style-ok: the exported page stands alone, without Mini's tokens
   "ul{padding-left:1.4em}li.task,li.num{list-style:none}li.task{margin-left:-1.4em}li.num{margin-left:-1.4em}", // style-ok: the exported page stands alone, without Mini's tokens
   ".marker{font-variant-numeric:tabular-nums}.wiki{text-decoration:underline dotted}.tag,.tags{opacity:.75}",
+  ".icon{font-size:3rem;line-height:1;margin:0 0 -.5rem}", // style-ok: the exported page stands alone, without Mini's tokens
   "footer{margin-top:3em;font-size:.85em}", // style-ok: the exported page stands alone, without Mini's tokens
 ].join("");
 
@@ -310,6 +313,7 @@ export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string
     "</head>",
     "<body>",
     "<article>",
+    ...(lookOf(note).icon ? [`<p class="icon" aria-hidden="true">${lookOf(note).icon}</p>`] : []),
     as.html ?? body,
     "</article>",
     ...(tags.length || updated ? [
@@ -339,7 +343,7 @@ export interface ImportFile { name: string; text: string }
 /** Why a file was not imported: `code` for programs, `reason` for people. */
 export type SkipCode = "not_markdown" | "empty" | "too_long" | "not_text" | "unreadable" | "duplicate" | "not_saved";
 export interface SkippedFile { file: string; code: SkipCode; reason: string; existing?: { id: string; title: string } }
-export type ReadFile = { ok: true; file: string; title: string; text: string } | ({ ok: false } & SkippedFile);
+export type ReadFile = { ok: true; file: string; title: string; text: string; /** Its icon and cover, from the header Notes wrote. */ look?: NoteLook } | ({ ok: false } & SkippedFile);
 
 /** What an import did with every file it was given: each one is a new note or is listed with why it is not. */
 export interface ImportReport { imported: { file: string; id: string; title: string }[]; skipped: SkippedFile[] }
@@ -376,18 +380,19 @@ interface FileHeader {
   /** Its tags that can be Notes tags, as `#tag` would be written. */
   tags: string[];
   /**
-   * True when everything in it is carried by the note itself: only `title`, `tags`, `created` and `updated` (what
+   * True when everything in it is carried by the note itself: only `title`, `tags`, `created`, `updated` and its icon and cover (what
    * `noteMarkdown` writes), and every tag can be a Notes tag. Such a header is taken off; any other stays in the text.
    */
   carried: boolean;
+  look: NoteLook;
 }
 
 /** The header a file opens with, or null when it opens with anything else (a `---` rule over ordinary text is not one). */
 function readHeader(text: string): FileHeader | null {
   const m = text.match(FRONT_MATTER);
   if (!m) return null;
-  const out: FileHeader = { length: m[0].length, title: "", tags: [], carried: true };
-  const rawTags: string[] = [];
+  const out: FileHeader = { length: m[0].length, title: "", tags: [], carried: true, look: {} };
+  const rawTags: string[] = [], looks = new Map<string, string>();
   let key = "";
   for (const line of (m[1] ?? "").split("\n")) {
     if (!line.trim()) continue;
@@ -397,6 +402,7 @@ function readHeader(text: string): FileHeader | null {
       const value = (pair[2] ?? "").trim();
       if (key === "title") out.title = headerTitle(line);
       else if (key === "tags") rawTags.push(...(value.match(/^\[(.*)\]$/)?.[1] ?? value).split(","));
+      else if (LOOK_KEYS.includes(key) && !looks.has(key)) looks.set(key, value);
       else if (key !== "created" && key !== "updated") out.carried = false;
       continue;
     }
@@ -407,6 +413,9 @@ function readHeader(text: string): FileHeader | null {
     else out.carried = false;
   }
   if (!key) return null;
+  // An icon or a cover of another program that Notes cannot show stays in the text, with the rest of its header.
+  const { look, whole } = lookFromHeader((k) => looks.get(k));
+  if (whole) out.look = look; else out.carried = false;
   for (const raw of rawTags) {
     if (!raw.trim()) continue;
     const tag = noteTag(raw);
@@ -459,7 +468,7 @@ export function readMarkdownFile(file: unknown): ReadFile {
     if (missing.length) body = `${body}\n\n${missing.map((t) => `#${t}`).join(" ")}`;
   }
   if (body.length > MAX_TEXT) return skip("too_long");
-  return { ok: true, file: name, title: titleOf(body), text: body };
+  return { ok: true, file: name, title: titleOf(body), text: body, ...(own && hasLook(own.look) ? { look: own.look } : {}) };
 }
 
 /** What two texts are compared by when asking "is this note already here": the text without blank space at its end. */
