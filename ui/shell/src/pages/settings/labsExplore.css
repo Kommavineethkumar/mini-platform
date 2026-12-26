@@ -105,3 +105,4 @@
 }
 :root[data-motion="reduced"] .lab-card { transition: none; }
 :root[data-motion="reduced"] .lab-card:hover { transform: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lab-card { transition: none; } :root:not([data-motion="full"]) .lab-card:hover { transform: none; } }

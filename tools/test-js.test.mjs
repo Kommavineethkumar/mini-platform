@@ -6,8 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { countTestFiles, coverageArgs, failedTests, packageTimeoutMs, runPackageTests } from "./test-js.mjs";
 
-/** A stand-in for vitest: every file fails without isolation, and only the ones in BAD fail with it. */
-function fixture(files, bad = [], { hangs = false } = {}) {
+/** A stand-in for vitest: every file fails without isolation, and only the ones in BAD fail with it. BADBUNDLED fail only with the pre-bundles. */
+function fixture(files, bad = [], { hangs = false, badBundled = [] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "mini-test-js-"));
   mkdirSync(join(dir, "test"));
   const paths = Array.from({ length: files }, (_, i) => join(dir, "test", `f${i}.test.ts`));
@@ -15,6 +15,7 @@ function fixture(files, bad = [], { hangs = false } = {}) {
   const bin = join(dir, "vitest");
   writeFileSync(bin, `#!/usr/bin/env node
 const fs = require("node:fs"), args = process.argv.slice(2), files = ${JSON.stringify(paths)}, bad = ${JSON.stringify(bad.map((i) => paths[i]))};
+if (process.env.MINI_TEST_PREBUNDLE_DIR) bad.push(...${JSON.stringify(badBundled.map((i) => paths[i]))});
 fs.appendFileSync(${JSON.stringify(join(dir, "runs"))}, (args.includes("--no-isolate") ? "shared" : (args.includes("--pool=forks") ? "" : "in a thread, ") + "alone " + args.filter((a) => files.includes(a)).length) + "\\n");
 if (args.includes("--no-isolate") && ${hangs}) setInterval(() => {}, 1000);
 else if (args.includes("--no-isolate")) {
@@ -24,7 +25,7 @@ else if (args.includes("--no-isolate")) {
 else process.exit(args.some((a) => bad.includes(a)) ? 1 : 0);
 `);
   chmodSync(bin, 0o755);
-  return { bin, pkg: { dir, slug: "fixture" }, runs: () => readFileSync(join(dir, "runs"), "utf8").trim().split("\n"), done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { bin, paths, pkg: { dir, slug: "fixture", relDir: "apps/fixture" }, runs: () => readFileSync(join(dir, "runs"), "utf8").trim().split("\n"), done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const posix = { skip: process.platform === "win32" && "the stand-in is a shell script" };
@@ -42,6 +43,29 @@ test("hundreds of failures from a shared scope are run again alone, and pass whe
 test("a file that fails alone still fails the package", posix, async () => {
   const f = fixture(40, [7]);
   try { assert.equal((await runPackageTests(f.bin, f.pkg, { maxWorkers: 2 })).ok, false); } finally { f.done(); }
+});
+
+test("a file that fails only with the pre-bundles passes from the sources, and one that fails there too still fails", posix, async () => {
+  for (const [bad, ok] of [[[], true], [[5], false]]) {
+    const f = fixture(40, bad, { badBundled: [3] });
+    try { assert.equal((await runPackageTests(f.bin, f.pkg, { maxWorkers: 2, prebundleDir: "/bundles" })).ok, ok); } finally { f.done(); }
+  }
+});
+
+test("files that run alone in forks are run again from the sources when the pre-bundles were in", posix, async () => {
+  const records = (f) => f.paths.map((abs) => ({ abs, relToPkg: abs, isTz: true, isMock: false, env: "node" }));
+  for (const [bad, ok] of [[[], true], [[1], false]]) {
+    const f = fixture(2, bad, { badBundled: [0] });
+    try {
+      assert.equal((await runPackageTests(f.bin, f.pkg, { maxWorkers: 2, prebundleDir: "/bundles", testRecords: records(f) })).ok, ok);
+      assert.deepEqual(f.runs(), ["alone 2", "alone 2"]);
+    } finally { f.done(); }
+    const plain = fixture(2, [1]);
+    try {
+      assert.equal((await runPackageTests(plain.bin, plain.pkg, { maxWorkers: 2, testRecords: records(plain) })).ok, false);
+      assert.deepEqual(plain.runs(), ["alone 2"]); // it ran from the sources already
+    } finally { plain.done(); }
+  }
 });
 
 test("a shared run that falls silent is stopped, and every file runs alone", posix, async () => {
