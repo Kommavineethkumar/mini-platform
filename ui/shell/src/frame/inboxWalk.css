@@ -80,8 +80,8 @@
 
 /* A phone: the whole window, with the presses under the thumb. */
 @media (max-width: 560px) {
-  /* The kit ends a dialog above the keyboard and 12 px short of the edge: starting that much higher, it reaches the edge. */
-  .inbox-walk.mini-dialog { --dlg-top: calc(-1 * var(--sp-3)); left: 0; right: 0; height: calc(100 * var(--dvh) + var(--sp-3)); border-radius: 0; padding-top: calc(var(--sp-3) + max(var(--safe-top), var(--traffic-clear))); box-sizing: border-box; box-shadow: 0 var(--bottom-inset) 0 var(--wash); }
+  /* From the top of the window to its end, or to what covers it (the keyboard, the home indicator). */
+  .inbox-walk.mini-dialog { --dlg-top: 0px; left: 0; right: 0; min-height: calc(100 * var(--dvh) - var(--bottom-inset)); border-radius: 0; padding-top: max(var(--safe-top), var(--traffic-clear)); box-sizing: border-box; box-shadow: 0 var(--bottom-inset) 0 var(--wash); }
   .inbox-walk > .db { padding-inline: var(--sp-3); }
   .walk-stage { flex: 1; }
   .walk-card { padding: var(--sp-4); }
