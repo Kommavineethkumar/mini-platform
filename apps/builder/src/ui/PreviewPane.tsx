@@ -18,6 +18,7 @@ import { RealData } from "./RealData";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
 import { DataStage, type StageSaved, useKeepsData } from "./DataStage";
 import { FieldsPanel, type StageFields } from "./FieldsPanel";
+import { HandMade, HandPanel, type StageHand, useHand } from "./HandPanel";
 import { ScreenPanel, type ScreensAt, type StageScreens } from "./ScreenPanel";
 import { TestButton, TestView } from "./TestFix";
 import { type TestHost, useTestFix } from "./useTestFix";
@@ -138,6 +139,8 @@ export interface AppStageProps {
   words?: StageWords;
   /** Quick style (Labs `labsLook`). Absent: no Style button and nothing in the frame to show a style with. */
   look?: StageLook;
+  /** Click to edit (ui/HandPanel.tsx): the part picked with Point is changed there by hand. Absent: a picked part is only talked about. */
+  hand?: StageHand;
   /** What the app keeps, changed by hand (ui/FieldsPanel.tsx). Absent: no Fields button. */
   fields?: StageFields;
   /** The app's screens, changed by hand (ui/ScreenPanel.tsx). Absent: no Screens button. */
@@ -242,7 +245,7 @@ export interface StagePoint {
  * builder-no-code.md, Part 4): Edit puts those ways on the bar in place of what only matters while trying. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, fields, screens, test, answer, real, where, watch, pointAt, beside, views, map, saved, slots }: AppStageProps) {
+export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, hand: byHand, fields, screens, test, answer, real, where, watch, pointAt, beside, views, map, saved, slots }: AppStageProps) {
   // Fields (FieldsPanel.tsx): the page with the changes so far runs in place of the kept one while the panel is open.
   const [trial, setTrial] = useState<string | null>(null);
   const draft = useMemo(() => (trial !== null && kept.app ? { ...kept, app: { ...kept.app, html: trial } } : kept), [kept, trial]);
@@ -264,7 +267,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   const styles = Boolean(look && draft.app);
   // Two or more ways to change the app by hand (select a part, edit text, style) make one Edit mode, beside Try it; one way
   // alone keeps its own button.
-  const grouped = [point, words, styles].filter(Boolean).length >= 2;
+  const grouped = Boolean(point && byHand) || [point, words, styles].filter(Boolean).length >= 2;
   const mode: "point" | "words" | null = point?.on ? "point" : editing ? "words" : null;
   // Edit with no way in hand: every one of them waits for the change that is running.
   const [idle, setIdle] = useState(false);
@@ -295,7 +298,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     else if (words && !words.busy) take("words");
     else { take(null); setIdle(true); }
   };
-  const openStyle = (e: MouseEvent) => {
+  const openStyle = (e: { currentTarget: EventTarget | null }) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     take("style");
     setStyling({ x: Math.max(8, Math.min(r.left, window.innerWidth - LOOK_WIDTH - 8)), y: r.bottom + 4 });
@@ -333,6 +336,8 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   useEffect(() => { if (pressed && !own) setPressed(null); }, [pressed, own]);
   const ownRef = useRef(own);
   ownRef.current = own;
+  const handRef = useRef(null as unknown as ReturnType<typeof useHand>);
+  const toolsRef = useRef<HTMLFieldSetElement>(null);
   const pointRef = useRef(point);
   pointRef.current = point;
   const wordsRef = useRef(words);
@@ -362,6 +367,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     noted: Boolean(real),
     ...(answers ? { answer: answers } : {}),
     point: Boolean(point),
+    hand: Boolean(point && byHand),
     words: Boolean(words),
     look: Boolean(look),
     where: Boolean(where),
@@ -376,6 +382,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         if (ownRef.current && !got.names.every((n) => htmlNowRef.current?.includes(n))) return;
         // A reload opens the app at its first screen; the one the person was on is opened again (`loaded`), so it is not forgotten.
         if (!reopening.current) openScreen.current = got.names[got.at] ?? "";
+        setTabNames(got);
         viewsRef.current?.onViews(got);
         return;
       }
@@ -408,18 +415,24 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
       }
       const now = pointRef.current;
       if (!now) return;
-      if (e.type === "point-off") { now.onToggle(false); return; }
+      if (e.type === "point-off") { if (handRef.current.part) handRef.current.close(); else now.onToggle(false); return; }
       const got = readPointed(e);
+      if (got && e.add !== true && handRef.current.pick(e.part, got)) return;
       if (got) now.onPointed(got, e.add === true);
     },
   } : undefined);
+  const [tabNames, setTabNames] = useState<{ names: readonly string[]; at: number }>({ names: [], at: 0 });
+  const hand = useHand({ html: draft.app?.html, hand: point ? byHand : undefined, screens: tabNames.names, screen: tabNames.names[tabNames.at] ?? "", command: p.command });
+  handRef.current = hand;
+  // Another way to edit, trying the app or the map: the part in hand is let go, and what was changed is kept.
+  useEffect(() => { if (!point?.on && hand.part) hand.close(); }, [point?.on]);
   useStageSize(p.frame, width);
   const tester = useTestFix({ html: kept.app?.html ?? "", kv: data === "sample" ? sample : undefined, open: showTest, host: own || trial !== null ? undefined : test, frame: p.frame });
   const toggleTest = () => { if (!showTest) take(null); setTesting(!showTest); };
   useLayoutEffect(() => { if (want.current) { openScreen.current = want.current; want.current = ""; } reopening.current = openScreen.current !== ""; }, [p.doc]);
   useEffect(() => { if (views?.open) p.command("view", { name: views.open.name }); }, [views?.open?.key]);
   const on = point?.on === true;
-  const paths = (point?.pins ?? []).map((x) => x.path);
+  const paths = hand.part ? hand.paths : (point?.pins ?? []).map((x) => x.path);
   const pathKey = paths.join("\n");
   // The frame forgets everything on a reload, so the pointer's state is sent again on every load as well as on every change.
   const sync = () => {
@@ -428,7 +441,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     if (!editing) sendWords();
     if (point) {
       p.command("point", { on });
-      p.command("pins", { paths });
+      p.command("pins", { paths, ...(hand.part ? { plain: true } : {}) });
     }
     if (editing) sendWords();
   };
@@ -473,6 +486,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     shownData.current = dataRef.current;
     if (reopening.current) { reopening.current = false; p.command("view", { name: openScreen.current }); }
     sync();
+    hand.sync();
     walk();
     sendWatch();
     sendPointAt(true);
@@ -493,10 +507,10 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
       items={[{ value: "try", label: "Try it" }, ...(grouped ? [{ value: "edit" as const, label: "Edit" }] : []), ...(map ? [{ value: "map" as const, label: "Map" }] : []), ...(keeps ? [{ value: "data" as const, label: "Data" }] : [])]} />
   );
   const editTools = (
-    <fieldset class="bd-stage-tools">
+    <fieldset class="bd-stage-tools" ref={toolsRef}>
       <legend class="sr-only">Ways to edit</legend>
       {point && (
-        <Button size="sm" kind="ghost" icon="cursor" pressed={on} onClick={() => take("point")} title="Press a part of your app, then say what to change.">Select a part</Button>
+        <Button size="sm" kind="ghost" icon="cursor" pressed={on} onClick={() => take("point")} title={byHand ? "Press any part of your app and change its words, look or behavior." : "Press a part of your app, then say what to change."}>Select a part</Button>
       )}
       {words && (
         <Button size="sm" kind="ghost" icon="edit" pressed={editing} disabled={words.busy && !editing} onClick={() => take("words")}
@@ -595,6 +609,9 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
             onClose={() => setComparing(false)} />
         )}
         {!showCompare && !listing && !screening && beside?.panel}
+        {hand.part && on && !showCompare && (
+          <HandPanel hand={hand} frame={p.frame} {...(fields ? { onFields: () => openFields() } : {})} {...(look && styles && !look.busy ? { onStyle: () => openStyle({ currentTarget: toolsRef.current }) } : {})} />
+        )}
         {listing && fields && (
           <FieldsPanel fields={fields} {...(listing.table ? { table: listing.table } : {})} nudge={nudge} show={setTrial} dirty={(is) => { unkept.current = is; }} onClose={closeFields} {...(data === "sample" && sample ? { sample } : {})}
             // The page with the changes stays on until it is the kept one, so the app is not drawn twice.
@@ -614,8 +631,11 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         }} />
       )}
       {inEdit
-        ? <EditHint way={listing || screening ? "fields" : styling ? "style" : mode} picked={paths.length > 0} waiting={[...(words?.busy ? ["Edit text"] : []), ...(styles && look?.busy ? ["Style"] : [])]} />
+        ? <EditHint way={listing || screening ? "fields" : styling ? "style" : hand.part ? "hand" : mode} picked={paths.length > 0} waiting={[...(words?.busy ? ["Edit text"] : []), ...(styles && look?.busy ? ["Style"] : [])]} />
         : on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
+      {inEdit && byHand && !hand.part && draft.app && !listing && !screening && (
+        <HandMade html={draft.app.html} busy={byHand.busy} onBack={(html, name) => { if (kept.app) void byHand.onKeep(kept.app.html, html, `Put back ${name}`, "Took back what was changed by hand."); }} />
+      )}
       {p.putIn && !inEdit && !on && !showTest && !p.real && !showData && <p class="bd-point-hint" role="status">What you add here is only for trying the app. It isn't kept.</p>}
       {data === "sample" && sample && Object.keys(sample).length === 0 && (
         <p class="muted small" role="status">The app saved nothing in its test run, so there is no sample data yet.</p>
@@ -671,9 +691,9 @@ const WIDTH_ICON: Record<StageWidth, string> = { wide: "laptop", tablet: "tablet
 const WAITS = "Wait for the change that is running.";
 
 /** Edit's one line under the app: what to do now, and what waits while a change runs. The keys are left out where there are none. */
-function EditHint({ way, picked, waiting }: { way: "point" | "words" | "style" | "fields" | null; picked: boolean; waiting: readonly string[] }) {
+function EditHint({ way, picked, waiting }: { way: "point" | "words" | "style" | "fields" | "hand" | null; picked: boolean; waiting: readonly string[] }) {
   const held = waiting.length > 0 ? `${waiting.join(" and ")} ${waiting.length > 1 ? "wait" : "waits"} until this change is done.` : "";
-  const [now, keys] = held && way !== "point" ? ["", ""]
+  const [now, keys] = way === "hand" ? ["Your app changes as you go. Done keeps it as a version.", ""] : held && way !== "point" ? ["", ""]
     : way === "point" ? (picked ? ["Now pick a quick change by the chat box, or type what should change.", ""] : ["Press a part of your app to change it.", held ? "" : "Shift adds another. Esc goes back to Try it."])
     : way === "words" ? ["Press any words in your app and type over them.", "Enter keeps them. Esc goes back to Try it."]
     : way === "fields" ? ["Your app changes as you go. Keep saves all of it.", ""]
@@ -752,8 +772,10 @@ function SkillStage({ md }: { md: string }) {
  * right of it is now. Drag anywhere on the app (or use the arrow keys on the line) to move it; neither app takes clicks while
  * comparing. The earlier version runs in its own copy of the same sandbox, with the same start data and no channel back.
  */
-function CompareLayer({ before, theme, kv, sandbox, onClose }: {
-  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose: () => void;
+export function CompareLayer({ before, theme, kv, sandbox, onClose, words }: {
+  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose?: () => void;
+  /** What the two sides are called, when they are not the app before and after its last change. The keyboard then stays where it is. */
+  words?: { before: string; after: string };
 }) {
   const [x, setX] = useState(50);
   const box = useRef<HTMLDivElement>(null);
@@ -765,8 +787,8 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
   useEffect(() => {
     // Escape, or Compare pressed again, gives the keyboard back to the button that opened it.
     const opener = document.activeElement;
-    line.current?.focus({ preventScroll: true });
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    if (!words) line.current?.focus({ preventScroll: true });
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose?.(); };
     window.addEventListener("keydown", esc);
     return () => {
       window.removeEventListener("keydown", esc);
@@ -791,22 +813,22 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
     stop();
     setX(next);
   };
-  const label = beforeLabel(before), laid = useRef(false);
+  const label = words?.before ?? beforeLabel(before), laid = useRef(false);
   return (
     <div class="bd-compare">
       <div class="bd-compare-box" ref={box}>
-        <iframe ref={earlier} title="Your app before the last change" sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1}
+        <iframe ref={earlier} title={words ? words.before : "Your app before the last change"} sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1}
           // The earlier version is laid over the app from its edge, once there is something of it to see.
           onLoad={(e) => { drawFrame(e.currentTarget); if (!laid.current) { laid.current = true; glide(0, x); } }}
           style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }} />
         {/* The whole app is the handle while comparing, so neither copy is pressed by a stray click. */}
         <div class="bd-compare-surface" onPointerDown={down} onPointerMove={move} aria-hidden="true" />
-        <div class="bd-compare-line" ref={line} role="slider" tabIndex={0} aria-label="Before and now"
-          aria-valuemin={0} aria-valuemax={100} aria-valuenow={x} aria-valuetext={`${x}% before`}
+        <div class="bd-compare-line" ref={line} role="slider" tabIndex={0} aria-label={words ? `${words.before} and ${words.after}` : "Before and now"}
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={x} aria-valuetext={words ? `${x}% ${words.before}` : `${x}% before`}
           style={{ left: `${x}%` }} onKeyDown={key} onPointerDown={down} onPointerMove={move} />
         <div class="bd-compare-tags">
-          <button type="button" class="bd-compare-tag" onClick={() => slide(100)} title="Show all of the version before">{label}</button>
-          <button type="button" class="bd-compare-tag" onClick={() => slide(0)} title="Show all of the app as it is now">Now</button>
+          <button type="button" class="bd-compare-tag" onClick={() => slide(100)} title={words ? `Show all of ${words.before}` : "Show all of the version before"}>{label}</button>
+          <button type="button" class="bd-compare-tag" onClick={() => slide(0)} title={words ? `Show all of ${words.after}` : "Show all of the app as it is now"}>{words?.after ?? "Now"}</button>
         </div>
       </div>
     </div>

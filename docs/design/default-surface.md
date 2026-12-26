@@ -65,6 +65,12 @@ by default, so a person who had turned it off stays off.
 * Copy look and Paste look, which came with Borrow a look (`labsBorrow`), are **Mod+Alt+C** and **Mod+Alt+V** in Canvas, and rows behind
   "More…" in the right-click menu. Holding Alt over another shape stays a lab: Alt and a drag already make a copy.
 
+## Collections in the Library
+
+The Library's Apps tab opens with one shelf of collections over the apps ([library-collections](library-collections.md)). It is not a lab: it
+is part of the page a person opens to find an app, one line of covers that folds to its heading and stays folded. Nothing of it shows
+anywhere else until the person makes a collection or searches for one.
+
 ## Adding to the list
 
 Mark a lab `defaultOn` only when it meets the rule above, add its name here in the same change, and keep the total at ten

@@ -113,14 +113,14 @@ describe("Builder with the no-code view on", () => {
       expect(items).toEqual(["With sample data", "Compare versions", "Reload the app"]);
       await act(async () => { button("View")?.click(); });
       await act(async () => { button("Edit")?.click(); });
-      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "Select a part", "Edit text", "Style"]);
+      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "Select a part", "Style"]);
     } finally { Object.defineProperty(window, "innerWidth", { configurable: true, value: was }); }
   });
 
   it("leaves out the one tool a person turned off", async () => {
     await open({ labsNoCode: true, labsLook: false });
     await act(async () => { button("Edit")?.click(); });
-    expect(names()).toEqual(expect.arrayContaining(["Select a part", "Edit text"]));
+    expect(names()).toEqual(expect.arrayContaining(["Try it", "Select a part"]));
     expect(names()).not.toContain("Style");
   });
 

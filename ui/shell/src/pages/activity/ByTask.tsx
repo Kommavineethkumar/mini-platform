@@ -109,7 +109,7 @@ function Job({ s, names, title, state, line, on, whole, selected, fresh, tab, on
   const reached = s.task ? s.apps : [];
   return (
     <li class="act-job" data-open={on && many ? "" : undefined}>
-      <button type="button" class="act-job-h" data-story-head="" aria-expanded={many ? on : undefined} aria-controls={many && on ? id : undefined} aria-current={!many && s.events[0]?.id === selected ? "true" : undefined} tabIndex={tab} onClick={onToggle} onFocus={onFocus} onKeyDown={onKey}>
+      <button type="button" class="act-job-h" data-story-head="" data-ev={s.events[0]?.id} aria-expanded={many ? on : undefined} aria-controls={many && on ? id : undefined} aria-current={!many && s.events[0]?.id === selected ? "true" : undefined} tabIndex={tab} onClick={onToggle} onFocus={onFocus} onKeyDown={onKey}>
         <span class="act-job-ic" data-agent={agent ? "" : undefined}>{picture ? <AppIcon appId={s.appId} name={nameOf(s.appId as string)} size={32} /> : <Icon name={actorIcon(s.actor)} size={16} />}</span>
         <span class="act-job-t">
           <span class="act-job-name" title={title}>{title}</span>
@@ -153,7 +153,7 @@ function Steps({ id, s, title, names, line, whole, selected, onWhole, onStep, on
     const tone = toneOf(e), again = repeats.get(e.id), r = resultView(e);
     return (
       <li key={e.id} data-tone={tone}>
-        <button type="button" class="act-step" aria-current={e.id === selected ? "true" : undefined} onClick={() => onStep(e.id)}>
+        <button type="button" class="act-step" data-ev={e.id} aria-current={e.id === selected ? "true" : undefined} onClick={() => onStep(e.id)}>
           <span class="act-step-dot" aria-hidden="true">{tone === "ok" ? null : <Icon name={tone === "asked" ? "user" : tone === "denied" ? "lock" : "warn"} size={10} />}</span>
           <span class="act-step-t">{line(e)}{again && <span class="num muted"> {again.times} times</span>}</span>
           {several && e.appId && <span class="act-step-app">{names[e.appId] ?? appWords(e.appId)}</span>}

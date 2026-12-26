@@ -68,7 +68,7 @@ export function queueTileRemoval(input: unknown, doc?: Doc | null): { entry?: Re
 }
 
 /** A tile as it was when it was taken off, for its way back: where it stood, and what a widget of the person's own is made of. */
-export interface OffTile { item: Instance; index: number; custom?: CustomWidget }
+export interface OffTile { item: Instance; index: number; custom?: CustomWidget; /** The dashboard it was on, when there are several. */ page?: string }
 export interface OffTiles { at: number; tiles: OffTile[] }
 /** Where the worker keeps them, under the id of the removal, and for how long and how many. */
 export const OFF_PREFIX = "dashboard.off.v1.";

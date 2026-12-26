@@ -2276,8 +2276,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "creativefind",
     name: "Find in a session",
-    sentence: "Mod+F in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.",
-    where: "Creative, in a session (Mod+F, or More › Find on the board)",
+    get sentence() { return `${formatShortcut("Mod+F")} in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.`; },
+    get where() { return `Creative, in a session (${formatShortcut("Mod+F")}, or More › Find on the board)`; },
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFind" },
   },
   {
@@ -4678,7 +4678,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "versions",
     name: "Versions in pictures",
-    sentence: "In Builder, a row of small pictures above the chat shows every version of your app. Press one to go back to it; the later ones stay, faded, until you make a new change.",
+    sentence: "In Builder, a row of small pictures above the chat shows every version of your app. Press one to go back to it; the later ones stay, faded, until you make a new change, and after that they are in History.",
     where: "Builder: above the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsVersions" },
   },

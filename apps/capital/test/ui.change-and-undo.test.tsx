@@ -205,7 +205,7 @@ it("reads today's hours in time order, with the time now between the ones behind
   keep("late", { startTime: "15:00", intention: "Later" }); keep("done", { intention: "Earlier", status: "completed", score: 4, focus: 5 }); keep("mid", { startTime: "09:00", intention: "Middle" });
   await open();
   expect(rows()).toEqual(["8:00 AM · Earlier", "9:00 AM · Middle", "3:00 PM · Later"]);
-  expect(host.querySelector("article p")?.textContent).toBe("Completed · Learning · Value 4 of 5, focus 5 of 5");
+  expect(host.querySelector("article p")?.textContent).toBe("Closed · Learning · Value 4 of 5, focus 5 of 5");
   const line = host.querySelector(".now-line");
   expect(plain(line?.nextElementSibling?.textContent)).toContain("11:00 AM – 3:00 PM · 4 free hours");
   expect(line?.nextElementSibling?.nextElementSibling?.textContent).toContain("Later");
@@ -242,9 +242,28 @@ it("puts a follow-up on the backlog when asked, and closes the current hour from
 const sections = () => [...host.querySelectorAll(".sections button")].map(b => b.textContent);
 const dayTimes = () => [...host.querySelectorAll(".day-plan li .time")].map(x => x.textContent?.replace(/\u00a0/g, " "));
 
-it("offers a whole day at first, adds the ticked and reworded hours in one press, and one Undo takes all back", async () => {
+it("asks for the first hour at first, with a few to begin from", async () => {
   await open();
   expect(sections()).toEqual(["Today", "Backlog", "More"]);
+  expect(host.querySelector("h2")?.textContent).toBe("Plan your first hour");
+  expect([...host.querySelectorAll("button.primary")].map(b => b.textContent)).toEqual(["Plan hour"]);
+  expect(named("Usual days")).toBeUndefined();
+  // Projects wait until there is something to put together.
+  await press("Backlog"); expect(document.body.textContent).not.toContain("New project"); await press("Today");
+  await press("Learn something new"); await submit("Plan hour");
+  expect(rows()).toEqual(["11:00 AM · Learn something new"]);
+  // It is in the list below, so it is not offered above it as well.
+  expect(host.querySelector(".intent-chips")).toBeNull();
+  expect(sections()).toHaveLength(5);
+});
+
+it("offers a whole day at first, adds the ticked and reworded hours in one press, and one Undo takes all back", async () => {
+  await open();
+  await press("Plan the whole day");
+  expect(host.querySelector("#intention")).toBeNull();
+  await press("Plan one hour");
+  expect(host.querySelector("#intention")).not.toBeNull();
+  await press("Plan the whole day");
   expect(dayTimes()).toEqual(["11:00 AM", "12:00 PM", "1:00 PM", "2:00 PM", "Not planned"]);
   expect(store.size).toBe(0);
   await act(async () => { host.querySelectorAll<HTMLInputElement>('.day-plan li input[type="checkbox"]')[2]?.click(); });

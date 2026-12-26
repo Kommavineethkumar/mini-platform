@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+// Click to edit, the panel on the stage (ui/HandPanel.tsx): a picked part opens it, a change shows at once, one Undo takes one back,
+// and Done keeps all of them as one version.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { draftOf } from "../src/core/blueprints";
+import { pageOf } from "../src/core/hand";
+import type { AppDraft, Draft } from "../src/core/types";
+import { placePanel } from "../src/ui/HandPanel";
+import { AppStage } from "../src/ui/PreviewPane";
+
+const PAGE = pageOf("<!doctype html><html><head><title>Habits</title><style>:root { --accent: #6d5efc; }</style></head><body><h1>Habits</h1><button id=\"add\" type=\"button\">Add</button></body></html>");
+
+describe("the panel beside a picked part", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); document.body.innerHTML = ""; });
+
+  const app: AppDraft = { html: PAGE, header: { name: "Habits" } as AppDraft["header"], turns: [{ id: "a", at: 1, ask: "habits", sha: "s1", status: "done", fixes: 0, added: [] }], head: 0, snapshots: { s1: PAGE } };
+  const draft: Draft = { ...draftOf("focus"), app };
+  const onKeep = vi.fn(async () => true), onAsk = vi.fn(), onPointed = vi.fn();
+  const show = (busy = false) => act(() => {
+    render(h(AppStage, {
+      draft, theme: "light", data: "empty", onData: vi.fn(), width: "wide", onWidth: vi.fn(),
+      point: { on: true, onToggle: vi.fn(), pins: [], onPointed }, look: { onKeep: vi.fn(), busy: false }, hand: { onKeep, onAsk, busy, held: { current: null } },
+    } as never), root);
+  });
+  const frame = () => root.querySelector('iframe[title="Your app"]') as HTMLIFrameElement;
+  const says = async (part: Record<string, unknown>) => {
+    const channel = /"channel":"([0-9-]+)"/.exec(frame().getAttribute("srcdoc") ?? "")?.[1];
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { source: frame().contentWindow, origin: "null", data: { miniPreview: 1, channel, payload: JSON.stringify({ type: "pointed", kind: part.kind, text: part.name, path: part.path, html: "<h1>", part }) } } as MessageEventInit));
+    });
+  };
+  const H1 = PAGE.indexOf("<h1");
+  const heading = { kind: "heading", name: "Habits", path: "body > h1", at: { src: H1, rel: "" }, count: 1, texts: [{ src: H1, n: 0, text: "Habits" }], now: { color: "rgb(0, 0, 0)", background: "transparent", size: 24, weight: 600 }, up: "", box: { x: 0, y: 0, w: 200, h: 30 }, palette: [] };
+  const panel = () => root.querySelector<HTMLElement>(".bd-hand");
+  const button = (name: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name) as HTMLButtonElement;
+  const press = (name: string) => act(async () => { button(name).click(); });
+
+  it("changes words and look, undoes one, and keeps the rest as one version", async () => {
+    show();
+    await says(heading);
+    expect(panel()?.getAttribute("aria-label")).toBe("Change the heading “Habits”");
+    expect(onPointed).not.toHaveBeenCalled();
+    const box = panel()?.querySelector(".bd-hand-words input") as HTMLInputElement;
+    await act(async () => { box.value = "Good habits"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Look");
+    await press("Bold");
+    await press("Hide it");
+    expect(panel()?.textContent).toContain("It is faint here");
+    await press("Undo");
+    expect(panel()?.textContent).not.toContain("It is faint here");
+    await press("Done");
+    expect(panel()).toBeNull();
+    expect(onKeep).toHaveBeenCalledTimes(1);
+    const [from, html, ask, say] = onKeep.mock.calls[0] as unknown as string[];
+    expect(from).toBe(PAGE);
+    expect(html).toContain(">Good habits</h1>");
+    expect(html).toContain("font-weight: 700");
+    expect(html).not.toContain("display: none !important");
+    expect(ask).toBe("Change the heading “Habits” by hand");
+    expect(say).toContain("words and weight");
+  });
+
+  it("a message that is not a part is never taken for one, and a part in the middle of a change waits", async () => {
+    show(true);
+    await says({ ...heading, at: { src: H1, rel: "} body { display:none" } });
+    expect(panel()).toBeNull();
+    await says(heading);
+    expect(panel()?.querySelector(".bd-hand-body")?.hasAttribute("inert")).toBe(true);
+    expect(panel()?.textContent).toContain("A change is running");
+  });
+
+  it("stands beside the part, and always inside the stage", () => {
+    const view = { w: 1000, h: 700 }, size = { w: 316, h: 400 };
+    expect(placePanel(view, { x: 40, y: 60, w: 200, h: 40 }, size)).toEqual({ left: 254, top: 52 });
+    expect(placePanel(view, { x: 800, y: 600, w: 150, h: 40 }, size)).toEqual({ left: 470, top: 292 });
+    const over = placePanel(view, { x: 0, y: 0, w: 1000, h: 700 }, size);
+    expect(over.left + size.w).toBeLessThanOrEqual(1000);
+    expect(over.top + size.h).toBeLessThanOrEqual(700);
+  });
+});

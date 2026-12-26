@@ -2,7 +2,7 @@
 // room (App.tsx), else in a sheet over it.
 import { AsideTime, Button, EmptyPanel, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { moveRows } from "./ChoreList";
 import type { ChoreRow } from "./core";
 import { capital, dateBeside, fullDate } from "./days";
@@ -11,6 +11,8 @@ import { useSettled } from "./motion";
 import { useRowStops } from "@mini/kit/src/rowStops";
 import type { Entry } from "./worker";
 import { chores, explain } from "./useChores";
+import { lastYear } from "./year";
+import { YearPicture } from "./YearPicture";
 
 const SHOWN = 12;
 export const ALL = 4000;
@@ -35,9 +37,11 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
   useSettled(state, `${row.when} ${row.doneToday}`);
   const slow = useDelayed(!history);
   const paused = row.status === "paused", on = paused ? "" : dateBeside(row.due, today, row.when);
+  const year = useMemo(() => (history ? lastYear(history.map((e) => e.date), today, row) : null), [history, today, row.every, row.unit]);
   const facts = [
     ["How often", capital(row.rhythm) + (row.season ? `, only ${row.season}` : "")],
-    ["Really done", row.usually ? `Usually ${row.usually}` : ""],
+    // Said once: by the line over the year where that has enough to go by.
+    ["Really done", row.usually && (history || error) && !year?.usually ? `Usually ${row.usually}` : ""],
     ["Place", row.place ?? ""],
   ].filter(([, v]) => v);
   return (
@@ -53,6 +57,7 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
       {!paused && row.due && <AsideTime host={mini} date={{ id: row.id, title: row.name, day: row.due < today ? today : row.due, open: { view: "main", params: { chore: row.id } } }} />}
       <dl class="ch-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {row.notes && <section><h3 class="ch-group mini-home-label">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
+      {year && <YearPicture year={year} />}
       <section ref={times}>
         <h3 class="ch-group mini-home-label">History</h3>
         {error ? <EmptyPanel size="compact" kind="error" title="The history could not be read" body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} /> : !history ? slow && <Skeleton height={34} />
