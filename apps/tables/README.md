@@ -27,6 +27,8 @@ src/useTeamTables.ts, useTeamRows.ts   the list of them, sharing and taking off;
 src/ShareTable.tsx, TeamTable.tsx, told.ts   "Share with …", the open table, and what teammates are told: that something was changed, not what
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
+src/views/calendar/ the rows on their days: months.ts which row is where, index.tsx the view, carry.ts and keys.ts moving a card by pointer and keyboard
+src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
 ```
 
@@ -91,6 +93,12 @@ A CSV gets the results. A workbook gets a formula with its result in every row, 
 (`whyValues`: a number kept as text, a day before March 1900): then it gets the results, and the dialog says why. Rounding is part of the formula,
 so the two agree to the last figure. When a workbook is opened, a column is taken for one of these only if every row has exactly our formula and result.
 Renaming a column it comes from changes nothing. Taking one out leaves the results as they read, which is said, and it is no formula from then on.
+
+**Moving a row to another day changes one cell, and only the day in it.** `writeDate` keeps the order, the separators, the names, the noughts and the
+time of day of the cell; an empty one gets what most of its column has. Which of 03/04 is the month is what the column was read as, never a
+guess, and what is written is read back before it is used. A day of a workbook is typed as 2026-04-03, which the cell shows in its own look.
+The calendar goes by the fullest column of dates until the person picks one, and keeps to it from the first change on, so that emptying its
+last cell does not take the calendar away. Dates that a formula or a worked-out column gives are not moved, which is said once.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list
