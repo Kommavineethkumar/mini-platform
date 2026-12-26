@@ -4,16 +4,15 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ConvList, listGroups } from "../src/ui/ChatList";
+import { ConvList } from "../src/ui/ChatList";
 import type { Controller, UiState } from "../src/ui/controller";
-import { placeRow } from "./headerMore";
+import { makeFromList, placeRow } from "./headerMore";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
 
 const DAY = 86_400_000;
-const NOW = new Date(2026, 11, 26, 12).getTime();
 type Row = UiState["convs"][number];
 const row = (id: string, title: string, more: Partial<Row> = {}) => ({ id, title, updatedAt: Date.now(), ...more }) as Row;
 
@@ -34,30 +33,32 @@ const narrow = () => root.querySelector<HTMLElement>(".ag-narrow");
 const chat = (title: string) => [...root.querySelectorAll<HTMLButtonElement>(".conv-open")].find((b) => b.querySelector(".t")?.textContent === title);
 const titles = () => [...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent);
 
-it("starts a chat with one button, and keeps the rarer ways to start in a menu beside it", async () => {
-  const onNewWorktree = vi.fn(), onPicked = vi.fn();
-  const c = await show([row("a", "Trip")], {}, { onNewWorktree, onPicked }, { git: {} });
+it("starts a chat with one button, and keeps the rarer things to make in a menu beside it", async () => {
+  const onNewWorktree = vi.fn(), onPicked = vi.fn(), onNewBot = vi.fn();
+  const c = await show([row("a", "Trip")], {}, { onNewWorktree, onPicked, onNewBot }, { git: {} });
   await press("New chat");
   expect(c.newChat).toHaveBeenCalledOnce();
   expect(onPicked).toHaveBeenCalledOnce();
   await press("More ways to start");
-  expect([...document.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["New chat with its own branch and folder", "Import chats"]);
-  await act(() => { document.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click(); });
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["New bot", "New chat with its own branch and folder", "Import chats"]);
+  await act(() => { document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1]?.click(); });
   expect(onNewWorktree).toHaveBeenCalledOnce();
   expect(document.querySelector('[role="menu"]')).toBeNull();
+  await makeFromList("New bot");
+  expect(onNewBot).toHaveBeenCalledOnce();
 });
 
 it("names the places beside the chats, and marks the one that is open", async () => {
-  const onTasks = vi.fn(), onBots = vi.fn(), onNewBot = vi.fn();
-  await show([row("a", "Trip")], {}, { onTasks, onBots, onNewBot, place: "bots" });
+  const onTasks = vi.fn(), onBots = vi.fn();
+  await show([row("a", "Trip")], { conv: { id: "a" } as UiState["conv"] }, { onTasks, onBots, place: "bots" });
   expect(placeRow("Bots")?.getAttribute("aria-current")).toBe("page");
   expect(placeRow("Tasks")?.getAttribute("aria-current")).toBeNull();
+  // One thing at a time is the open page: the chat to come back to is marked, but not as that.
+  expect(chat("Trip")?.closest(".row")?.getAttribute("aria-current")).toBe("true");
   // Shared chats is there in a team only.
   expect(placeRow("Shared chats")).toBeUndefined();
   await act(() => { placeRow("Tasks")?.click(); });
-  await press("New bot");
   expect(onTasks).toHaveBeenCalledOnce();
-  expect(onNewBot).toHaveBeenCalledOnce();
   expect(onBots).not.toHaveBeenCalled();
 });
 
@@ -76,34 +77,51 @@ it("keeps what narrows the list behind Filter, in sight while something is narro
   expect(narrow()?.hidden).toBe(true);
 });
 
-it("remembers a project that was folded away", async () => {
+const head = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button.list-head")].find((b) => b.querySelector(".mini-sh-t")?.textContent === title);
+
+it("remembers a day that was folded away", async () => {
   const kept: Record<string, unknown> = {};
   const kv = { get: async (k: string) => kept[k], set: async (k: string, v: unknown) => { kept[k] = v; } };
-  const convs = [row("a", "Plan", { project: "Garden" }), row("b", "Trip")];
+  const convs = [row("a", "Plan"), row("b", "Trip", { updatedAt: Date.now() - DAY })];
   await show(convs, {}, {}, { kv });
-  const head = () => [...root.querySelectorAll<HTMLButtonElement>("button.list-head")].find((b) => b.querySelector(".mini-sh-t")?.textContent === "Garden");
-  expect(head()?.getAttribute("aria-expanded")).toBe("true");
-  await act(() => { head()?.click(); });
-  expect(titles()).toEqual(["Trip"]);
+  expect(head("Yesterday")?.getAttribute("aria-expanded")).toBe("true");
+  await act(() => { head("Yesterday")?.click(); });
+  expect(titles()).toEqual(["Plan"]);
   await act(() => render(null, root));
   await show(convs, {}, {}, { kv });
-  await vi.waitFor(() => expect(head()?.getAttribute("aria-expanded")).toBe("false"));
-  expect(titles()).toEqual(["Trip"]);
+  await vi.waitFor(() => expect(head("Yesterday")?.getAttribute("aria-expanded")).toBe("false"));
+  expect(titles()).toEqual(["Plan"]);
 });
 
-it("folds any group but Needs you, and keeps in sight what is new, open or at work", async () => {
+it("folds a day and keeps in sight what is new, open or at work; what waits, is pinned or a bot stands over the days", async () => {
   const convs = [
-    row("w", "Tickets", { lastStatus: "waiting" }), row("p", "Weekly review", { pinned: true }), row("q", "House move", { pinned: true, unread: true }),
-    row("b", "Brief", { bot: true }), row("a", "Trip"), row("o", "Open one"), row("r", "Emails"),
+    row("a", "Trip"), row("o", "Open one"), row("n", "New one", { unread: true }), row("r", "Emails"),
+    row("b", "Brief", { bot: true }), row("p", "Weekly review", { pinned: true }), row("w", "Tickets", { lastStatus: "waiting" }),
   ];
   await show(convs, { conv: { id: "o" } as UiState["conv"], sessions: { r: { conversationId: "r", running: true, queue: [] } } as unknown as UiState["sessions"] });
-  const head = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button.list-head")].find((b) => b.querySelector(".mini-sh-t")?.textContent === title);
-  expect(head("Needs you")).toBeUndefined();
-  for (const title of ["Pinned", "Bots", "Today"]) await act(() => { head(title)?.click(); });
-  expect(titles()).toEqual(["Tickets", "House move", "Open one", "Emails"]);
-  expect(head("Today")?.getAttribute("aria-label")).toBe("Today, 3");
-  await act(() => { head("Pinned")?.click(); });
-  expect(titles()).toEqual(["Tickets", "Weekly review", "House move", "Open one", "Emails"]);
+  expect(titles()).toEqual(["Tickets", "Weekly review", "Brief", "Trip", "Open one", "New one", "Emails"]);
+  expect([...root.querySelectorAll(".list-head .mini-sh-t")].map((n) => n.textContent)).toEqual(["Needs you", "Today"]);
+  expect(chat("Weekly review")?.querySelector('[aria-label="Pinned"]')).not.toBeNull();
+  await act(() => { head("Today")?.click(); });
+  expect(titles()).toEqual(["Tickets", "Weekly review", "Brief", "Open one", "New one", "Emails"]);
+  expect(head("Today")?.getAttribute("aria-label")).toBe("Today, 4");
+});
+
+it("shows five bots and puts the rest behind one row, but for one with news", async () => {
+  const bots = ["A", "B", "C", "D", "E", "F", "G", "H"].map((t) => row(t, t, { bot: true, unread: t === "G" }));
+  await show(bots);
+  expect(titles()).toEqual(["A", "B", "C", "D", "E", "G"]);
+  await press("2 more bots");
+  expect(titles()).toHaveLength(8);
+  await press("Fewer bots");
+  expect(titles()).toHaveLength(6);
+});
+
+it("keeps a project's chats among the others by day, with the project as a word of the row", async () => {
+  await show([row("a", "Plan", { project: "Garden" }), row("b", "Trip"), row("c", "Beds", { project: "Garden", lastStatus: "running" })]);
+  const line = (title: string) => chat(title)?.querySelector(".conv-line")?.textContent;
+  expect(titles()).toEqual(["Plan", "Trip", "Beds"]);
+  expect([line("Plan"), line("Trip"), line("Beds")]).toEqual(["Garden", undefined, "Garden · Working"]);
 });
 
 it("draws a bot with what it last said, else what it is for, and its trouble before both", async () => {
@@ -127,12 +145,6 @@ it("archives a chat with one press, with Undo, and offers that for no bot and no
   await vi.waitFor(() => expect(root.textContent).toContain("Archived “Trip”"));
   await press("Undo archiving Trip");
   expect(c.archive).toHaveBeenLastCalledWith("a", false);
-});
-
-it("puts a project after the day its newest chat was used, so one in use is never under Older", () => {
-  const at = (id: string, days: number, project?: string) => ({ id, title: id, updatedAt: NOW - days * DAY, ...(project ? { project } : {}) }) as Row;
-  const projects = new Map([["g", [at("g1", 1, "Garden"), at("g2", 90, "Garden")]], ["h", [at("h1", 60, "House")]]]);
-  expect(listGroups([at("a", 0), at("b", 1), at("c", 50)], projects, NOW).map((g) => g.title)).toEqual(["Today", "Yesterday", "Garden", "Older", "House"]);
 });
 
 it("offers a first chat's worth of words when there is none, with importing as the quieter way", async () => {

@@ -26,6 +26,7 @@ import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
 import { drawFrame } from "./repaint";
 import type { ReadyShelfProps } from "./ReadyShelf";
+import type { OwnStarters } from "./useStarters";
 import { type OwnStartProps, useOwnStart } from "./OwnStart";
 import { type SheetStartProps, useSheetStart } from "./SheetStart";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
@@ -118,9 +119,17 @@ export interface StartScreenProps {
   /** Which style the app is made in (Styles.tsx), in the box's foot. */
   style?: ComponentChildren;
   /** Opens a ready-made app as a new app of the person's own (core/ready). Absent: a starter only fills the box. */
-  onUseReady?: (id: string) => Promise<void>;
+  onUseReady?: ReadyShelfProps["onUse"];
+  /** A ready-made page as this place has it, to try in the list of them. */
+  dress?: (html: string) => string;
+  /** Starters the person kept of their own apps, in the same list. */
+  starters?: OwnStarters;
+  /** Keeps an app as one of them. */
+  onKeepStarter?: (id: string) => void;
   /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
   shelf?: { key: number; id?: string };
+  /** It was opened, so the next time Start opens it does not. */
+  onShelf?: () => void;
   theme?: "light" | "dark";
   /** Makes an app from a spreadsheet, with its rows beside it (ui/SheetStart.tsx). Absent: Start takes no file. */
   onUseSheet?: SheetStartProps["onMake"];
@@ -214,7 +223,7 @@ export function StartScreen(p: StartScreenProps) {
   const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()) && !p.seed?.offers.some((o) => o.words === was.trim()));
 
   // A starter that is a finished app asks which the person wants: that app, or its words in the box.
-  const choice = useReadyChoice(p.onUseReady, fill);
+  const choice = useReadyChoice(p.onUseReady, fill, (id) => openShelf(id));
   const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
   const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel, ...(p.listWords ? { words: p.listWords } : {}) });
   // A file that is dropped meanwhile has its own card, and this one comes back when that is closed.
@@ -235,7 +244,7 @@ export function StartScreen(p: StartScreenProps) {
     setShelf(id ? { id } : {});
     if (!Shelf) import("./ReadyShelf").then((m) => setShelfView(() => m.ReadyShelf), () => setShelf(null));
   };
-  useEffect(() => { if (p.shelf && p.onUseReady) openShelf(p.shelf.id); }, [p.shelf?.key]);
+  useEffect(() => { if (p.shelf && p.onUseReady) { openShelf(p.shelf.id); p.onShelf?.(); } }, [p.shelf?.key]);
   const seeAll = p.onUseReady && <Button kind="ghost" size="sm" haspopup="dialog" label="See all ready-made apps" onClick={() => openShelf()}>See all</Button>;
 
   // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
@@ -339,7 +348,7 @@ export function StartScreen(p: StartScreenProps) {
         </div>
       </div>
       {shelf && Shelf && p.onUseReady && (
-        <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} onClose={() => setShelf(null)}
+        <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} {...(p.dress ? { dress: p.dress } : {})} {...(p.starters ? { own: p.starters } : {})} onClose={() => setShelf(null)}
           {...(noModel ? {} : { onDescribe: (words: string) => { setShelf(null); fill(words); } })} />
       )}
       {sheet.over}
@@ -490,7 +499,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onCarryApp, onDeleteApp, onClearNeverMade, notice, noticeAct, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onCarryApp, onKeepStarter, onDeleteApp, onClearNeverMade, notice, noticeAct, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -637,6 +646,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyName(a); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
           {onDuplicateApp && !all?.some((a) => a.id === menu.id && unmade(a)) && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
+          {onKeepStarter && all?.find((a) => a.id === menu.id)?.mark && <MenuItem icon="grid" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onKeepStarter(id); }}>Keep as a starter…</MenuItem>}
           {onCarryApp && all?.find((a) => a.id === menu.id)?.mark && <MenuItem icon="layers" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onCarryApp(id); }}>Copy to another workspace…</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>

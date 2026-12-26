@@ -1,5 +1,6 @@
 import "@mini/kit";
 import "./styles.css";
+import "./pages/pages.css";
 import { mount } from "./ui/App";
 
 const el = document.getElementById("app")!;

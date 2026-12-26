@@ -140,7 +140,7 @@
 
 /* A path and the buttons that use it: as tall as the field, and level with it when an error stands under it. */
 .set-path { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); padding: 0 0 var(--sp-35); }
-.set-path > :first-child { flex: 1 1 240px; min-width: 0; }
+.set-path > :first-child { flex: 1 1 var(--set-path-basis, 240px); min-width: 0; }
 .set-path > .btn, .pm-add > .btn { min-height: var(--field-h); }
 
 /* A quiet button that ends a row ends where the row does: its words, not the padding it keeps for its hover. */
@@ -155,7 +155,7 @@
   :is(.set-table, .set-list) .tbl td { white-space: normal; overflow-wrap: break-word; }
   :is(.set-table, .set-list) .tbl :is(td, th):last-child { white-space: nowrap; }
   /* A path with two buttons takes the line, and both stand under it. */
-  .set-path:has(> .btn ~ .btn) > :first-child { flex-basis: 100%; }
+  .set-path:has(> .btn ~ .btn) { --set-path-basis: 100%; }
   /* A vault item opens under the list, not beside it: a line says where the list ends. */
   .vault-detail { border-top: 1px solid var(--hair); padding-top: var(--sp-35); }
 }

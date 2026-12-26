@@ -67,15 +67,18 @@ const steady = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => { c
 const near = (n: number): number => Math.round(n * 10) / 10 || 0;
 const endOf = (e: End): unknown[] => (attached(e) ? [e.shape, e.side] : [near(e.x), near(e.y)]);
 
+/** The parts of a style that are not plain (drawStyle.ts). A shape nobody styled reads as it did before there were any. */
+const styled = (parts: readonly unknown[]): unknown[] => (parts.some((v) => v !== undefined) ? [parts.map((v) => v ?? null)] : []);
+
 /**
  * What a person sees of one shape in the frame. Left out: what Canvas and other apps keep on a shape for themselves (its source, a
  * lock, speaker notes, marks of Builder and Creative), its place among the others from front to back, and dots given in a vote.
  */
 function seen(s: Shape): unknown {
-  if (isConnector(s)) return [s.kind, s.parent.id, endOf(s.from), endOf(s.to), s.route, s.fromHead, s.toHead, s.stroke, s.line ?? "", s.text ?? "", s.labelAt ?? 0.5, s.cable ?? "", s.hidden === true];
+  if (isConnector(s)) return [s.kind, s.parent.id, endOf(s.from), endOf(s.to), s.route, s.fromHead, s.toHead, s.stroke, s.line ?? "", s.text ?? "", s.labelAt ?? 0.5, s.cable ?? "", s.hidden === true, ...styled([s.curve, s.fromMark, s.toMark, s.weight, s.dash])];
   if (!isBox(s)) { const { parent, ...own } = s; return [parent.id, own]; }
   const { made: _made, ...card } = rec(s.card) ?? {};
-  return [s.kind, s.parent.id, near(s.x), near(s.y), near(s.w), near(s.h), near(s.rot), s.fill, s.stroke, s.kind === "sticky" ? withoutVotes(s.text ?? "") : s.text ?? "", s.clip === true, s.hidden === true, card, s.thing ?? null];
+  return [s.kind, s.parent.id, near(s.x), near(s.y), near(s.w), near(s.h), near(s.rot), s.fill, s.stroke, s.kind === "sticky" ? withoutVotes(s.text ?? "") : s.text ?? "", s.clip === true, s.hidden === true, card, s.thing ?? null, ...(s.kind === "table" ? [s.table ?? null] : []), ...styled([s.weight, s.dash, s.corners, s.sheer, s.shadow])];
 }
 /** A shape is never changed in place, so each is read once however often the board changes. */
 const read = new WeakMap<Shape, string>();

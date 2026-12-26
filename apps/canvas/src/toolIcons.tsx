@@ -15,6 +15,7 @@ const PATHS: Record<ToolEntry["value"], JSX.Element> = {
   hexagon: <path d="M5 2.5h6l3 5.5-3 5.5H5L2 8z" />,
   cylinder: <path d="M3 4c0-2 10-2 10 0v8c0 2-10 2-10 0zM3 4c0 2 10 2 10 0" />,
   sticky: <path d="M2.5 2.5h11v7l-4 4h-7zM13.5 9.5h-4v4" />,
+  table: <path d="M2 3.5h12v9H2zM2 6.5h12M2 9.5h12M7 6.5v6" />,
   connector: <path d="M2.5 13.5l11-11M9 2.5h4.5V7" />,
 };
 
