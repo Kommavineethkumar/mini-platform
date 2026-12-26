@@ -155,7 +155,6 @@ function Part({ id, title, more, children }: { id: string; title: string; /** Wh
 /** One stop for Tab; the arrow keys go from row to row, and through the costs of the one that is open. */
 function Rows({ label, children }: { label: string; children: ComponentChildren }) {
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed
   return <ul class="figs mini-home-list" role="list" aria-label={label} onKeyDown={moveRows}>{children}</ul>;
 }
 function Bar({ name, note, amount, part, running, open, onPress }: { name: string; note: string; amount: string; part: number; /** Its time is not over: drawn striped, and its name says so. */ running?: boolean; open: boolean; /** Left out where there is nothing behind it. */ onPress?: () => void }) {

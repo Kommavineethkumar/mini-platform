@@ -1,6 +1,7 @@
 // The insights on paper: what was spent, by kind, over time and by person, and who pays whom, black on white. Printed the way Invoices
 // prints: everything else in this frame is out of the way, and the paper stands alone in a shadow root. Where the window cannot print,
 // the same paper is saved as a web page.
+import { dayName } from "./days";
 import { ME } from "./group";
 import type { InsightsOut } from "./insightsOut";
 import { beforeWords, madeWords, type Money, percentWords, spentWords, usualWords } from "./insightsWords";
@@ -12,15 +13,15 @@ const row = (...cells: string[]): string => `<tr>${cells.map((c, i) => `<td${i ?
 const table = (title: string, head: string[], rows: string[]): string => (rows.length ? `<section><h2>${esc(title)}</h2><table><thead><tr>${head.map((h, i) => `<th scope="col"${i ? ' class="n"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></section>` : "");
 
 /** `myName`: what the person goes by for others, who read the paper too. In a shared group they have a name there already. */
-export function paperHtml(g: GroupFull, o: InsightsOut, myName: string | null, desk: Pick<Desk, "say">): string {
+export function paperHtml(g: GroupFull, o: InsightsOut, myName: string | null, desk: Pick<Desk, "say" | "today">): string {
   const money: Money = { currency: g.currency, say: desk.say, minor: (n) => minorOf(n, g.currency) }, say = (n: number): string => desk.say(money.minor(n), g.currency);
   const name = (p: { name: string; me?: boolean }): string => (p.me && p.name === ME ? myName || ME : p.name), called = (n: string): string => name(g.people.find((p) => p.name === n) ?? { name: n });
   const facts = [capital(spentWords(o, money)), usualWords(o, money), beforeWords(o, money)].filter(Boolean);
   return `<article><header><h1>${esc(g.name)}</h1><p>${esc(o.label)}</p></header>${facts.map((f) => `<p>${esc(f)}</p>`).join("")}${
-    table("Who paid, and whose share", ["", "Paid", "Share"], o.people.filter((p) => p.costs).map((p) => row(name(p), say(p.paid), say(p.part))))}${
-    table("By kind", ["", "Costs", "Of all", "Spent"], o.kinds.map((k) => row(k.name, String(k.costs), percentWords(k.percent), say(k.total))))}${
-    o.over.length > 1 ? table(o.by === "month" ? "By month" : o.by === "week" ? "By week" : "By day", ["", "Costs", "Spent"], o.over.map((b) => row(b.open ? `${b.label}, so far` : b.label, String(b.costs), say(b.total)))) : ""}${
-    table("Balances now", ["", "", ""], o.balances.map((b) => row(name(b), madeWords(b, money), capital(stateWords(money.minor(b.balance), false, g.currency, desk.say)))))}${
+    table("Who paid, and whose share", ["Person", "Paid", "Share"], o.people.filter((p) => p.costs).map((p) => row(name(p), say(p.paid), say(p.part))))}${
+    table("By kind", ["Kind", "Costs", "Of all", "Spent"], o.kinds.map((k) => row(k.name, String(k.costs), percentWords(k.percent), say(k.total))))}${
+    o.over.length > 1 ? table(o.by === "month" ? "By month" : o.by === "week" ? "By week" : "By day", ["When", "Costs", "Spent"], o.over.map((b) => row(b.open ? `${b.label}, so far` : b.label, String(b.costs), say(b.total)))) : ""}${
+    table(`Balances on ${dayName(desk.today, "")}`, ["Person", "Made of", "Balance"], o.balances.map((b) => row(name(b), madeWords(b, money), capital(stateWords(money.minor(b.balance), false, g.currency, desk.say)))))}${
     `<section><h2>To settle now</h2>${g.payments.length ? g.payments.map((p) => `<p>${esc(`${payWords({ name: called(p.from) }, { name: called(p.to) })} ${say(p.amount)}`)}</p>`).join("") : "<p>Everyone is even.</p>"}</section>`}${
     o.payments.costs ? `<p class="small">${esc(`${countWord(o.payments.costs, "payment")} between them, ${say(o.payments.total)} in all, not counted as spent.`)}</p>` : ""}</article>`;
 }
