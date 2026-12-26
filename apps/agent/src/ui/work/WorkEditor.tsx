@@ -122,7 +122,7 @@ function Way({ spec, set }: { spec: WorkSpec; set: (p: Partial<WorkSpec>) => voi
     const used = new Set<string>(), was = stagesOf(spec), stages = t.split("\n").slice(0, SPEC_LIMITS.stages).flatMap((l) => { const [label = "", ...rest] = l.split(":"), old = was.find((s) => s.label === label.trim()); return readStage({ ...(old ? { id: old.id } : {}), label, about: rest.join(":") }, used) ?? []; });
     if (stages.length > 1) set({ stages });
   };
-  return <TextArea label="The way of the work" rows={5} value={text} onInput={take} hint="One part to a line. They are the stations on the Canvas, and you can stop the Agent before each." placeholder={"Look: gather the facts\nWrite\nCheck: read it as the customer"} />;
+  return <TextArea label="The parts of the work" rows={5} value={text} onInput={take} hint="One part to a line. They are the stations on the Canvas, and you can stop the Agent before each." placeholder={"Look: gather the facts\nWrite\nCheck: read it as the customer"} />;
 }
 
 /** What the person can turn on the canvas. */

@@ -39,7 +39,7 @@ export function NewControl({ onAdd, onClose }: { onAdd: (x: unknown) => Promise<
   const list = options.split(",").map((o) => o.trim()).filter(Boolean), ok = !!label.trim() && (shape !== "steps" || list.length > 1) && (shape !== "number" || !!max);
   const add = async () => { if (await onAdd({ label, shape, options: list, min: 0, max: max ?? 10, step: 1, start: shape === "number" ? Math.round((max ?? 10) / 2) : undefined })) onClose(); else setNo(true); };
   return (
-    <form class="dk-new" onSubmit={(e) => { e.preventDefault(); if (ok) void add(); }}>
+    <form class="dk-new" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); if (ok) void add(); }}>
       <Field label="What to control" value={label} onInput={setLabel} placeholder="How careful it is" autoFocus {...(no ? { error: "There is no room for more. Take one out first." } : {})} />
       <Select label="How" value={shape} onChange={(v) => setShape(v)} options={[{ value: "steps", label: "From one end to the other" }, { value: "number", label: "A number" }, { value: "switch", label: "On or off" }]} />
       {shape === "steps" && <Field label="From one end to the other, with commas" value={options} onInput={setOptions} placeholder="Quick, Usual, Careful" />}

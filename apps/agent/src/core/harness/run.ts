@@ -293,6 +293,9 @@ export class HarnessRun {
         return this.work.talk?.length !== had ? true : `The reply was left out: there is no line "${to.slice(0, 40)}" on the canvas.`;
       }
       case "control": {
+        // What stands on a control reaches the Agent as the person's own word once it is turned, so it may never be about trust.
+        const words = [text, why ?? "", ...(isRecord(n.control) ? list(n.control.options).filter((o): o is string => typeof o === "string") : [])].filter(Boolean), no = words.map((x) => lessonRefused(x, "agent")).find(Boolean);
+        if (no) return `The control "${text}" was left out: a control is about how to work, never about permission, approvals, limits or spending.`;
         let id: string | undefined;
         await this.change((w) => { const m = addControl(w, this.spec, { ...(isRecord(n.control) ? n.control : {}), label: text, ...(why ? { about: why } : {}), ...(typeof n.unit === "string" ? { unit: n.unit } : {}) }); id = m?.id; return m?.work ?? w; });
         return id ? true : `The control "${text}" was left out: steps need 2 to 5 options, number needs min below max, and a chat has room for 6.`;
