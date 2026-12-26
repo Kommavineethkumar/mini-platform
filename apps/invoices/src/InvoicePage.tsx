@@ -34,6 +34,7 @@ export interface PageActs {
   /** What stands on it is what the ones that follow start with. */
   onForNext: (o: InvoiceOut) => void;
   onQuote: (id: string) => void;
+  onClient: (name: string) => void;
 }
 
 /** What is missing before it can go out, the most important first, and where it is filled in. A name can still be added after. */
@@ -91,7 +92,7 @@ export function InvoicePage({ id, version, repeats, onGone, ...on }: PageActs & 
     <div ref={box} class="column paper-column" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu) on.onBack(); }}>
       <header class="page-head">
         <IconButton icon="left" label="All invoices" onClick={on.onBack} />
-        <div class="page-name"><h2 ref={title} tabIndex={-1}>{o.number}{o.client && <span class="muted"> {o.client}</span>}</h2><p ref={stands}>{line}</p></div>
+        <div class="page-name"><h2 ref={title} tabIndex={-1}>{o.number}{o.client && <> <LinkButton size="inline" tone="muted" title={`Everything for ${o.client}`} onClick={() => on.onClient(o.client)}>{o.client}</LinkButton></>}</h2><p ref={stands}>{line}</p></div>
         <IconButton icon="more" label={`More for ${o.number}`} haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 260, y: r.bottom + 4 }); }} />
       </header>
       <div ref={acts} class="acts">
