@@ -1,4 +1,5 @@
 // Activity (A5) logic: heat grid layout, summary numbers, filters, export (pure, unit tested).
+import { toCsv } from "@mini/bring/csv";
 import type { ActivityEvent } from "@mini/types";
 import { redactSecrets } from "../common/redact";
 import { actorGroup, actorLabel, type ActorGroup, type AppNames } from "../common/actors";
@@ -9,8 +10,10 @@ import { summaryShown } from "../../state/summaryShown";
 import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
+import { dayOf, dayStart, stepDay } from "./day";
+export { readWho } from "./views";
 
-export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number> }
+export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number>; /** The days are this computer's own (a host that can also tell of one day). */ local?: boolean }
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 /** Monday = 0 ... Sunday = 6, for an ISO date (YYYY-MM-DD) read as a calendar day. */
@@ -135,12 +138,6 @@ export function whoOptions(agents: readonly { id: string; name: string }[]): { v
   ];
 }
 
-/** A route's `who` param, when it is one this filter knows. */
-export function readWho(v: unknown): ActorFilter | undefined {
-  if (typeof v !== "string") return undefined;
-  if (v === "all" || v === "you" || v === "agent" || v === "app" || v === "system" || v === "mini-agent") return v;
-  return v.startsWith("ext:") && v.length > 4 ? (v as ActorFilter) : undefined;
-}
 
 export function actorMatches(actor: ActivityEvent["actor"], f: ActorFilter): boolean {
   if (f === "all") return true;
@@ -148,14 +145,42 @@ export function actorMatches(actor: ActivityEvent["actor"], f: ActorFilter): boo
   if (f.startsWith("ext:")) return actor.kind === "external" && actor.agentId === f.slice(4);
   return actorGroup(actor) === f;
 }
-export type RangeKey = "today" | "7d" | "30d" | "90d";
+/** `day:2026-12-24` is that one day, midnight to midnight on this computer's clock. */
+export type RangeKey = "today" | "7d" | "30d" | "90d" | `day:${string}`;
+/** What kind of row: every row, what went through and changed something, the answers given to requests, or how it ended. */
+export type ShowKey = "" | "changes" | "decisions" | "denied" | "failed";
 
 export function sinceFor(range: RangeKey, now = Date.now()): number {
+  const day = dayOf(range);
+  if (day) return dayStart(day);
   if (range === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
   return now - (range === "7d" ? 7 : range === "30d" ? 30 : 90) * 86_400_000;
 }
 
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey }
+/** `hours`: with one day picked, only from the first hour until the second (`[9, 11]`: 9:00 until 11:00). */
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; show?: ShowKey; hours?: readonly [number, number] }
+
+/** From when until when (left out) a filter looks; `until` is not set where the present is the end. */
+export function boundsOf(f: Pick<Filter, "range" | "hours">, now = Date.now()): { since: number; until?: number } {
+  const day = dayOf(f.range);
+  if (!day) return { since: sinceFor(f.range, now) };
+  return f.hours ? { since: dayStart(day, f.hours[0]), until: dayStart(day, f.hours[1]) } : { since: dayStart(day), until: dayStart(stepDay(day, 1)) };
+}
+
+/** An action that went through and is declared to change something, as the host counts `changes`. */
+const isChange = (e: ActivityEvent): boolean => {
+  const effect = (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect;
+  return e.kind === "action.invoke" && e.result === "ok" && typeof effect === "string" && effect !== "none";
+};
+export function showMatches(e: ActivityEvent, show: ShowKey | undefined): boolean {
+  switch (show) {
+    case "changes": return isChange(e);
+    case "decisions": return e.kind === "request.decided";
+    case "denied": return e.result === "denied";
+    case "failed": return e.result === "error";
+    default: return true;
+  }
+}
 
 /**
  * Round two hundred and ninety-two: the words the search reads for an event, worked out once per event and kept beside it (an event
@@ -176,10 +201,11 @@ function wordsOf(e: ActivityEvent): string {
 }
 
 export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
-  const since = sinceFor(f.range, now);
+  const { since, until } = boundsOf(f, now);
   const q = f.q.trim().toLowerCase();
   return events.filter((e) => {
-    if (e.at < since) return false;
+    if (e.at < since || (until !== undefined && e.at >= until)) return false;
+    if (!showMatches(e, f.show)) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
     if (q && !wordsOf(e).includes(q)) return false;
@@ -355,12 +381,25 @@ export function kindLabel(kind: string): string {
   return m[kind] ?? kind.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
-/** JSON file name and body for the Export button. */
-export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Date.now()): { name: string; body: string } {
-  const body = JSON.stringify(events.map((e) => ({ ...e, detail: redactSecrets(e.detail), actorLabel: actorLabel(e.actor, apps) })), null, 2);
+const fileDay = (now: number): string => {
   const d = new Date(now);
   const p = (n: number) => String(n).padStart(2, "0");
-  return { name: `mini-activity-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`, body };
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+};
+
+/** JSON file name and body for the Export menu. */
+export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Date.now()): { name: string; body: string } {
+  const body = JSON.stringify(events.map((e) => ({ ...e, detail: redactSecrets(e.detail), actorLabel: actorLabel(e.actor, apps) })), null, 2);
+  return { name: `mini-activity-${fileDay(now)}.json`, body };
+}
+
+/** The spreadsheet's name and body: each row as the list shows it (`line`), so what is masked there is masked in the file. */
+export function exportSheet(events: readonly ActivityEvent[], apps: AppNames, line: (e: ActivityEvent) => string, now = Date.now()): { name: string; body: string } {
+  const p = (n: number) => String(n).padStart(2, "0");
+  // Written as a spreadsheet reads a time in any country, on this computer's clock.
+  const when = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+  const rows = events.map((e) => [when(e.at), actorLabel(e.actor, apps), line(e), e.appId ? apps[e.appId] ?? appWords(e.appId) : "", resultView(e).text, kindLabel(e.kind)]);
+  return { name: `mini-activity-${fileDay(now)}.csv`, body: toCsv([["Time", "Who", "What", "App", "Result", "Kind"], ...rows]) };
 }
 
 /** Rule suggestion for "Make a rule..." from an event. */

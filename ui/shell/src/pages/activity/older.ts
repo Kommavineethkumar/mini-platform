@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ActivityEvent } from "@mini/types";
 import { api } from "../../api/client";
-import { applyFilter, sinceFor, type Filter } from "./logic";
+import { applyFilter, boundsOf, type Filter } from "./logic";
 
 const READ = 500;
 /** One look goes on until this many more match, or the log ends. */
@@ -14,14 +14,22 @@ const ENOUGH = 60;
 const SETTLE_MS = 250;
 
 export interface Older { found: readonly ActivityEvent[]; looking: boolean; more: boolean; failed: boolean; next: () => Promise<void> }
-interface Look { key: string; found: ActivityEvent[]; at: ActivityEvent; done: boolean; looking: boolean; failed: boolean }
+
+/** What the host can leave out itself, beside the time and the app: only a host that says it can (`sifts`) is asked to. */
+function sifted(f: Filter): { actor?: string; result?: string; kind?: string } {
+  const actor = ({ you: "user", agent: "agent,external", "mini-agent": "agent", app: "app", system: "system" } as Record<string, string>)[f.actor] ?? (f.actor.startsWith("ext:") ? "external" : undefined);
+  const rest = f.show === "denied" ? { result: "denied" } : f.show === "failed" ? { result: "error" } : f.show === "changes" ? { result: "ok", kind: "action.invoke" } : f.show === "decisions" ? { kind: "request.decided" } : {};
+  return { actor, ...rest };
+}
+
+interface Look { key: string; found: ActivityEvent[]; at: { at: number; id: string }; done: boolean; looking: boolean; failed: boolean }
 
 /**
  * `key` names the filter, or is "" while none is on or the page already holds the whole log. `oldest`: the oldest event the
  * page holds, where the look starts. `have`: how many of the page's own events match; with enough of them the look waits for
- * the person to reach the end of the list (`next`).
+ * the person to reach the end of the list (`next`). `sifts`: the host takes who and how it ended too, so only what matches is read.
  */
-export function useOlderMatches(key: string, filter: Filter, oldest: ActivityEvent | undefined, have: number): Older {
+export function useOlderMatches(key: string, filter: Filter, oldest: ActivityEvent | undefined, have: number, sifts = false): Older {
   const look = useRef<Look | null>(null);
   const [, draw] = useState(0);
   const live = useRef({ filter, oldest });
@@ -35,7 +43,7 @@ export function useOlderMatches(key: string, filter: Filter, oldest: ActivityEve
     const want = l.found.length + ENOUGH;
     try {
       while (!l.done && l.found.length < want) {
-        const read = await api.activity({ before: l.at.at, beforeId: l.at.id, since: sinceFor(f.range), app: f.app || undefined, limit: READ });
+        const read = await api.activity({ before: l.at.at, beforeId: l.at.id || undefined, since: boundsOf(f).since, app: f.app || undefined, ...(sifts ? sifted(f) : {}), limit: READ });
         if (look.current !== l) return; // another search took over
         const last = read[read.length - 1];
         const hits = applyFilter(read, f);
@@ -50,8 +58,11 @@ export function useOlderMatches(key: string, filter: Filter, oldest: ActivityEve
     draw((n) => n + 1);
   };
   const start = (): Look | null => {
-    const at = live.current.oldest;
-    if (!key || !at) return null;
+    const oldest = live.current.oldest;
+    if (!key || !oldest) return null;
+    // One day long ago: what lies between it and the page's own events is never read.
+    const { until } = boundsOf(live.current.filter);
+    const at = until !== undefined && until <= oldest.at ? { at: until, id: "" } : oldest;
     if (look.current?.key !== key) look.current = { key, found: [], at, done: false, looking: false, failed: false };
     return look.current;
   };
