@@ -18,7 +18,7 @@ import { shownRunStatus } from "./childRequests";
 import { keyLabel } from "./CommandPalette";
 import type { ChatFilter, Controller, UiState } from "./controller";
 import { DeleteConfirm } from "./DeleteConfirm";
-import { copyChatLink, exportChatFromList } from "./export";
+import { copyChatLink } from "./export";
 import { foundWords } from "./foundWords";
 import { KeptAnswers } from "./KeptAnswers";
 import { BY_KEY, useRovingRows } from "./keyFocus";
@@ -84,7 +84,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             {mayGoOnTask(cv, s.runs) && <button type="button" role="menuitem" class="mrow" onClick={done(() => chatOnTask(c, cv))}><span class="l"><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={14} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             {rest ? <>
-              <button type="button" role="menuitem" class="mrow" ref={firstOfRest} onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={14} />Export as Markdown</span></button>
+              <button type="button" role="menuitem" class="mrow" ref={firstOfRest} aria-haspopup="dialog" onClick={done(() => c.set({ exportChat: { id: cv.id } }))}><span class="l"><Icon name="download" size={14} />Export…</span></button>
               <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name={cv.memoryOff ? "eye" : "eyeoff"} size={14} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
             </> : <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={() => { unfolded.current = true; setRest(true); }}><span class="l"><Icon name="more" size={14} />More…</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={14} />{cv.archived ? "Unarchive" : "Archive"}</span></button>

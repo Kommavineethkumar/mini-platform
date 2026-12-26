@@ -71,32 +71,66 @@ export function useOverlayReady(capMs = OVERLAY_READY_CAP_MS): boolean {
 /** A box in viewport CSS px. */
 export interface OverlayEdges { left: number; top: number; right: number; bottom: number }
 
+/** The `transform` an element comes to rest with: the last keyframe of the animation or transition that is moving it now.
+ *  Null when nothing is moving it, so where it is drawn is where it rests. One that is over but still listed counts: WebKit
+ *  can say "finished" while the box is still drawn part-way (a busy page), until it next works out the styles. */
+function endTransform(el: Element): string | null {
+  let end: string | null = null;
+  for (const a of el.getAnimations?.() ?? []) {
+    const fx = a.effect as KeyframeEffect | null;
+    if ((a.playState !== "running" && a.playState !== "finished") || typeof fx?.getKeyframes !== "function" || fx.getTiming().iterations === Infinity) continue;
+    const t = fx.getKeyframes().at(-1)?.transform;
+    if (typeof t === "string") end = t; // later in the list wins, as it does on screen
+  }
+  return end;
+}
+
+/** `transform` with the percentages of its translations written in px (a matrix cannot be made from a percentage), for a box of `w` by `h`. */
+function inPixels(transform: string, w: number, h: number): string {
+  return transform.replace(/(translate(?:X|Y|3d)?)\(([^()]*)\)/g, (_, fn: string, args: string) => {
+    const px = args.split(",").map((v, i) => (/^\s*-?[\d.]+(?:e-?\d+)?%\s*$/.test(v) ? `${(Number.parseFloat(v) / 100) * (fn === "translateY" || i === 1 ? h : w)}px` : v.trim()));
+    return `${fn}(${px.join(", ")})`;
+  });
+}
+
 /**
  * Where an overlay box is now and where it comes to rest, as one box. An entrance animation draws the box through a
  * transform (`.mini-menu` grows from `scale(0.97) translateY(-2px)`), so `getBoundingClientRect` is a little off its resting
  * place until it ends, and a mask cut from it would leave the edge of the menu under a native page until the next measure.
  *
- * The resting box is solved from the transform, not waited for. For `M = (a, 0, 0, d, e, f)` about the origin `(ox, oy)`
- * (px from the box's own top left) a point `x` of the box is drawn at `x' = L + ox + a·(x − L − ox) + e`, so the drawn left
- * edge is `B = L + ox·(1 − a) + e` and the width is `a·w`; hence `L = B − e − ox·(1 − a)` and `w = B.width / a` (the same on
- * y with `d`, `f`). The union of both boxes covers every frame of the animation that moves toward rest. Any other
- * transform (a rotation, a flip, a skew) or a missing `DOMMatrixReadOnly` leaves the drawn box as it is.
+ * A box that nothing is moving rests where it is drawn. Its transform is then what places it (`.palette` and `.mini-dialog`
+ * are centred with `translateX(-50%)`), and taking it off would make room for the box half its width to the right as well.
+ *
+ * While it moves, its layout box is solved from the transform, not waited for. For `M = (a, 0, 0, d, e, f)` about the origin
+ * `(ox, oy)` (px from the box's own top left) a point `x` of the box is drawn at `x' = L + ox + a·(x − L − ox) + e`, so the
+ * drawn left edge is `B = L + ox·(1 − a) + e` and the width is `a·w`; hence `L = B − e − ox·(1 − a)` and `w = B.width / a`
+ * (the same on y with `d`, `f`). The same sum the other way, with the transform the animation ends on, gives the resting box.
+ * The union of the drawn and the resting box covers every frame of an animation that moves toward rest. Any other transform
+ * (a rotation, a flip, a skew) or a missing `DOMMatrixReadOnly` leaves the drawn box as it is.
  */
 export function restingBox(el: Element, drawn: DOMRect = el.getBoundingClientRect()): OverlayEdges {
   const out: OverlayEdges = { left: drawn.left, top: drawn.top, right: drawn.right, bottom: drawn.bottom };
   const view = el.ownerDocument?.defaultView;
   if (!view || typeof view.DOMMatrixReadOnly !== "function") return out;
+  const end = endTransform(el);
+  if (end === null) return out;
+  const matrix = (t: string): { a: number; d: number; e: number; f: number } | null => {
+    if (!t || t === "none") return { a: 1, d: 1, e: 0, f: 0 };
+    try {
+      const m = new view.DOMMatrixReadOnly(t);
+      return m.is2D && m.b === 0 && m.c === 0 && m.a > 0 && m.d > 0 ? m : null;
+    } catch { return null; }
+  };
   const style = view.getComputedStyle(el);
-  const t = style.transform;
-  if (!t || t === "none") return out;
-  let m: DOMMatrixReadOnly;
-  try { m = new view.DOMMatrixReadOnly(t); } catch { return out; }
-  if (!m.is2D || m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0)) return out;
+  const now = matrix(style.transform);
   const [ox = 0, oy = 0] = style.transformOrigin.split(" ").map((v) => Number.parseFloat(v));
-  if (!Number.isFinite(ox) || !Number.isFinite(oy)) return out;
-  const left = drawn.left - m.e - ox * (1 - m.a);
-  const top = drawn.top - m.f - oy * (1 - m.d);
-  const right = left + drawn.width / m.a, bottom = top + drawn.height / m.d;
+  if (!now || !Number.isFinite(ox) || !Number.isFinite(oy)) return out;
+  const w = drawn.width / now.a, h = drawn.height / now.d;
+  const rest = matrix(inPixels(end, w, h));
+  if (!rest) return out;
+  const left = drawn.left - now.e - ox * (1 - now.a) + rest.e + ox * (1 - rest.a);
+  const top = drawn.top - now.f - oy * (1 - now.d) + rest.f + oy * (1 - rest.d);
+  const right = left + w * rest.a, bottom = top + h * rest.d;
   if (![left, top, right, bottom].every(Number.isFinite)) return out;
   return { left: Math.min(out.left, left), top: Math.min(out.top, top), right: Math.max(out.right, right), bottom: Math.max(out.bottom, bottom) };
 }

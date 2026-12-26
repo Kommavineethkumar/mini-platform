@@ -1,6 +1,7 @@
 // Notes brought in from another tool: the caps, the names, and how two texts are told to be the same note. Pure: the window
 // reads the files with it, and the worker (serve.ts) checks everything again with it. docs/design/bring-and-keep.md
 import { MAX_TEXT, isTrashed, type Note, type NoteKind } from "../core";
+import type { NoteLook } from "../look/model";
 
 /** Where notes can come from. `files` is any plain folder or pile of files. */
 export const TOOLS = { obsidian: "Obsidian", notion: "Notion", evernote: "Evernote", keep: "Google Keep", kindle: "Kindle", readwise: "Readwise", instapaper: "Instapaper", hypothesis: "Hypothesis", mini: "Mini", files: "your files" } as const;
@@ -35,6 +36,7 @@ export interface NewNote {
   pinned?: boolean;
   kind?: NoteKind;
   agentAccess?: "read";
+  look?: NoteLook;
 }
 
 /** What is kept about the last import, so that it can be taken back: ids and times, never words. */

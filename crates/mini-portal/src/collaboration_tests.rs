@@ -251,3 +251,137 @@ fn simultaneous_reviewed_saves_do_not_overwrite_the_winner() {
     let winner = results.iter().find(|r| r.0 == 200).unwrap();
     assert_eq!(p.ok(p.get(&path, &c.priya))["task"]["notes"], winner.1["task"]["notes"]);
 }
+
+/// What a refused save says: the field and what a teammate put there.
+fn newer(r: (u16, serde_json::Value)) -> (String, serde_json::Value) {
+    assert_eq!(r.0, 409, "{}", r.1);
+    let detail = &r.1["error"]["detail"];
+    assert_eq!(detail["reason"], "field_conflict", "{}", r.1);
+    (detail["field"].as_str().unwrap().to_string(), detail["current"].clone())
+}
+
+#[test]
+fn two_people_who_edit_a_project_do_not_wipe_each_other() {
+    let p = start();
+    let c = crew(&p);
+    let path = format!("/projects/{}", c.w.project);
+    p.ok(p.put(&format!("{path}/members"), &c.w.op, json!({"members": [{"userId": c.rahul_id, "role": "manager"}]})));
+    let was = json!({"name": p.ok(p.get(&path, &c.rahul))["project"]["name"], "description": "", "targetDate": null, "leadUserId": null});
+    // Priya and Rahul both opened it as `was`. What only one of them changed goes through.
+    p.ok(p.patch(&path, &c.priya, json!({"description": "One\nTwo\nThree", "base": was})));
+    p.ok(p.patch(&path, &c.rahul, json!({"targetDate": "2027-02-01", "base": was})));
+    // The same field: refused with what it has now, and nothing of the save is kept.
+    let (field, now) = newer(p.patch(&path, &c.rahul, json!({"description": "Mine", "leadUserId": c.rahul_id, "base": was})));
+    assert_eq!((field.as_str(), now), ("description", json!("One\nTwo\nThree")));
+    assert_eq!(p.ok(p.get(&path, &c.rahul))["project"]["leadUserId"], json!(null));
+    let two = p.patch(&path, &c.rahul, json!({"description": "Mine", "targetDate": null, "name": "Mine too", "base": {"description": "", "targetDate": "2026-01-01", "name": was["name"]}}));
+    assert_eq!(two.1["error"]["detail"]["conflicts"], json!({"description": "One\nTwo\nThree", "targetDate": "2027-02-01"}), "every one of them is named");
+    // Seen, and saved again.
+    p.ok(p.patch(&path, &c.rahul, json!({"description": "ONE\nTwo\nThree", "base": {"description": "One\nTwo\nThree"}})));
+    // Different lines of a longer text keep both.
+    p.ok(p.patch(&path, &c.priya, json!({"description": "One\nTwo\nTHREE", "base": {"description": "One\nTwo\nThree"}})));
+    let project = p.ok(p.get(&path, &c.rahul))["project"].clone();
+    assert_eq!((&project["description"], &project["targetDate"]), (&json!("ONE\nTwo\nTHREE"), &json!("2027-02-01")));
+    // The same answer twice is no conflict, and an older window, which sends no base, saves as before.
+    p.ok(p.patch(&path, &c.rahul, json!({"targetDate": "2027-02-01", "base": was})));
+    p.ok(p.patch(&path, &c.rahul, json!({"description": "Old window"})));
+    assert_eq!(p.ok(p.get(&path, &c.priya))["project"]["description"], "Old window");
+}
+
+#[test]
+fn a_milestone_and_a_workspace_refuse_a_stale_field_only() {
+    let p = start();
+    let c = crew(&p);
+    let made = p.ok(p.post(&format!("/projects/{}/milestones", c.w.project), &c.priya, json!({"title": "Beta", "dueDate": "2027-01-10"})))["milestone"].clone();
+    let path = format!("/milestones/{}", made["id"].as_str().unwrap());
+    p.ok(p.patch(&path, &c.priya, json!({"dueDate": "2027-01-20", "base": made})));
+    assert_eq!(newer(p.patch(&path, &c.w.op, json!({"dueDate": null, "base": made}))), ("dueDate".into(), json!("2027-01-20")));
+    p.ok(p.patch(&path, &c.w.op, json!({"title": "Beta 1", "status": "closed", "base": made})));
+    let m = p.ok(p.patch(&path, &c.w.op, json!({"dueDate": null, "base": {"dueDate": "2027-01-20"}})))["milestone"].clone();
+    assert_eq!((&m["title"], &m["dueDate"], &m["status"]), (&json!("Beta 1"), &json!(null), &json!("closed")));
+
+    let path = format!("/workspaces/{}", c.w.eng);
+    p.ok(p.patch(&path, &c.priya, json!({"description": "Builds it", "base": {"description": ""}})));
+    assert_eq!(newer(p.patch(&path, &c.w.op, json!({"description": "Ships it", "base": {"description": ""}}))), ("description".into(), json!("Builds it")));
+    p.ok(p.patch(&path, &c.w.op, json!({"name": "Engineers", "base": {"name": p.ok(p.get(&path, &c.w.op))["workspace"]["name"]}})));
+    p.ok(p.patch(&path, &c.w.op, json!({"description": "Ships it"})));
+}
+
+#[test]
+fn board_columns_and_app_settings_are_not_saved_over_a_teammates() {
+    let p = start();
+    let c = crew(&p);
+    let board = format!("/projects/{}/board", c.w.project);
+    let config = format!("/projects/{}/apps/dev.mini.teamboard/config", c.w.project);
+    let shown = p.ok(p.get(&board, &c.priya))["board"].clone();
+    let with = |cols: &serde_json::Value, name: &str| {
+        let mut cols = cols.as_array().unwrap().clone();
+        cols.push(json!({"id": name.to_lowercase(), "name": name}));
+        json!(cols)
+    };
+    let hers = with(&shown["columns"], "Legal");
+    p.ok(p.put(&config, &c.priya, json!({"values": {"onboarded": true, "columns": hers}, "base": {"columns": shown["columns"]}})));
+    // He opened the settings before that, on either route.
+    let his = with(&shown["columns"], "Blocked");
+    assert_eq!(newer(p.put(&config, &c.w.op, json!({"values": {"onboarded": true, "columns": his}, "base": {"columns": shown["columns"]}}))), ("columns".into(), hers.clone()));
+    assert_eq!(newer(p.put(&config, &c.w.op, json!({"values": {"columns": null}, "base": {"columns": shown["columns"]}}))).1, hers, "a reset takes nothing back unseen either");
+    assert_eq!(newer(p.put(&board, &c.w.op, json!({"columns": shown["columns"], "base": {"columns": shown["columns"]}}))), ("columns".into(), hers.clone()));
+    // Another setting of the same board, the default one as the board shows it, and a level that a window did not name in `base`.
+    p.ok(p.put(&config, &c.w.op, json!({"values": {"fields": [{"id": "qa", "name": "QA", "type": "number", "min": 1}]}, "base": {"fields": shown["fields"], "columns": shown["columns"]}})));
+    let fields = p.ok(p.get(&board, &c.priya))["board"]["fields"].clone();
+    // A browser writes 1.0 as 1.
+    let mut read = fields.clone();
+    read[0]["min"] = json!(1);
+    p.ok(p.put(&config, &c.priya, json!({"values": {"fields": []}, "base": {"fields": read}})));
+    // Seen, and saved again; and an older window as before.
+    let both = with(&hers, "Blocked");
+    p.ok(p.put(&config, &c.w.op, json!({"values": {"columns": both}, "base": {"columns": hers}})));
+    assert_eq!(p.ok(p.get(&board, &c.priya))["board"]["columns"], both);
+    p.ok(p.put(&board, &c.w.op, json!({"columns": shown["columns"]})));
+    assert_eq!(p.ok(p.get(&board, &c.priya))["board"]["columns"], shown["columns"]);
+}
+
+#[test]
+fn settings_inherited_from_above_are_compared_with_what_the_level_shows() {
+    let p = start();
+    let c = crew(&p);
+    let shown = p.ok(p.get(&format!("/projects/{}/board", c.w.project), &c.priya))["board"]["columns"].clone();
+    let workspace = format!("/workspaces/{}/apps/dev.mini.teamboard/config", c.w.eng);
+    let theirs = json!([{"id": "todo", "name": "To do"}, {"id": "done", "name": "Finished"}]);
+    p.ok(p.put(&workspace, &c.w.op, json!({"values": {"columns": theirs}, "base": {"columns": shown}})));
+    // The project followed the workspace when its settings were opened, so the columns on the screen have changed since.
+    let project = format!("/projects/{}/apps/dev.mini.teamboard/config", c.w.project);
+    let mine = json!([{"id": "todo", "name": "Next"}, {"id": "done", "name": "Done"}]);
+    assert_eq!(newer(p.put(&project, &c.priya, json!({"values": {"columns": mine}, "base": {"columns": shown}}))).1, theirs);
+    p.ok(p.put(&project, &c.priya, json!({"values": {"columns": mine}, "base": {"columns": theirs}})));
+}
+
+#[test]
+fn how_people_join_whom_we_write_to_and_policies_refuse_a_stale_save() {
+    let p = start();
+    let c = crew(&p);
+    let access = format!("/orgs/{}/access", c.w.org);
+    let was = p.ok(p.get(&access, &c.w.op))["access"].clone();
+    p.ok(p.put(&access, &c.w.op, json!({"allowedDomains": ["acme.example.com"], "base": was})));
+    assert_eq!(newer(p.put(&access, &c.w.op, json!({"allowedDomains": ["other.example.com"], "base": was}))), ("allowedDomains".into(), json!(["acme.example.com"])));
+    p.ok(p.put(&access, &c.w.op, json!({"joinMode": "domain_request", "base": was})));
+    let now = p.ok(p.put(&access, &c.w.op, json!({"allowedDomains": ["other.example.com"]})))["access"].clone();
+    assert_eq!((&now["joinMode"], &now["allowedDomains"]), (&json!("domain_request"), &json!(["other.example.com"])));
+
+    let mail = format!("/orgs/{}/federation", c.w.org);
+    let first = p.ok(p.put(&format!("{mail}?expectedUpdatedAt=0"), &c.w.op, json!({"enabled": true, "allow": ["partner.example.com"], "deny": []})))["policy"].clone();
+    let (field, current) = newer(p.put(&format!("{mail}?expectedUpdatedAt=0"), &c.w.op, json!({"enabled": false, "allow": [], "deny": []})));
+    assert_eq!((field.as_str(), &current["allow"], &current["updatedAt"]), ("policy", &first["allow"], &first["updatedAt"]));
+    p.ok(p.put(&format!("{mail}?expectedUpdatedAt={}", first["updatedAt"]), &c.w.op, json!({"enabled": false, "allow": [], "deny": []})));
+    p.ok(p.put(&mail, &c.w.op, json!({"enabled": true, "allow": [], "deny": []})));
+
+    let policy = format!("/orgs/{}/policies/publishing", c.w.org);
+    let draft = p.ok(p.put(&format!("{policy}?expectedUpdatedAt=0"), &c.w.op, json!({"json": {"memberShare": true}})))["policy"].clone();
+    let (field, current) = newer(p.put(&format!("{policy}?expectedUpdatedAt=0"), &c.w.op, json!({"json": {"memberShare": false}})));
+    assert_eq!((field.as_str(), &current["json"]), ("policy", &json!({"memberShare": true})));
+    p.ok(p.put(&format!("{policy}?expectedUpdatedAt={}", draft["publishedAt"]), &c.w.op, json!({"json": {"memberShare": false}})));
+    // Publishing says which draft was looked at, too.
+    assert_eq!(newer(p.post(&format!("{policy}/publish?expectedUpdatedAt={}", draft["publishedAt"]), &c.w.op, json!({}))).1["json"], json!({"memberShare": false}));
+    let now = p.ok(p.put(&policy, &c.w.op, json!({"json": {"memberShare": true}})))["policy"]["publishedAt"].clone();
+    p.ok(p.post(&format!("{policy}/publish?expectedUpdatedAt={now}"), &c.w.op, json!({})));
+}

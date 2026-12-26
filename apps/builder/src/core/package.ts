@@ -12,6 +12,7 @@ import { sanitize } from "./app/sanitize";
 import { teamKeyFor } from "./app/team";
 import { sourcesBootSource } from "./app/sources";
 import { effectiveUses } from "./app/uses";
+import { withoutWeb } from "./app/webData";
 import { appWorkerSource, surfacesOf } from "./app/surfaces";
 import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
@@ -83,7 +84,8 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
     ...iconLayerFiles(draft),
     ...(worker ? { "worker.js": worker } : {}),
     ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App") } : {}),
-    "ui/index.html": appPage(page, `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
+    // What it reads from websites is in the boot script by now.
+    "ui/index.html": appPage(withoutWeb(page), `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
   });
 }
 

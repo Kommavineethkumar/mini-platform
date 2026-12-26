@@ -149,7 +149,7 @@ function Guess({ c, n }: { c: Controller; n: WorkNote }) {
   );
 }
 
-function Learned({ c, s }: { c: Controller; s: UiState }) {
+export function Learned({ c, s }: { c: Controller; s: UiState }) {
   const kept = s.workPanel!.kept, lessons = inUse(kept), changes = kept.changes.filter((x) => !x.undone).slice(-6).reverse();
   const [text, setText] = useState(""), [no, setNo] = useState<string>();
   const teach = async () => { const why = text.trim() ? await c.workPanel.teach(text) : undefined; setNo(why); if (!why) setText(""); };

@@ -66,6 +66,8 @@ export function parse(text: string): Line {
         add(b, end);
       } else if (m[13] !== undefined) pair(m[13], BOLD);
       else if (m[14] !== undefined) pair(m[14], ITALIC);
+      // A formula is one piece, whatever stars and lines it holds.
+      else if (m[16] !== undefined) add(i, end, { kind: "tag" });
     }
     add(done, to);
     return out;

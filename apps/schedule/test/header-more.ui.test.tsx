@@ -105,7 +105,7 @@ it("keeps only the reminder, calendar files and the way to the Agent in More whe
   await start();
   await act(async () => {});
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Remind me 5 minutes before", "Import a calendar file", "Paste a plan…", "Ask the Agent to plan my day"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Remind me 5 minutes before", "View options", "Import a calendar file", "Paste a plan…", "Ask the Agent to plan my day"]);
   expect(root.querySelector(".more-dot")).toBeNull();
   expect(root.querySelector(".show-row")).toBeNull();
 });
