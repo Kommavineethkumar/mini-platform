@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { removeInstance, sanitizeDoc, setSize } from "../src/core/doc";
+import { placeFromCatalog, removeInstance, sanitizeDoc, setSize } from "../src/core/doc";
 import { CHANGED_MS, ChangeLog, MAX_STACK, autoFront, dataFacts, frontOf, moveInStack, pinInStack, setStackWhen, stackOf, stackTogether, tidyStacks, unstackAll, unstackOne, wholeOrder, type Facts } from "../src/core/stacks";
 import type { Doc, Instance } from "../src/core/types";
 
@@ -52,6 +52,14 @@ describe("making and changing a stack", () => {
   it("moves a whole stack when the widget in front is moved", () => {
     const d = stackTogether(doc(tile("a"), tile("b"), tile("x"), tile("y")), "b", "a");
     expect(wholeOrder(d.items, ["x", "b", "y"])).toEqual(["x", "a", "b", "y"]);
+  });
+  it("puts a widget from the catalog on the cell it was dropped on, whatever waits behind a stack", () => {
+    // Two spots in the first row: a stack of three (medium) and x. A drop on the second row's first cell goes after x.
+    const three = stackTogether(stackTogether(doc(tile("a"), tile("b"), tile("c"), tile("x"), tile("y")), "b", "a"), "c", "a");
+    const r = placeFromCatalog(three, { app: "dev.app", widget: "w", size: "m", cell: { col: 2, row: 0 }, cols: 4 });
+    expect(r.placed && r.doc.items.map((i) => (i.ref.t === "app" ? "new" : i.id))).toEqual(["a", "b", "c", "new", "x", "y"]);
+    const first = placeFromCatalog(three, { app: "dev.app", widget: "w", size: "m", cell: { col: 0, row: 0 }, cols: 4 });
+    expect(first.placed && first.doc.items[0].ref.t).toBe("app");
   });
   it("reads back only what is valid, and survives a round trip", () => {
     const d = pinInStack(setStackWhen(stackTogether(doc(tile("a"), tile("b")), "b", "a"), "a", "morning"), "b", true);

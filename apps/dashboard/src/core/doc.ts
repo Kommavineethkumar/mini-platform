@@ -5,7 +5,7 @@ import type { CustomWidget, Doc, Instance, Kind, MapSpec, Size, WidgetDecl, Widg
 import { KINDS, MIN_REFRESH, SIZES } from "./types";
 import { BUILTIN_DEFAULTS, builtinSpec } from "./builtins";
 import { insertIndexForCell, type Cols } from "./grid";
-import { readStack, sizeStack, tidyStacks } from "./stacks";
+import { readStack, sizeStack, spotHolders, tidyStacks } from "./stacks";
 
 export const DOC_KEY = "dashboard.v1";
 export const EXPORT_FORMAT = "mini.dashboard/v1";
@@ -126,7 +126,9 @@ export function placeFromCatalog(d: Doc, o: { app: string; widget: string; size:
   if (o.input && isObj(o.input)) inst.input = o.input;
   const style = o.style === undefined ? undefined : storableWidgetStyle(o.style);
   if (style) inst.style = style;
-  const index = o.cell ? insertIndexForCell(d.items, sz, o.cell, o.cols ?? 4) : d.items.length;
+  // The cell is one of the grid as it is drawn: a stack takes one spot there, however many tiles are in it.
+  const spots = spotHolders(d.items), at = o.cell ? insertIndexForCell(spots, sz, o.cell, o.cols ?? 4) : spots.length;
+  const index = at >= spots.length ? d.items.length : d.items.indexOf(spots[at]);
   return { doc: addInstance(d, inst, index), placed: true, id: inst.id, index };
 }
 

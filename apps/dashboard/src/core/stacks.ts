@@ -30,6 +30,13 @@ export function stacksOf(items: readonly Instance[]): Map<string, Instance[]> {
   return out;
 }
 
+/** The tiles that hold a spot on the grid: every tile with a spot of its own, and of each stack the first. */
+export function spotHolders<T extends { id: string; stack?: string }>(items: readonly T[]): T[] {
+  const count = new Map<string, number>(), seen = new Set<string>();
+  for (const i of items) if (i.stack) count.set(i.stack, (count.get(i.stack) ?? 0) + 1);
+  return items.filter((i) => { if (!i.stack || (count.get(i.stack) ?? 0) < 2) return true; if (seen.has(i.stack)) return false; seen.add(i.stack); return true; });
+}
+
 /** What is stored about a stack on a tile that was read from storage or pasted: only what is valid. */
 export function readStack(raw: Record<string, unknown>): Pick<Instance, "stack" | "stackPin" | "stackWhen"> {
   if (typeof raw.stack !== "string" || !STACK_ID.test(raw.stack)) return {};
