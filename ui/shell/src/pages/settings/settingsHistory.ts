@@ -13,7 +13,7 @@ import { parsePrefs } from "../../state/shortcutsModel";
 import { apps, eventTaps, failToast, isRuntimeWindow } from "../../state/store";
 import { libraryFormDefs } from "../library/labKeys";
 import { settingDefault } from "../library/logic";
-import { commandOf, isKeySetting, knownSetting, knownSettings, loadChangedFacts, type AppFacts, type Known, type Value } from "./changedModel";
+import { keyOf, knownSetting, knownSettings, loadChangedFacts, type AppFacts, type Known, type Value } from "./changedModel";
 import { saveSetting } from "./core";
 import { BROWSER_APP } from "./engineLogic";
 import { labRowId } from "./labsGroups";
@@ -76,8 +76,9 @@ function seeNow(): Record<string, Seen> {
   const note = (r: HistoryRow, value: Value) => { out[r.id] = { value, shown: r.text(value), title: r.title, section: r.section, row: r.row, ...(r.app ? { app: r.app } : {}) }; };
   for (const r of historyRows()) { const v = r.value(); if (v !== null) note(r, v); }
   for (const id of Object.keys(history.peek().seen)) {
-    if (!isKeySetting(id) || out[id]) continue;
-    const k = knownSetting(id, f.facts), was = history.peek().seen[id], cmd = commandOf(id);
+    const cmd = keyOf(id);
+    if (!cmd || out[id]) continue;
+    const k = knownSetting(id, f.facts), was = history.peek().seen[id];
     // Not one that is only hidden (a Hyper key while that lab is off), nor before the person's keys were read.
     if (shortcutPrefs.value.overrides[cmd] || !coreRead() || parsePrefs(coreNow<unknown>("shortcuts", undefined)).overrides[cmd]) continue;
     if (k && was) out[id] = { ...was, value: "", shown: k.text("") };
@@ -90,7 +91,7 @@ function seeNow(): Record<string, Seen> {
  * the first look at all is over.
  */
 function withNewKeys(h: History, now: Record<string, Seen>): History {
-  const f = historyFacts.peek(), fresh = Object.keys(now).filter((id) => isKeySetting(id) && !h.seen[id] && now[id]!.value !== "");
+  const f = historyFacts.peek(), fresh = Object.keys(now).filter((id) => keyOf(id) && !h.seen[id] && now[id]!.value !== "");
   if (!f || !fresh.length || !Object.keys(h.seen).length) return h;
   const seen: Record<string, Seen> = { ...h.seen };
   for (const id of fresh) { const k = knownSetting(id, f.facts); if (k) seen[id] = { ...now[id]!, value: "", shown: k.text("") }; }

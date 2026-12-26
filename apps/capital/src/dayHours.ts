@@ -1,4 +1,4 @@
-// "Plan my day in one go": a few common hours to tick, reword and add together, while nothing was ever planned. Pure.
+// "Plan the whole day": a few common hours to tick, reword and add together, while nothing was ever planned. Pure.
 import type { Category } from "./core";
 import { dayAfter } from "./planTimes";
 import { dayOf } from "./todayGlanceModel";

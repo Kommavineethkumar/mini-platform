@@ -18,3 +18,6 @@ export const stickyLinesOn = (s: Record<string, unknown> | undefined = current()
 
 /** "Overview beside the scrollbar" (`overview`): on unless the person turned it off. */
 export const overviewOn = (s: Record<string, unknown> | undefined = current()): boolean => s?.overview !== false;
+
+/** "Colours in code" (`codeColours`): on unless the person turned it off. */
+export const coloursInCodeOn = (s: Record<string, unknown> | undefined = current()): boolean => s?.codeColours !== false;

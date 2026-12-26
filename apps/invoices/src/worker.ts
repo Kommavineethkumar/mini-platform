@@ -321,7 +321,6 @@ export default defineWorker<Actions>({
           remove(d, inv);
           // The date of one that a repeating invoice made by itself stays done, or its draft would be there again at once.
           if (inv.repeat && !back.repeats) made++;
-          if (![...d.rows(), ...(all?.rows() ?? [])].some((r) => numberKey(r.client) === numberKey(inv.client.name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(inv.client.name));
           continue;
         }
         const clash = inv ? null : clashes(was, all, d.rows());
@@ -331,14 +330,15 @@ export default defineWorker<Actions>({
         if (number !== was.number) renumbered = `${was.number} is in use now, so it came back as ${number}.`;
         d.put({ ...was, number, ...(inv?.out || was.out ? { out: true } : {}) }, number === was.number ? was.rev : undefined);
       }
-      await undoRepeats(d, back);
+      const repeating = await undoRepeats(d, back);
       if (free) d.book.next = back.next.was;
       if (quotes && all) {
         renumbered ||= await all.takeBack(quotes);
-        // A client who was only on the quote that went is not kept.
-        for (const { id, was } of quotes.list) { const name = was ? "" : all.lost(id); if (name && ![...d.rows(), ...all.rows()].some((r) => numberKey(r.client) === numberKey(name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(name)); }
         all.write();
       }
+      // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now.
+      const inUse = new Set([...d.rows().map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
+      if (gone.size) d.clients = d.clients.filter((c) => !gone.has(numberKey(c.name)));
       if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = [...d.clients, back.client];
       d.settleNext();

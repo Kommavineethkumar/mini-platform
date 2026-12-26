@@ -4,6 +4,13 @@
 import type { EventKind } from "../model";
 
 export interface Tint { edge: string; wash: string; ink: string }
+/** A label's colour on paper: its own as the edge, and mixed with white and with the ink for the ground and the words. */
+export function tintFrom(hex: string): Tint {
+  const at = (i: number): number => Number.parseInt(hex.slice(i, i + 2), 16);
+  const mixed = (to: readonly [number, number, number], share: number): string => `#${([at(1), at(3), at(5)] as const).map((c, i) => Math.round(c * share + (to[i] ?? 0) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+  return { edge: hex, wash: mixed([255, 255, 255], 0.13), ink: mixed([22, 23, 28], 0.42) };
+}
+
 export interface PaperLook {
   page: string; ink: string; soft: string; faint: string; line: string; hair: string; ground: string; today: string; onToday: string;
   kind: Record<EventKind, Tint>; away: Tint;

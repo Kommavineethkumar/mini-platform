@@ -7,7 +7,7 @@ import { api } from "../../api/client";
 import { backgroundNow, coreNow, coreRead, keepCore, loadSettingFacts } from "../../frame/palette/settingFacts";
 import { SETTINGS } from "../../frame/palette/settingRows";
 import type { SettingEntry } from "../../frame/palette/settingWords";
-import { colorFilterPref, setColorFilter, setIconPack, setTargets, targetsPref, type ColorFilter, type Targets } from "../../state/appearance";
+import { colorFilterPref, isColorFilter, setColorFilter, setIconPack, setTargets, targetsPref, type ColorFilter, type Targets } from "../../state/appearance";
 import { rowHere } from "../../state/desktopWords";
 import { loadCommands } from "../../frame/commandsLoader";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
@@ -21,7 +21,7 @@ import { DETAILS_KEY, DND_MIRROR_KEY } from "../../state/notificationsLogic";
 import { isDesktop } from "../../state/popWindows";
 import { labHyper } from "../../state/labs";
 import { saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
-import { appEntries, bindingOf, buildCatalog, formatChord, resetTo, type Overrides } from "../../state/shortcutsModel";
+import { appEntries, bindable, bindingOf, buildCatalog, formatChord, parsePrefs, resetTo, type Overrides } from "../../state/shortcutsModel";
 import { DEFAULT_LAYOUT, detachedSidebarScope, setDetachedSidebarScope, type DetachedSidebarScope } from "../../state/sidebar";
 import { START_IN_STRIP_KEY } from "../../state/stageModeModel";
 import { DASHBOARD_APP_ID, DASHBOARD_START } from "../../state/startPage";
@@ -41,7 +41,10 @@ export interface Known {
   text: (v: Value) => string;
   /** False: not kept, and the person has been told why. */
   set: (v: Value) => unknown;
+  /** Whether a value that came from somewhere else (a settings file) is one this setting can have. Left out: any yes or no, or any count, as the default is. */
+  takes?: (v: Value) => boolean;
 }
+const among = (list: readonly { value: Value }[] | readonly Value[]) => (v: Value) => list.some((x) => (typeof x === "object" ? x.value : x) === v);
 
 /** How Mini comes, for the settings the command bar can change too (settingRows.ts). A test holds the two lists together. */
 export const ENTRY_DEFAULTS: Readonly<Record<string, string | (() => string)>> = {
@@ -67,6 +70,7 @@ const fromEntry = (e: SettingEntry): Known[] => {
     dflt: () => (typeof dflt === "function" ? dflt() : dflt),
     text: (v) => (theme && v !== "system" ? (v === "dark" ? "Dark" : "Light") : e.options().find((o) => o.value === v)?.label.replace(/,.*$/, "") ?? String(v)),
     set: (v) => e.set(String(v)),
+    takes: (v) => e.options().some((o) => o.value === v),
   }];
 };
 
@@ -77,19 +81,19 @@ const core = (id: string, section: string, title: string, key: string, dflt: boo
   ({ id, section, row: id, title, dflt: () => dflt, text: onOff, value: () => (coreRead() && here() ? coreNow<unknown>(key, dflt) === true : null), set: (v) => keepCore(key, v) });
 
 const SHELL: readonly Known[] = [
-  { id: "look", section: "appearance", row: "look", title: "Look", value: () => (rowHere("appearance", "look") ? lookPref.value : null), dflt: () => GLASS_DEFAULTS.look, text: (v) => (v === "liquid" ? "Liquid Glass" : "Classic"), set: (v) => setLook(v as Look) },
-  { id: "font", section: "appearance", row: "font", title: "Font", value: getTextFont, dflt: () => "default", text: (v) => fontOptions(v as TextFont).find((o) => o.value === v)?.label.replace(" (Default)", "") ?? String(v), set: (v) => setTextFont(v as TextFont) },
-  { id: "icon-pack", section: "appearance", row: "icon-pack", title: "App icons", value: () => iconPack.value, dflt: () => DEFAULT_ICON_PACK, text: named(ICON_PACKS), set: (v) => setIconPack(v as IconPack) },
-  { id: "targets", section: "appearance", row: "targets", title: "Bigger targets", value: () => targetsPref.value, dflt: () => "default", text: (v) => onOff(v === "large"), set: (v) => setTargets(v as Targets) },
-  { id: "color-filter", section: "appearance", row: "color-filter", title: "Colour filter", value: () => colorFilterPref.value, dflt: () => "none", text: (v) => (v === "none" ? "Off" : "Greyscale"), set: (v) => setColorFilter(v as ColorFilter) },
+  { id: "look", section: "appearance", row: "look", title: "Look", value: () => (rowHere("appearance", "look") ? lookPref.value : null), dflt: () => GLASS_DEFAULTS.look, text: (v) => (v === "liquid" ? "Liquid Glass" : "Classic"), set: (v) => setLook(v as Look), takes: among(["liquid", "classic"]) },
+  { id: "font", section: "appearance", row: "font", title: "Font", value: getTextFont, dflt: () => "default", text: (v) => fontOptions(v as TextFont).find((o) => o.value === v)?.label.replace(" (Default)", "") ?? String(v), set: (v) => setTextFont(v as TextFont), takes: (v) => fontOptions(getTextFont()).some((o) => o.value === v) },
+  { id: "icon-pack", section: "appearance", row: "icon-pack", title: "App icons", value: () => iconPack.value, dflt: () => DEFAULT_ICON_PACK, text: named(ICON_PACKS), set: (v) => setIconPack(v as IconPack), takes: (v) => ICON_PACKS.some((p) => p.id === v) },
+  { id: "targets", section: "appearance", row: "targets", title: "Bigger targets", value: () => targetsPref.value, dflt: () => "default", text: (v) => onOff(v === "large"), set: (v) => setTargets(v as Targets), takes: among(["default", "large"]) },
+  { id: "color-filter", section: "appearance", row: "color-filter", title: "Colour filter", value: () => colorFilterPref.value, dflt: () => "none", text: (v) => (v === "none" ? "Off" : "Greyscale"), set: (v) => setColorFilter(v as ColorFilter), takes: (v) => isColorFilter(v) },
   { id: "sidebar-collapse", section: "appearance", row: "sidebar-collapse", title: "Sidebar when hidden", value: () => hideSidebarOnCollapse.value, dflt: () => true, text: (v) => (v ? "Hide completely" : "Show icons"), set: (v) => { hideSidebarOnCollapse.value = v === true; } },
-  { id: "sidebar-motion", section: "appearance", row: "sidebar-motion", title: "Sidebar toggle style", value: () => sidebarToggleStyle.value, dflt: () => "overlay", text: oneOf([{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]), set: (v) => { sidebarToggleStyle.value = v as SidebarToggleStyle; } },
-  { id: "side-panel", section: "appearance", row: "side-panel", title: "Side panel", value: () => toolsSide.value, dflt: () => "right", text: (v) => (v === "right" ? "Right of the window" : "Inside the sidebar"), set: (v) => setToolsSide(v as ToolsSide) },
-  { id: "sidebar-color", section: "appearance", row: "sidebar-color", title: "Sidebar colour", value: () => sidebarTint.value, dflt: () => "clear", text: (v) => `${String(v).charAt(0).toUpperCase()}${String(v).slice(1)}`, set: (v) => setSidebarTint(v as typeof sidebarTint.value) },
-  { id: "detached-sidebar", section: "appearance", row: "detached-sidebar", title: "Sidebar in separate windows", value: () => detachedSidebarScope.value, dflt: () => "app", text: (v) => (v === "app" ? "Current app only" : "Full workspace"), set: (v) => setDetachedSidebarScope(v as DetachedSidebarScope) },
+  { id: "sidebar-motion", section: "appearance", row: "sidebar-motion", title: "Sidebar toggle style", value: () => sidebarToggleStyle.value, dflt: () => "overlay", text: oneOf([{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]), set: (v) => { sidebarToggleStyle.value = v as SidebarToggleStyle; }, takes: among(["instant", "overlay", "slide"]) },
+  { id: "side-panel", section: "appearance", row: "side-panel", title: "Side panel", value: () => toolsSide.value, dflt: () => "right", text: (v) => (v === "right" ? "Right of the window" : "Inside the sidebar"), set: (v) => setToolsSide(v as ToolsSide), takes: among(["right", "left"]) },
+  { id: "sidebar-color", section: "appearance", row: "sidebar-color", title: "Sidebar colour", value: () => sidebarTint.value, dflt: () => "clear", text: (v) => `${String(v).charAt(0).toUpperCase()}${String(v).slice(1)}`, set: (v) => setSidebarTint(v as typeof sidebarTint.value), takes: among(["clear", "orange", "green", "blue"]) },
+  { id: "detached-sidebar", section: "appearance", row: "detached-sidebar", title: "Sidebar in separate windows", value: () => detachedSidebarScope.value, dflt: () => "app", text: (v) => (v === "app" ? "Current app only" : "Full workspace"), set: (v) => setDetachedSidebarScope(v as DetachedSidebarScope), takes: among(["app", "workspace"]) },
   { id: "tips", section: "general", row: "tips", title: "Show tips", value: () => !tipsOff.value, dflt: () => true, text: onOff, set: (v) => setTipsOff(v !== true) },
   core("start-in-strip", "general", "Start with the sidebar only", START_IN_STRIP_KEY, false),
-  { id: "layout-mode", section: "general", row: "layout-mode", title: "Layout mode", value: () => layoutMode.value, dflt: () => "shell", text: named(LAYOUT_MODES), set: (v) => setLayoutMode(v as LayoutMode) },
+  { id: "layout-mode", section: "general", row: "layout-mode", title: "Layout mode", value: () => layoutMode.value, dflt: () => "shell", text: named(LAYOUT_MODES), set: (v) => setLayoutMode(v as LayoutMode), takes: (v) => LAYOUT_MODES.some((m) => m.id === v) },
   core("notification-details", "notifications", "Show details in notifications", DETAILS_KEY, false, isDesktop),
   core("follow-dnd", "notifications", "Follow Do Not Disturb", DND_MIRROR_KEY, true, isDesktop),
   core("inbox-waiting", "notifications", "Count only what waits on you", BELL_KEY, false),
@@ -138,13 +142,16 @@ const VOICE_ROWS: readonly [keyof VoicePrefs, string, string, (v: Value) => stri
   ["wake", "voice-wake", "When a session starts", (v) => (v === "tap" ? "Wait for a tap" : "Listen at once")],
   ["afterReply", "voice-after", "After Mini answers", (v) => (v === "listen" ? "Keep listening" : "Close")],
 ];
+const VOICE_TAKES: Partial<Record<keyof VoicePrefs, (v: Value) => boolean>> = {
+  shortcut: (v) => typeof v === "string" && /^[\x20-\x7e]{0,40}$/.test(v), rate: (v) => typeof v === "number" && v >= 0.5 && v <= 2, wake: among(["tap", "listen"]), afterReply: among(["listen", "close"]),
+};
 const keep = async (save: () => Promise<unknown>): Promise<boolean> => { try { await save(); return true; } catch (e) { failToast(e); return false; } };
 
 function appRows(facts: AppFacts): Known[] {
   const tabs = facts.browser && tabValues(facts.browser), voice = facts.voice && readVoicePrefs(facts.voice), voiceDefaults = readVoicePrefs({});
   return [
-    ...(tabs ? TAB_ROWS.map(([key, row, title, text]): Known => ({ id: row, section: "tabs", row, title, text, value: () => tabs[key], dflt: () => TAB_DEFAULTS[key], set: (v) => keep(() => api.saveSettings(BROWSER_APP, { [key]: v })) })) : []),
-    ...(voice ? VOICE_ROWS.map(([key, row, title, text]): Known => ({ id: row, section: "voice", row, title, text, value: () => voice[key], dflt: () => voiceDefaults[key],
+    ...(tabs ? TAB_ROWS.map(([key, row, title, text]): Known => ({ id: row, section: "tabs", row, title, text, value: () => tabs[key], dflt: () => TAB_DEFAULTS[key], ...(key === "tabStrip" ? { takes: among(STRIP_CHOICES) } : {}), set: (v) => keep(() => api.saveSettings(BROWSER_APP, { [key]: v })) })) : []),
+    ...(voice ? VOICE_ROWS.map(([key, row, title, text]): Known => ({ id: row, section: "voice", row, title, text, value: () => voice[key], dflt: () => voiceDefaults[key], takes: VOICE_TAKES[key],
       // Read again first, so a change made in Voice's own view meanwhile is not lost.
       set: (v) => keep(async () => api.saveSettings(VOICE_APP_ID, mergeVoiceSettings(await api.settings(VOICE_APP_ID), { [key]: v }))) })) : []),
   ];
@@ -157,10 +164,10 @@ const stepText = oneOf(STEP_CHOICES);
 /** An action by its name; one that is gone now (its app was removed) is still a change that can be put back. */
 const actionText = (facts: AppFacts, cmd: string) => facts.actions?.get(cmd) ?? (cmd.startsWith("row:") ? "Something in the command bar" : "An action that is not here now");
 const gestureRows = (facts: AppFacts): Known[] => [
-  ...SWIPES.map((g): Known => ({ id: `gesture-${g.id}`, section: "shortcuts", row: `gesture-${g.id}`, title: g.title, text: stepText,
+  ...SWIPES.map((g): Known => ({ id: `gesture-${g.id}`, section: "shortcuts", row: `gesture-${g.id}`, title: g.title, text: stepText, takes: among(STEP_CHOICES),
     value: () => swipeOf(gesturePrefs.value, g.id) ?? NOTHING, dflt: () => GESTURE_DEFAULTS.swipes[g.id] ?? NOTHING,
     set: (v) => saveGestures(setSwipe(gesturePrefs.peek(), g.id, v === NOTHING ? null : (v as StepTarget))) })),
-  ...PRESSES.map((g): Known => ({ id: `gesture-${g.id}`, section: "shortcuts", row: `gesture-${g.id}`, title: g.title, text: (v) => (v === NOTHING ? "Do nothing" : actionText(facts, String(v))),
+  ...PRESSES.map((g): Known => ({ id: `gesture-${g.id}`, section: "shortcuts", row: `gesture-${g.id}`, title: g.title, text: (v) => (v === NOTHING ? "Do nothing" : actionText(facts, String(v))), takes: (v) => typeof v === "string" && (v === NOTHING || bindable(v)),
     value: () => pressOf(gesturePrefs.value, g.id) ?? NOTHING, dflt: () => GESTURE_DEFAULTS.presses[g.id] ?? NOTHING,
     set: (v) => saveGestures(setPress(gesturePrefs.peek(), g.id, v === NOTHING ? null : String(v))) })),
 ];
@@ -170,6 +177,7 @@ const keysText = (overrides: Overrides, cmd: string) =>
   (["key", "hyper"] as const).flatMap((slot) => { const c = bindingOf(overrides, cmd, slot, { os: shortcutOs, hyper: labHyper.value }); return c ? [formatChord(c, shortcutOs)] : []; }).join(" and ") || "No key";
 /** One action whose key was changed. Its value is what the person set, written out, so Undo gives back exactly that; "" is the key it came with. */
 const keyRow = (facts: AppFacts, cmd: string): Known => ({
+  takes: (v) => { if (v === "") return true; try { return !!parsePrefs({ bindings: { [cmd]: JSON.parse(String(v)) } }).overrides[cmd]; } catch { return false; } },
   id: `${KEY}${cmd}`, section: "shortcuts", row: "shortcuts-list", title: actionText(facts, cmd), dflt: () => "",
   text: (v) => keysText(v ? { [cmd]: JSON.parse(String(v)) as Overrides[string] } : {}, cmd),
   // A change that shows nothing here (a Hyper key while that lab is off) is not listed.
@@ -208,9 +216,22 @@ export function settingsNow(facts: AppFacts): ReadonlyMap<string, SettingNow> {
 export function knownSettings(facts: AppFacts): readonly Known[] { void backgroundNow.value; return all(facts); }
 /** One of them by its id: a key that is back to its own is no longer in the list, and still has a name and a setter. */
 export const knownSetting = (id: string, facts: AppFacts): Known | undefined => (id.startsWith(KEY) ? keyRow(facts, id.slice(KEY.length)) : all(facts).find((k) => k.id === id));
-/** The command a key setting is for. */
-export const commandOf = (id: string): string => id.slice(KEY.length);
-export const isKeySetting = (id: string): boolean => id.startsWith(KEY);
+
+/** A setting as a settings file keeps it: what it is now, and how to say, check and set another value for it. */
+export interface SettingToKeep { id: string; section: string; title: string; value: Value; text: (v: Value) => string; takes: (v: Value) => boolean; set: (v: Value) => Promise<boolean> }
+const COUNT_MOST = 100_000;
+const kept = (k: Known, value: Value): SettingToKeep => {
+  const like = k.dflt();
+  return { id: k.id, section: k.section, title: k.title, value, text: k.text, set: async (v) => (await k.set(v)) !== false,
+    takes: (v) => (k.takes ? k.takes(v) : typeof v === "boolean" ? typeof like === "boolean" : typeof v === "number" && typeof like === "number" && Number.isInteger(v) && v >= 0 && v <= COUNT_MOST) };
+};
+/** Every setting whose value is known here. `keys`: actions whose key may be set too, though it is the one it came with here. */
+export function settingsToKeep(facts: AppFacts, keys: readonly string[] = []): SettingToKeep[] {
+  const own = all(facts).flatMap((k) => { const v = k.value(); return v === null ? [] : [kept(k, v)]; }), have = new Set(own.map((k) => k.id));
+  return [...own, ...keys.filter((cmd) => bindable(cmd) && !have.has(`${KEY}${cmd}`)).map((cmd) => kept(keyRow(facts, cmd), ""))];
+}
+/** The action whose key `id` sets, when it is one of those. */
+export const keyOf = (id: string): string | undefined => (id.startsWith(KEY) ? id.slice(KEY.length) : undefined);
 
 /** Sets one setting to `v` by its own setter. False: it was not kept. */
 export async function putSetting(id: string, v: Value, facts: AppFacts): Promise<boolean> {
