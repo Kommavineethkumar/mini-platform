@@ -368,10 +368,21 @@ fn check_policy(area: PolicyArea, json: &Value) -> MiniResult<()> {
     Ok(())
 }
 
-pub fn put_policy_draft(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, body: Value) -> MiniResult<Policy> {
+/// `expected`: the time of the version the person was looking at (the draft, else the published one, 0 for neither).
+fn still_that_policy(tx: &mut Tx<'_>, org: &str, area: PolicyArea, expected: Option<i64>) -> MiniResult<()> {
+    let Some(seen) = expected else { return Ok(()) };
+    let now = match tx.policy_draft(org, area)? {
+        Some(d) => Some(d),
+        None => tx.policy_published(org, area)?,
+    };
+    super::still_that_version(seen, now.as_ref().map(|p| p.published_at), "this policy", "policy", || json!(now))
+}
+
+pub fn put_policy_draft(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, body: Value, expected: Option<i64>) -> MiniResult<Policy> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let area = PolicyArea::parse(area)?;
+    still_that_policy(tx, &org.id, area, expected)?;
     let json = match body {
         Value::Object(mut m) if m.len() == 1 && m.contains_key("json") => m.remove("json").unwrap_or(Value::Null),
         other => other,
@@ -407,10 +418,11 @@ pub fn put_policy_draft(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str,
     Ok(p)
 }
 
-pub fn publish_policy(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str) -> MiniResult<Policy> {
+pub fn publish_policy(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, expected: Option<i64>) -> MiniResult<Policy> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let area = PolicyArea::parse(area)?;
+    still_that_policy(tx, &org.id, area, expected)?;
     let mut d = tx.policy_draft(&org.id, area)?.ok_or_else(|| MiniError::not_found("There is no draft to publish."))?;
     d.version = tx.policy_published(&org.id, area)?.map(|p| p.version + 1).unwrap_or(1);
     d.is_draft = false;
@@ -463,6 +475,7 @@ pub fn set_policy_keys(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, 
     if let Some(mut d) = draft {
         d.json = with(Some(&d.json));
         d.version = p.version + 1;
+        d.published_at = now_ms();
         tx.update_policy(&d)?;
     }
     Ok(p)

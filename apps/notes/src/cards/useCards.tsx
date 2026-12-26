@@ -4,7 +4,7 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, Skeleton, Waiting, onFrameHidden, settle } from "@mini/kit";
+import { Button, Icon, IconButton, Popover, Segmented, Skeleton, Toggle, Waiting, onFrameHidden, settle } from "@mini/kit";
 import { hasTag, kindOf, type NoteKind, type NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import type { Picking } from "../picknotes/usePickNotes";
@@ -13,7 +13,7 @@ import type { Todo } from "../todos/model";
 import type { Announce, NotesRefs, Ref, Sel } from "../ui/types";
 import type { NoteRowPeer } from "./CardView";
 import type { CardGridProps } from "./CardGrid";
-import { GROUP_LABEL, groupByOf, groupCards, idOf, plain, sortCards, type Block, type Group, type GroupBy } from "./model";
+import { GROUPS, GROUP_LABEL, SIZES, SIZE_LABEL, groupByOf, groupCards, idOf, plain, sizeOf, sortCards, type Block, type CardSize, type Group, type GroupBy } from "./model";
 import { useOlder } from "./useOlder";
 import type { BoardPlace, TagBoardProps } from "../tagboard/TagBoardPage";
 import type { TagBoard } from "../tagboard/model";
@@ -27,8 +27,16 @@ export const CARDS_LAB = "labsCards";
 export const VIEW_KEY = "cards:view";
 /** How the cards are laid out: in a grid, or as a board with a group for each tag (tagboard/). */
 type Layout = "grid" | "board";
-interface View { on: boolean; by: GroupBy; as: Layout }
-const FIRST: View = { on: false, by: "day", as: "grid" };
+/** `made`: in the order the notes were made; else in the order of the list. `plain`: without covers and pictures. `closed`: the groups that show only their name, as `closedKey` has them. */
+interface View { on: boolean; as: Layout; by: GroupBy; size: CardSize; made: boolean; plain: boolean; closed: readonly string[] }
+const FIRST_VIEW: View = { on: false, as: "grid", by: "day", size: "m", made: false, plain: false, closed: [] };
+const viewOf = (v: unknown): View => {
+  const { on, as, by, size, made, plain, closed } = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
+  return { on: on === true, as: as === "board" ? "board" : "grid", by: groupByOf(by), size: sizeOf(size), made: made === true, plain: plain === true, closed: Array.isArray(closed) ? closed.filter((c): c is string => typeof c === "string").slice(-CLOSED_MOST) : [] };
+};
+/** Closed groups remembered: old ones make room. */
+const CLOSED_MOST = 200;
+const closedKey = (by: GroupBy, id: string): string => `${by} ${id}`;
 /** The most a search answers. */
 const FOUND = 100;
 
@@ -98,28 +106,31 @@ export function useCards(refs: NotesRefs, host: CardsHost): Cards {
   const lab = useLabSwitch(CARDS_LAB), withPictures = useLabSwitch("labsPictures") && lab;
   const { sel, notes, shown, query, kind, tag, quick, sort } = host;
   const ws = workspace.current;
-  const [view, setView] = useState<View & { ws: string | undefined }>({ ws, ...FIRST });
+  const [view, setView] = useState<View & { ws: string | undefined }>({ ws, ...FIRST_VIEW });
   const [menu, setMenu] = useState<{ x: number; y: number }>();
-  const mine = view.ws === ws ? view : { ws, ...FIRST };
+  const mine = view.ws === ws ? view : { ws, ...FIRST_VIEW };
   useEffect(() => {
     if (!lab) return;
     let live = true;
-    mini.kv.get<{ on?: unknown; by?: unknown; as?: unknown }>(VIEW_KEY, ws).then((v) => { if (live && ws === workspace.current) setView({ ws, on: v?.on === true, by: groupByOf(v?.by), as: v?.as === "board" ? "board" : "grid" }); }, () => { /* the list, as always */ });
+    mini.kv.get<unknown>(VIEW_KEY, ws).then((v) => { if (live && ws === workspace.current) setView({ ws, ...viewOf(v) }); }, () => { /* the list, as always */ });
     return () => { live = false; };
   }, [lab, ws]);
+  const latest = useRef(mine);
+  latest.current = mine;
   const keep = (change: Partial<View>) => {
-    const { on, by, as } = { ...mine, ...change };
-    setView({ ws, on, by, as });
-    mini.kv.set(VIEW_KEY, { on, by, ...(as === "grid" ? {} : { as }) }, ws).catch(() => { /* it holds until Notes is closed */ });
+    const { ws: _ws, ...was } = latest.current, next: View = { ...was, ...change };
+    latest.current = { ws, ...next };
+    setView({ ws, ...next });
+    mini.kv.set(VIEW_KEY, next, ws).catch(() => { /* it holds until Notes is closed */ });
   };
 
   const active = lab && mine.on && !host.blocked, on = active && !host.aside, wide = on && sel.kind === "none";
-  const looked = query.trim(), by = mine.by, boarded = mine.as === "board";
+  const looked = query.trim(), { by, size, made: byMade } = mine, boarded = mine.as === "board";
   const Page = useCode(wide && !boarded, "grid"), Board = useCode(wide && boarded, "board");
   const board = useTagBoard(refs, { on: active && boarded, rewrite: host.rewrite, upsert: host.upsert, announce: host.announce, undoing: () => { host.undoing(); last.current = null; } });
   const past = useOlder(active && host.own, notes, workspace);
   // Another order than the newest first needs every note before it can say what comes where.
-  const needsAll = wide && past.more && !looked && (boarded || by !== "day" || sort === "title");
+  const needsAll = wide && past.more && !looked && (boarded || by === "tag" || by === "kind" || byMade || sort === "title");
   useEffect(() => { if (needsAll) past.want(); }, [needsAll]);
 
   /**
@@ -127,7 +138,7 @@ export function useCards(refs: NotesRefs, host: CardsHost): Cards {
    * where they were. It moves to where it belongs the next time the cards are looked at afresh.
    */
   const [held, setHeld] = useState<ReadonlyMap<string, number>>(NO_HELD);
-  const look = JSON.stringify([active, ws, looked, kind, tag, quick, by, sort, boarded]);
+  const look = JSON.stringify([active, ws, looked, kind, tag, quick, by, sort, byMade, boarded]);
   useEffect(() => { setHeld((h) => (h.size ? NO_HELD : h)); }, [look]);
   const editing = useRef(false);
   editing.current = sel.kind !== "none";
@@ -142,18 +153,18 @@ export function useCards(refs: NotesRefs, host: CardsHost): Cards {
     const lay = (all: readonly NoteView[]) => { const b = board.of(all, !!looked || !!kind || !!tag || !!quick); return { groups: [], board: b, rows: [...new Set(b.columns.flatMap((c) => c.items))] }; };
     // A search ranks its answer itself.
     if (looked) return boarded ? lay(shown) : { groups: [{ id: "found", label: "", items: shown }], rows: shown };
-    const rank = (n: NoteView) => held.get(n.id) ?? n.updatedAt;
+    const rank = byMade ? (n: NoteView) => n.createdAt : (n: NoteView) => held.get(n.id) ?? n.updatedAt, order = byMade ? "recent" : sort;
     let all: readonly NoteView[] = shown;
     if (past.notes.size) {
       const listed = new Set(notes?.map((n) => n.id)), gone = new Set(host.trash?.map((n) => n.id));
       all = [...shown, ...[...past.notes.values()].filter((n) => !listed.has(n.id) && !gone.has(n.id) && (!kind || kindOf(n) === kind) && (!tag || hasTag(n, tag)) && matchesQuick(n, quick))];
     }
-    const { first } = host, sorted = sortCards(all, sort, rank, !host.own);
+    const { first } = host, sorted = sortCards(all, order, rank, !host.own);
     if (boarded) return lay(sorted);
-    const groups = groupCards(sorted, { by, now: Date.now(), sort, rank, ...(first ? { first: { label: first.label, ...(first.color ? { color: first.color } : {}), ids: new Set(first.items.map((n) => n.id)) } } : {}) });
+    const groups = groupCards(sorted, { by, now: Date.now(), sort: order, rank, ...(first ? { first: { label: first.label, ...(first.color ? { color: first.color } : {}), ids: new Set(first.items.map((n) => n.id)) } } : {}) });
     // Under two tags a note has two cards, and is still one note to pick.
     return { groups, rows: by === "tag" ? [...new Set(groups.flatMap((g) => g.items))] : groups.flatMap((g) => g.items) };
-  }, [wide, shown, notes, host.trash, past.notes, held, looked, by, sort, kind, tag, quick, host.own, host.first, boarded, board.mark]);
+  }, [wide, shown, notes, host.trash, past.notes, held, looked, by, sort, byMade, kind, tag, quick, host.own, host.first, boarded, board.mark]);
 
   // While a search is on its way the cards of a moment ago stay, set back, so that typing does not make the page blink; and
   // while a note is open they are not worked out again with each of its saves.
@@ -221,22 +232,42 @@ export function useCards(refs: NotesRefs, host: CardsHost): Cards {
   const press = useRef<(n: NoteView, trash: boolean) => void>(() => {});
   const open = useCallback((n: NoteView) => { hold(n); press.current(n, false); }, []);
 
-  // A search has an order of its own.
-  const arrange = wide && !looked && <>
-    {host.compact
-      ? <IconButton icon="sliders" label="Arrange the cards" haspopup="menu" expanded={!!menu} onClick={(e) => openMenu(e)} />
-      : <Button kind="ghost" icon="sliders" class="cards-by" haspopup="menu" expanded={!!menu} label={`Arrange the cards, now ${boarded ? "as a board" : `by ${GROUP_LABEL[by].toLowerCase()}`}`} onClick={(e) => openMenu(e)}>{boarded ? "Board" : `By ${GROUP_LABEL[by].toLowerCase()}`}<Icon name="down" size={12} /></Button>}
-    {menu && <Popover x={menu.x} y={menu.y} width={200} label="Arrange the cards" onClose={() => setMenu(undefined)}>
-      <div class="cap cards-cap" aria-hidden="true">Show as</div>
-      {(["grid", "board"] as const).map((l) => <MenuItem key={l} icon={l === "grid" ? "grid" : "kanban"} check={mine.as === l} onClick={() => { setMenu(undefined); if (mine.as !== l) { keep({ on: true, as: l }); host.announce(l === "grid" ? "Showing your notes in a grid." : "Showing your notes on a board, a group for each tag."); } }}>{l === "grid" ? "Grid" : "Board by tag"}</MenuItem>)}
-      <MenuSep />
-      {!boarded && <>
-        <div class="cap cards-cap" aria-hidden="true">Group by</div>
-        {(["day", "tag", "kind"] as const).map((g) => <MenuItem key={g} icon={GROUP_ICON[g]} check={by === g} onClick={() => { setMenu(undefined); keep({ on: true, by: g }); host.announce(`Grouped by ${GROUP_LABEL[g].toLowerCase()}.`); }}>{GROUP_LABEL[g]}</MenuItem>)}
-        <MenuSep />
-      </>}
-      <div class="cap cards-cap" aria-hidden="true">Sort by</div>
-      {(["recent", "title"] as const).map((s) => <MenuItem key={s} icon={s === "recent" ? "clock" : "doc"} check={sort === s} onClick={() => { setMenu(undefined); if (sort !== s) void host.toggleSort(); }}>{s === "recent" ? "Most recent" : "Title"}</MenuItem>)}
+  const closed = useMemo(() => new Set(mine.closed.filter((c) => c.startsWith(`${by} `)).map((c) => c.slice(by.length + 1))), [mine.closed, by]);
+  const fold = useCallback((id: string) => {
+    const v = latest.current, key = closedKey(v.by, id), open = v.closed.includes(key);
+    keepNow.current({ closed: open ? v.closed.filter((c) => c !== key) : [...v.closed, key].slice(-CLOSED_MOST) });
+  }, []);
+  const resize = useCallback((by: 1 | -1) => {
+    const next = SIZES[SIZES.indexOf(latest.current.size) + by];
+    if (!next) return;
+    keepNow.current({ size: next });
+    say.current(`${SIZE_LABEL[next]} cards.`);
+  }, []);
+  const say = useRef(host.announce);
+  say.current = host.announce;
+  const keepNow = useRef(keep);
+  keepNow.current = keep;
+
+  const sorted = byMade ? "made" : sort;
+  const setSorted = (to: "recent" | "made" | "title") => {
+    keep({ made: to === "made" });
+    if (to !== "made" && sort !== to) void host.toggleSort(); else host.announce(to === "made" ? "Sorted by when they were made." : to === "title" ? "Sorted by title." : "Sorted by most recent.");
+  };
+  // How they are grouped and sorted; a search has an order of its own, and only the size is left to choose.
+  const arrange = wide && <>
+    {host.compact || looked
+      ? <IconButton icon="sliders" label="Arrange the cards" haspopup="dialog" expanded={!!menu} onClick={(e) => openMenu(e)} />
+      : <Button kind="ghost" icon="sliders" class="cards-by" haspopup="dialog" expanded={!!menu} label={`Arrange the cards, now ${boarded ? "as a board" : by === "none" ? "without groups" : `by ${GROUP_LABEL[by].toLowerCase()}`}`} onClick={(e) => openMenu(e)}>{boarded ? "Board" : by === "none" ? "No groups" : `By ${GROUP_LABEL[by].toLowerCase()}`}<Icon name="down" size={12} /></Button>}
+    {menu && <Popover x={menu.x} y={menu.y} width={264} role="dialog" label="Arrange the cards" onClose={() => setMenu(undefined)}>
+      <div class="cards-set">
+        <div class="cards-set-row"><span class="cap">Show as</span><Segmented kind="choice" label="Show as" items={LAYOUTS} value={mine.as} onChange={(as) => { keep({ as }); host.announce(as === "grid" ? "Showing your notes in a grid." : "Showing your notes on a board, a group for each tag."); }} /></div>
+        <div class="cards-set-row"><span class="cap">Size</span><Segmented kind="choice" label="Size of the cards" items={SIZES.map((s) => ({ value: s, label: SIZE_LABEL[s] }))} value={size} onChange={(s) => { keep({ size: s }); host.announce(`${SIZE_LABEL[s]} cards.`); }} /></div>
+        {!looked && <>
+          {!boarded && <Picks label="Group by" options={GROUPS.map((g) => ({ value: g, label: GROUP_LABEL[g], icon: GROUP_ICON[g] }))} value={by} pick={(g) => { keep({ by: g }); host.announce(g === "none" ? "Without groups." : `Grouped by ${GROUP_LABEL[g].toLowerCase()}.`); }} />}
+          <Picks label="Sort by" options={[{ value: "recent", label: "Last changed", icon: "clock" }, { value: "made", label: "Last made", icon: "plus" }, { value: "title", label: "Title", icon: "doc" }] as const} value={sorted} pick={setSorted} />
+        </>}
+        <div class="cards-set-row"><span>Covers and pictures</span><Toggle on={!mine.plain} onChange={(on) => { keep({ plain: !on }); host.announce(on ? "Showing covers and pictures." : "Showing words only."); }} label="Covers and pictures" /></div>
+      </div>
     </Popover>}
   </>;
   const openMenu = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); };
@@ -262,12 +293,12 @@ export function useCards(refs: NotesRefs, host: CardsHost): Cards {
       if (boarded) {
         // Nothing at all, or nothing found: the list says so better.
         if (!cards?.board || !Board || (!cards.rows.length && !cards.board.beyond && !past.more)) return list;
-        return <Board key={ws} board={cards.board} look={look} query={looked} pictures={withPictures} readOnly={host.readOnly} filtered={!!looked || !!kind || !!tag || !!quick} spot={spot} kept={boardPlace} place={place} open={open} tick={canTick ? tick : undefined} acts={board.acts} only={host.only}
+        return <Board key={ws} board={cards.board} look={look} query={looked} pictures={withPictures && !mine.plain} covers={!mine.plain} size={size} made={byMade && !looked} readOnly={host.readOnly} filtered={!!looked || !!kind || !!tag || !!quick} spot={spot} kept={boardPlace} place={place} open={open} tick={canTick ? tick : undefined} acts={board.acts} only={host.only}
           older={past.older} more={past.more && !looked} again={past.again} stale={!made} pick={draw.pick} peers={draw.peers} changed={draw.changed} />;
       }
       // Nothing among the listed notes, but older ones are still to be looked through: that is the cards' to say.
       if (!cards || !Page || (!cards.rows.length && !(past.more && !looked && shown?.length === 0 && (notes?.length ?? 0) > 0))) return list;
-      return <Page groups={cards.groups} look={look} query={looked} pictures={withPictures} spot={spot} scroller={host.scroller} place={place} open={open} tick={canTick ? tick : undefined}
+      return <Page groups={cards.groups} look={look} query={looked} pictures={withPictures && !mine.plain} covers={!mine.plain} size={size} made={byMade && !looked} closed={closed} fold={fold} resize={resize} spot={spot} scroller={host.scroller} place={place} open={open} tick={canTick ? tick : undefined}
         older={past.older} more={past.more && !looked} wantMore={past.want} again={past.again} stale={!made} best={looked && cards.rows.length >= FOUND ? FOUND : 0}
         pick={draw.pick} peers={draw.peers} changed={draw.changed} />;
     },
@@ -284,7 +315,19 @@ export function useCards(refs: NotesRefs, host: CardsHost): Cards {
 }
 
 const NO_HELD: ReadonlyMap<string, number> = new Map();
-const GROUP_ICON: Record<GroupBy, string> = { day: "cal", tag: "tag", kind: "note" };
+const LAYOUTS: { value: Layout; label: string }[] = [{ value: "grid", label: "Grid" }, { value: "board", label: "Board" }];
+const GROUP_ICON: Record<GroupBy, string> = { day: "cal", month: "cal", tag: "tag", kind: "note", none: "grid" };
+
+/** One choice among a few, a line each: radio buttons, walked with the arrow keys. */
+function Picks<T extends string>({ label, options, value, pick }: { label: string; options: readonly { value: T; label: string; icon: string }[]; value: T; pick: (value: T) => void }) {
+  const name = `cards-${label.toLowerCase().replace(" ", "-")}`;
+  return (
+    <fieldset class="cards-picks">
+      <legend class="cap">{label}</legend>
+      {options.map((o) => <label key={o.value}><input type="radio" class="sr-only" name={name} checked={o.value === value} onChange={() => pick(o.value)} /><Icon name={o.icon} size={14} /><span>{o.label}</span>{o.value === value && <Icon name="check" size={13} />}</label>)}
+    </fieldset>
+  );
+}
 const short = (words: string) => (words.length > 60 ? `${words.slice(0, 59)}…` : words);
 
 /** `el` settles into place out of where a card stands (or back into the cards around it), by the kit's own motion. */

@@ -91,3 +91,4 @@
   .notes .tboard-col[data-over] { outline: 2px solid Highlight; }
   .notes .tboard-dot { forced-color-adjust: none; }
 }
+.tboard-cap { padding: var(--sp-15) var(--sp-2) var(--sp-05); }

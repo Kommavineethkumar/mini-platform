@@ -8,7 +8,7 @@ import { toMs } from "@mini/kit/src/ms";
 import { dragPresence, edgeScroll, type EdgeScroll } from "@mini/sdk/dragging";
 import type { NoteView } from "../core";
 import { CardView, type NoteRowPeer, type TickTask } from "../cards/CardView";
-import { SIZE, cardOf, idOf, isMove, keyOf, layoutCards, moveFrom, nextTask, rowsIn, type Layout } from "../cards/model";
+import { type CardSize, SIZE, cardOf, idOf, isMove, keyOf, layoutCards, moveFrom, nextTask, rowsIn, type Layout } from "../cards/model";
 import { growFrom, type Spot } from "../cards/useCards";
 import type { Older } from "../cards/useOlder";
 import type { Picking } from "../picknotes/usePickNotes";
@@ -21,7 +21,9 @@ import type { BoardActs } from "./useTagBoard";
 export interface BoardPlace { left: number; tops: Map<string, number> }
 
 export interface TagBoardProps {
-  board: TagBoard; look: string; query: string; pictures: boolean; readOnly: boolean;
+  board: TagBoard; look: string; query: string; pictures: boolean; covers: boolean; size: CardSize;
+  /** Notes are looked at by the day they were made: that is the day a card says. */
+  made: boolean; readOnly: boolean;
   /** A search or a filter is on: the groups it leaves empty are not shown, and none is made or put away. */
   filtered: boolean;
   spot: Ref<Spot>; kept: Ref<BoardPlace>;
@@ -34,7 +36,7 @@ export interface TagBoardProps {
 }
 
 /** How wide a group is, at the usual text size, and what is beside its cards. */
-const WIDTH = 276, PAD = 8;
+const WIDTH: Record<CardSize, number> = { s: 220, m: 276, l: 344 }, PAD = 8;
 /** Drawn above and below what a group shows, and how tall one is taken to be before it is laid out. */
 const AROUND = 500, USUAL = 700;
 /** The rows of the "Move to" menu before it scrolls by typing. */
@@ -53,12 +55,12 @@ export function TagBoardPage(p: TagBoardProps) {
   const [scale, setScale] = useState(scaleNow);
   useEffect(() => onTextSize(() => setScale(scaleNow())), []);
   // Never wider than a narrow pane, where the edge of the next group is still seen.
-  const width = Math.min(Math.round(WIDTH * Math.max(1, scale * .92)), Math.max(200, window.innerWidth - 48));
+  const width = Math.min(Math.round(WIDTH[p.size] * Math.max(1, scale * .92)), Math.max(200, window.innerWidth - 48));
   const tags = board.columns.map((c) => c.tag);
   const layouts = useMemo(() => {
-    const m = { width: width - 2 * PAD, scale, pictures: p.pictures };
+    const m = { width: width - 2 * PAD, scale, pictures: p.pictures, covers: p.covers, size: p.size };
     return new Map(board.columns.map((c) => [c.tag, layoutCards([{ id: c.tag, label: "", items: c.items }], m, query)]));
-  }, [board, width, scale, p.pictures, query]);
+  }, [board, width, scale, p.pictures, p.covers, p.size, query]);
   const all = useMemo(() => tags.filter((t) => layouts.get(t)?.rows.length), [layouts]);
   useScrollEdges(row, tags.join("\n"), "x");
   useFlip(tags, row, { selector: ".tboard-col" });
@@ -279,7 +281,7 @@ export function TagBoardPage(p: TagBoardProps) {
   const canArrange = !filtered;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hears the cards' own keys and drags; every step it takes has a button too
-    <div ref={root} class="tboard" data-stale={p.stale ? "" : undefined} data-dragging={dragged?.notes ? "" : undefined} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onClick={onClick}
+    <div ref={root} class="tboard" data-size={p.size} data-stale={p.stale ? "" : undefined} data-dragging={dragged?.notes ? "" : undefined} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onClick={onClick}
       onFocusIn={(e) => { const key = cardAt(e.target); if (key !== undefined && key !== stop) setStop(key); }}
       onDragStart={onDragStart} onDragEnter={(e) => { presence.current.enter(e); onDragOver(e); }} onDragOver={onDragOver} onDragLeave={(e) => { if (presence.current.left(e)) { edge.current?.stop(); setOver(null); } }} onDrop={onDrop} onDragEnd={endDrag}>
       <ul ref={row} class="tboard-row" aria-label="Notes by tag">
@@ -362,7 +364,7 @@ function Group({ col, layout: l, width, p, here, stop, open, tools, over, line, 
             {rows.flatMap((r) => r.notes.map((note, i) => {
               const key = r.keys[i] ?? note.id;
               return <CardView key={note.id} keyName={key} id={`${name}-${note.id}`} note={note} query={p.query} at={r.from + i + 1} of={n} x={0} y={r.top} w={l.columnWidth} h={r.height} roomy={false}
-                stop={key === stop} pictures={p.pictures} picked={p.pick?.has(note.id)} box={p.pick?.box} changed={p.changed.has(note.id)} peer={p.peers.get(note.id)} tick={p.tick} open={open} drag={writes} tools={tools} />;
+                stop={key === stop} pictures={p.pictures} covers={p.covers} size={p.size} made={p.made} picked={p.pick?.has(note.id)} box={p.pick?.box} changed={p.changed.has(note.id)} peer={p.peers.get(note.id)} tick={p.tick} open={open} drag={writes} tools={tools} />;
             }))}
           </ul>
         ) : !adding && <p class="tboard-empty">{col.tag ? "No notes yet. Drag one here, or add one." : "Every note has a tag."}</p>}
@@ -449,7 +451,7 @@ function MoveMenu({ at, title, from, notes, columns, others, onPick, onClose }: 
   const to = [...columns.map((c) => c.tag).filter((t) => t !== from && !(keep && !t)), ...(every ? others : [])];
   return (
     <Popover x={at.x} y={at.y} width={232} label={notes.length > 1 ? `Move ${notes.length} notes` : `Move “${title}”`} from={at.from} onClose={onClose}>
-      <div class="cap cards-cap" aria-hidden="true">{keep ? "Add to" : "Move to"}{notes.length > 1 ? ` (${notes.length} notes)` : ""}</div>
+      <div class="cap tboard-cap" aria-hidden="true">{keep ? "Add to" : "Move to"}{notes.length > 1 ? ` (${notes.length} notes)` : ""}</div>
       {to.slice(0, every ? undefined : FIND_FROM).map((t) => <MenuItem key={t || "none"} icon={t ? "tag" : "note"} check={own.includes(t)} onClick={() => onPick(t, keep)}>{labelOf(t)}</MenuItem>)}
       {!every && (others.length > 0 || to.length > FIND_FROM) && <MenuItem icon="more" onClick={() => setEvery(true)}>More tags…</MenuItem>}
       {from && <><MenuSep /><MenuItem icon="copy" check={keep} onClick={() => setKeep(!keep)}>Keep in {labelOf(from)} too</MenuItem></>}

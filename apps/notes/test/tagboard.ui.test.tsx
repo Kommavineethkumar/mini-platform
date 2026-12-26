@@ -81,6 +81,7 @@ const col = (tag: string) => { const el = cols().find((c) => c.dataset.group ===
 const names = () => cols().map((c) => c.dataset.group);
 const inCol = (tag: string) => [...col(tag).querySelectorAll(".note-card .title")].map((t) => t.textContent);
 const cardIn = (tag: string, id: string) => { const el = col(tag).querySelector<HTMLElement>(`.note-card[data-row="${id}"]`); if (!el) throw new Error(`no ${id} in ${tag}`); return el; };
+const layout = (name: string) => [...document.querySelectorAll('[aria-label="Show as"] button')].find((b) => b.textContent === name);
 const row = (name: string | RegExp) => [...document.querySelectorAll('[role="menuitem"]')].find((m) => (typeof name === "string" ? m.textContent === name : name.test(m.textContent ?? "")));
 const undo = async () => { await act(async () => { for (const cb of at.commands) cb({ name: "toast.action", args: { action: "Undo" } }); }); await tick(30); };
 const drag = async (from: HTMLElement, to: HTMLElement, init: { altKey?: boolean } = {}) => {
@@ -99,14 +100,14 @@ describe("the board", () => {
     at.fake.store.set("cards:view", { on: true, by: "day" });
     await start({ labsCards: true }, false);
     await press(button(/^Arrange the cards/));
-    await press(row("Board by tag"));
+    await press(layout("Board"));
     expect(names()).toEqual(["", "home", "studio", "trip"]);
     expect(inCol("")).toEqual(["Old map"]);
     expect(inCol("home")).toEqual(["Kitchen budget"]);
-    expect(at.fake.store.get("cards:view")).toEqual({ on: true, by: "day", as: "board" });
+    expect(at.fake.store.get("cards:view")).toMatchObject({ on: true, by: "day", as: "board" });
     await press(button(/^Arrange the cards/));
-    expect(row("Day")).toBeUndefined();
-    await press(row("Grid"));
+    expect([...document.querySelectorAll(".cards-picks legend")].map((l) => l.textContent)).toEqual(["Sort by"]);
+    await press(layout("Grid"));
     expect(cols()).toEqual([]);
     expect(groups()).toContain("Pinned");
   });
