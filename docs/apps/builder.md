@@ -114,6 +114,10 @@ Words typed in `Notes` or `Try another way` are still there after Esc or a press
 `Cancel`. When your latest changes cannot be saved, a notice over the app says so, with why and `Try again`, and goes by itself once
 they are saved.
 
+Press the version in the header (or `H`, or More, `History`) for every version of the app: a picture of each by day, a large look at
+the one you pick, `Compare` for any two, `Name this version`, and `Restore this version`, with Undo. Nothing is lost by restoring, and
+versions that a later change replaced stay there too ([more](../design/builder-versions.md)).
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all

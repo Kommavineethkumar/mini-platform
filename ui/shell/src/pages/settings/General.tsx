@@ -16,6 +16,7 @@ import { launcherSettings } from "../../state/launcherSettings";
 import { parseQuicklinks } from "../../state/quicklinks";
 import { Background } from "./Background";
 import { ChangedSettings } from "./ChangedSettings";
+import { SettingsFileRows } from "./SettingsFileRows";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
 import { WhereYouAre } from "./WhereYouAre";
@@ -100,6 +101,7 @@ export function General(props: PageProps) {
       {!loading && <WhereYouAre busy={act.busy} save={(k, v) => act.run(async () => { await cs.save(k, v); return true; })} />}
       <Background key={putBack} toast={props.toast} />
       {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
+      {!loading && <SettingsFileRows toast={props.toast} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
           Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the command bar); search and links open it too (focusSetting). */}
       {!loading && (

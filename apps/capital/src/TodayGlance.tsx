@@ -2,7 +2,7 @@ import { RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Row } from "./core";
-import { currentHour, daySoFar, daySummary, dayOf, type QuickIntention, topIntentions } from "./todayGlanceModel";
+import { currentHour, daySoFar, dayOf, type QuickIntention, topIntentions } from "./todayGlanceModel";
 import "./today-glance.css";
 
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
@@ -46,21 +46,9 @@ export function IntentionChips({ hours, intention, onPick, first }: { hours: Row
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** One quiet line over today's timeline: hours planned and closed, with a small badge on the first hour of the day. */
+/** One quiet line over today's timeline once something is closed: how far the day has come. Until then the number beside "Timeline" says it. */
 export function TodaySoFar({ hours }: { hours: Row[] }) {
-  const day = dayOf(new Date());
-  const { planned, closed } = daySoFar(hours, day);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const id = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(id);
-  }, [copied]);
-  if (planned === 0) return null;
-  const copy = () => {
-    if (!navigator.clipboard?.writeText) return;
-    navigator.clipboard.writeText(daySummary(hours, day)).then(() => setCopied(true), () => {});
-  };
-  return <p class="so-far quiet"><span><RollingFigures text={`Today so far: ${count(planned, "hour")} planned · ${closed} closed`}/></span>{planned === 1 && <span class="badge-new">First hour</span>}
-    <button type="button" class="so-far-copy" onClick={copy}>{copied ? "Copied" : "Copy today's summary"}</button><span class="sr-only" role="status">{copied ? "Today's summary copied." : ""}</span></p>;
+  const { planned, closed } = daySoFar(hours, dayOf(new Date()));
+  if (closed === 0) return null;
+  return <p class="so-far quiet"><RollingFigures text={`Today so far: ${closed} of ${count(planned, "hour")} closed`}/></p>;
 }
