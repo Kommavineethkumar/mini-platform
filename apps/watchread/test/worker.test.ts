@@ -6,6 +6,8 @@ import { launcherActionAllowed, launcherCommandsOf, type LauncherAction, type La
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker, { type Actions, type Undo } from "../src/worker";
+import { listCsv, readList } from "../src/listFile";
+import { listText } from "../src/rows";
 import { misfit, type Schema } from "./schema";
 
 const NOW = new Date(2026, 11, 24, 20, 0), TODAY = "2026-12-24";
@@ -220,5 +222,43 @@ describe("a title that cannot be read", () => {
     await undo((await run("watchread.delete.v1", { id: mine.id })).undo);
     expect((await names()).sort()).toEqual(["Dune", "Heat"]);
     for (const [k, v] of odd) expect(host.kv.get(k)).toEqual(v);
+  });
+});
+
+describe("the year and its goals", () => {
+  it("sets a goal, counts for it, looks back on the year, and takes the goal back only while it is as it was left", async () => {
+    await add("Dune book from Ravi"); await run("watchread.move.v1", { name: "dune", to: "finished", on: "2026-03-20", verdict: "loved" });
+    const set = await run("watchread.goal.set.v1", { book: 4 }); expect(set).toMatchObject({ year: 2026, goals: [{ kind: "book", target: 4, done: 1 }], undo: { title: "Take the goal for “Books” away again" } });
+    expect((await run("watchread.list.v1", {})).goals).toEqual({ 2026: { book: 4 } });
+    expect(await run("watchread.year.v1", {})).toMatchObject({ year: 2026, count: 1, text: "1 book", beside: null, months: [{ month: "March", count: 1, titles: ["Dune"] }], loved: ["Dune"], goals: [{ done: 1 }], years: [2026] });
+    expect((await run("watchread.goal.set.v1", { book: 4 })).undo).toBeNull();
+    const more = await run("watchread.goal.set.v1", { book: 6, film: 10 }); await expect(undo(set.undo)).rejects.toThrow("changed again since"); await undo(more.undo); await undo(set.undo);
+    expect((await run("watchread.list.v1", {})).goals).toEqual({});
+    await expect(run("watchread.goal.set.v1", {})).rejects.toThrow("Say how many"); await expect(run("watchread.goal.set.v1", { year: 2030, book: 1 })).rejects.toThrow("up to 2026"); await expect(run("watchread.year.v1", { year: 3000 })).rejects.toThrow("up to 2026");
+  });
+  it("shows the goals in a widget: none, one as a bar, several as a list", async () => {
+    const widget = async () => { const w = await run("watchread.widget.goal.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };
+    expect(await widget()).toMatchObject({ kind: "empty" }); await run("watchread.goal.set.v1", { book: 4 });
+    expect(await widget()).toMatchObject({ kind: "progress", subtitle: "0 of 4 books", progress: { value: 0, max: 4 } }); await run("watchread.goal.set.v1", { all: 30 });
+    expect(await widget()).toMatchObject({ kind: "list", items: [{ title: "0 of 30 titles" }, { title: "0 of 4 books" }] });
+  });
+  it("keeps how many episodes there are, and offers to finish at the last one", async () => {
+    const { id } = await add("The Bear series"); await run("watchread.move.v1", { id, to: "underway" });
+    expect((await run("watchread.update.v1", { id, episodes: 2 })).title).toMatchObject({ line: "Season 1, episode 1 of 2", left: "2 episodes left" });
+    const next = await run("watchread.next.v1", { id }); expect(next.title.left).toBe("Last episode"); await expect(run("watchread.next.v1", { id })).rejects.toThrow("Go on to the next season");
+    expect((await run("watchread.widget.underway.v1", {})).items?.[0]).toMatchObject({ action: { label: "Finished" } });
+    const season = await run("watchread.next.v1", { id, season: true }); expect(season.title.line).toBe("Season 2, episode 1"); await undo(season.undo); expect((await all())[0]?.line).toBe("Season 1, episode 2 of 2");
+  });
+});
+
+describe("the day it comes out", () => {
+  it("is kept with its year, given back by a file and by text, listed by itself, and no idea for tonight", async () => {
+    const t = await add("Hamnet film, out 9 Jan 2027"); expect(t).toMatchObject({ out: "2027-01-09", year: 2027, soon: true, line: "Film · out 9 Jan 2027" });
+    expect((await run("watchread.pick.v1", {})).title).toBeNull(); expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ kind: "empty" }); expect((await run("watchread.list.v1", {})).summary).toBe("1 not out yet");
+    await add("Heat film"); expect(await names({ soon: true })).toEqual(["Hamnet"]); expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ items: [{ title: "Heat" }] });
+    const r = await run("watchread.update.v1", { id: t.id, out: "" }); expect(r.title.soon).toBeUndefined(); await undo(r.undo); expect(await names({ soon: true })).toEqual(["Hamnet"]);
+    await expect(run("watchread.update.v1", { id: t.id, out: "soon" })).rejects.toThrow("as a date");
+    const rows = await all(), back = readList(listCsv(rows), "Watch and read.csv", {}, TODAY); expect("items" in back && back.items.find((x) => x.name === "Hamnet")).toMatchObject({ out: "2027-01-09", state: "waiting" });
+    expect(listText(rows, TODAY)).toContain("Hamnet, film, out 9 Jan 2027");
   });
 });

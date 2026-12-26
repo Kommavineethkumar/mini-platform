@@ -48,6 +48,11 @@ describe("places.take", () => {
     expect(ok({ ...ASK, carries: "shape", params: { t: "a".repeat(1000) } })).toBeTruthy();
     expect(ok({ ...ASK, carries: "shape", params: { t: "a".repeat(1024) } })).toBeNull();
   });
+  it("takes the names a shape has beside it, up to 4 KB, and never with words", () => {
+    const withWords = { t: "a".repeat(2000) };
+    expect(ok({ ...ASK, carries: "shape", withWords })).toMatchObject({ params: ASK.params, withWords });
+    for (const over of [{ withWords }, { carries: "shape", withWords: { t: "a".repeat(4096) } }, { carries: "shape", withWords: "x" }, { carries: "shape", withWords: null }]) expect(ok({ ...ASK, ...over })).toBeNull();
+  });
   it("cuts what the dialog shows, and drops control and direction characters", () => {
     expect(ok({ ...ASK, what: { title: `A\n\u202eB${"x".repeat(200)}`, lines: ["y".repeat(200), "", "b", "c"] } })).toMatchObject({ what: { title: `A B${"x".repeat(117)}`, lines: ["y".repeat(140), "b"] } });
     for (const what of [{ title: "N", lines: "x" }, { title: "N", lines: [1] }, { title: "N", count: -1 }, { title: "N", count: 1.5 }, { title: "N", count: "2" }]) expect(ok({ ...ASK, what })).toBeNull();

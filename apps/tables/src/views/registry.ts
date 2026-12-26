@@ -2,7 +2,9 @@
 // the place it is drawn in (App.tsx) and what is kept of it (look.ts) all follow from the entry. The order in the switcher is `place`.
 import type { ComponentType, VNode } from "preact";
 import type { Desk, OpenFile, SheetView } from "../desk";
+import { boardSketch, BoardView } from "./board";
 import { calendarSketch, CalendarView } from "./calendar";
+import { cardsSketch, CardsView } from "./cards";
 import type { Choices } from "./look";
 
 export interface ViewProps {
@@ -37,7 +39,9 @@ export interface ViewKind {
 
 const EVERY: ViewKind[] = [
   // sorted:begin
+  { id: "board", name: "Board", says: "Cards under each value", icon: "kanban", place: 1, sketch: boardSketch, View: BoardView },
   { id: "calendar", name: "Calendar", says: "Rows on their days", icon: "cal", place: 2, sketch: calendarSketch, View: CalendarView },
+  { id: "cards", name: "Cards", says: "A card for each row", icon: "layers", place: 3, sketch: cardsSketch, View: CardsView },
   // sorted:end
 ];
 export const VIEWS: readonly ViewKind[] = EVERY.sort((a, b) => a.place - b.place);
