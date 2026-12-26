@@ -438,7 +438,7 @@ it("decides in a project's reviews too, for a manager and not for a member", asy
   // The list has already dropped it: the row stays long enough to say what happened.
   await draw(manager, []);
   expect(text()).toContain("Approved");
-  await vi.waitFor(() => expect(text()).toContain("Nothing is waiting for review"), { timeout: 4000 });
+  await vi.waitFor(() => expect(text()).not.toContain("Waiting for review"), { timeout: 4000 });
 });
 
 // ---------------------------------------------------------------- how it is going

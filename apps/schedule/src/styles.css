@@ -122,9 +122,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .hour { position: absolute; right: 8px; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .schedule-app .cols { flex: 1; min-width: 0; display: grid; }
 .schedule-app .cols.busy { user-select: none; cursor: grabbing; }
-/* An hour is 56px (HOUR_PX in WeekGrid.tsx): a line on the hour, a fainter one on the half. Both sets are
+/* An hour is --hour tall (WeekGrid.tsx, 56px unless the person chose another size): a line on the hour, a fainter one on the half. Both sets are
    drawn on the hour, so there the two faint lines add up to one of the weight between the days. */
-.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair-0) 1px, transparent 1px), linear-gradient(var(--hair-0) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
+.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair-0) 1px, transparent 1px), linear-gradient(var(--hair-0) 1px, transparent 1px); background-size: 100% var(--hour, 56px), 100% calc(var(--hour, 56px) / 2); }
 /* Today is tinted with the accent, faintly: a grey column reads as a day that is switched off. */
 .schedule-app .col.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
 /* Outside the person's own working hours (Labs: labsWorkHours): a breath darker, behind everything, and never in the way of a press. */
@@ -178,7 +178,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- month */
 .schedule-app .month { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-.schedule-app .month-head, .schedule-app .month-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.schedule-app .month-head, .schedule-app .month-week { display: grid; grid-template-columns: repeat(var(--month-days, 7), minmax(0, 1fr)); }
 .schedule-app .month-head { flex: none; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); border-bottom: 1px solid var(--hair); }
 .schedule-app .month-head span { padding: 0 var(--sp-15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .month-weeks { flex: 1; display: grid; min-height: min-content; }
@@ -1401,3 +1401,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .print-body { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
   .print-stage, .print-stage:not(:last-child) { height: clamp(180px, 38vh, 300px); padding: var(--sp-3); }
 }
+
+/* View options (viewOptions.ts): what a hidden weekend holds, beside the days on screen, and the number of a week in the month. */
+.schedule-app .at-weekend { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; padding: 0 var(--sp-2); border: 1px dashed var(--hair3); border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.schedule-app .at-weekend:hover { background: var(--hover); color: var(--ink); }
+.schedule-app .month-top .wk { margin-inline-start: auto; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }

@@ -12,7 +12,7 @@ import { emptyBoardRow } from "../emptyBoard";
 import { Fold } from "../fold";
 import { appsIn } from "../itemDiscussions";
 import { useSession, type Session } from "../session";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, targetAway, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
@@ -253,15 +253,21 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   const words = row.total ? `${row.done} of ${row.total} done${row.overdue ? `, ${row.overdue} overdue` : ""}` : "No tasks yet";
   return (
     <div class="portal-meter">
-      <div role="img" aria-label={words}>
-        {row.total ? <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--fill2)"], [row.overdue, "var(--danger)"]]} /> : <div style={{ height: 6, borderRadius: 3, background: "var(--fill2)" }} />}
-      </div>
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden="true">
+      {row.total > 0 && <div role="img" aria-label={words}>
+        <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--fill2)"], [row.overdue, "var(--danger)"]]} />
+      </div>}
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden={row.total > 0 ? "true" : undefined}>
         <span class="num">{row.total ? `${row.done} of ${row.total} done` : "No tasks yet"}</span>
         {row.total > 0 && <span class="num" style={{ marginLeft: "auto" }}>{row.pct}%</span>}
       </div>
     </div>
   );
+}
+
+/** A project's target date, and how far off it is once that matters: a date that went by read like any other. */
+export function TargetDate({ date, today, closed }: { date: string; today: string; closed: boolean }) {
+  const away = targetAway(date, today, closed);
+  return <>Target {fmtDate(Date.parse(`${date}T00:00:00`))}{away && <span style={{ color: away.past ? "var(--danger-ink)" : undefined }}>, {away.words}</span>}</>;
 }
 
 function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; news: number | undefined; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
@@ -274,11 +280,12 @@ function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row:
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
         <button type="button" class="portal-rowbtn" title="Details" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
-          <span class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
+          {/* Two lines before it is cut: projects that start with the same words are told apart by the rest. */}
+          <span class="portal-cardname" title={row.name}>{row.name}</span>
           {/* Wraps between its parts: cut short beside the health pill, the lead's name was never readable. */}
           <span class="muted portal-parts">
-            {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && `Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}`, row.leadName && `Lead ${row.leadName}`]
-              .filter(Boolean).map((part, i, all) => <span key={part}>{part}{i < all.length - 1 ? " · " : ""}</span>)}
+            {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} />, row.leadName && `Lead ${row.leadName}`]
+              .filter(Boolean).map((part, i, all) => <span key={i}>{part}{i < all.length - 1 ? " · " : ""}</span>)}
           </span>
         </button>
         {/* Health worked out from tasks says nothing about a board with none: "No tasks yet" under the bar is the fact. */}
