@@ -29,7 +29,9 @@ export function CardsView(p: ViewProps) {
   return <Gallery key={!p.view.shown.rows ? "none" : by < 0 ? "" : `${by}\n${p.view.shown.columns[by].name}`} {...p} by={by} />;
 }
 
-function Gallery({ by, ...p }: ViewProps & { by: number }) {
+function Gallery({ by, ...given }: ViewProps & { by: number }) {
+  /** The row that was opened last: with the panel beside them the cards stand otherwise, and it stays in sight. */
+  const opened = useRef<number | null>(null), p: ViewProps = { ...given, onOpen: (row) => { opened.current = row; given.onOpen(row); } };
   const { file, view: { shown, rows }, set, onSet, canType } = p, b = beenOn<{ found: { for: string; is: Found } }>(file, "cards"), grouped = by >= 0;
   const root = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null), measured = useRoom(box), room = { w: measured.w || ROOM.w, h: measured.h || ROOM.h };
   const size: Size = SIZES.find((s) => s === set.size) ?? "medium";
@@ -56,6 +58,11 @@ function Gallery({ by, ...p }: ViewProps & { by: number }) {
   const sought = useRef<number | null>(null);
   const work = useCards(p, root, { deck, by, lanes, hue, pin, seek: (row) => { sought.current = row; } });
   useLayoutEffect(() => { const row = sought.current, s = row === null ? null : spotOf(plan, row); sought.current = null; if (s) scrollTo(s); });
+  useLayoutEffect(() => {
+    const row = opened.current, s = row === null ? null : spotOf(plan, row);
+    if (row === null || !s) return;
+    if (document.activeElement === document.body) work.focusOn(row); else scrollTo(s);
+  }, [cols]);
   useCarry(root, { may: work.movable, no: work.cannot, drop: (row, where) => work.put(row, where, false) });
   useOneStop(root);
 

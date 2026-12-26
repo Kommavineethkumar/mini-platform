@@ -126,6 +126,25 @@ describe("a view with a row beside it", () => {
     expect([one(".work")?.hasAttribute("data-answer"), document.activeElement?.getAttribute("data-row")]).toEqual([true, "3"]);
   });
 
+  it("keeps the day and the card when the panel makes the calendar small, and when it is wide again", async () => {
+    let wide = 1100;
+    const looks = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class { constructor(private readonly look: () => void) {} observe() { looks.add(this.look); } unobserve() {} disconnect() { looks.delete(this.look); } });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => wide });
+    const room = async (w: number) => { wide = w; await act(async () => { for (const look of [...looks]) look(); }); await wait(); };
+    await start(PLAN); await see("calendar");
+    // The month the rows are in, whatever day it is today.
+    await act(async () => { all(".cal-near button").at(0)?.click(); }); await wait();
+    const card = () => one('.cal [data-row="1"]');
+    await press(card());
+    await room(540);
+    expect([!!one(".cal-small"), !!card()]).toEqual([true, true]);
+    await key("Escape");
+    expect(document.activeElement).toBe(card());
+    await room(1100);
+    expect([!!one(".cal-small"), document.activeElement === card()]).toEqual([false, true]);
+  });
+
   it("leaves Find for the view that is on", async () => {
     await start(PLAN); await see("board");
     const find = one<HTMLInputElement>(".find input");

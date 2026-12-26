@@ -89,7 +89,8 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
     pin();
     if (desk.typeSaid([{ row, col: date, text: "" }], `Took the date off ${titleOfRow(deck, row).slice(0, 40)}`)) setHeld(row);
   };
-  const open = (row: number) => { setFull(undefined); p.onOpen(row); };
+  // The panel takes room: the calendar may turn small beside it, and then has the day of the open row in front.
+  const open = (row: number) => { const on = onDay(row); setFull(undefined); if (on !== null && spanOf(day, mode).every((x, i) => (i ? on <= x : on >= x))) setDay(on); p.onOpen(row); };
   const mine = useRef(false);
   const add = (to: number) => {
     const row = shown.rows;
@@ -106,6 +107,9 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
   // ---- going about ---------------------------------------------------------------------------------------------
   const go = (to: number) => { want.current = { day: to }; setDay(to); draw(0); };
   const turn = (by: number) => setDay(paged(day, mode, by));
+  /** The card the keyboard was on last. Small and wide are drawn anew, so it is looked for in the other one. */
+  const on = useRef<number | null>(null);
+  useLayoutEffect(() => { const row = on.current, at = row === null ? null : onDay(row); if (row !== null && at !== null && document.activeElement === document.body) want.current = { row, day: at }; }, [small]);
   useLayoutEffect(() => {
     const w = want.current, el = root.current;
     if (!w || !el) return;
@@ -123,7 +127,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
   const tray = days.none.length > 0 && !small && (typeof set.tray === "boolean" ? set.tray : room.w >= TRAY_FROM), here = countIn(days, day, mode), [from, to] = spanOf(day, mode), near = here ? null : nearest(days, day), choicesAt = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return { x: Math.max(8, r.right - 280), y: r.bottom + 4 }; };
   const parts = { days, deck, acts, day, today, mode, held, movable };
   return (
-    <div ref={root} class="cal" data-small={small || undefined} data-mode={mode} onKeyDown={keys}>
+    <div ref={root} class="cal" data-small={small || undefined} data-mode={mode} onKeyDown={keys} onFocusIn={(e) => { const row = (e.target as Element).closest<HTMLElement>("[data-row]")?.dataset.row; on.current = row === undefined ? null : Number(row); }}>
       <div class="cal-bar">
         {(!small || today < from || today > to) && <Button size="sm" onClick={() => setDay(today)}>Today</Button>}
         <span class="cal-turn"><span data-flip=""><IconButton icon="left" label={mode === "week" ? "Previous week" : "Previous month"} onClick={() => turn(-1)} /></span><span data-flip=""><IconButton icon="right" label={mode === "week" ? "Next week" : "Next month"} onClick={() => turn(1)} /></span></span>
