@@ -235,5 +235,6 @@ try {
     await win.close();
   });
 } finally { await t.close(); }
-// The new tab page asks the Dashboard for its widgets, and no Dashboard is installed here.
-done(t.errors.filter((e) => !/status of 404/.test(e)));
+// 404: the new tab page asks the Dashboard for its widgets, and no Dashboard is installed here. 502: the host could not ask a made-up
+// site whether it may be shown in a frame (apps/browser/src/frameRefused.ts).
+done(t.errors.filter((e) => !/status of (?:404|502)/.test(e)));
