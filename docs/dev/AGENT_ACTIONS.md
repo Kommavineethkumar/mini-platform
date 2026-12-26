@@ -69,7 +69,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
 | Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace; read highlights and thanks, mark one's own line | Answer the team's questions. Thanks and marks in a team's project stay with the person | open |
 | Focus | Start, pause, extend, end, totals | Weekly goal | open |
-| Capital | Plan, rename or move, tick off, backlog, agent tasks, look back on a week and write its review | Change a queued agent task's words | open |
+| Capital | Plan, rename or move, tick off, backlog, agent tasks; keep a usual day and plan it on other days; repeat an hour, change the later ones or stop it; look back on a week and write its review; make, change, finish and read projects, and put hours in them | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
 | Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
@@ -111,5 +111,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
+| "Every Monday at nine, write" for the hour plan | `capital.hour.repeat.v1` | `capital.hour.plan.v1` once for each week |
+| "Plan my usual day tomorrow" | `capital.usualday.plan.v1` | an hour at a time |
 | Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |
 | Ask a team with its request form | `teamboard.request.send.v1`, whose task the person follows | `teamboard.task.create.v1`, which skips the team's questions |

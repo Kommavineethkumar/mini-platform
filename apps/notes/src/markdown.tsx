@@ -13,6 +13,9 @@ import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
 import { codeBlocks, type CodeBlock } from "./code/block";
 import { CodeCard, type CodeCards } from "./code/CodeCard";
+import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
+import { isDiagram } from "./rich/diagram";
+import { BoxView, DiagramView, MathBlock, MathInLine, type ChangeLine } from "./rich/RichViews";
 import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
 import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
@@ -66,6 +69,10 @@ export interface MarkdownProps {
    * a line outside code and lists; the text itself is never changed. Without it every line reads as before.
    */
   block?: (line: string) => ComponentChildren | null;
+  /** A part of another note (liveparts/): a line that this answers for is drawn as what it returns, also right under other words. Keep it the same function between renders. */
+  part?: (line: string, n: number) => ComponentChildren | null;
+  /** A box's kind, or whether it starts closed, was changed on the page (rich/): one line of the note. Without it boxes are only read. Keep it the same function between renders. */
+  onChangeLine?: ChangeLine;
 }
 
 /** A table of the note: its cells as written and as drawn, and where it stands. */
@@ -90,7 +97,7 @@ export interface PictureDraw {
 
 type Line = { text: string; n: number };
 /** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
-type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null; /** The code kept in the note, by the line it starts on. */ pieces?: ReadonlyMap<number, CodeBlock> };
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null; /** The code kept in the note, by the line it starts on. */ pieces?: ReadonlyMap<number, CodeBlock>; /** The lines of the whole text as written. */ written?: readonly string[] };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -184,7 +191,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     else if (m[15] !== undefined) {
       const note = c.foot?.of.get(m[15]);
       out.push(note ? <FootMark note={note} still={c.inLink === true} /> : m[0]);
-    }
+    } else if (m[16] !== undefined) out.push(<MathInLine tex={m[16]} written={m[0]} />);
   }
   if (at < text.length) out.push(marked(text.slice(at), c));
   return out;
@@ -219,7 +226,7 @@ const alignOf = (rule: string): "left" | "center" | "right" | undefined => {
   return r.startsWith(":") && r.endsWith(":") ? "center" : r.endsWith(":") ? "right" : r.startsWith(":") ? "left" : undefined;
 };
 const isTableStart = (lines: Line[], i: number) => lines[i].text.includes("|") && lines[i + 1] !== undefined && lines[i + 1].text.includes("-") && TABLE_RULE.test(lines[i + 1].text) && cells(lines[i + 1].text).length === cells(lines[i].text).length;
-const startsBlock = (lines: Line[], i: number) => { const t = lines[i].text; return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
+const startsBlock = (lines: Line[], i: number) => { const t = lines[i].text; return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i) || (startsFormula(t) && !!formulaAt((k) => lines[k]?.text, i)); };
 
 /** A press goes to the words at the end and back again; resting on it shows them. `still`: inside a link, whose press is the link's. */
 function FootMark({ note, still }: { note: Footnote; still: boolean }) {
@@ -258,7 +265,8 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [], tables = new Map<string, number>();
   let i = 0;
   const pictures = (at: number) => c.pictures?.row(lines[at]?.text ?? "") ?? null;
-  const starts = (at: number) => startsBlock(lines, at) || !!pictures(at);
+  const part = (at: number) => { const l = lines[at]; return l && c.part ? c.part(l.text, l.n) : null; };
+  const starts = (at: number) => startsBlock(lines, at) || !!pictures(at) || part(at) !== null;
   if (c.note) {
     i = Math.max(0, lines.findIndex((l) => l.text.trim()));
     // Pictures at the top stand over the title, which is the first line with words (core.ts `titleSpan`).
@@ -286,9 +294,14 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
         body.push(lines[i].text); i++;
       }
       const lang = fence[2].trim().split(/\s+/)[0];
+      if (isDiagram(lang)) { out.push(<DiagramView source={body.join("\n")} line={at} />); continue; }
+      if (isMathCode(lang)) { out.push(<MathBlock tex={body.join("\n")} line={at} />); continue; }
       out.push(<pre class="md-code" data-lang={lang || undefined} data-block-line={at} tabIndex={0} aria-label={lang ? `Code, ${lang}` : "Code"}><code>{body.join("\n")}</code></pre>);
       continue;
     }
+
+    const formula = startsFormula(text) ? formulaAt((k) => lines[k]?.text, i) : null;
+    if (formula) { out.push(<MathBlock tex={formula.tex} line={lines[i]?.n} />); i = formula.to; continue; }
 
     const h = text.match(HEADING);
     if (h) {
@@ -308,6 +321,17 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const inner: Line[] = [];
       const at = lines[i]?.n, piece = c.code && at !== undefined ? c.pieces?.get(at) : undefined;
       if (piece && c.code) { out.push(<CodeCard block={piece} cards={c.code} />); while ((lines[i]?.n ?? Infinity) <= piece.to) i++; continue; }
+      const box = boxAt((k) => lines[k]?.text, i);
+      if (box) {
+        const inside = lines.slice(i + 1, box.to).map((l, k) => ({ text: box.body[k] ?? "", n: l.n })), filled = inside.some((l) => l.text.trim());
+        out.push(
+          <BoxView head={box.head} title={box.head.title ? inline(box.head.title, { ...c, inLink: box.head.fold !== "" ? true : c.inLink, ...(box.head.fold ? { onWikiLink: undefined, onTag: undefined } : {}) }) : null} filled={filled} line={at} written={at === undefined ? "" : c.written?.[at] ?? ""} onChange={c.readOnly ? undefined : c.onChangeLine}>
+            {filled && blocks(inside, { ...c, note: false, table: undefined, lineEnd: undefined })}
+          </BoxView>,
+        );
+        i = box.to;
+        continue;
+      }
       while (i < lines.length && QUOTE.test(lines[i].text)) { inner.push({ text: lines[i].text.match(QUOTE)![1], n: lines[i].n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
@@ -380,6 +404,9 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       continue;
     }
 
+    const shown = part(i);
+    if (shown !== null) { out.push(<div class="md-block" data-block-line={lines[i]?.n}>{shown}</div>); i++; continue; }
+
     const own = c.block?.(lines[i]?.text ?? "");
     if (own != null) { out.push(<div class="md-block" data-block-line={lines[i]?.n}>{own}</div>); i++; continue; }
 
@@ -420,14 +447,16 @@ export class Markdown extends Component<MarkdownProps> {
       next.folds !== p.folds ||
       next.names !== p.names ||
       next.note !== p.note ||
-      next.block !== p.block
+      next.block !== p.block ||
+      next.part !== p.part ||
+      next.onChangeLine !== p.onChangeLine
     );
   }
   render({ text, ...c }: MarkdownProps) {
     const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
     const pieces = c.code && new Map(codeBlocks(text).map((b) => [b.from, b]));
     const foot = text.includes("[^") ? footnotesOf(lines.map((l) => l.text)) : null;
-    const ctx: Ctx = { ...c, pieces, ...(c.onSource ? { sources: sourceMarks(citesOf(text)) } : {}), foot };
+    const ctx: Ctx = { ...c, pieces, written: lines.map((l) => l.text), ...(c.onSource ? { sources: sourceMarks(citesOf(text)) } : {}), foot };
     const out = blocks(foot ? lines.filter((l) => !foot.lines.has(l.n)) : lines, ctx);
     if (foot) out.push(<FootNotes foot={foot} c={ctx} />);
     return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
