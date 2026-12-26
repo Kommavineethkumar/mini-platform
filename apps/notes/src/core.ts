@@ -119,6 +119,9 @@ export type NotesActions = {
   /** "One note" (onenote/widget.ts), what there is to choose from, and the line its box adds. */
   "notes.widget.one.v1": { input: { note?: string } | undefined; output: import("@mini/types").WidgetData };
   "notes.widget.notes.v1": { input: { note?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
+  "notes.day.add.v1": { input: import("./today/serve").DayAddInput; output: import("./today/serve").DayAddOutput };
+  "notes.days.list.v1": { input: import("./today/serve").DaysListInput | undefined; output: import("./today/serve").DaysListOutput };
+  "notes.widget.journal.v1": { input: Record<string, never> | undefined; output: import("@mini/types").WidgetData };
   "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
@@ -336,8 +339,8 @@ export function buildAgentActionPrompt(noteTitle: string, items: string[], conte
   ].join("\n");
 }
 
-/** Lines that only draw: a code fence, a rule, the line under a table's heading. */
-const DRAWN_LINE = /^(?:`{3,}.*|~{3,}.*|(?:[-*_][ \t]*){3,}|={3,}|(?=.*\|)[-:| \t]+)$/;
+/** Lines that only draw: a code fence, a rule, the ends of a formula, the line under a table's heading. */
+const DRAWN_LINE = /^(?:`{3,}.*|~{3,}.*|(?:[-*_][ \t]*){3,}|={3,}|\$\$|(?=.*\|)[-:| \t]+)$/;
 /** A longer line is not Markdown a person wrote by hand: it is flattened and left as it is. */
 const PLAIN_LINE_MAX = 4_000;
 
@@ -368,7 +371,7 @@ export function plainLine(line: string): string {
     if (clean) return s;
   }
   if (DRAWN_LINE.test(s)) return "";
-  s = s.replace(/^(?:>[ \t]*)+/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
+  s = s.replace(/^(?:>[ \t]*)+(?:\[![^\]\n]{1,32}\][+-]?(?:[ \t]+|$))?/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
     .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
@@ -399,6 +402,7 @@ export function previewOf(text: string, max = 110): string {
   return flatten(text, max);
 }
 
+const DRAWN_FROM = /^\s*(?:>\s?)*(?:`{3,}|~{3,})\s*mermaid\b/i;
 /** `previewOf` (what stands behind a figure is drawn under the note, so it is no part of it), stopping after the first line at which `enough` is content with the plain text so far. */
 function flatten(text: string, max: number, enough?: (soFar: string) => boolean): string {
   const first = text.search(/\S/);
@@ -406,11 +410,14 @@ function flatten(text: string, max: number, enough?: (soFar: string) => boolean)
   const start = text[first] === "!" ? Math.max(first, titleSpan(text)?.start ?? 0) : first;
   const end = start < 0 ? -1 : text.indexOf("\n", start);
   if (end < 0) return max < 0 ? "…" : picturesSay(text, max);
-  let preview = "", item = false, heading = false;
+  let preview = "", item = false, heading = false, drawing = false;
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
-    const raw = text.slice(at, stop), line = isPictureLine(raw) || CODE_FENCE.test(raw) || NOTE_LINE.test(raw.trimEnd()) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
+    const raw = text.slice(at, stop);
+    // What a diagram is drawn from says nothing to a reader of a line or two (rich/).
+    if (drawing || DRAWN_FROM.test(raw)) { drawing = !drawing || !/^\s*(?:>\s?)*(?:`{3,}|~{3,})\s*$/.test(raw); at = stop + 1; continue; }
+    const line = isPictureLine(raw) || CODE_FENCE.test(raw) || NOTE_LINE.test(raw.trimEnd()) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
     if (line) {
       // A heading runs into what is under it otherwise: "Before we go: Book the hotel".
       preview = joinPlain(heading && /[\p{L}\p{N})]$/u.test(preview) ? `${preview}:` : preview, line, item && isItem);
@@ -1201,10 +1208,12 @@ export function toggleTaskLine(markdown: string, line: number, checked?: boolean
   const raw = lines[line];
   if (raw === undefined || scanLines(markdown)[line]?.code) return markdown;
   const cr = raw.endsWith("\r") ? "\r" : "";
-  const m = (cr ? raw.slice(0, -1) : raw).match(TASK_LINE);
+  // One in a box (rich/) is ticked there too: what stands before it is kept.
+  const whole = cr ? raw.slice(0, -1) : raw, quote = /^(?:\s{0,3}>\s?)*/.exec(whole)?.[0] ?? "";
+  const m = whole.slice(quote.length).match(TASK_LINE);
   if (!m) return markdown;
   const next = checked ?? m[2] === " ";
-  lines[line] = `${m[1]}${next ? "x" : " "}${m[3]}${cr}`;
+  lines[line] = `${quote}${m[1]}${next ? "x" : " "}${m[3]}${cr}`;
   return lines.join("\n");
 }
 

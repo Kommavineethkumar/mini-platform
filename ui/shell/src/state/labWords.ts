@@ -151,6 +151,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   filesgit: ["What changed since your last commit", "Changed files in Files", "Git status", "File history", "Deleted files"],
   filespace: ["Where the space goes", "What takes up space", "Biggest files", "Large files", "Same file twice", "Folder size"],
   filestable: ["Make a table from these files", "List of invoices", "Invoices to Excel", "Receipts to a spreadsheet", "Read data out of PDFs", "Add up receipts", "CVs in a table"],
+  filestart: ["A start page for Files", "Files home", "Recent files page", "Go to folder", "Back and forward in Files", "Favourite files"],
   filestory: ["About this file", "where a file came from", "what uses this file", "links to a file", "broken links to files", "update links after a rename", "is this file still needed"],
   filetables: ["Sort and add up a table", "Sort a CSV file", "Filter rows", "Add up a column", "Total and average", "Copy as table"],
   filetree: ["The whole folder tree", "Tree view", "Expand folders"],

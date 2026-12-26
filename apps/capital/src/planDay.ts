@@ -110,6 +110,10 @@ export function sameAs(hours: readonly Row[], today: string): SameAs[] {
   });
 }
 
+/** The first few usual days (usual/), each at its own times where those are free. */
+export const usualIdeas = (days: readonly { id: string; name: string; hours: readonly { id: string; startTime: string; intention: string; category: string; workMode: string; expectedOutput: string }[] }[]): SameAs[] =>
+  days.slice(0, 3).map(d => ({ day: d.id, label: d.name, ideas: d.hours.map(h => ({ key: `usual:${d.id}:${h.id}`, title: h.intention, category: h.category, expectedOutput: h.expectedOutput, workMode: h.workMode, prefer: toMinutes(h.startTime) as number })) }));
+
 /** One of each; hours of a day may repeat a name (two hours on one thing), other sources may not. */
 function unique(ideas: Idea[], byName = true): Idea[] {
   const seen = new Set<string>();

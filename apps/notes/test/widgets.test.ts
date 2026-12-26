@@ -8,7 +8,7 @@ import { fakeCtx } from "./fake-ctx";
 describe("Notes widgets and intents", () => {
   it("the manifest's widgets and intents are valid", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest.widgets.map((w) => [w.id, w.action])).toEqual([["pinned", "notes.widget.pinned.v1"], ["recent", "notes.widget.recent.v1"], ["todos", "notes.widget.todos.v1"], ["one", "notes.widget.one.v1"]]);
+    expect(manifest.widgets.map((w) => [w.id, w.action])).toEqual([["pinned", "notes.widget.pinned.v1"], ["recent", "notes.widget.recent.v1"], ["todos", "notes.widget.todos.v1"], ["one", "notes.widget.one.v1"], ["journal", "notes.widget.journal.v1"]]);
     // AK8: they can go in the sidebar and on the Dashboard, and each ships a preview for the Widget Gallery. One note is for the
     // top bar as well; which note is chosen where it is placed, on a Dashboard tile too.
     for (const w of manifest.widgets) { expect(w.placements).toEqual(w.id === "one" ? ["sidebar", "topbar", "dashboard"] : ["sidebar", "dashboard"]); expect(checkWidgetData(w.preview)).toBeNull(); }
