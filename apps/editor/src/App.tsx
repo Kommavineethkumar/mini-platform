@@ -2,7 +2,7 @@ import { Fragment, type JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { accessSays } from "@mini/sdk/access";
+import { accessHeard, accessSays } from "@mini/sdk/access";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useLeaving, useListMotion, useScrollEdges, Tile } from "@mini/kit";
@@ -2912,9 +2912,8 @@ export function App() {
 
   // The person took the Editor's folder or storage back on Mini's map, or put it back (the shell says so only with What it can
   // touch on, to every window). The Editor follows: it stops watching and reading the folder and holds Save, keeping every open
-  // buffer as it is, and picks up again once it is put back. It never asks for the access itself.
-  useEffect(() => mini.access.onChange(({ capability, allowed }) => {
-    const c: AccessWord = allowed ? { lost: [], back: [capability] } : { lost: [capability], back: [] };
+  // buffer as it is, and picks up again once it is put back. It asks for the access only when the person presses Allow again.
+  useEffect(() => { const follow = (c: AccessWord) => {
     const prev = takenRef.current, next = nextTaken(prev, c);
     setTaken(next);
     if (prev.includes(FOLDER_CAP) !== next.includes(FOLDER_CAP)) {
@@ -2935,7 +2934,12 @@ export function App() {
     setHeld(null);
     reloadTree(true);
     void recheckOpen();
-  }), [recheckOpen, reloadTree, saver, setTaken]);
+  };
+    const offAccess = mini.on("access", follow);
+    // The host says it too: an access that ended by itself, or was taken back or allowed on the app's page.
+    const offHost = mini.on("app.event", (e) => { const c = accessHeard(e); if (c) follow(c); });
+    return () => { offAccess(); offHost(); };
+  }, [recheckOpen, reloadTree, saver, setTaken]);
 
   const tab = tabs.find((t) => t.path === active);
   const isText = !!tab && tab.kind === "text";
@@ -3230,7 +3234,7 @@ export function App() {
   /** Quick Open's list and Find in Files' results while the folder is taken: one calm line with Open in Library. */
   const viewsHeld = folderTakenLine(taken);
   const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
-  // Allow again: Mini's own card, with why. A yes takes the banner away by itself (`mini.access.onChange`).
+  // Allow again: Mini's own card, with why. A yes takes the banner away by itself (the host says so).
   const askFolder = async () => {
     const now = await mini.access.ask(FOLDER_CAP, { reason: "To save the files you have open, and read this workspace's folder" }).catch(() => undefined);
     if (!mounted.current || now?.state === "allowed") return;

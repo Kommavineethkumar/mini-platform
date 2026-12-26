@@ -2130,13 +2130,18 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
 /// schedule/watching.rs). Nothing ends while another install of the app still has the access: work belongs to the app, not to one
 /// install. Returns how many terminals or programs were running. It does not wait for them, so it can be called anywhere.
 pub(crate) fn access_taken(state: &HostState, id: &str, capability: &str) -> MiniResult<usize> {
+    // A yes for one call that waits goes with it.
+    state.access.forget_once(id, capability);
     // Even when the app keeps it: whoever is waiting looks again for itself.
     state.taken.send_modify(|n| *n = n.wrapping_add(1));
     let still = state.store.apps_by_id(id)?.iter().any(|app| app.enabled && crate::dispatch::grant_constraints(state, app, capability).is_ok());
     if still {
         return Ok(0);
     }
-    Ok(end_work_of(state, id, capability))
+    let ended = end_work_of(state, id, capability);
+    // The app hears of it, so it can stop calmly instead of running into a refusal.
+    crate::access::tell(state, id, capability, false);
+    Ok(ended)
 }
 
 /// End what `capability` keeps running for an app. How many terminals, programs or listeners that was.
@@ -2145,6 +2150,11 @@ pub(crate) fn end_work_of(state: &HostState, id: &str, capability: &str) -> usiz
         "host.pty" => state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0),
         "host.process" => mini_caps::kill_owned_processes(id),
         mini_caps::listen::CAPABILITY => mini_caps::stop_owned_listeners(id),
+        // Its watches on files go too; the person is told of terminals and programs only, so they are not counted.
+        "host.fs" => {
+            mini_caps::fs::stop_owned_watches(id);
+            0
+        }
         _ => 0,
     }
 }

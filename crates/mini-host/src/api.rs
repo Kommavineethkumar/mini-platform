@@ -2357,6 +2357,7 @@ async fn allow_grant(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
             s.watching.changed();
         }
         if changed {
+            crate::access::tell(&s, &g.app_id, &g.capability, true);
             s.log(&Actor::User, Some(&g.app_id), "grant.allowed", None, format!("Allowed {} for {}", g.capability, g.app_id), "ok", json!({ "grant": g.id, "capability": g.capability }), None, None);
         }
         Ok(json!({ "grant": g }))
@@ -2368,7 +2369,6 @@ async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     c.need_shell()?;
     let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
     s.store.grant_delete(&id)?;
-    s.access.forget_once(&g.app_id, &g.capability);
     // A folder the app may no longer read is no longer watched for it.
     s.watching.changed();
     // Nor may a terminal or a program it opened with this go on.

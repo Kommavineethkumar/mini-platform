@@ -64,6 +64,15 @@ export function parseAccess(capability: string, v: unknown): AccessNow {
   };
 }
 
+/** What an `app.event` from the host says of this app's access, in the shape `mini.on("access")` has; `null` for any other event.
+ *  A yes for one call is `ask`'s own answer, not an access that is back. */
+export function accessHeard(e: unknown): AccessChange | null {
+  const said = e as { name?: unknown; data?: unknown } | null | undefined;
+  const d = (said?.name === "access" ? said.data : null) as { capability?: unknown; allowed?: unknown; once?: unknown } | null | undefined;
+  if (typeof d?.capability !== "string" || typeof d.allowed !== "boolean" || d.once === true) return null;
+  return d.allowed ? { lost: [], back: [d.capability] } : { lost: [d.capability], back: [] };
+}
+
 /** One line for a person after a no, that asks for nothing. */
 export function accessSays(a: AccessNow): string {
   if (a.state === "organisation") return "Your organisation doesn't let apps do this.";
@@ -102,18 +111,12 @@ export function makeAccess(c: CapCaller, events: AccessEvents, openPage: () => v
       }
     },
     onChange(cb) {
-      const offHost = events.host((e) => {
-        const d = (e.name === "access" ? e.data : null) as { capability?: unknown; allowed?: unknown } | null;
-        if (typeof d?.capability !== "string" || typeof d.allowed !== "boolean") return;
-        const capability = d.capability;
-        if (!d.allowed) { cb({ capability, allowed: false }); return; }
-        // A yes for one call is `ask`'s own answer, not an access that is back.
-        void check(capability).then((now) => { if (now.state === "allowed") cb({ capability, allowed: true }); }, () => {});
-      });
-      const offShell = events.shell((change) => {
+      const each = (change: AccessChange) => {
         for (const capability of change.lost) cb({ capability, allowed: false });
         for (const capability of change.back) cb({ capability, allowed: true });
-      });
+      };
+      const offHost = events.host((e) => { const change = accessHeard(e); if (change) each(change); });
+      const offShell = events.shell(each);
       return () => { offHost(); offShell(); };
     },
   };

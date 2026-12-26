@@ -36,6 +36,7 @@ describe("mini.access", () => {
     access.onChange((c) => got.push(c));
     host({ name: "access", data: { capability: "host.fs", allowed: false } } as never);
     host({ name: "web.data", data: {} } as never);
+    host({ name: "access", data: { capability: "host.git", allowed: true, once: true } } as never);
     shell({ lost: ["model"], back: ["host.fs"] });
     expect(got).toEqual([{ capability: "host.fs", allowed: false }, { capability: "model", allowed: false }, { capability: "host.fs", allowed: true }]);
   });

@@ -323,6 +323,17 @@ pub(super) fn stop(owner: &str, id: &str) -> bool {
     removed.is_some()
 }
 
+/// Stop every watch of `owner`: the person took its access to files back. How many there were.
+pub fn stop_owned_by(owner: &str) -> usize {
+    let removed: Vec<Watch> = {
+        let mut st = lock(&hub().state);
+        let ids: Vec<u64> = st.watches.iter().filter(|(_, w)| w.sink.owned_by(owner)).map(|(n, _)| *n).collect();
+        ids.iter().filter_map(|n| st.watches.remove(n)).collect()
+    };
+    // Dropped after the lock is let go, as in [`stop`].
+    removed.len()
+}
+
 // ------------------------------------------------------------------ the host's own watches
 
 /// A folder the host itself watches; dropping it stops the watch. `on_change` runs on the hub's thread, so it only leaves a

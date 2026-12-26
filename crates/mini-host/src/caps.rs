@@ -383,7 +383,8 @@ async fn call_as(
 /// this future (mini-caps kills its process group when the call is dropped). A terminal or a background program that got through is
 /// ended here, because the sweep of [`apps::access_taken`] may have run just before it was there to be found.
 async fn while_allowed(state: &S, app: &InstalledApp, cap: &str, op: &str, call: BoxFuture<'static, MiniResult<CapOutput>>) -> MiniResult<CapOutput> {
-    if !matches!(cap, "host.pty" | "host.process" | mini_caps::listen::CAPABILITY) {
+    let watches = cap == "host.fs" && op == "watch";
+    if !watches && !matches!(cap, "host.pty" | "host.process" | mini_caps::listen::CAPABILITY) {
         return call.await;
     }
     let mut taken = state.taken.subscribe();
@@ -400,7 +401,7 @@ async fn while_allowed(state: &S, app: &InstalledApp, cap: &str, op: &str, call:
             _ = taken.changed(), if waited_for => if let Some(e) = gone() { return Err(e) },
         }
     };
-    if out.is_ok() && matches!(op, "spawn" | "start" | "startClosed" | "startOnline" | "confinedStart" | "serve") {
+    if out.is_ok() && (watches || matches!(op, "spawn" | "start" | "startClosed" | "startOnline" | "confinedStart" | "serve")) {
         if let Some(e) = gone() {
             apps::end_work_of(state, &app.id, cap);
             return Err(e);

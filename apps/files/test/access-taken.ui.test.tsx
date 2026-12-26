@@ -16,6 +16,7 @@ const host = vi.hoisted(() => ({
   watching: [] as string[],
   off: vi.fn(),
   opened: [] as unknown[],
+  ask: vi.fn(async (capability: string) => ({ capability, state: "off", ok: false, canAsk: false, answer: "no" })),
 }));
 vi.mock("../src/api", () => ({ api, explain: String }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -27,6 +28,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     return () => { set.delete(fn); };
   },
   handle: () => () => {},
+  access: { ask: host.ask },
   ui: { setTitle: () => {}, openView: (t: unknown) => { host.opened.push(t); }, toast: () => {} },
   fs: { watch: async (p: string) => { host.watching.push(p); return host.off; } },
 } }));
@@ -59,7 +61,13 @@ it("stops watching and showing the folder when the person takes it back, and rea
   expect(el.textContent).not.toContain("a.txt");
   expect(host.off).toHaveBeenCalled();
 
-  await act(async () => { el.querySelector<HTMLButtonElement>('[data-access-taken="folder"] button')?.click(); });
+  const press = (label: string) => act(async () => { [...el.querySelectorAll<HTMLButtonElement>('[data-access-taken="folder"] button')].find((b) => b.textContent?.trim() === label)?.click(); });
+  // Mini's card is asked for with why; a no is said in one line, and nothing is shown again.
+  await press("Allow again…");
+  expect(host.ask).toHaveBeenCalledWith("host.fs", { reason: expect.stringContaining("show the files") });
+  await vi.waitFor(() => expect(el.querySelector('[data-access-taken="folder"]')?.textContent).toContain("You said no"));
+  expect(el.textContent).not.toContain("a.txt");
+  await press("Open in Library");
   expect(host.opened).toEqual([expect.objectContaining({ app: "core", view: "library", params: expect.objectContaining({ appId: "dev.mini.files", section: "granted" }) })]);
 
   const lists = api.list.mock.calls.length;

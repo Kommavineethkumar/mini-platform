@@ -28,7 +28,8 @@ export function AllowAccess(props: {
     props.onAllowed();
     props.onClose();
     // The app's open views hear it at once, as they do when an access is taken back or put back.
-    const told = tellAccess(appId, [], [id]);
+    // Not after "only once": that is no access that is back, and the host says it.
+    const told = how === "once" ? undefined : tellAccess(appId, [], [id]);
     props.toast(withTold(`${allowedText(appName, id)}${how === "always" ? "" : `, ${howLongLine(how)}`}`, appName, told ? await told : false));
   };
   return (

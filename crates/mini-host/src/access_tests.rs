@@ -18,7 +18,7 @@ impl Fx {
 
 fn fixture(asks: &[&str]) -> (Fx, InstalledApp) {
     let dir = tempfile::tempdir().unwrap();
-    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(std::sync::Arc::new(mini_caps::fs::FsCap)).build().unwrap();
     host.state.store.workspace_insert(&mini_store::LocalWorkspace { id: "local:ws_home".into(), name: "Home".into(), folder: None, created_at: 1 }).unwrap();
     let mut manifest = dispatch::blank_manifest();
     (manifest.id, manifest.name, manifest.version) = (APP.into(), "Asker".into(), "1.0.0".into());
@@ -35,8 +35,12 @@ fn me() -> Actor {
     Actor::App { app_id: APP.into() }
 }
 async fn call(fx: &Fx, actor: Actor) -> MiniResult<mini_contract::CapOutput> {
+    call_on(fx.state(), actor).await
+}
+
+async fn call_on(state: &S, actor: Actor) -> MiniResult<mini_contract::CapOutput> {
     let here = Context { workspace: "local:ws_home".into(), ..Default::default() };
-    caps::call(fx.state(), actor, APP.into(), Some(here), "activity.read", "list", json!({ "limit": 1 })).await
+    caps::call(state, actor, APP.into(), Some(here), "activity.read", "list", json!({ "limit": 1 })).await
 }
 use mini_contract::Context;
 fn refused<T>(r: MiniResult<T>) -> bool {
@@ -65,7 +69,7 @@ async fn one_yes_is_one_call_however_many_come_at_once() {
     // Not for an agent that acts through the app, and its try does not use the yes up.
     assert!(refused(call(&fx, Actor::Agent { run_id: "r".into(), app_id: APP.into() }).await));
     assert!(refused(call(&fx, Actor::App { app_id: "dev.test.other".into() }).await));
-    let all: Vec<_> = (0..16).map(|_| { let fx = fx.clone(); tokio::spawn(async move { call(&fx, me()).await }) }).collect();
+    let all: Vec<_> = (0..16).map(|_| { let s = fx.state().clone(); tokio::spawn(async move { call_on(&s, me()).await }) }).collect();
     let mut yes = 0;
     for t in all {
         match t.await.unwrap() { Ok(_) => yes += 1, e => assert!(refused(e)) }
@@ -130,15 +134,15 @@ async fn an_ask_carries_the_apps_own_plain_words_and_the_answer_holds() {
     assert_eq!(c.offers.iter().map(|o| o.id).collect::<Vec<_>>(), [OfferId::Deny, OfferId::Once, OfferId::Always]);
     // A second one waits its turn, and what a yes for a task would be is not on offer.
     assert!(ask(s, &app, "schedule", "why").await.is_err());
-    assert!(dispatch::decide(s, &r.id, Decision::AllowTask, None, None, None).is_err());
-    dispatch::decide(s, &r.id, Decision::AllowOnce, None, None, None).unwrap();
+    assert!(dispatch::decide(s, &r.id, Decision::AllowTask, None, None).is_err());
+    dispatch::decide(s, &r.id, Decision::AllowOnce, None, None).unwrap();
     assert_eq!(t.await.unwrap().unwrap()["state"], "once");
     assert!(call(&fx, me()).await.is_ok());
     assert!(refused(call(&fx, me()).await));
 
     let t = asks(&fx, &app, "activity.read", "again");
     let r = card_up(&fx).await;
-    dispatch::decide(s, &r.id, Decision::AllowAlways, Some(json!({ "expiresInMs": 365 * DAY_MS })), None, None).unwrap();
+    dispatch::decide(s, &r.id, Decision::AllowAlways, Some(json!({ "expiresInMs": 365 * DAY_MS })), None).unwrap();
     let out = t.await.unwrap().unwrap();
     assert_eq!(out["state"], "allowed");
     assert!(out["until"].as_i64().unwrap() <= now_ms() + LONGEST_MS, "never longer than the risk allows");
@@ -148,8 +152,8 @@ async fn an_ask_carries_the_apps_own_plain_words_and_the_answer_holds() {
     // One call is no thing for reminders: only a while.
     let t = asks(&fx, &app, "schedule", "why");
     let r = card_up(&fx).await;
-    assert!(dispatch::decide(s, &r.id, Decision::AllowOnce, None, None, None).is_err());
-    dispatch::decide(s, &r.id, Decision::Deny, None, None, None).unwrap();
+    assert!(dispatch::decide(s, &r.id, Decision::AllowOnce, None, None).is_err());
+    dispatch::decide(s, &r.id, Decision::Deny, None, None).unwrap();
     let out = t.await.unwrap().unwrap();
     assert_eq!((out["state"].as_str(), out["answer"].as_str(), out["canAsk"].as_bool()), (Some("off"), Some("no"), Some(false)));
     // After a no, no second card.
@@ -186,10 +190,17 @@ async fn only_an_open_view_asks_and_only_the_shell_allows() {
     let (worker, _) = s.mint_token(TokenKind::App, Some(APP), None, json!({}), None).unwrap();
     let (run, _) = s.mint_token(TokenKind::App, Some(APP), None, json!({ "instance": "v1", "surface": "w", "viewAuthority": view }), None).unwrap();
     assert!(auth::resolve(&s, &in_view).is_ok());
+    let (agent, _) = s.mint_token(TokenKind::AgentRun, Some(APP), None, json!({ "runId": "r1", "instance": "v1", "viewAuthority": view }), None).unwrap();
+    let (remote, _) = s.mint_token(TokenKind::App, Some(APP), None, json!({ "instance": "v1", "viewAuthority": view, "relaySession": "rs_1", "relayScope": "full" }), None).unwrap();
     let body = json!({ "capability": "activity.read", "reason": "x" });
-    for token in [&worker, &run, &host.shell_token] {
-        assert_eq!(send("POST", "/access/ask", token, Some(body.clone())).await.0, 403);
+    for (who, token) in [("a worker", &worker), ("a widget", &run), ("the shell", &host.shell_token), ("an agent", &agent), ("a remote session", &remote)] {
+        let (status, out) = send("POST", "/access/ask", token, Some(body.clone())).await;
+        // A session that is not there is nobody at all (401); one that is, is refused by the rule (below).
+        assert!(status == 403 || (who == "a remote session" && status == 401), "{who}: {status} {out}");
     }
+    let (status, out) = send("POST", "/access/ask", &in_view, Some(json!({ "capability": "host.fs", "reason": "please" }))).await;
+    assert_eq!((status, out["state"].as_str()), (200, Some("undeclared")), "outside its manifest");
+    assert!(s.store.request_list(None, 50).unwrap().is_empty(), "nobody was asked anything");
     assert_eq!(send("GET", "/access?capability=activity.read", &in_view, None).await.1["canAsk"], true);
     let allow = format!("/apps/{APP}/grants");
     let hour = json!({ "capability": "activity.read", "forMs": 3_600_000 });
@@ -208,4 +219,51 @@ async fn only_an_open_view_asks_and_only_the_shell_allows() {
     assert_eq!(send("DELETE", &format!("/grants/{id}"), &host.shell_token, None).await.0, 200);
     assert_eq!(send("POST", "/cap/activity.read/list", &in_view, Some(json!({ "limit": 1 }))).await.0, 403);
     host.shutdown.shutdown();
+}
+
+/// A remote session is refused by the rule itself, whatever token carries it.
+#[test]
+fn a_remote_or_read_only_view_cannot_ask() {
+    let c = |relay: Option<&str>, read_only| Caller { actor: me(), kind: TokenKind::App, app_id: Some(APP.into()), token_hash: "h".into(), surface: None, read_only, relay_session: relay.map(String::from), instance: Some("v1".into()), view_authority: None };
+    assert!(only_here(&c(Some("rs_1"), false)).is_err());
+    assert!(only_here(&c(None, true)).is_err());
+    assert!(only_here(&c(None, false)).is_ok());
+}
+
+/// Taking files back ends the watches that are up: a change after it is not told, though nobody called `unwatch`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn taking_files_back_ends_a_live_watch() {
+    let (fx, _) = fixture(&["host.fs"]);
+    let s = fx.state();
+    let folder = fx.dir.path().join("watched");
+    std::fs::create_dir_all(&folder).unwrap();
+    let here = Context { workspace: "local:ws_home".into(), ..Default::default() };
+    let fs_grant = Grant { id: "g_fs".into(), app_id: APP.into(), capability: "host.fs".into(), constraints: json!({ "roots": [folder], "mode": "rw" }), scope: Scope { kind: ScopeKind::User, id: None },
+        decision: RuleDecision::Allow, granted_by: "user".into(), created_at: 1, expires_at: None };
+    s.store.grant_insert(&fs_grant).unwrap();
+    let watch = || caps::call(s, me(), APP.into(), Some(here.clone()), "host.fs", "watch", json!({ "path": folder }));
+    // "Only once" is for a call that ends with its answer: it opens no watch, and what it began is gone.
+    allow_once(s, APP, "host.fs").unwrap();
+    s.store.grant_delete("g_fs").unwrap();
+    assert!(refused(watch().await));
+    assert_eq!(mini_caps::fs::stop_owned_watches(APP), 0, "none is left behind");
+    s.store.grant_insert(&fs_grant).unwrap();
+    let mut rx = s.events.subscribe();
+    let mut changed = |name: &str| {
+        std::fs::write(folder.join(name), "x").unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+        while std::time::Instant::now() < until {
+            while let Ok(e) = rx.try_recv() {
+                if e.kind == "fs.changed" { return true; }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    };
+    watch().await.unwrap();
+    assert!(changed("one"), "the watch works");
+    s.store.grant_delete("g_fs").unwrap();
+    apps::access_taken(s, APP, "host.fs").unwrap();
+    assert!(!changed("two"), "nothing is told after it was taken back");
+    assert!(refused(watch().await));
 }

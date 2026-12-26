@@ -197,8 +197,13 @@ fn report(state: &HostState, id: &str) -> MiniResult<Value> {
 
 // ---------------------------------------------------------------- how an access stands
 
-fn tell(state: &HostState, app: &str, cap: &str, allowed: bool) {
+pub(crate) fn tell(state: &HostState, app: &str, cap: &str, allowed: bool) {
     state.emit(Event::new("app.event", json!({ "name": EVENT, "data": { "capability": cap, "allowed": allowed } })).for_app(app));
+}
+
+/// A yes for one call only: `once` keeps an app from taking it for an access that is back.
+fn tell_once(state: &HostState, app: &str, cap: &str) {
+    state.emit(Event::new("app.event", json!({ "name": EVENT, "data": { "capability": cap, "allowed": true, "once": true } })).for_app(app));
 }
 
 /// How one capability stands for an app, in the words of the SDK: `allowed` (with `until`), `once`, `off`, `organisation` or
@@ -259,15 +264,16 @@ pub fn decided(state: &HostState, r: &ApprovalRequest, ms: Option<i64>) -> MiniR
             // The copy that asked, not one that took its place while the card was up.
             if r.detail["sha256"] == json!(app.sha256) && ONCE.contains(&cap) && app.manifest.declares(cap).is_some() {
                 state.access.allow_once(&app, cap);
+                tell_once(state, id, cap);
             }
         }
         Some(Decision::AllowAlways) => {
             let ms = ms.ok_or_else(|| MiniError::internal("This yes has no end."))?.clamp(SHORTEST_MS, LONGEST_MS);
             apps::allow_capability_in(state, id, Some(&scope), cap, Some(now_ms() + ms))?;
+            tell(state, id, cap, true);
         }
         _ => {}
     }
-    tell(state, id, cap, true);
     Ok(())
 }
 
@@ -370,7 +376,6 @@ fn tidy(state: &HostState, done: &mut HashSet<String>) -> MiniResult<Option<i64>
         let ended = apps::access_taken(state, &g.app_id, &g.capability)?;
         let still = state.store.apps_by_id(&g.app_id)?.iter().any(|a| dispatch::grant_constraints(state, a, &g.capability).is_ok());
         if !still {
-            tell(state, &g.app_id, &g.capability, false);
             state.log(&Actor::System, Some(&g.app_id), "grant.ended", None, format!("{} ended for {}", g.capability, g.app_id), "ok", json!({ "grant": g.id, "capability": g.capability, "ended": ended }), None, None);
         }
         state.emit(Event::new("grants.changed", json!({ "appId": g.app_id })));
@@ -447,11 +452,17 @@ struct AskBody {
     reason: String,
 }
 
-async fn ask_for(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<AskBody>) -> ApiResult<Json<Value>> {
-    let app = own_view(&s, &c)?;
+/// The person answers on this computer, so a view opened from another one, or one that may only look, does not ask.
+fn only_here(c: &Caller) -> ApiResult<()> {
     if c.read_only || c.relay_session.is_some() {
         return Err(crate::error::err(ErrorCode::Forbidden, "An app can ask for access only in Mini on this computer."));
     }
+    Ok(())
+}
+
+async fn ask_for(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<AskBody>) -> ApiResult<Json<Value>> {
+    let app = own_view(&s, &c)?;
+    only_here(&c)?;
     Ok(Json(ask(&s, &app, &b.capability, &b.reason).await?))
 }
 
@@ -480,7 +491,7 @@ pub fn allow_once(state: &HostState, id: &str, cap: &str) -> MiniResult<i64> {
         return Err(MiniError::new(ErrorCode::DeniedByRule, "Your organisation does not let apps do this.").with_detail(json!({ "reason": "org_policy" })));
     }
     state.access.allow_once(&app, cap);
-    tell(state, id, cap, true);
+    tell_once(state, id, cap);
     Ok(now_ms() + ONCE_FOR_MS)
 }
 
