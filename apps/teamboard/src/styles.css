@@ -93,6 +93,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .t-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-tight); letter-spacing: var(--track-body); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
 .t-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* A person's own label: a soft tint of its colour, with the words deep enough to read at this size. */
+.t-tag { display: inline-block; flex: none; box-sizing: border-box; max-width: 100%; padding: var(--sp-1) var(--sp-2); overflow: hidden; border-radius: var(--r-pill); background: color-mix(in oklab, var(--home-tone) 13%, var(--raised)); color: color-mix(in oklab, var(--home-tone) 60%, var(--ink)); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-flat); text-overflow: ellipsis; white-space: nowrap; }
 .t-labels:has(> .btn) { gap: var(--sp-2); }
 .t-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 .t-chips > .t-labels, .t-chips > .t-cf { display: contents; }
