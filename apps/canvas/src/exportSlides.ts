@@ -6,9 +6,12 @@
 //
 // ADDING A SHAPE KIND: give it a shape in `SLIDE_SHAPES`. A kind with no entry is left out of the slide; it never throws.
 import { isSourceLine } from "./fromLine";
-import { flat, WIDE, type BoxShape as SlideShape, type Deck, type Item, type Paragraph, type TextBody, type Rect, type Slide } from "@mini/deck";
+import { flat, WIDE, type BoxShape as SlideShape, type Deck, type Item, type LineEnd, type Paragraph, type TextBody, type Rect, type Slide } from "@mini/deck";
 import { descendants, isBox, isConnector, textOf, type BoxKind, type BoxShape, type Doc, type ShapeId } from "./model";
-import { lineWeight, type Palette } from "./render";
+import { edgeDashOf, edgePx, hasShadow, lineDashOf, linePx, markOf, radiusOf, sheerAlpha, type EndMark } from "./drawStyle";
+import { markParts, markSize } from "./marks";
+import { pictureOf } from "./pictures";
+import type { Palette } from "./render";
 import { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
 import { checkText } from "./checklist";
@@ -31,6 +34,10 @@ function slideSize(frames: readonly BoxShape[]): { w: number; h: number } {
   if (!same) return { ...WIDE };
   return ratio >= 1 ? { w: WIDE.w, h: Math.round(WIDE.w / ratio) } : { w: Math.round(WIDE.w * ratio), h: WIDE.w };
 }
+
+/** The end PowerPoint draws for each mark. It has no bar and no cross, which are lines of their own on the slide, and its triangles are filled. */
+const SLIDE_ENDS: Record<EndMark, boolean | LineEnd> = { none: false, arrow: true, open: "arrow", hollow: "triangle", dot: "oval", diamond: "diamond", bar: false, cross: false };
+const slideEnd = (mark: EndMark): boolean | LineEnd => SLIDE_ENDS[mark];
 
 export interface SlideOptions { /** The theme's colours, as hex (`plainPalette`). */ palette: Palette; text: TextMeasure }
 
@@ -85,9 +92,14 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     if (!held.has(id) || layout.hidden.has(id) || !layout.visible(id)) continue;
     const s = layout.doc.get(id);
     if (isConnector(s)) {
-      const line = layout.path(id), color = pal.fills[s.stroke]?.stroke;
+      const line = layout.path(id), dash = lineDashOf(s), color = pal.fills[s.stroke]?.stroke;
       if (!line || !color) continue;
-      items.push({ kind: "line", points: line.points.map(at), color, width: 1.5 * lineWeight(s.line) * k, dashed: s.line === "dashed", start: s.fromHead === "arrow", end: s.toHead === "arrow", name: "Connector" });
+      items.push({ kind: "line", points: line.points.map(at), color, width: linePx(s) * k, dashed: dash !== "solid" && dash, start: slideEnd(markOf(s, "from")), end: slideEnd(markOf(s, "to")), name: "Connector" });
+      for (const end of ["from", "to"] as const) {
+        const mark = markOf(s, end);
+        if (mark !== "bar" && mark !== "cross") continue;
+        for (const part of markParts(line.points, end, mark, markSize(linePx(s)))) if ("points" in part) items.push({ kind: "line", points: part.points.map(at), color, width: linePx(s) * k, name: "Connector" });
+      }
       if (s.text) {
         const px = textPx(s), mid = at(line.mid), w = (measure.width(s.text, px) + 8) * k, h = px * LINE * k;
         items.push(centred(s.text, { x: mid.x - w / 2, y: mid.y - h / 2, w, h }, 0, px, pal.ground));
@@ -98,7 +110,8 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     if (!isBox(s) || !world || !shape || !world.every(Number.isFinite)) continue;
     const mid = at(apply(world, { x: s.w / 2, y: s.h / 2 })), w = s.w * k, h = s.h * k, turn = (turnOf(multiply(back, world)) * 180) / Math.PI;
     const r = { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
-    const fill = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;
+    const solid = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, fill = solid && sheerAlpha(s) < 1 && /^#[0-9a-f]{6}$/i.test(solid) ? `${solid}80` : solid, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;
+    const edge = edgeDashOf(s), round = pictureOf(s) ? 0 : radiusOf(s);
     // A table is its cells: coloured boxes, lines and words that can each be changed on the slide (tableDraw.ts).
     const cells = turn ? null : tableParts(s);
     if (cells) {
@@ -115,7 +128,8 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     // A frame's words are its name, drawn above it.
     const list = checkText(s), words = s.kind === "frame" ? "" : list ?? s.text ?? "", styled = words ? styledBody(s, k, pal, measure) : null;
     items.push({
-      kind: "box", shape, ...r, turn, ...(fill ? { fill } : {}), ...(line ? { line, lineWidth: k } : {}),
+      kind: "box", shape, ...r, turn, ...(fill ? { fill } : {}), ...(line ? { line, lineWidth: edgePx(s) * k, ...(edge === "solid" ? {} : { dash: edge }) } : {}),
+      ...(round ? { round: round * k } : {}), ...(hasShadow(s) ? { shadow: true } : {}),
       ...(styled ? { text: styled } : words ? { text: { paragraphs: words, size: textPx(s) * k, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: list === null ? "center" as const : "left" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
     });
     if (s.kind === "frame" && s.timeline !== undefined && !turn) items.push(...timelineItems(s, k, (p) => ({ x: r.x + p.x * k, y: r.y + p.y * k }), pal, width));
