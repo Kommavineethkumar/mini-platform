@@ -549,7 +549,7 @@ export default defineWorker<Actions>({
     const day = today(), rows = (await readSeen(ctx)).map((t) => rowOf(t, day)).sort(compareTrips);
     // Asked by keys, a trip of the person's own that they share here answers to the team's key too: "Copy link" gives that one.
     return linkedItems(input, rows.flatMap((r) => (input?.keys && r.shared?.mine ? [linkKey(r), r.id] : [linkKey(r)]).map((key) => ({ key, title: r.name, kind: "Trip", detail: r.dates ?? r.when,
-      state: TRIP_STATE[r.status], facts: [...(r.dates ? [{ label: "When", value: r.when }] : []), ...(r.places ? [{ label: "Where", value: r.places }] : [])] }))));
+      state: TRIP_STATE[r.status], ...(r.dates ? { facts: [{ label: "When", value: r.when }] } : {}) }))));
   },
 
   async "trips.remind.v1"(_input, ctx) {
