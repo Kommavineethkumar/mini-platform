@@ -6,7 +6,8 @@ import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { guideState, moveTo, stepSaid, stepTimeText, type Guide } from "./guide";
-import { LANES, type Kind, type Person } from "./model";
+import { useLanes } from "./lanesHere";
+import type { Kind, Person } from "./model";
 import { minutesText, ribbonOf, totalMinutes } from "./templates";
 
 /** The board's lane that the step on now works in gets this attribute, so the board can light it. */
@@ -26,9 +27,10 @@ export function GuideLine({ guide, kind, canRun, me, onMove }: {
   const [hidden, setHidden] = useState<number | null>(null);
   const shown = hidden !== guide.now;
 
+  const lanes = useLanes(kind);
   // The lane the step works in is lit on the board.
   const line = useRef<HTMLElement>(null);
-  const laneTitle = s.step?.lane ? LANES[kind].find((l) => l.id === s.step?.lane)?.title : undefined;
+  const laneTitle = s.step?.lane ? lanes.find((l) => l.id === s.step?.lane)?.title : undefined;
   useLayoutEffect(() => {
     const main = line.current?.closest("main");
     if (!main || !laneTitle) return;

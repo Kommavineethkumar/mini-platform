@@ -33,12 +33,14 @@ import "./activity.css";
 import { useOlderMatches } from "./older";
 import { whyFailed } from "./whyFailed";
 import { useRunMarks } from "./runTitles";
-import { Stories } from "./ByTask";
+import { NewDot, Stories } from "./ByTask";
 import { storiesOf } from "./stories";
+import { CatchUpCard } from "./CatchUpCard";
+import { useNews } from "./seen";
 import { QuickFilters } from "./QuickFilters";
 import { EVERYTHING, readResult, resultMatches, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 /** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
@@ -176,11 +178,16 @@ export function ActivityPage(props: PageProps) {
   const names = useMemo(() => appNames(apps.data), [apps.data]);
   const tree = useContexts();
   const lineOf = (e: ActivityEvent) => eventLine(e, names, (id) => workspaceName(tree.data ?? undefined, id));
-  const within = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
+  // What happened since the person last looked (seen.ts), and the list with only that.
+  const news = useNews(all, take);
+  const [onlyNew, setOnlyNew] = useState(false);
+  const [reveal, setReveal] = useState<{ key: string; n: number }>();
+  const after = onlyNew && news.sum ? news.from : undefined;
+  const within = useMemo(() => applyFilter(all, { actor, app, q, range, after }), [all, actor, app, q, range, after]);
   const near = useMemo(() => (result === "all" ? within : within.filter((e) => resultMatches(e, result))), [within, result]);
   // A search or a filter goes on through the events the page has not read (older.ts), so "No events match" is true of the log.
-  const filtering = (!!q.trim() || actor !== "all" || !!app || result !== "all") && hasMoreOlder;
-  const older = useOlderMatches(filtering ? `${actor}\0${app}\0${range}\0${result}\0${q.trim().toLowerCase()}` : "", { actor, app, q, range, result }, all[all.length - 1], near.length);
+  const filtering = (!!q.trim() || actor !== "all" || !!app || result !== "all" || after !== undefined) && hasMoreOlder;
+  const older = useOlderMatches(filtering ? `${actor}\0${app}\0${range}\0${result}\0${after ?? ""}\0${q.trim().toLowerCase()}` : "", { actor, app, q, range, result, after }, all[all.length - 1], near.length);
   const matching = useMemo(() => (older.found.length ? [...mergeEvents(near, older.found)] : near), [near, older.found]);
   const moreRows = filtering ? older.more : hasMoreOlder, readMore = filtering ? older.next : loadOlder;
   // Reads made in the person's own name are folded away until asked for. A search looks through them too.
@@ -190,8 +197,8 @@ export function ActivityPage(props: PageProps) {
   const folded = matching.length - rows.length;
   const { rows: listed, repeats } = useMemo(() => foldRepeats(rows, lineOf), [rows]);
   const stories = useMemo(() => (byTask ? storiesOf(rows) : []), [rows, byTask]);
-  const tasks = useMemo(() => stories.flatMap((s) => (s.task ? [s.task] : [])), [stories]);
-  const marks = useRunMarks(byTask, tasks);
+  const tasks = useMemo(() => [...stories, ...(news.sum?.leads ?? [])].flatMap((s) => (s.task ? [s.task] : [])), [stories, news.sum]);
+  const marks = useRunMarks(byTask || !!news.sum, tasks);
   const enough = byTask ? stories.length >= JOBS_SCREENFUL : !folded || listed.length >= LIST_SCREENFUL;
   // A chunk of the log can be look-ups alone, which adds no row to scroll to: read on until the list has a screenful, a few
   // chunks at most for each press or filter.
@@ -228,13 +235,13 @@ export function ActivityPage(props: PageProps) {
   // Round two hundred and ninety-two: what each column's cells read besides their event; a change draws that column's cells again.
   // "Today" and "Yesterday" move at midnight, so the Time column reads the day itself.
   const premended = labPremended.value;
-  const timeDeps = [new Date().toDateString()];
+  const timeDeps = [new Date().toDateString(), news.from];
   const whoDeps = [names, callOn];
   const whatDeps = [names, tree.data, callsShown, callOn, actionMap];
   const resultDeps = [premended];
   // Round two hundred and ninety-two: a new search or filter shows its first rows at once and the rest ahead of scroll, as the first
   // open does, instead of drawing at once every row the table had grown to (clearing a search with 1,000 loaded drew about 900).
-  const filterKey = `${actor}\0${app}\0${range}\0${result}\0${q}\0${lookUps}`;
+  const filterKey = `${actor}\0${app}\0${range}\0${result}\0${after ?? ""}\0${q}\0${lookUps}`;
   // Another person, app or time picked settles the list into place; typing in the search and new events do not move it.
   const table = useRef<HTMLDivElement>(null);
   useSettleSm(table, `${actor}\0${app}\0${range}\0${result}\0${view}`);
@@ -289,6 +296,9 @@ export function ActivityPage(props: PageProps) {
           </div>
         </div></div>}
 
+        <CatchUpCard news={news} names={names} marks={marks} line={lineOf} only={onlyNew} onOnly={setOnlyNew}
+          onJob={(s) => { const first = s.events[0]; if (!first) return; pick(EVERYTHING); if (s.events.length === 1 && !s.task) { setSel(first.id); return; } setView("tasks"); setReveal((r) => ({ key: s.task ?? first.id, n: (r?.n ?? 0) + 1 })); }} />
+
         <div class="act-filters">
           <Field icon="search" value={q} onInput={setQ} placeholder="Search activity" />
           <Select<ActorFilter> ariaLabel="Who" value={actor} onChange={setActor} options={whoItems} />
@@ -319,7 +329,7 @@ export function ActivityPage(props: PageProps) {
           : events.loading && !events.data ? <Loading rows={6} />
           : filtering && !rows.length && older.looking ? <div><p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)" }}>Looking through older activity…</p><Loading rows={6} /></div>
           : filtering && !rows.length && older.failed ? <Empty icon="history" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
-          : byTask ? <div ref={table}><Stories stories={stories} names={names} marks={marks} line={lineOf} selected={sel} onStep={setSel} onOpenRun={(run) => props.openApp("dev.mini.agent", "main", { run })} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey} empty={nothing} /></div>
+          : byTask ? <div ref={table}><Stories stories={stories} names={names} marks={marks} line={lineOf} selected={sel} onStep={setSel} onOpenRun={(run) => props.openApp("dev.mini.agent", "main", { run })} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey} empty={nothing} newFrom={news.from} reveal={reveal} /></div>
           : <div ref={table} class="act-list"><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
               empty={nothing}
               columns={[
@@ -346,7 +356,7 @@ export function ActivityPage(props: PageProps) {
                   const refused = premended ? whyFailed(e)?.pill : undefined;
                   return refused ? <Pill kind="warn">{refused}</Pill> : r.kind === "ok" ? <span class="act-ok"><Icon name="check" size={14} />{r.text}</span> : <Pill kind={r.kind}>{r.text}</Pill>;
                 }} /> },
-                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
+                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{news.from !== undefined && isNews(e, news.from) && <NewDot />}{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
               ]} /></div>}
       </Body>
 

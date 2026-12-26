@@ -11,6 +11,7 @@ import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
 import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
 import { LOOK_KEYS, hasLook, lookFromHeader, lookLines, lookOf, type NoteLook } from "./look/model";
+import { drawnWidth } from "./pictures/draw/png";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
 
 export type ExportFormat = "markdown" | "html";
@@ -121,14 +122,17 @@ const pictureSlot = (label: string, path: string) => `<img data-picture="${escap
 const withPictures = (html: string, pictures?: ReadonlyMap<string, string>): string =>
   html.replace(/<img data-picture="([^"]*)" alt="([^"]*)">/g, (_, path: string, label: string) => {
     const data = pictures && [...pictures].find(([p]) => escapeHtml(p) === path)?.[1];
-    return data && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data) ? `<img src="${data}" alt="${label}">` : `<em>[Picture: ${label}]</em>`;
+    return data && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data) ? `<img src="${data}" alt="${label}"${widthOf(data)}>` : `<em>[Picture: ${label}]</em>`;
   });
+
+/** A drawing stands as large as it was drawn; the pages' own styles keep it inside the text. */
+const widthOf = (data: string): string => { const w = drawnWidth(data); return w ? ` width="${w}"` : ""; };
 
 /** Set while the text is made for a mail or a document it is pasted into, and not for a page of its own. */
 let mail: Mail | undefined;
 
-/** One line of a note's Markdown as HTML text, for a page that holds no pictures: they are named in words. */
-export const inlineHtml = (text: string, forMail?: Mail): string => { const was = mail; mail = forMail; try { return withPictures(inline(text)); } finally { mail = was; } };
+/** One line of a note's Markdown as HTML text, Pictures that are not handed over are named in words. */
+export const inlineHtml = (text: string, forMail?: Mail, pictures?: ReadonlyMap<string, string>): string => { const was = mail; mail = forMail; try { return withPictures(inline(text), pictures); } finally { mail = was; } };
 
 /** The footnotes of the note being written out, for its marks. Set and cleared by `markdownHtml`, which runs to its end at once. */
 let foot: Footnotes | null = null;
