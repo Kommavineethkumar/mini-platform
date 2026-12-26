@@ -32,28 +32,39 @@ export function countResults(events: readonly ActivityEvent[]): Record<Exclude<R
 
 // ---------------------------------------------------------------- saved views
 
-export interface Picked { actor: ActorFilter; app: string; q: string; range: RangeKey; result: ResultFilter }
-export interface SavedView extends Picked { id: string; name: string }
+export interface Picked { actor: ActorFilter; app: string; q: string; range: RangeKey; result: ResultFilter; /** Apps left out of the list, by id. */ without?: readonly string[] }
+/** The most apps left out at once. */
+export const WITHOUT_MAX = 20;
+export interface SavedView extends Picked { id: string; name: string; /** Mini says so when something new matches (state/activityTell.ts). */ tell?: true }
 export const SAVED_KEY = "mini.activity.saved";
 export const SAVED_MAX = 8;
 export const NAME_MAX = 40;
 export const EVERYTHING: Picked = { actor: "all", app: "", q: "", range: "30d", result: "all" };
 
-const norm = (p: Picked) => [p.actor, p.app, p.q.trim().toLowerCase(), p.range, p.result].join("\0");
+const norm = (p: Picked) => [p.actor, p.app, p.q.trim().toLowerCase(), p.range, p.result, [...(p.without ?? [])].sort().join(" ")].join("\0");
 export const samePick = (a: Picked, b: Picked): boolean => norm(a) === norm(b);
 /** Whether anything is picked that leaves something out. The time alone is not worth a name. */
-export const narrowed = (p: Picked): boolean => p.actor !== "all" || !!p.app || !!p.q.trim() || p.result !== "all";
+export const narrowed = (p: Picked): boolean => p.actor !== "all" || !!p.app || !!p.q.trim() || p.result !== "all" || !!p.without?.length;
 
 /** Whether it is worth a name of its own: a quick filter alone is one press away already. */
-export const worthSaving = (p: Picked): boolean => p.actor !== "all" || !!p.app || !!p.q.trim();
+export const worthSaving = (p: Picked): boolean => p.actor !== "all" || !!p.app || !!p.q.trim() || !!p.without?.length;
+
+/** The kept view that is only a quick filter under its own name: the filter's chip stands for it, so the row has it once. */
+export const quickKept = (list: readonly SavedView[], id: ResultFilter): SavedView | undefined => {
+  const q = QUICK.find((x) => x.id === id);
+  return q && list.find((v) => v.name === q.label && samePick(v, { ...EVERYTHING, result: q.id }));
+};
+
+/** Whether Mini can tell of it: what the person does themself is no news to them. */
+export const canTell = (p: Picked): boolean => p.actor !== "you" && p.result !== "answered";
 
 /** A name to start from, in the words of the filters: "Agent in Notes, did not work". */
-export function suggestName(p: Picked, whoLabel: string, appLabel: string): string {
+export function suggestName(p: Picked, whoLabel: string, appLabel: string, nameOf: (app: string) => string = (x) => x): string {
   const q = p.q.trim();
   const base = [p.actor !== "all" ? whoLabel : "", p.app ? (p.actor !== "all" ? `in ${appLabel}` : appLabel) : ""].filter(Boolean).join(" ");
   const result = QUICK.find((x) => x.id === p.result)?.label ?? "";
-  const words = [base, q ? `“${q}”` : "", result ? (base || q ? result.toLowerCase().replace(/\bmini\b/, "Mini") : result) : ""].filter(Boolean).join(", ");
-  return words.slice(0, NAME_MAX);
+  const words = [base, q ? `“${q}”` : "", result ? (base || q ? result.toLowerCase().replace(/\bmini\b/, "Mini") : result) : "", p.without?.length ? `without ${p.without.map(nameOf).join(", ")}` : ""].filter(Boolean).join(", ");
+  return words.replace(/^without/, "Without").slice(0, NAME_MAX);
 }
 
 const RANGES: readonly RangeKey[] = ["today", "7d", "30d", "90d"];
@@ -62,18 +73,21 @@ function readOne(v: unknown): SavedView | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   const id = text(o.id, 60), name = text(o.name, NAME_MAX)?.trim(), actor = text(o.actor, 200), app = text(o.app, 200), q = text(o.q, 200), result = readResult(o.result);
+  const without = (Array.isArray(o.without) ? o.without : []).filter((x): x is string => !!text(x, 200)).slice(0, WITHOUT_MAX);
   if (!id || !name || !actor || app === undefined || q === undefined || !result || !RANGES.includes(o.range as RangeKey)) return null;
-  return { id, name, actor: actor as ActorFilter, app, q, range: o.range as RangeKey, result };
+  return { id, name, actor: actor as ActorFilter, app, q, range: o.range as RangeKey, result, ...(without.length ? { without } : {}), ...(o.tell === true ? { tell: true as const } : {}) };
 }
 export function readSaved(raw: string | null): SavedView[] {
   try { const v: unknown = JSON.parse(raw ?? "[]"); return Array.isArray(v) ? v.map(readOne).filter((x): x is SavedView => !!x).slice(0, SAVED_MAX) : []; } catch { return []; }
 }
+/** Told after each change on this device, so what listens for the views reads them again. */
+export const SAVED_EVENT = "mini:activity-saved";
 export function loadSaved(): SavedView[] {
   try { return readSaved(localStorage.getItem(SAVED_KEY)); } catch { return []; }
 }
 /** False when this device could not keep it, so the page can say so instead of losing it quietly. */
 export function storeSaved(list: readonly SavedView[]): boolean {
-  try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); return true; } catch { return false; }
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); window.dispatchEvent(new Event(SAVED_EVENT)); return true; } catch { return false; }
 }
 /** Two views never share a name: "Agent", "Agent 2". */
 export function freeName(name: string, list: readonly SavedView[], own?: string): string {

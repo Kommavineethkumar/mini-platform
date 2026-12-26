@@ -6,6 +6,7 @@
 import { inOrder, type VibeResult, type VibeVerdict } from "@mini/types/vibe";
 import { findApp } from "../appChange";
 import { commit, withApp } from "../app/history";
+import { packDraft } from "../app/pack";
 import type { HostModel } from "../app/model";
 import { readStyle } from "../app/look";
 import type { KvAll } from "../carry";
@@ -93,6 +94,6 @@ export async function fixMade(kv: KvAll, host: PlaceHost, model: HostModel, chan
   // Somebody went on with the app meanwhile: theirs stays.
   const kept = revive(await kv.get(projectKey(m.draft.projectId)), DEFAULT_BLUEPRINT), was = m.draft.app.turns[m.draft.app.head]?.id;
   if (kept.app?.turns[kept.app.head]?.id !== was) throw failed("conflict", `${m.draft.name} was changed in Builder just now, so this fix was not kept. Try again.`);
-  await kv.setAll({ [projectKey(draft.projectId)]: draft, [PROJECTS_KEY]: withRow(await kv.get(PROJECTS_KEY), draft, now()) });
+  await kv.setAll({ [projectKey(draft.projectId)]: packDraft(draft), [PROJECTS_KEY]: withRow(await kv.get(PROJECTS_KEY), draft, now()) });
   return as(after, true, `This is a new version in Builder, which nobody has tried out yet. The person opens "${draft.name}" there, looks it over, and shares or publishes it themselves. Undo there brings the version before it back.${after.verdict === "look" ? " Some of it is still found: run this again, or say what to change." : ""}`, { ...m, draft });
 }

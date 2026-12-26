@@ -3,7 +3,7 @@
 import { useId, useState } from "preact/hooks";
 import { Avatar, Button, ErrorNote, Tile } from "@mini/kit";
 import { answerAsk, askState, openAsk, skipAsk, type EveryoneAsk } from "../state/inboxEveryone";
-import { whenText } from "../state/inboxLogic";
+import { bare, whenText } from "../state/inboxLogic";
 import { closesWords, pressed } from "../state/itemQuestionLogic";
 import { placeName } from "../state/starters";
 import { useEnd } from "./QuestionAnswers";
@@ -11,6 +11,8 @@ import { wroteWords } from "./lookBackWords";
 
 const titleOf = (a: EveryoneAsk): string => (a.kind === "poll" ? a.poll.poll.question.text : a.look.look.about);
 const whereOf = ({ scope }: EveryoneAsk): string => (scope.label.project ? `${scope.label.project} in ${scope.label.workspace}` : scope.label.workspace);
+/** Its place, as `placeKey` (state/inboxFindLogic.ts) writes one. */
+export const askPlace = ({ scope }: EveryoneAsk): string => [scope.account ?? "", bare(scope.orgId), bare(scope.workspaceId), bare(scope.projectId)].join("|");
 const lineOf = (a: EveryoneAsk): string => (a.kind === "poll" ? "asks everyone" : "asks how it went");
 
 /** `follow` is asked before a row goes, and what it returns runs once it went, so the keyboard goes on to the next row. */
@@ -23,10 +25,14 @@ export function EveryoneGroup({ asks, follow }: { asks: readonly EveryoneAsk[]; 
   );
 }
 
-function Row({ a, follow }: { a: EveryoneAsk; follow: () => () => void }) {
-  const by = a.rule ? "A team rule" : a.via ? `${a.by} via ${a.via}` : a.by, line = lineOf(a), title = titleOf(a), where = whereOf(a), when = whenText(a.asked, Date.now());
+/** What a row says of it: who asks, what, how many wrote, until when, where and since when. */
+export function askWords(a: EveryoneAsk): { by: string; line: string; title: string; where: string; when: string; more: string[] } {
   const wrote = a.kind === "look" && a.look.people.length ? wroteWords(a.look.people.length) : "", closes = a.until ? closesWords(a.until, Date.now()).replace(/\.$/, "") : "";
-  const meta = [wrote, closes, where, when].filter(Boolean);
+  return { by: a.rule ? "A team rule" : a.via ? `${a.by} via ${a.via}` : a.by, line: lineOf(a), title: titleOf(a), where: whereOf(a), when: whenText(a.asked, Date.now()), more: [wrote, closes].filter(Boolean) };
+}
+
+function Row({ a, follow }: { a: EveryoneAsk; follow: () => () => void }) {
+  const { by, line, title, where, when, more } = askWords(a), meta = [...more, where, when];
   useEnd(a.until);
   const skip = () => { const then = follow(); skipAsk(a); then(); };
   const go = (e: Event) => { if (!(e.target as HTMLElement).closest("button, a")) { e.preventDefault(); e.stopPropagation(); void openAsk(a); } };
@@ -52,7 +58,7 @@ function Row({ a, follow }: { a: EveryoneAsk; follow: () => () => void }) {
 }
 
 /** The answers. Where several may be picked they are chosen first and sent together. */
-function Picks({ a, question: q, follow }: { a: EveryoneAsk; question: Parameters<typeof pressed>[0]; follow: () => () => void }) {
+export function Picks({ a, question: q, follow }: { a: EveryoneAsk; question: Parameters<typeof pressed>[0]; follow: () => () => void }) {
   const [chosen, choose] = useState<readonly number[]>([]), id = useId(), { sending, stopped } = askState(a.key), busy = !!sending;
   const go = async (picked: readonly number[]) => { const then = follow(); if (await answerAsk(a, picked)) then(); };
   return (

@@ -80,6 +80,7 @@ function Figures({ desk, group: g, data: o, money, open, onShow, onEntry, onExpl
   const say = (n: number): string => desk.say(money.minor(n), g.currency), [allBars, setAllBars] = useState(false), [allPeople, setAllPeople] = useState(false);
   const byId = useMemo(() => new Map(g.entries.map((e) => [e.id, e])), [g]);
   const behind = (key: string, name: string, ids: readonly string[] = [], person?: string) => open === key && <Behind desk={desk} group={g} name={name} person={person} entries={ids.flatMap((id) => byId.get(id) ?? [])} onEntry={onEntry} />;
+  const before = beforeWords(o, money);
   const facts = [countWord(o.costs, "cost"), usualWords(o, money), o.myPart === undefined ? "" : `Your share is ${say(o.myPart)}`].filter(Boolean);
   const most = Math.max(...o.over.map((b) => b.total), 0) || 1, bars = allBars ? o.over : o.over.slice(-BARS), hidden = o.over.slice(0, o.over.length - bars.length);
   const people = [...o.people].sort((a, b) => b.paid - a.paid || b.part - a.part), shown = allPeople ? people : people.slice(0, PEOPLE), top = Math.max(...people.flatMap((p) => [p.paid, p.part]), 0) || 1;
@@ -89,7 +90,7 @@ function Figures({ desk, group: g, data: o, money, open, onShow, onEntry, onExpl
         <p class="ins-label muted">{o.label === "In all" ? "Spent in all" : `Spent, ${o.label}`}</p>
         <p class="ins-total num">{say(o.total)}</p>
         {o.costs > 0 && <p>{facts.join(" · ")}</p>}
-        {o.before && <p class="muted">{beforeWords(o, money)}</p>}
+        {before && <p class="muted">{before}</p>}
         {onBudget && mayWant(g, desk.today) && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Set a budget</LinkButton></p>}
         <p class="sr-only" role="status">{`${o.label}: ${spentWords(o, money)}`}</p>
       </section>

@@ -40,7 +40,9 @@ import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
   descendants, isBox, isConnector, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
-import { TOOL_ENTRIES } from "./kinds";
+import { InkTray } from "./ink/InkTray";
+import type { InkChoices } from "./ink/choices";
+import { isInkTool, TOOL_ENTRIES, type ToolEntry } from "./kinds";
 import { readPalette } from "./palette";
 import { TEXT_SIZE, type Palette } from "./render";
 import type { Layout } from "./spatial";
@@ -122,7 +124,7 @@ const TOOLS = TOOL_ENTRIES;
 /** The tools that are always a tab; every other shape waits in the shape picker, and the last one used is a tab too. */
 const TAB_TOOLS: readonly Tool[] = ["select", "text", "sticky", "connector"];
 // Frame holds other shapes rather than being one, so it ends the list.
-const SHAPE_TOOLS = TOOLS.filter((t) => !TAB_TOOLS.includes(t.value)).sort((a, b) => Number(a.value === "frame") - Number(b.value === "frame"));
+const SHAPE_TOOLS = TOOLS.filter((t) => !TAB_TOOLS.includes(t.value) && !isInkTool(t.value)).sort((a, b) => Number(a.value === "frame") - Number(b.value === "frame"));
 /** The shape tab before any shape is picked: Rectangle. */
 const FIRST_SHAPE = SHAPE_TOOLS[0];
 
@@ -164,6 +166,8 @@ export interface BoardViewProps {
   timelines?: import("./TimelinePanels").Timelines;
   /** Layouts kept here (KeptLayouts.tsx): the row that saves one, its dialog, and their list. */
   layouts?: import("./KeptLayouts").TeamLayouts;
+  /** The library of parts, the bar by a selected one and the dialog that makes one (useParts.tsx). */
+  parts?: import("./useParts").Parts & { open: boolean; setOpen(open: boolean): void };
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -184,6 +188,8 @@ export interface BoardViewProps {
   lineUpNote?: LineUpNoteProps | null;
   lineUp?: (() => void) | null;
   /** Laser (Labs): everyone's trails, drawn while its switch is on; `on` while mine is in hand, with a way to put it down. */
+  /** What the person draws with (ink/choices.ts), and how to change it. */
+  ink?: { choices: InkChoices; change(to: Partial<InkChoices>): void; /** The pointer to show, as wide as the ink. */ cursor: string | null };
   laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; stop(): void } | null;
   /** Edge marks (Labs): tabs on the edge of the view for teammates out of it; `go` takes the view to a board point. */
   edges?: { go(at: { x: number; y: number }, who: FollowWho, shift: boolean): void } | null;
@@ -630,7 +636,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [hereOpen, setHereOpen] = useState(false);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
-  const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
+  // Drawing by hand is one tab: the pen or the highlighter, whichever was last in hand. The tray has the rest.
+  const inkTab = isInkTool(tool) ? tool : p.ink?.choices.tool ?? "pen";
+  const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current || t.value === inkTab);
+  const tabName = (t: ToolEntry) => (isInkTool(t.value) ? "Draw" : t.label);
   const forYou = p.asks?.mine.size ?? 0;
   const toggleWorkshop = () => {
     if (!workshopOpen) setWorkshopOpen(true);
@@ -903,7 +912,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   else if (side && side !== sheets.current.side) sheets.current.front = "side";
   sheets.current.layers = layersOpen;
   sheets.current.side = side;
-  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && layersOpen);
+  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && (layersOpen || p.parts?.open));
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
   const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null) ?? offer, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
@@ -933,6 +942,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (!selection.length) moreDaily.push(...starting);
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
+  if (p.parts && room) { const parts = p.parts; moreDaily.push({ label: "Parts", icon: "puzzle", check: parts.open, run: () => parts.setOpen(!parts.open) }); }
   // Once More has closed, so that Export takes its place and the keyboard.
   if (tight && !unavailable) moreDaily.push({ label: "Export…", icon: "download", run: () => { const under = barRef.current?.querySelector<HTMLElement>(':scope > [aria-label="More"]'); if (under) void Promise.resolve().then(() => openExport.current?.(under)); } });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
@@ -1093,10 +1103,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   }, [holding]);
 
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined} data-in-page={p.pages?.inside ? "" : undefined}>
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined} data-in-page={p.pages?.inside ? "" : undefined} style={p.ink?.cursor ? { "--ink-cursor": p.ink.cursor } : undefined}>
       <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar" onMouseDown={(e) => keepBoardKeys(e, canvasRef.current)}>
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
-          <span class="tool-tab" title={`${t.label} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{t.label}</span></span>
+          <span class="tool-tab" title={`${tabName(t)} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{tabName(t)}</span></span>
         ) }))} value={tool} onChange={(t) => setTool(t)} />}
         {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} onApps={p.things?.add ?? null} />}
         {/* Undo and Redo keep their place whatever happens: Redo is greyed out, not hidden, when there is nothing to redo. */}
@@ -1189,6 +1199,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {follow && <FollowNote {...follow} />}
           {spotlight && !nav.presenting && <SpotlightNote {...spotlight} />}
           {hop && <HopNote {...hop} />}
+          {p.ink && !readOnly && !nav.presenting && isInkTool(tool) && <InkTray tool={tool} choices={p.ink.choices} change={p.ink.change} pick={setTool} />}
           {laser?.on && (
             <div class="laser-pill" role="status">
               <span>Laser on. Drag to point; draw a loop to ring shapes.</span>
@@ -1323,6 +1334,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           )}
           <StylePicker doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
             off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={p.saySoftly} />
+          {!nav.presenting && !past.open && !unavailable && p.parts?.bar}
           {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={opening} />
@@ -1362,6 +1374,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               renaming={renaming} setRenaming={setRenaming} startRename={readOnly || !p.renameShape ? null : startRename} rename={p.renameShape} thingName={p.things?.name} move={readOnly ? undefined : p.moveLayers} flag={readOnly ? undefined : p.flagLayer} openMenu={openLayerMenu} />
           </div>
         )}
+        {!unavailable && p.parts?.panel}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           closeRequest={chatCloseRequest} opens={p.asks?.opener} onClose={() => setChatOpen(false)} />}
@@ -1407,8 +1420,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, open: p.things?.row, card: p.things?.rows, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, part: p.parts?.row, open: p.things?.row, card: p.things?.rows, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
+      {p.parts?.dialog}
       {p.tasks?.dialog}
       {p.copies?.dialog}
       {p.layOut?.dialog}

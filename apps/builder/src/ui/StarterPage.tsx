@@ -19,6 +19,8 @@ import "./StarterPage.css";
 const TRY_SANDBOX = "allow-scripts allow-forms allow-modals";
 /** The app is drawn at least this wide where there is room for a window of it, and as wide as the place it has on a phone. */
 const ROOMY = 480, WINDOW = 760;
+/** How wide it is drawn as on a phone. */
+const PHONE = 390;
 
 const FACES: readonly { value: Display; label: string }[] = [{ value: "sans", label: "Plain" }, { value: "book", label: "Book" }, { value: "rounded", label: "Round" }];
 
@@ -43,16 +45,18 @@ export function StarterStage({ page, theme, width, waiting, said }: { page: Page
     },
   });
   say.current = (name) => p.command("view", { name });
-  const wide = width < ROOMY ? width : Math.max(width, WINDOW), scale = width / wide;
+  const [phone, setPhone] = useState(false), small = phone && width >= ROOMY;
+  const wide = small ? PHONE : width < ROOMY ? width : Math.max(width, WINDOW), scale = small ? 1 : width / wide;
   return (
     <div class="bd-try">
-      <div class="bd-try-frame" style={{ "--bd-try-scale": String(scale) }}>
+      <div class="bd-try-frame" data-phone={small ? "" : undefined} style={{ "--bd-try-scale": String(scale) }}>
         <iframe ref={p.frame} title={`${page.header.name}, to try`} sandbox={TRY_SANDBOX} srcDoc={p.doc} data-shown={shown ? "" : undefined}
           onLoad={() => { p.loaded(); setShown(true); }} style={{ width: `${wide}px` }} />
         {!shown && waiting}
       </div>
       <div class="bd-try-under">
         <p class="muted small" role="status">{said ?? (p.errors.length ? "Something in it stopped working. Start it again." : p.toast || "This is the app itself. What you try here is not kept.")}</p>
+        {width >= ROOMY && <Segmented kind="choice" label="Size to try it in" value={phone ? "phone" : "window"} onChange={(v) => setPhone(v === "phone")} items={[{ value: "window", label: "Window" }, { value: "phone", label: "Phone" }]} />}
         <Button kind="ghost" size="sm" icon="refresh" onClick={() => { open.current = ""; p.reload(); }}>Start again</Button>
       </div>
     </div>

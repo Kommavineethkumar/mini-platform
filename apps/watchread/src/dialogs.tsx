@@ -8,12 +8,13 @@ import { copyText } from "@mini/kit/src/copyText";
 import { explain, saveFile, watchread } from "./api";
 import { listCsv } from "./listFile";
 import { listText, type Row } from "./rows";
+import { thoughtsText } from "./thoughts";
 import type { Dates, Deleted, Details } from "./worker";
 
 export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; usual: Usual; today: string; onSave: (fields: Details & Dates) => Promise<void>; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row)), [began, setBegan] = useState(row.began ?? ""), [ended, setEnded] = useState(row.ended ?? "");
   const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [error, setError] = useState("");
-  const kept = useKeptForm(mini, `edit:${row.id}`, row.name, { draft, began, ended }, (v) => { setDraft(v.draft); setBegan(v.began); setEnded(v.ended); });
+  const kept = useKeptForm(mini, `edit:${row.id}`, row.name, { draft, began, ended }, (v) => { setDraft((d) => ({ ...d, ...v.draft })); setBegan(v.began); setEnded(v.ended); });
   const change = (part: Partial<Draft>) => { setDraft((d) => ({ ...d, ...part })); setMissing(0); setError(""); };
   async function save() {
     if (busy) return;
@@ -45,12 +46,22 @@ export function ExportDialog({ rows, today, onSay, onClose }: { rows: readonly R
   const [copied, setCopied] = useState(false), [error, setError] = useState("");
   const text = () => listText(rows, today);
   const save = (words: string) => { onClose(); onSay(words); };
+  /** Everything that was kept from the titles, title by title. */
+  const saveThoughts = async () => {
+    try {
+      const { thoughts } = await watchread.call("watchread.thoughts.list.v1", { limit: 1000 }), by = new Map<string, typeof thoughts>();
+      if (!thoughts.length) { setError("There is nothing kept yet. Open a title you are in the middle of, and press “Keep one”."); return; }
+      for (const t of thoughts) by.set(t.title, [t, ...(by.get(t.title) ?? [])]);
+      save(saveFile(`Thoughts and lines ${today}.txt`, [...by.values()].map((all) => thoughtsText(all[0]?.name ?? "", all)).join("\n\n\n"), "text/plain"));
+    } catch (e) { setError(explain(e)); }
+  };
   const copy = async () => { const ok = await copyText(text()); setCopied(ok); setError(ok ? "" : "This window cannot copy. Save the list as a file instead."); };
   return (
     <Dialog title="Export your list" sub={rows.length === 1 ? "Your 1 title" : `All ${rows.length} titles`} width={440} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <div class="wr-ways">
         <ListRow size="lg" wrap icon="download" title="Save as a spreadsheet file" sub="A CSV file with everything. Watch and read can bring it back in." onClick={() => save(saveFile(`Watch and read ${today}.csv`, listCsv(rows), "text/csv"))} />
         <ListRow size="lg" wrap icon="text" title="Save as a text file" sub="Easy to read and to send on. Without your notes." onClick={() => save(saveFile(`Watch and read ${today}.txt`, text(), "text/plain"))} />
+        <ListRow size="lg" wrap icon="edit" title="Save your thoughts and lines" sub="A text file with all you kept from each title." onClick={() => void saveThoughts()} />
         <ListRow size="lg" wrap icon={copied ? "check" : "copy"} title={copied ? "Copied" : "Copy as text"} sub="The same text, to paste somewhere." onClick={() => void copy()} />
       </div>
       <p class="sr-only" role="status">{copied ? "List copied" : ""}</p>

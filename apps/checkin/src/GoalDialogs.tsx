@@ -26,8 +26,8 @@ function useSend(onDone: Finished): { busy: boolean; problem: string | null; sen
   } };
 }
 
-export function GoalEdit({ goals, goal, others, people, now, onClose, onDone }: { goals: Goals; goal: Goal | null; /** The project's goals on Home and the Dashboard that can be used here. */ others: readonly Other[]; /** Undefined while they are read. */ people: readonly Person[] | null | undefined; now: number; onClose(): void; onDone: Finished }) {
-  const [form, setForm] = useState<GoalForm>(() => formOf(goal, now, goals.me)), [asked, setAsked] = useState(false), { busy, problem, send } = useSend(onDone);
+export function GoalEdit({ goals, goal, others, handed, people, now, onClose, onDone }: { goals: Goals; goal: Goal | null; /** The project's goals on the Dashboard that can be used here. */ others: readonly Other[]; /** The one that was handed over on Home. */ handed?: Other; /** Undefined while they are read. */ people: readonly Person[] | null | undefined; now: number; onClose(): void; onDone: Finished }) {
+  const [form, setForm] = useState<GoalForm>(() => { const form = formOf(goal, now, goals.me); return handed ? formFrom(form, handed, now) : form; }), [asked, setAsked] = useState(false), { busy, problem, send } = useSend(onDone);
   const choices = periodChoices(now), same = (p: { from: string; to: string }) => p.from === form.from && p.to === form.to;
   const [other, setOther] = useState(() => !choices.some(same)), wrong = formProblems(form), problems = asked ? wrong : {}, over = form.done.trim().length - DONE_MAX;
   const set = (more: Partial<GoalForm>) => setForm(f => ({ ...f, ...more }));
@@ -42,6 +42,7 @@ export function GoalEdit({ goals, goal, others, people, now, onClose, onDone }: 
     <div class="goal-form">
       {form.link ? <LinkedTo form={form} goals={goals} disabled={busy} onOff={() => set({ link: null })} /> : !goal && others.length > 0 && <PickOther others={others} disabled={busy} onPick={o => { const next = formFrom(form, o, now); setForm(next); setOther(!choices.some(p => p.from === next.from && p.to === next.to)); setAsked(false); }} />}
       <Field label={!goal && !form.link && others.length > 0 ? "Or write a new one: what do you want to reach?" : "What do you want to reach?"} placeholder="More people finish the sign-up" value={form.title} disabled={busy} required error={problems.title} onInput={title => set({ title })} onEnter={save} />
+      {!goal && !form.link && goals.shared && <p class="muted lab-small">To use a goal from Home, open it there and press Use in check-ins.</p>}
       <TextArea label="What does done look like?" rows={2} placeholder="Six in ten people who start get to their first project" value={form.done} disabled={busy} onInput={done => set({ done })} error={over > 0 ? `Shorten it by ${over}.` : undefined} />
       <div class="goal-field"><span class="lbl" aria-hidden="true">How can you tell?</span><Segmented<Measure["type"]> kind="choice" label="How can you tell?" value={form.type} items={TYPES} onChange={type => set({ type, ...(type === "percent" && !form.target ? { target: "100" } : {}) })} /></div>
       {form.type !== "done" && <div class="goal-row">
@@ -68,7 +69,7 @@ function PickOther({ others, disabled, onPick }: { others: readonly Other[]; dis
   const [all, setAll] = useState(false), shown = all || others.length <= OTHERS_FIRST + 1 ? others : others.slice(0, OTHERS_FIRST);
   return <section class="goal-field" aria-labelledby="goal-others"><span class="lbl" id="goal-others">Use a goal you already have</span>
     <ul class="goal-others">{shown.map(o => <li key={`${o.app} ${o.id}`}><button type="button" class="goal-other" disabled={disabled} onClick={() => onPick(o)}>
-      <Icon name={o.app === "home" ? "flag" : "grid"} size={16} /><span class="goal-other-words"><span class="goal-other-title" dir="auto">{o.title}</span><span class="muted lab-small">{`${o.app === "home" ? "On Home" : "On the Dashboard"}. ${o.at}`}</span></span><span class="goal-say-do" aria-hidden="true">Use it</span></button></li>)}</ul>
+      <Icon name="grid" size={16} /><span class="goal-other-words"><span class="goal-other-title" dir="auto">{o.title}</span><span class="muted lab-small">{`On the Dashboard. ${o.at}`}</span></span><span class="goal-say-do" aria-hidden="true">Use it</span></button></li>)}</ul>
     {shown.length < others.length && <Button size="sm" kind="ghost" class="lab-fold" onClick={() => setAll(true)}>{`Show ${others.length - shown.length} more`}</Button>}
   </section>;
 }

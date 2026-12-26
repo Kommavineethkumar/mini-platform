@@ -86,8 +86,11 @@ const within = (w: number, h: number, side: number): [number, number] => {
 };
 
 export interface Pictures {
-  /** The picture at an http(s) address, drawn on this device; null when it cannot be had, is a counter or is not a picture. */
-  loadPicture(src: string): Promise<Picture | null>;
+  /**
+   * The picture at an http(s) address, drawn on this device; null when it cannot be had, is a counter or is not a picture. `side`: the
+   * longest side it is needed at, where it is shown small. A list of them then holds a quarter of the memory.
+   */
+  loadPicture(src: string, side?: number): Promise<Picture | null>;
   /** The same picture, made small enough to keep with a saved page (`max` characters); null when that cannot be done. */
   keepable(src: string, max?: number): Promise<Picture | null>;
 }
@@ -117,35 +120,37 @@ export function makePictures(studio: Studio = browserStudio): Pictures {
     }
   }
 
-  async function fresh(src: string): Promise<Picture | null> {
+  async function fresh(src: string, side: number, key: string): Promise<Picture | null> {
     try {
       const raw = await studio.fetch(src);
       if (typeof raw !== "string" || !PIXEL_TYPE.test(raw.slice(0, 64))) return null;
       const opened = await studio.open(raw);
       if (!opened?.w || !opened.h || opened.w * opened.h > PIXELS) return null;
       if (opened.w <= 2 || opened.h <= 2) { remember(src, null); return null; }
-      const [w, h] = within(opened.w, opened.h, SIDE);
+      const [w, h] = within(opened.w, opened.h, side);
       const drawn = await studio.draw(opened, w, h, 0.82);
       // Without a canvas there is no picture: what the site sent is never shown as it came.
       if (!drawn) return null;
       const p = { src: drawn, w, h };
-      remember(src, p);
+      remember(key, p);
       return p;
     } catch { return null; } // the figure keeps its caption and its description; a later look tries again
   }
 
-  function loadPicture(src: string): Promise<Picture | null> {
+  function loadPicture(src: string, side: number = SIDE): Promise<Picture | null> {
     if (!/^https?:\/\//i.test(src)) return Promise.resolve(null);
-    const known = seen.get(src);
+    // One that is here at full size does for a small place too. A counter is known by its address alone.
+    const key = side >= SIDE || seen.has(src) || coming.has(src) ? src : `${side} ${src}`;
+    const known = seen.get(key);
     if (known !== undefined) {
-      seen.delete(src);
-      seen.set(src, known);
+      seen.delete(key);
+      seen.set(key, known);
       return Promise.resolve(known);
     }
-    let p = coming.get(src);
+    let p = coming.get(key);
     if (!p) {
-      p = turn(() => fresh(src)).finally(() => { coming.delete(src); });
-      coming.set(src, p);
+      p = turn(() => fresh(src, Math.min(side, SIDE), key)).finally(() => { coming.delete(key); });
+      coming.set(key, p);
     }
     return p;
   }
