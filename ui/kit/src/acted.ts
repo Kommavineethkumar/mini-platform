@@ -26,6 +26,8 @@ function init(): void {
   try {
     const opts = { capture: true, passive: true } as const;
     document.addEventListener("click", (e) => { if (!editable(e.target)) markActed(); }, opts);
+    // The middle button closes a tab and opens a link beside this one. The right one only asks for a menu, whose rows are clicked.
+    document.addEventListener("auxclick", (e) => { if (e.button === 1 && !editable(e.target)) markActed(); }, opts);
     document.addEventListener("drop", markActed, opts);
     // A choice made in a native list opens outside the page, so only its result is heard here.
     document.addEventListener("change", (e) => { if ((e.target as HTMLElement | null)?.tagName === "SELECT") markActed(); }, opts);

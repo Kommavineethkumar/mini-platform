@@ -39,15 +39,18 @@ body { overflow: hidden; background: var(--ground); }
 
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) var(--sp-5) var(--sp-8); }
 .dash-body > .scroll { flex: 1; min-width: 0; }
+/* While the tiles make room for the catalog they reach past the edge for a moment: no scroll bar for that. */
+.is-editing > .dash-body > .scroll { overflow-x: hidden; }
 .pulse { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-05) auto var(--sp-3); max-width: 1400px; }
 .dash .mk-metric-pill { border-radius: var(--c-tile-r, 7px); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, var(--card-shadow)); }
 .dash button.mk-metric-pill:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); box-shadow: var(--card-lift); }
 .setup-wrap { max-width: 1400px; margin: 0 auto var(--sp-3); }
+.setup-wrap:empty { display: none; }
 /* A quiet button by itself: its words line up with the card above it. */
 .setup-wrap > .btn.ghost { margin-inline-start: calc(-1 * var(--sp-2)); }
 .send-checks { margin-top: var(--sp-3); }
 /* What do you want to do? (ui/FirstCard.tsx) */
-.fc { container-type: inline-size; position: relative; box-sizing: border-box; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-4); }
+.fc { --exit: on; container-type: inline-size; position: relative; box-sizing: border-box; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-4); }
 .fc[data-quiet]:not(:has(.fc-goals)) { padding: var(--sp-15) var(--sp-2); }
 .fc-h { margin: 0 var(--sp-8) var(--sp-3) 0; font-size: var(--fs-lead); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .fc-x { position: absolute; top: var(--sp-25); inset-inline-end: var(--sp-25); }
@@ -627,7 +630,7 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 }
 
 /* ---- the widget Catalog (edit mode): a panel on the Dashboard's sidebar edge */
-.cat { position: relative; flex: none; width: 304px; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-25); min-height: 0; padding: var(--sp-25) var(--sp-3) var(--sp-3) var(--sp-5); border-right: .5px solid var(--hair); background: color-mix(in srgb, var(--side) 70%, transparent); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); animation: cat-in var(--t-move, 240ms) var(--dash-ease) both; }
+.cat { --exit: on; --exit-x: -12px; position: relative; flex: none; width: 304px; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-25); min-height: 0; padding: var(--sp-25) var(--sp-3) var(--sp-3) var(--sp-5); border-right: .5px solid var(--hair); background: color-mix(in srgb, var(--side) 70%, transparent); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); animation: cat-in var(--t-move, 240ms) var(--dash-ease) both; }
 :root[data-transparency="reduced"] .cat, :root[data-contrast="more"] .cat { background: var(--ground-solid); }
 /* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off" (data-transparency="full"). Keep them in step. */
 @media (prefers-reduced-transparency: reduce) { .cat:where(:not(:root[data-transparency="full"] *)) { background: var(--ground-solid); } }

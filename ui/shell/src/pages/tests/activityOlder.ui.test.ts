@@ -38,7 +38,7 @@ afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreA
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 const until = async (done: () => boolean, ms = 4000) => { const end = Date.now() + ms; while (!done() && Date.now() < end) await flush(); expect(done()).toBe(true); };
-const lines = () => [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")].map((r) => r.children[2]?.textContent ?? "");
+const lines = () => [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")].map((r) => r.children[1]?.textContent ?? "");
 const type = (text: string) => act(() => { const s = root.querySelector<HTMLInputElement>('input[placeholder="Search activity"]'); if (!s) throw new Error("no search"); s.value = text; s.dispatchEvent(new Event("input", { bubbles: true })); });
 const open = async (params = {}) => {
   act(() => { render(h(ActivityPage, { navigate() {}, openApp() {}, toast() {}, params } as unknown as PageProps), root); });

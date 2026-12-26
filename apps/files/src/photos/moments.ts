@@ -1,5 +1,6 @@
 // Go through photos (Labs): photos by the day they were taken, and shots of one moment put together. Two shots are one moment when they
 // were taken seconds apart and show much the same; the tiny drawings of "Clear out copies" say how alike they look. Pure.
+import { MONTHS, sayDate, SHORT_MONTHS, WEEKDAYS } from "@mini/sdk/days";
 import type { Print } from "../copies/alike";
 import type { Taking } from "./facts";
 import type { Photo } from "./photo";
@@ -11,13 +12,10 @@ export interface DayGroup { key: string; label: string; units: Unit[]; photos: n
 
 export const inTime = (a: Shot, b: Shot): number => a.at - b.at || a.photo.name.localeCompare(b.photo.name, "en", { numeric: true });
 
-const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-const SHORT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const HOUR = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
-const plain = (words: string) => words.replace(",", "");
-export const dayLabel = (at: number, year: number): string => { const own = new Date(at).getUTCFullYear(); return own === year ? plain(DAY.format(at)) : `${plain(DAY.format(at))} ${own}`; };
-/** For a narrow view: "2 May". */
-export const shortDay = (at: number): string => SHORT.format(at);
+export const dayLabel = (at: number, year: number): string => { const d = new Date(at), own = d.getUTCFullYear(); return sayDate(d.getUTCDate(), MONTHS[d.getUTCMonth()] ?? "", own === year ? undefined : own, WEEKDAYS[d.getUTCDay()]); };
+/** For a narrow view: "2 May", "May 2". */
+export const shortDay = (at: number): string => { const d = new Date(at); return sayDate(d.getUTCDate(), SHORT_MONTHS[d.getUTCMonth()] ?? ""); };
 export const hourLabel = (at: number): string => HOUR.format(at);
 /** "Saturday 2 May, 10:15", without an hour nobody knows. */
 export const momentLabel = (shot: Shot, day: string): string => shot.guess === "hour" ? day : `${day}, ${hourLabel(shot.at)}`;

@@ -1,4 +1,5 @@
 // About this file (Labs): what is known about a file as short sentences, newest first, and the one honest line under them. Pure.
+import { MONTHS, sayDate, WEEKDAYS } from "@mini/sdk/days";
 import { fileIcon, TRASH_DIR } from "../core";
 import { parentPath } from "../policy";
 import { siteOf, type Origin } from "./origin";
@@ -33,14 +34,13 @@ export const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const strong = (text: string): Part => ({ strong: `“${text}”` });
 const DAY = 86_400_000;
 const midnight = (at: number) => { const d = new Date(at); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
-const format = (at: number, how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", how).format(at);
-/** "today", "Tuesday", "12 December", "12 December 2025". `on` puts the small word before it where it needs one. */
+/** "today", "Tuesday", "12 December", "12 December 2025", or "December 12, 2025". `on` puts the small word before it where it needs one. */
 export function dayWords(at: number, now: number, on = "on "): string {
-  const days = Math.round((midnight(now) - midnight(at)) / DAY);
+  const d = new Date(at), days = Math.round((midnight(now) - midnight(at)) / DAY);
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
-  if (days < 7) return `${on}${format(at, { weekday: "long" })}`;
-  return `${on}${format(at, { day: "numeric", month: "long", ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) })}`;
+  if (days < 7) return `${on}${WEEKDAYS[d.getDay()]}`;
+  return `${on}${sayDate(d.getDate(), MONTHS[d.getMonth()] ?? "", d.getFullYear() === new Date(now).getFullYear() ? undefined : d.getFullYear())}`;
 }
 export const placeWords = (path: string) => (path ? `“${path}”` : "the workspace folder");
 export const listed = (items: readonly string[]): string => (items.length < 2 ? items[0] ?? "" : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);

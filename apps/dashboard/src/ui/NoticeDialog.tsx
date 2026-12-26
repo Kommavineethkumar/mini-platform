@@ -10,8 +10,6 @@ import { modal, useStore } from "./ctx";
 import { LinkField, useSameTeam } from "./teamSheet";
 
 type Bad = "text" | "day" | "url" | null;
-/** How many characters may be left before they are counted. */
-const COUNT_FROM = 40;
 
 export function NoticeDialog({ id }: { /** One's own notice to change (its entry's id). */ id?: string }) {
   const store = useStore();
@@ -56,7 +54,7 @@ export function NoticeDialog({ id }: { /** One's own notice to change (its entry
     close(false);
   };
 
-  const full = id ? null : team.noRoom(), left = TEXT_MAX - form.text.length;
+  const full = id ? null : team.noRoom();
   const title = id ? "Change your notice" : "Put up a notice";
   if (full && !saved.current && !busy) return (
     <Dialog title={title} width={440} onClose={() => close(true)} footer={<Button kind="primary" onClick={() => close(true)}>Close</Button>}><p class="nd-say">{full}</p></Dialog>
@@ -68,7 +66,7 @@ export function NoticeDialog({ id }: { /** One's own notice to change (its entry
       footer={<><Button kind="ghost" onClick={() => close(false)}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy} onClick={() => void save()}>{id ? "Save" : "Put it up"}</Button></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: only listens for ⌘↵ in the boxes inside it */}
       <div class="nd" ref={box} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); void save(); } }}>
-        <TextArea label="Notice" rows={3} maxLength={TEXT_MAX} value={form.text} placeholder="Office closed on Friday" error={err("text")} hint={left <= COUNT_FROM ? `${left} characters left` : undefined} onInput={(text) => set({ text })} />
+        <TextArea label="Notice" rows={3} maxLength={TEXT_MAX} value={form.text} placeholder="Office closed on Friday" error={err("text")} onInput={(text) => set({ text })} />
         <div class="nd-until">
           <Select label="Show it until" value={form.until} options={untilChoices(now)} onChange={(until) => set({ until })} />
           {form.until === "day" && <Field label="Last day" name="notice-day" type="date" value={form.day} error={err("day")} onInput={(v) => set({ day: v })} />}

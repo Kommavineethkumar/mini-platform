@@ -1,6 +1,7 @@
 // Board timer (Labs, timer.ts): the small clock in the corner of the board. It counts down the timer that ends
 // first, says whose it is, and gives its starter a minute more or a stop. A screen reader hears when it starts, when a
 // minute is left and when the time is up, not every second.
+import { useLeaving } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { clock, MINUTE, shownTimer, spoken, type LiveTimer } from "./timer";
@@ -22,6 +23,7 @@ export function TimerPill({ mine, peers, onAdd, onStop }: {
   onStop: () => void;
 }): JSX.Element | null {
   const [now, setNow] = useState(() => Date.now());
+  const leaves = useLeaving<HTMLDivElement>();
   const t = shownTimer(mine, peers, now);
   const running = t !== null;
   useEffect(() => {
@@ -36,7 +38,7 @@ export function TimerPill({ mine, peers, onAdd, onStop }: {
   const said = up ? `${whose}: time's up.` : left <= MINUTE ? `${whose}: under a minute left.` : `${whose}: ${spoken(t.len)}.`;
   // The ring is drawn by its dash: a full circle is 100 units long, and what is left of it is the time left.
   return (
-    <div class="timer-pill" role="timer" aria-label={whose} data-peer-hue={t.mine ? undefined : t.hue % 8} data-up={up ? "" : undefined}>
+    <div ref={leaves} class="timer-pill" role="timer" aria-label={whose} data-peer-hue={t.mine ? undefined : t.hue % 8} data-up={up ? "" : undefined}>
       <svg class="timer-ring" viewBox="0 0 20 20" aria-hidden="true">
         <circle class="timer-track" cx="10" cy="10" r="8" pathLength="100" />
         <circle class="timer-left" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray={`${(frac * 100).toFixed(2)} 100`} />

@@ -2,6 +2,7 @@
 // read-only action, under the person's rules, while the list is open. One table says how each one is asked and read; the rest is
 // shared. An app that is not there, is off, refuses or waits for a decision offers nothing, and is not asked again until the list
 // is opened anew.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { parseSource, placedSource } from "@mini/sdk";
 import { MAX_ATTACHMENTS } from "../core/launch";
@@ -51,7 +52,6 @@ const lines = (parts: [string, string][]): string => parts.filter(([, v]) => v).
 // ---------------------------------------------------------------- days in words
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
@@ -64,7 +64,7 @@ export function dayWords(day: string, now: Date, near = false): string {
   if (ahead === -1) return "yesterday";
   const week = WEEKDAYS[at.getUTCDay()] ?? "";
   if (near && ahead > 1 && ahead < 7) return week;
-  return `${week.slice(0, 3)} ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}${Math.abs(ahead) < 183 ? "" : ` ${day.slice(0, 4)}`}`;
+  return sayDate(at.getUTCDate(), SHORT_MONTHS[at.getUTCMonth()] ?? "", Math.abs(ahead) < 183 ? undefined : day.slice(0, 4), week.slice(0, 3));
 }
 /** The day of `YYYY-MM-DD` or `YYYY-MM-DDTHH:mm`, and its time when it has one. */
 function stamp(v: unknown): { day: string; time: string } | undefined {

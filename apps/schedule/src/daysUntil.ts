@@ -1,5 +1,6 @@
 // The "Days until" widget: how many days are left until the next whole days on the schedule (a trip, a birthday, a day off).
 // "Up next" lists the next hours, where a trip in twelve days never shows. Pure shaping, no DOM, no ctx.
+import { monthFirst, sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import type { WidgetData } from "@mini/types";
 import { MINUTE, addDays, daysBetween, expandEvents, startOfDay, type Occurrence, type Stored } from "./model";
 
@@ -9,7 +10,6 @@ export const DAYS_ROWS = 6;
 const AHEAD_DAYS = 366;
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Whole days, from midnight to midnight (as a calendar file's all-day events are kept), once or once a year. A weekly day off is a habit, not something to count down to. */
 function countsDown({ value: e }: Stored): boolean {
@@ -19,14 +19,14 @@ function countsDown({ value: e }: Stored): boolean {
 
 const daysLeft = (days: number): string => (days === 0 ? "Today" : days === 1 ? "Tomorrow" : `${days} days`);
 
-const short = (d: Date): string => `${WEEKDAYS[d.getDay()]} ${d.getDate()}`;
-const shortWithMonth = (d: Date): string => `${short(d)} ${MONTHS[d.getMonth()]}`;
-/** "Fri 8 Jan", "Fri 8 to Thu 14 Jan", with the year when it is not this one. No locale is assumed: the worker may not have one. */
+const short = (d: Date, year?: number): string => sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", year, WEEKDAYS[d.getDay()]);
+/** "Fri 8 Jan", "Fri 8 to Thu 14 Jan", or "Fri, Jan 8 to Thu, Jan 14", with the year when it is not this one. */
 function datesOf(o: Occurrence, now: number): string {
   const first = new Date(o.value.start), last = new Date(startOfDay(o.value.end - MINUTE));
-  const year = last.getFullYear() === new Date(now).getFullYear() ? "" : ` ${last.getFullYear()}`;
-  if (first.getTime() === last.getTime()) return `${shortWithMonth(first)}${year}`;
-  return `${first.getMonth() === last.getMonth() ? short(first) : shortWithMonth(first)} to ${shortWithMonth(last)}${year}`;
+  const year = last.getFullYear() === new Date(now).getFullYear() ? undefined : last.getFullYear();
+  if (first.getTime() === last.getTime()) return short(first, year);
+  // The month said once, at the end, only reads where it comes after the day.
+  return `${first.getMonth() === last.getMonth() && !monthFirst() ? `${WEEKDAYS[first.getDay()]} ${first.getDate()}` : short(first)} to ${short(last, year)}`;
 }
 
 const aheadOf = (events: Stored[], today: number): Occurrence[] => expandEvents(events.filter(countsDown), { start: today, end: addDays(today, AHEAD_DAYS) })
@@ -54,7 +54,7 @@ export function daysUntilWidget(events: Stored[], now = Date.now(), event?: stri
   if (!next) return { kind: "empty", title, updatedAt: now, ...chosen, empty: { text: "No whole days ahead. An event from midnight to midnight, like a trip or a birthday, is counted down here." }, glance: { text: "Nothing ahead", icon: "cal" } };
   const days = daysBetween(today, next.value.start);
   // The figure over the list is the days left until the first one: it is what the smallest card is for.
-  const figure = days ? { value: days, subtitle: days === 1 ? "day to go" : "days to go" } : { value: "Today", subtitle: shortWithMonth(new Date(today)) };
+  const figure = days ? { value: days, subtitle: days === 1 ? "day to go" : "days to go" } : { value: "Today", subtitle: short(new Date(today)) };
   return {
     kind: "list", title, updatedAt: now, ...chosen, ...figure, unit: "days", glance: { text: days > 1 ? `${days} days to go` : daysLeft(days), icon: "cal" },
     items: ahead.slice(0, DAYS_ROWS).map((o) => ({

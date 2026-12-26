@@ -5,6 +5,8 @@
 .frame-layer { position: absolute; inset: 0; pointer-events: none; overflow: clip; }
 .fl-host { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; pointer-events: auto; contain: strict; background: var(--ground); }
 .fl-host[data-hidden], .fl-host.fl-covered { visibility: hidden; content-visibility: hidden; }
+/* The frame of a pane that was just closed, for the length of its fade (frame/paneLeave.ts): over the panes that take the room. */
+.fl-host[data-leaving] { visibility: visible; content-visibility: visible; pointer-events: none; z-index: 2 !important; /* style-ok: one above the pane frames (geometry.ts zFor), set inline there */ }
 .fl-host > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
 .shell.is-dragging .fl-host:not(.fl-lift) { opacity: .55; transition: opacity var(--t-quick) var(--e-quick); }
 .fl-slot { position: absolute; inset: 0; pointer-events: none; }
