@@ -293,6 +293,17 @@ export function sortFound<T extends { path: string; kind: string; size: number; 
 /** The line under a search that looked at some files by name only. Nothing when it looked inside all of them. */
 export const nameOnlyWords = (files: number | undefined): string => !files ? "" : files === 1 ? "1 PDF, Office or large file was searched by name only." : `${files} PDF, Office or large files were searched by name only.`;
 
+/** Making a date formatter is slow, and a list asks for one on every row each time it is drawn. One is kept for a minute, so another
+ *  time zone or language still shows. */
+const dayFormats = new Map<boolean, { made: number; format: Intl.DateTimeFormat }>();
+function dayWords(date: Date, withYear: boolean): string {
+  const at = Date.now(), had = dayFormats.get(withYear);
+  if (had && at >= had.made && at - had.made < 60_000) return had.format.format(date);
+  const format = new Intl.DateTimeFormat(undefined, { ...(withYear ? { year: "numeric" } : {}), month: "short", day: "numeric" });
+  dayFormats.set(withYear, { made: at, format });
+  return format.format(date);
+}
+
 /** "just now", "5 minutes ago", "2 hours ago", "yesterday", "3 days ago", then a short date. Empty when the time is unknown. */
 export function relativeTime(at: number | null | undefined, now = Date.now()): string {
   if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) return "";
@@ -307,8 +318,7 @@ export function relativeTime(at: number | null | undefined, now = Date.now()): s
   if (days === 1) return "yesterday";
   if (days < 7) return plural(days, "day");
   const date = new Date(at);
-  return date.toLocaleDateString(undefined, new Date(now).getFullYear() === date.getFullYear()
-    ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
+  return dayWords(date, new Date(now).getFullYear() !== date.getFullYear());
 }
 
 const many = (n: number): string => n.toLocaleString("en-US");
