@@ -97,13 +97,12 @@ export function findPicks(lanes: readonly PickLane[], typed: string): PickLane[]
 export const mediaWords = (n: number): string => (n === 0 ? "" : n === 1 ? "1 picture or file stays there." : `${n} pictures and files stay there.`);
 export const tooManyWords = (n: number): string => `Bring at most ${BRING_MAX} cards at a time. Untick ${n - BRING_MAX} to go on.`;
 
-const lane = (kind: Kind, id: string): string => LANES[kind].find((l) => l.id === id)?.title ?? "";
-/** Where cards go whose lane a session of this kind does not have, or "" when each has its own here. */
-export const straysWords = (cards: readonly CarryCard[], kind: Kind): string =>
-  cards.some((c) => laneIn(kind, c.lane) !== c.lane) ? `Cards whose lane is not here go to ${LANES[kind][0]?.title}.` : "";
+/** Where cards go whose lane is not on the board here, or "" when each has its own. */
+export const straysWords = (cards: readonly CarryCard[], kind: Kind, lanes: readonly Lane[] = LANES[kind]): string =>
+  cards.some((c) => laneIn(kind, c.lane, lanes) !== c.lane) ? `Cards whose lane is not here go to ${lanes[0]?.title}.` : "";
 
 /** Why these cards cannot be added now: the host locked a lane they go to. "" when they can. */
-export function lockedWords(cards: readonly CarryCard[], kind: Kind, isLocked: (lane: string) => boolean): string {
-  const ids = [...new Set(cards.map((c) => laneIn(kind, c.lane)))].filter(isLocked);
-  return ids.length === 0 ? "" : `${ids.map((id) => lane(kind, id)).join(" and ")} ${ids.length === 1 ? "is" : "are"} locked here for now, so no cards can go there.`;
+export function lockedWords(cards: readonly CarryCard[], kind: Kind, isLocked: (lane: string) => boolean, lanes: readonly Lane[] = LANES[kind]): string {
+  const ids = [...new Set(cards.map((c) => laneIn(kind, c.lane, lanes)))].filter(isLocked);
+  return ids.length === 0 ? "" : `${ids.map((id) => lanes.find((l) => l.id === id)?.title ?? "").join(" and ")} ${ids.length === 1 ? "is" : "are"} locked here for now, so no cards can go there.`;
 }

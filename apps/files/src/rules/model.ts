@@ -41,8 +41,8 @@ export interface Run { id: string; at: number; folder: string; /** The person pr
 
 /** A kind in a sentence, and as the word a name can take. */
 export const KIND_WORDS: Readonly<Record<Group, readonly [one: string, name: string]>> = {
-  pictures: ["a picture", "Picture"], documents: ["a document", "Document"], tables: ["a table", "Table"], sound: ["a sound", "Sound"], video: ["a video", "Video"],
-  code: ["a code or data file", "Data"], packed: ["a packed file", "Archive"], other: ["a file of another kind", "File"],
+  pictures: ["a picture", "Picture"], documents: ["a document", "Document"], tables: ["a spreadsheet", "Spreadsheet"], sound: ["a sound", "Sound"], video: ["a video", "Video"],
+  code: ["a code file", "Code"], packed: ["a zip file", "Archive"], other: ["a file of another kind", "File"],
 };
 const isText = (v: unknown): v is string => typeof v === "string";
 const num = (v: unknown, most: number): number | undefined => typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(v, most) : undefined;
