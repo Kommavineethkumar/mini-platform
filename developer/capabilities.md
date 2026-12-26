@@ -164,7 +164,7 @@ conn.send("echo hello\n");
 
 ## net.fetch
 
-HTTP requests, made by the host, to hosts you list. `hosts` accepts `example.com` (exact), `*.example.com` (subdomains) and `*` (any public host, which the portal scan flags). Loopback and private addresses need an **exact** entry such as `127.0.0.1` or `10.0.0.5:8080`; wildcards never match them, and a wildcard-matched name that resolves to a private address is refused. Redirects are followed (at most 5) and each hop is checked again. Bodies up to 10 MB, 30 seconds per request.
+HTTP requests, made by the host, to hosts you list. `hosts` accepts `example.com` (exact), `*.example.com` (subdomains) and `*` (any public host). The install review and the portal scan flag `*`, and an entry that is a whole ending, such as `*.com` or `*.co.uk`: it reaches every site under it. Loopback and private addresses need an **exact** entry such as `127.0.0.1` or `10.0.0.5:8080`; wildcards never match them, and a wildcard-matched name that resolves to a private address is refused. Redirects are followed (at most 5) and each hop is checked again. Bodies up to 10 MB, 30 seconds per request.
 
 ```json
 { "id": "net.fetch", "hosts": ["api.example.com", "*.cdn.example.com"], "reason": "Fetch the weather forecast" }
@@ -261,7 +261,7 @@ ls.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params }))
 
 ## vault
 
-Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, unless the person set an "always allow" rule. Show a waiting state, because the call can take up to two minutes.
+Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, also when the person pressed the button that led to it. A rule covers the one kind of use it names: a yes to `list` does not cover `fill`. If the person declined `vault`, calls are refused without a question. Show a waiting state, because the call can take up to two minutes.
 
 ```ts file=examples/cap-tour/src/views.ts region=vault
 // vault: metadata only. Listing and filling raise a request each time, so be ready to wait for the person.

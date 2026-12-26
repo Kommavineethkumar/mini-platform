@@ -2291,12 +2291,14 @@ async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     s.store.grant_delete(&id)?;
     // A folder the app may no longer read is no longer watched for it.
     s.watching.changed();
-    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability }), None, None);
+    // Nor may a terminal or a program it opened with this go on.
+    let ended = apps::access_taken(&s, &g.app_id, &g.capability)?;
+    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability, "ended": ended }), None, None);
     // A grant made from a request is a Trust line (`grant:<id>`): an open ledger and the pane's beads read it again.
     if g.granted_by == dispatch::GRANTED_BY_REQUEST {
         s.emit(Event::new("trust.changed", json!({ "line": format!("grant:{id}") })));
     }
-    ok(json!({}))
+    ok(json!({ "ended": ended }))
 }
 
 async fn list_rules(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {

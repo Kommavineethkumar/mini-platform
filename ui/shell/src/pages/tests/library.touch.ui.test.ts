@@ -6,7 +6,7 @@ import { PROBATION_MS, probation, resetProbationForTest, type ProbationRow } fro
 import { apps } from "../../state/store";
 import { CapabilityMap, useMapRevoke, type MapNotify } from "../common/CapabilityMap";
 import { hereWords } from "../common/hereWords";
-import { TILE_UNDO_MS, TOUCH_UNDO_MS, heldAnew, heldLines, lastUsedByAgent, putBackText, revokeFromMap, tileStatus, touchAreas, undoMapRevoke, undoRefusal, type RevokeApi } from "../common/touchMap";
+import { TILE_UNDO_MS, TOUCH_UNDO_MS, heldAnew, heldLines, lastUsedByAgent, putBackText, revokeFromMap, tileStatus, touchAreas, undoMapRevoke, undoRefusal, endedWords, type RevokeApi } from "../common/touchMap";
 import { AppDetail } from "../library/AppDetail";
 import { AppSettings } from "../library/AppSettings";
 import { InstallFlow, ReadyDialog, ReviewDialog, touchLines } from "../library/InstallFlow";
@@ -810,6 +810,17 @@ describe("Library · touch undo", () => {
       const r = await revokeFromMap(old, [grant("g1", "host.pty", "request")], "host.pty");
       expect(r).toMatchObject({ struck: [], deleted: ["g1"], undoable: false });
       expect(old.revokeGrant).toHaveBeenCalledWith("g1");
+    });
+
+    it("carries what closed with the access, when the host says so", async () => {
+      const answers = (ended: unknown): RevokeApi => ({ revokeGrant: vi.fn(async () => ended), revokeTrust: vi.fn(async () => {}), restoreTrust: vi.fn(async () => {}) });
+      expect((await revokeFromMap(answers({ ended: 2 }), [grant("g1", "host.pty", "user")], "host.pty")).ended).toBe("2 open terminals closed");
+      expect((await revokeFromMap(answers({ ended: 0 }), [grant("g1", "host.pty", "user")], "host.pty")).ended).toBeUndefined();
+      expect(endedWords("host.pty", { ended: 1 })).toBe("1 open terminal closed");
+      expect(endedWords("host.process", { ended: 1 })).toBe("1 running program stopped");
+      // An older host answers nothing, and what a stopped server was called is not the person's word.
+      expect(endedWords("host.process", undefined)).toBeUndefined();
+      expect(endedWords("net.listen", { ended: 3 })).toBeUndefined();
     });
 
     it("says a refused restore in plain words", () => {
