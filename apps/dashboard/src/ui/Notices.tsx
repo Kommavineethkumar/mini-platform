@@ -108,7 +108,7 @@ function More({ team, n, folded, act }: { team: Notices; n: Notice; folded: bool
         <>
           {writes && <MenuItem icon="edit" onClick={pick(() => { modal.value = { t: "notice", id: n.id }; })}>Edit…</MenuItem>}
           {!folded && <MenuItem icon="eyeoff" onClick={pick(() => void act(n.id, () => team.hide(n)))}>Hide for me</MenuItem>}
-          {writes && <MenuItem icon="trash" onClick={pick(() => void act(n.id, () => team.takeDown(n)))}>Take down for everyone</MenuItem>}
+          {writes && <MenuItem icon="trash" danger onClick={pick(() => void act(n.id, () => team.takeDown(n)))}>Take down for everyone</MenuItem>}
         </>
       )}</MoreMenu>
     </div>

@@ -77,7 +77,7 @@ function Line({ store, team, d, now, writes }: { store: Store; team: TeamDates; 
           <MoreMenu label={`More for ${d.title}`} width={220}>{(pick) => (
             <>
               <MenuItem icon="edit" onClick={pick(() => { modal.value = { t: "date", key: d.key }; })}>Change…</MenuItem>
-              <MenuItem icon="trash" onClick={pick(() => void team.remove(d).then((why) => { if (why) store.say(why, "warn"); }))}>Remove for everyone</MenuItem>
+              <MenuItem icon="trash" danger onClick={pick(() => void team.remove(d).then((why) => { if (why) store.say(why, "warn"); }))}>Remove for everyone</MenuItem>
             </>
           )}</MoreMenu>
         </span>

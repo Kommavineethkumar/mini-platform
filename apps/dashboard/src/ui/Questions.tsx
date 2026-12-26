@@ -201,7 +201,7 @@ function More({ team, q, folded, act }: { team: Questions; q: Question; folded: 
         {writes && !q.closed && <MenuItem icon="edit" onClick={pick(() => { modal.value = { t: "question", id: q.id }; })}>Change…</MenuItem>}
         {writes && !q.closed && <MenuItem icon="check" onClick={pick(() => void act(q.id, () => team.closeNow(q), undefined, true))}>Close it now</MenuItem>}
         {!folded && <MenuItem icon="eyeoff" onClick={pick(() => void act(q.id, () => team.hide(q)))}>Hide for me</MenuItem>}
-        {writes && <MenuItem icon="trash" onClick={pick(() => void act(q.id, () => team.takeDown(q)))}>Take down for everyone</MenuItem>}
+        {writes && <MenuItem icon="trash" danger onClick={pick(() => void act(q.id, () => team.takeDown(q)))}>Take down for everyone</MenuItem>}
       </>
     )}</MoreMenu>
   );

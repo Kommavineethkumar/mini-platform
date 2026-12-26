@@ -58,6 +58,7 @@ export function TickedMenu({ noteId, text, onChange, onGo }: { noteId: string | 
       {at && (
         <Popover x={at.x} y={at.y} width={240} label="Ticked to-dos" onClose={() => setAt(null)}>
           <MenuItem icon="refresh" sub="Start the same list again" onClick={() => pick(untickAll(text), `Unticked ${things(count)}`)}>Untick all</MenuItem>
+          {onGo && <MenuItem icon="play" sub="One step at a time" onClick={() => { setAt(null); setTimeout(onGo, 0); }}>Go through this list…</MenuItem>}
           <MenuItem icon="trash" sub="Keep only what is left to do" onClick={() => {
             const next = withoutTicked(text);
             // Those with something still open under them stay.
@@ -65,7 +66,6 @@ export function TickedMenu({ noteId, text, onChange, onGo }: { noteId: string | 
             if (gone) pick(next, `Removed ${things(gone)}`);
             else { setAt(null); void mini.ui.toast("Each ticked to-do still has an open one under it, so they were all kept."); }
           }}>Remove ticked</MenuItem>
-          {onGo && <MenuItem icon="play" sub="One step at a time" onClick={() => { setAt(null); setTimeout(onGo, 0); }}>Go through this list…</MenuItem>}
         </Popover>
       )}
     </span>

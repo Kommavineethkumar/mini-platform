@@ -128,18 +128,18 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  const movable = (h: Row) => typeof h.updatedAt === "string";
  const toToday = (h: Row) => { const free = movable(h) ? freeTime(hours, day, now, { events, except: h.id }) : null; return free ? {time:free, run:()=>move(h, day, free)} : null; };
  /** An hour that has begun and went as planned closes in one press, in its own words; its Change takes the details later. */
- const happened = (h: Row): MoreItem[] => String(h.date) < day || (h.date === day && (toMinutes(h.startTime) ?? Infinity) <= minutesOf(now)) ? [{label:"Happened as planned", sub:"You can add details later", onSelect:()=>void act("hour.done",{id:h.id},`Closed “${String(h.intention)}” as planned`).then(done => { if (!done) return; if (selected === h.id) setSelected(""); leaveForm({...h, status:"completed"}); })}] : [];
+ const happened = (h: Row): MoreItem[] => String(h.date) < day || (h.date === day && (toMinutes(h.startTime) ?? Infinity) <= minutesOf(now)) ? [{icon:"check", label:"Happened as planned", sub:"You can add details later", onSelect:()=>void act("hour.done",{id:h.id},`Closed “${String(h.intention)}” as planned`).then(done => { if (!done) return; if (selected === h.id) setSelected(""); leaveForm({...h, status:"completed"}); })}] : [];
  /** What an open hour's menu offers. One left open from an earlier day has its answers on the row itself, so they are not here again. */
  const hourItems = (h: Row): MoreItem[] => {
   const free = toToday(h), next = tomorrow, old = String(h.date) < day;
   const slot = movable(h) ? freeTime(hours, next, now, { events, except: h.id }) : null;
   return [
-   ...(old ? [{label:"Close out with details", onSelect:()=>setSelected(h.id)}] : happened(h)),
-   ...(!old && free && !(h.date === day && h.startTime === free.time) ? [{label:h.date === day ? `Move to ${clockWord(free.time)}` : `Move to today at ${clockWord(free.time)}`, onSelect:()=>void free.run()}] : []),
-   ...(slot && h.date !== next ? [{label:"Move to tomorrow", onSelect:()=>void move(h, next, slot)}] : []),
-   ...(movable(h) ? [{label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
+   ...(old ? [{icon:"edit", label:"Close out with details", onSelect:()=>setSelected(h.id)}] : happened(h)),
+   ...(!old && free && !(h.date === day && h.startTime === free.time) ? [{icon:"clock", label:h.date === day ? `Move to ${clockWord(free.time)}` : `Move to today at ${clockWord(free.time)}`, onSelect:()=>void free.run()}] : []),
+   ...(slot && h.date !== next ? [{icon:"right", label:"Move to tomorrow", onSelect:()=>void move(h, next, slot)}] : []),
+   ...(movable(h) ? [{icon:"edit", label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
    ...placing.items(h),
-   ...(old ? [] : [{label:"Remove from plan", danger:true, onSelect:()=>void remove(h)}]),
+   ...(old ? [] : [{icon:"trash", label:"Remove from plan", danger:true, onSelect:()=>void remove(h)}]),
   ];
  };
  const moveTo = async (h: Row, to: string) => {
@@ -152,11 +152,11 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
   const days = week.map(d=>d.date);
   return [
    ...happened(h),
-   ...(String(h.date) <= day ? [{label:"Close out", onSelect:()=>setSelected(h.id)}] : []),
-   ...(movable(h) ? [{label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
-   ...(movable(h) ? [...new Set([day, tomorrow, ...days, addDays(String(h.date), 7)])].sort().filter(d=>d !== h.date && slotOn(hours, h, d, now, events)).map(d=>({label:`Move to ${dayInWords(d, day)}`, onSelect:()=>void moveTo(h, d)})) : []),
+   ...(String(h.date) <= day ? [{icon:"check", label:"Close out", onSelect:()=>setSelected(h.id)}] : []),
+   ...(movable(h) ? [{icon:"edit", label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
+   ...(movable(h) ? [...new Set([day, tomorrow, ...days, addDays(String(h.date), 7)])].sort().filter(d=>d !== h.date && slotOn(hours, h, d, now, events)).map(d=>({icon:"cal", label:`Move to ${dayInWords(d, day)}`, onSelect:()=>void moveTo(h, d)})) : []),
    ...placing.items(h),
-   {label:"Remove from plan", danger:true, onSelect:()=>void remove(h)},
+   {icon:"trash", label:"Remove from plan", danger:true, onSelect:()=>void remove(h)},
   ];
  };
  const thisWeek = () => { setEditing(""); setAhead(0); };

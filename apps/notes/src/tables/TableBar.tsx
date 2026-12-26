@@ -215,10 +215,10 @@ export function TableBar({ taRef, text, noteId, blocked, onMakeApp }: TableBarPr
       )}
       {shown && spot && menu && (
         <Popover x={menu.x} y={menu.y} width={onMakeApp ? WIDER : MENU} label="More for this table" onClose={back}>
-          <MenuItem icon="trash" disabled={!can("delete-row", spot)} onClick={() => run("delete-row")}>Delete row</MenuItem>
-          <MenuItem icon="trash" disabled={!can("delete-column", spot)} onClick={() => run("delete-column")}>Delete column</MenuItem>
           {onMakeApp && <MenuItem icon="puzzle" onClick={() => { const text = taRef.current?.value ?? ""; back(); onMakeApp(text, spot.table); }}>{MAKE_APP_FROM_TABLE}</MenuItem>}
           <MenuItem icon="eyeoff" shortcut="Esc" onClick={() => { setAway(tableName(spot.table)); back(); }}>Hide buttons</MenuItem>
+          <MenuItem icon="trash" danger disabled={!can("delete-row", spot)} onClick={() => run("delete-row")}>Delete row</MenuItem>
+          <MenuItem icon="trash" danger disabled={!can("delete-column", spot)} onClick={() => run("delete-column")}>Delete column</MenuItem>
         </Popover>
       )}
     </>

@@ -140,10 +140,10 @@ export function useOnSchedule({ hours, lookedAt, now, offer }: { hours: Row[]; l
     /** The hour's row in its menu, if any. */
     items(h: Row): MoreItem[] {
       const link = links[h.id], at = Date.now(), kind = can ? offerFor(h, link, at) : null, slot = slotOf(h, at);
-      if (kind === "open" && link) return [{ label: "Open in Schedule", onSelect: () => show(dayOf(new Date(link.start))) }];
+      if (kind === "open" && link) return [{ icon: "popout", label: "Open in Schedule", onSelect: () => show(dayOf(new Date(link.start))) }];
       if (!slot || !kind) return [];
-      return [link ? { label: "Update on my schedule", sub: slot.start === link.start ? "Gives it the new name" : `Moves it to ${whenWords(slot.start, today)}`, onSelect: () => void update(h, link, slot) }
-        : { label: "Put on my schedule", sub: "Goes to Schedule. Only you see it there.", onSelect: () => void put(h, slot) }];
+      return [link ? { icon: "refresh", label: "Update on my schedule", sub: slot.start === link.start ? "Gives it the new name" : `Moves it to ${whenWords(slot.start, today)}`, onSelect: () => void update(h, link, slot) }
+        : { icon: "cal", label: "Put on my schedule", sub: "Goes to Schedule. Only you see it there.", onSelect: () => void put(h, slot) }];
     },
   };
 }

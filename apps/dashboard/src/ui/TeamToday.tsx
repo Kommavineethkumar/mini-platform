@@ -229,8 +229,8 @@ function More({ store, onWeek, onRemove }: { store: Store; /** Where the head, w
       <>
         <ForEveryone store={store} pick={pick} />
         {onWeek && <MenuItem icon="cal" onClick={pick(onWeek)}>This week</MenuItem>}
-        {onRemove && <MenuItem icon="trash" onClick={pick(onRemove)}>Remove my line</MenuItem>}
         <MenuItem icon="eyeoff" onClick={pick(hide)}>Hide Team today</MenuItem>
+        {onRemove && <MenuItem icon="trash" danger onClick={pick(onRemove)}>Remove my line</MenuItem>}
       </>
     )}</MoreMenu>
   );

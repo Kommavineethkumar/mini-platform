@@ -85,7 +85,7 @@ function Row({ store, team, g, now, writes }: { store: Store; team: TeamGoals; g
               <>
                 <MenuItem icon="edit" onClick={pick(() => { modal.value = { t: "goal-edit", key: g.key }; })}>Change…</MenuItem>
                 {g.reached && <MenuItem icon="pin" onClick={pick(() => say(team.keep(g, !g.keep)))}>{g.keep ? "Let it fold away" : "Keep in sight"}</MenuItem>}
-                <MenuItem icon="trash" onClick={pick(() => say(team.remove(g)))}>Remove for everyone</MenuItem>
+                <MenuItem icon="trash" danger onClick={pick(() => say(team.remove(g)))}>Remove for everyone</MenuItem>
               </>
             )}</MoreMenu>
           </span>

@@ -121,7 +121,7 @@ function LineMenu({ team, d, me, now, gone, gaps, can }: { team: Duties; d: Duty
         {mineNext && others(next).map((p) => <MenuItem key={`n${p.id}`} icon="right" onClick={pick(() => press(() => team.hand(d, next, p)))}>{`Hand my turn from ${day} to ${p.name}`}</MenuItem>)}
         {gone.map((p) => <MenuItem key={`g${p.id}`} icon="x" onClick={pick(() => press(() => team.takeOut(d, p)))}>{`Take ${p.name} out of the order`}</MenuItem>)}
         <MenuItem icon="edit" onClick={pick(() => { modal.value = { t: "duty", key: d.key }; })}>Change…</MenuItem>
-        <MenuItem icon="trash" onClick={pick(() => press(() => team.remove(d)))}>Remove for everyone</MenuItem>
+        <MenuItem icon="trash" danger onClick={pick(() => press(() => team.remove(d)))}>Remove for everyone</MenuItem>
       </>
     )}</MoreMenu>
   );

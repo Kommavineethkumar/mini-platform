@@ -52,10 +52,10 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
   /** Whether the Agent has it already: then the next step is saying it is done, not handing it over again. */
   const handed = (task: Row) => task.status === "running" || task.status === "needs_input";
   const taskItems = (task: Row): MoreItem[] => over(task)
-    ? [{label:"Put back in the queue", onSelect:() => void setStatus(task, "inbox", "Reopened")}]
+    ? [{icon:"undo", label:"Put back in the queue", onSelect:() => void setStatus(task, "inbox", "Reopened")}]
     : [
-      handed(task) ? {label:"Hand to Agent again", onSelect:() => void handoff(task)} : {label:"Mark complete", onSelect:() => void setStatus(task, "completed", "Completed")},
-      {label:"Cancel task", danger:true, onSelect:() => void setStatus(task, "cancelled", "Cancelled")},
+      handed(task) ? {icon:"agent", label:"Hand to Agent again", onSelect:() => void handoff(task)} : {icon:"check", label:"Mark complete", onSelect:() => void setStatus(task, "completed", "Completed")},
+      {icon:"x", label:"Cancel task", danger:true, onSelect:() => void setStatus(task, "cancelled", "Cancelled")},
     ];
   async function handoff(task: Row) {
     try {
