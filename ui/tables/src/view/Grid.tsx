@@ -199,17 +199,19 @@ function PaintSign({ look }: { look: Paint }) {
 }
 
 /** What a row draws: one element per cell in sight, and no more, for that is what scrolling costs. Rows are kept and drawn again only when something in them changed. */
-function Row({ id, sheet, row, v, cols, pins, before, edges, on, sel, lit, pattern, menu, no, peers, tall, paint }: {
+function Row({ id, sheet, row, v, cols, pins, before, edges, on, sel, lit, pattern, menu, no, peers, tall, paint, order }: {
   id: string; sheet: Sheet | FileSheet; row: number; v: number; cols: readonly number[]; pins: readonly number[]; before: number; edges: readonly number[];
   on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null; menu: boolean; no: number; peers: readonly GridPeer[] | undefined;
   /** The text may go over several lines. */
   tall: boolean; paint: Inner["paint"];
+  /** The sheet's own columns by place on screen. `data-row` and `data-col` say to the app which cell of the sheet this is. */
+  order: readonly number[];
 }) {
   const cell = (c: number) => {
     const text = sheet.text(row, c), number = sheet.columns[c]?.kind === "number", picked = !!sel && c >= sel[0] && c <= sel[1];
     const line = tall ? text.slice(0, 600) : oneLine(text), worked = formulaAt(sheet, row, c) !== null, here = peers?.filter((p) => p.col === c), who = here?.[0], look = paint?.(row, c);
     return (
-      <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || undefined} data-c={c}
+      <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || undefined} data-c={c} data-col={order[c]}
         data-cut-tip={who ? undefined : ""} class={`tb-cell${number ? " n" : ""}${c < pins.length ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}${who ? " peer" : ""}${look ? paintClass(look) : ""}`} data-peer-hue={who?.hue} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0), ...(c > 0 && c < pins.length ? { left: pinLeft(edges, c) } : {}), ...(look ? paintStyle(look) : {}) }}>
         {look && <PaintSign look={look} />}
         {pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line}
@@ -832,8 +834,8 @@ function Table(props: Inner) {
     const sig = [sheet, row, v, cols, pins, colours, tallRows, before, edges, top, on, inSel, inSel ? sel.c1 : 0, inSel ? sel.c2 : 0, isLit, pattern, rowH, full, flash.current === v, no, peers ? peers.map((p) => `${p.col} ${p.hue} ${p.typing ? 1 : 0} ${p.name}`).join("\u0001") : ""];
     const slot = v % slots, kept = old.get(slot);
     const keep = kept && same(kept.sig, sig) ? kept : { sig, node: (
-      <div key={slot} class={`tb-row${isLit ? " lit" : ""}${flash.current === v ? " found" : ""}`} role="row" aria-rowindex={v + 2} data-v={v} style={{ top, height: rowH, width: full }}>
-        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pins={pins} before={before} tall={tallRows} paint={colours} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} no={no} peers={peers} />
+      <div key={slot} class={`tb-row${isLit ? " lit" : ""}${flash.current === v ? " found" : ""}`} role="row" aria-rowindex={v + 2} data-v={v} data-row={row} style={{ top, height: rowH, width: full }}>
+        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pins={pins} before={before} tall={tallRows} paint={colours} order={order} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} no={no} peers={peers} />
       </div>
     ) as VNode };
     next.set(slot, keep);
