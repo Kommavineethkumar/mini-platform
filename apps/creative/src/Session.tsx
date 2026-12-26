@@ -196,7 +196,7 @@ import { LanePicture } from "./EmptyPicture";
 import { FindCards } from "./FindCards";
 import { useBoardBack } from "./BoardBack";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
-import { isOwnLane, layoutOf, shownLane as laneShownIn } from "./laneItems";
+import { layoutOf, shownLane as laneShownIn } from "./laneItems";
 import { shapeOf } from "./laneShape";
 import { EDIT_LANES, LaneMenu, LaneNameField, LanesSheet, NewLane, useLaneDrag } from "./LaneEdit";
 import { useLaneTools, type LaneTools } from "./useLaneTools";

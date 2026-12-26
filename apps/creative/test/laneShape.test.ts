@@ -9,7 +9,7 @@ import { cardsOfSession, madeTemplates, PLAIN_WARMUP, savedOf, savedProblem, ste
 import { laneIndex, placedCards, startTemplate } from "../src/templates";
 
 const by = { id: "me", name: "Rico" }, ana = { id: "ana", name: "Ana" };
-const after = (entries: Entry<Item>[], ...writes: LaneWrite[]): Entry<Item>[] => {
+const holding = (entries: Entry<Item>[], ...writes: LaneWrite[]): Entry<Item>[] => {
   const m = new Map(entries.map((e) => [e.id, e.value]));
   for (const w of writes) { expect(validItem(w.id, w.value)).toBeNull(); m.set(w.id, w.value); }
   return [...m].map(([id, value]) => ({ id, value }));
@@ -18,9 +18,9 @@ const OWN = "own-aaaaaaa";
 /** Wild ideas (teal), Later, Decided: Ideas renamed, one added, Shortlist taken off, Decided last. */
 const changed = (): Entry<Item>[] => {
   const lay = (e: Entry<Item>[]) => layoutOf(e, "brainstorm");
-  let e = after([], changeLane(lay([]), "ideas", { title: "Wild ideas", color: "teal" }, by, 1) as LaneWrite);
-  e = after(e, ...addLane(lay(e), { id: OWN, title: "Later", color: "red" }, by, 2, 1));
-  return after(e, removeLane(lay(e), "shortlist", "ideas", by, 3) as LaneWrite);
+  let e = holding([], changeLane(lay([]), "ideas", { title: "Wild ideas", color: "teal" }, by, 1) as LaneWrite);
+  e = holding(e, ...addLane(lay(e), { id: OWN, title: "Later", color: "red" }, by, 2, 1));
+  return holding(e, removeLane(lay(e), "shortlist", "ideas", by, 3) as LaneWrite);
 };
 const SHAPE = [{ id: "ideas", title: "Wild ideas", color: "teal" as const }, { id: OWN, title: "Later", color: "red" as const }, { id: "decided", title: "Decided" }];
 
@@ -31,17 +31,17 @@ describe("the shape of a session's lanes", () => {
   });
   it("is nothing for a session nobody changed, or one that was changed back", () => {
     expect(shapeOf([], "brainstorm")).toBeUndefined();
-    const e = after([], ...moveLane(layoutOf([], "brainstorm"), "decided", 0, by, 1));
+    const e = holding([], ...moveLane(layoutOf([], "brainstorm"), "decided", 0, by, 1));
     expect(shapeOf(e, "brainstorm")).toHaveLength(3);
-    expect(shapeOf(after(e, ...moveLane(layoutOf(e, "brainstorm"), "decided", 2, by, 2)), "brainstorm")).toBeUndefined();
+    expect(shapeOf(holding(e, ...moveLane(layoutOf(e, "brainstorm"), "decided", 2, by, 2)), "brainstorm")).toBeUndefined();
   });
   it("gives a new session the same lanes, with what was taken off waiting in Edit lanes", () => {
-    const e = after([], ...shapeWrites("brainstorm", SHAPE, ana, 9)), l = layoutOf(e, "brainstorm");
+    const e = holding([], ...shapeWrites("brainstorm", SHAPE, ana, 9)), l = layoutOf(e, "brainstorm");
     expect(shapeOf(e, "brainstorm")).toEqual(SHAPE);
     expect(l.gone.map((g) => g.title)).toEqual(["Shortlist"]);
     expect(e.every((x) => (x.value as { by: unknown }).by === ana)).toBe(true);
     // Its last lane may be one of its own alone.
-    const one = after([], ...shapeWrites("brainstorm", [SHAPE[1] as (typeof SHAPE)[1]], ana, 9));
+    const one = holding([], ...shapeWrites("brainstorm", [SHAPE[1] as (typeof SHAPE)[1]], ana, 9));
     expect(boardOf(one, "brainstorm", "ana").lanes.map((x) => x.lane.title)).toEqual(["Later"]);
     expect(shapeWrites("brainstorm", undefined, ana, 9)).toEqual([]);
     expect(shapeLanes("review")).toBe(LANES.review);
