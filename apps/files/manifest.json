@@ -156,7 +156,7 @@
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
     { "id": "host.git", "roots": ["${workspace}"], "mode": "r", "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git" },
-    { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, the rules you set for a folder and what they did, which files Files wrote together, which file a link made here stands for, where your files came from while About this file is on in Labs, that it has offered to tidy every week, the files you marked, the folder layouts you kept, when you last looked in a folder, and the order of your bookmarks and what was last counted for the start page, on this device" },
+    { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, the rules you set for a folder and what they did, which files Files wrote together, which file a link made here stands for, where your files came from while About this file is on in Labs, that it has offered to tidy every week, the files you marked, the folder layouts you kept, when you last looked in a folder, the order of your bookmarks and what was last counted for the start page, and how each folder is shown, on this device" },
     {
       "id": "actions.invoke",
       "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question. The same for a column that Make a table from these files (Labs) could not fill, when you press to ask. With About this file on in Labs, and only then: find the notes that name a file and the Board tasks it is on, and put a file's new place in a note's link when you press Update the link. Ask Canvas which of your boards the CSV or TSV file you have open is on, while Boards as notes, tables and files is on in its Labs. Canvas gets the file's name and folder, never what is in it.",
@@ -386,6 +386,13 @@
       "type": "boolean",
       "title": "Labs: Start a folder the way you always do",
       "description": "Adds “Keep this layout…” to a folder. It keeps the subfolders and the starter files you choose, and which words in their names change each time. “New from a layout…” then asks for those words, shows what will be made, and makes it. Nothing is replaced, and one Undo takes it away. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsViews",
+      "type": "boolean",
+      "title": "Labs: Icons, columns and groups",
+      "description": "Three ways to look at a folder: the list, icons with the pictures themselves and a size you choose, and columns where each folder opens in the next one. Any folder can stand in groups by kind, by when it changed or by size, with headings that fold. Each folder keeps its own view, order and groups, or all of them share one. Your files do not change. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
