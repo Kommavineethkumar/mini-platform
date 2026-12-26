@@ -210,8 +210,11 @@ body.compact-view { background: var(--side); }
 .sm .card-h:has(> .sm-filter) > :first-child { flex: 1 1 200px; min-width: 0; }
 .sm .sm-filter .inp { border-radius: var(--r-pill); }
 .sm .sm-answer { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-15); margin: 0 0 var(--sp-05); max-width: none; font-size: var(--fs-lg); color: var(--ink); }
-.sm .sm-answer > span:last-child { font-size: var(--fs-sm); color: var(--ink2); }
-.sm .sm-dot { align-self: center; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.sm .sm-answer-t { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-15); min-width: 0; }
+.sm .sm-answer-t > span { font-size: var(--fs-sm); color: var(--ink2); }
+.sm .sm-dot { align-self: center; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); transition: background-color var(--dur-slow) var(--ease); }
+:root[data-motion="reduced"] .sm .sm-dot { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sm .sm-dot { transition: none; } }
 .sm :is(.sm-answer, .c-answer)[data-busy] .sm-dot { background: var(--warn); }
 /* The same answer, in the small status. */
 .sm .c-answer { display: flex; align-items: baseline; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
