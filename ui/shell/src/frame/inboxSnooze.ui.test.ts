@@ -99,3 +99,25 @@ it("puts the row back when it could not be kept", async () => {
   expect(row("n1")).not.toBeNull();
   expect(toasts.value.at(-1)?.text).toContain("Could not change what is snoozed.");
 });
+
+it("the opened list of what is snoozed stays open as a row is brought back, and the words for nothing left arrive only once something was there", async () => {
+  await show(said("n1", "general", 10), said("n2", "random", 5));
+  for (const id of ["n1", "n2"]) {
+    const title = id === "n1" ? "general" : "random";
+    await click(button(must(row(id)), `Snooze or mute ${title}`));
+    await click(button(must(row(id)), "Snooze: Tomorrow, 9:00 AM"));
+  }
+  const calm = () => [...panel().querySelectorAll<HTMLElement>(".inbox-body > div")].find((el) => el.textContent?.includes("All clear for now"));
+  expect(calm()?.className).toBe("mini-settle-sm");
+  const fold = () => must(document.querySelector<HTMLElement>("#inbox-snoozed [aria-expanded]"));
+  await click(fold());
+  expect(fold().getAttribute("aria-expanded")).toBe("true");
+  await click(button(panel(), "Bring back general"));
+  expect(row("n1")).not.toBeNull();
+  expect(fold().getAttribute("aria-expanded")).toBe("true");
+  await click(button(must(row("n1")), "Snooze or mute general"));
+  await click(button(must(row("n1")), "Snooze: Tomorrow, 9:00 AM"));
+  await open(false);
+  await open(true);
+  expect(calm()?.className).toBe("");
+});
