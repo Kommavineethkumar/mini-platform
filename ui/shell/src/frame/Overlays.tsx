@@ -1,7 +1,7 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentType } from "preact";
-import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, Segmented, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, MiniEvent, QuestionAnswer } from "@mini/types";
 import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf, questionShown } from "../pages/requests/logic";
@@ -9,7 +9,8 @@ import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
-  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
+  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, sidebarSheet, toastTimedOut, toasts, failToast, toast,
+  focused,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
 import { findItem } from "../state/layout";
@@ -17,10 +18,11 @@ import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
 import { labBar, labCommons, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze, labZoomOut } from "../state/labSignals";
-import { AGENT_APP, labById, labOn, readLab } from "../state/labs";
+import { AGENT_APP, labById, labHyper, labOn, readLab } from "../state/labs";
 import { CUE_GO, CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { PIN_KEY } from "./palette/pins";
+import { KEEP_KEY } from "./palette/useKeptSearches";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { homeRequests } from "../state/homeShown";
@@ -54,10 +56,19 @@ import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusa
 import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
-import { activeBindings, chordLabel, shortcutOs } from "../state/shortcuts";
-import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord, TOAST_GO } from "../state/shortcutsModel";
+import { activeBindings, chordLabel, recordingChord, runBinding, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../state/shortcuts";
+import { spaceCount } from "../state/spaceCount";
+import { ARRANGE_CHORDS, assign, canonical, checkChord, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, isAppKey, isSpaceKey, resetTo, spaceGoCommand, TOAST_GO, type CatalogEntry, type Overrides } from "../state/shortcutsModel";
 import { SaidWhenSettled } from "../pages/common/said";
-import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
+import { appSheetGroup, buildSheet, filterSheet, isChordTyped, looksLikeKeys, ownSheetGroup, takenHere, type Keys, type RegistryEntry, type SheetGroup, type SheetRow } from "../state/shortcutsSheetModel";
+import { appKeyOf } from "@mini/types/appKeys";
+import { launcherApps } from "../state/launcher";
+import { launcherSettings } from "../state/launcherSettings";
+import { KeyboardMap } from "../pages/settings/KeyboardMap";
+import { useLauncherTitles } from "../pages/settings/launcherTitles";
+import type { WantedKey } from "../pages/commands/KeyPick";
+import { KeyRow } from "./keyMap/KeyRow";
+import { ROW_KEY, rowEntries } from "./picker/rowKeys";
 import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
 import { ApprovalCardBody, ApprovalCardButtons, RadioChoices, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
@@ -350,10 +361,10 @@ const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then t
  * command carries it. Exported for the chord-collision tests.
  */
 export const SHORTCUTS: [string, [string, Keys][]][] = [
-  ["General", [["Command bar", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
+  ["General", [["Command bar", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard map", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")], ["Bring back a hidden top bar", sc("F6")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["Show or hide side panel", sc("Mod+;")], ["Hide side panels (full view)", sc("Mod+Shift+;")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
   ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Start a workspace from a template", inPalette("template")], ["Save this workspace as a template", inPalette("save template")]]],
-  ["Palette", [["Move through results", ["↑", "↓"]], ["Move a page", ["Page Up", "Page Down"]], ["Next group of results", sc("Mod+ArrowDown")], ["Previous group of results", sc("Mod+ArrowUp")], ["First or last result", "Home or End, with the caret already at that end"], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
+  ["Palette", [["Move through results", ["↑", "↓"]], ["Move a page", ["Page Up", "Page Down"]], ["Next group of results", sc("Mod+ArrowDown")], ["Previous group of results", sc("Mod+ArrowUp")], ["First or last result", "Home or End, with the caret already at that end"], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Look in one kind of thing, or everywhere", ["Alt", "↑ ↓"]], ["Keep this search", sc(KEEP_KEY)], ["Everything you can do with the result", sc("Mod+K")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"], ...ARRANGE_CHORDS.map((c): [string, Keys] => [c.does, sc(c.chord)])]],
 ];
 /** Said under the Ctrl+Alt rows: they are a fixed accessibility spec, so Settings › Shortcuts does not list them (docs/design/collaborative-sdk-and-accessibility.md § 6.2). */
@@ -378,9 +389,9 @@ export function findShortcuts(query: string, palette: [string, Keys][] = []): [s
 const LAB_KEYED: Readonly<Record<string, () => boolean>> = {
   "lasso.capture": () => lassoPrefs.value.enabled, "zoomout.toggle": () => labZoomOut.value, "commons.toggle": () => labCommons.value, [CUE_GO]: () => labCueSheet.value,
 };
-type Registry = { titles: ReadonlyMap<string, RegistryEntry>; carried: { cmd: string; chord: string }[] };
+type Registry = { titles: ReadonlyMap<string, RegistryEntry>; carried: { cmd: string; chord: string }[]; /** Can this command be run by name, now? */ runs: (cmd: string) => boolean };
 /** Before the command list has loaded, the shell's own keyed commands (state/shortcutsModel.ts) name the rows. */
-const BASE_REGISTRY: Registry = { titles: new Map(EXTRA_COMMANDS.map((c) => [c.name, { title: c.title, keywords: c.keywords }])), carried: [] };
+const BASE_REGISTRY: Registry = { titles: new Map(EXTRA_COMMANDS.map((c) => [c.name, { title: c.title, keywords: c.keywords }])), carried: [], runs: () => false };
 /** The command registry: the bar's commands (frame/commands.ts, loaded on first open) and the shell's keyed ones, by name. */
 function useRegistry(): Registry {
   const [reg, setReg] = useState<Registry>(BASE_REGISTRY);
@@ -391,7 +402,11 @@ function useRegistry(): Registry {
       const titles = new Map(BASE_REGISTRY.titles);
       for (const c of m.PALETTE_COMMANDS) if (!titles.has(c.name)) titles.set(c.name, { title: c.title, keywords: c.keywords });
       const carried = m.PALETTE_COMMANDS.flatMap((c) => (c.shortcut && !(c.name in DEFAULT_KEYS) && safeAvailable(c.available) ? [{ cmd: c.name, chord: c.shortcut }] : []));
-      setReg({ titles, carried });
+      // One command can have two rows, for the way in and the way out. A space's number is never a row in the bar, yet its key works.
+      const listed = new Map<string, (() => boolean)[]>();
+      for (const c of m.PALETTE_COMMANDS) listed.set(c.name, [...(listed.get(c.name) ?? []), c.available]);
+      const runs = (cmd: string) => !!m.COMMANDS && Object.hasOwn(m.COMMANDS, cmd) && (isSpaceKey(cmd) || (listed.get(cmd)?.some(safeAvailable) ?? true));
+      setReg({ titles, carried, runs });
     }, () => { /* the list did not load: the shell's own titles stand */ });
     return () => { live = false; };
   }, []);
@@ -399,52 +414,131 @@ function useRegistry(): Registry {
 }
 const safeAvailable = (f: () => boolean): boolean => { try { return f(); } catch { return false; } };
 
-/** A key drawn the platform's way. */
-const keyCap = (chord: string): ComponentChildren => <span role="img" aria-label={spokenChord(chord, shortcutOs)}><Kbd>{formatChord(chord, shortcutOs)}</Kbd></span>;
-function rowKeys(r: SheetRow): ComponentChildren {
-  if (r.noKey) return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
-  if (r.chords.length) return r.chords.map((c, i) => <>{i > 0 && <span class="muted" aria-hidden="true"> · </span>}{keyCap(c)}</>);
-  const k = r.keys;
-  if (Array.isArray(k)) return k.map((p) => <Kbd>{p}</Kbd>);
-  if (k && typeof k === "object") return <Kbd>{formatShortcut(k.sc)}</Kbd>;
-  return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>;
-}
-
-/** A jump to workspace N is listed only while there is one (two workspaces show two rows, not nine). */
+/** A jump to workspace or space N is listed only while there is one (two workspaces show two rows, not nine). */
 function jumpExists(cmd: string): boolean {
-  const n = workspaceGoNumber(cmd);
+  const n = workspaceGoNumber(cmd), space = cmd.startsWith(spaceGoCommand(0).slice(0, -1)) ? Number(cmd.slice(cmd.lastIndexOf(".") + 1)) : 0;
+  if (space) return space <= spaceCount.value;
   return n === null || n <= orderedWorkspaces(contexts.value).length;
 }
 
-const found = (n: number) => `${n} ${n === 1 ? "action matches" : "actions match"}`;
+type Which = "here" | "every" | "changed";
+/** Whether the keyboard is drawn above the list, kept on this device: the choice made on Settings › Shortcuts counts here too. */
+const BOARD_KEY = "mini.shortcuts.keyboard";
+const boardOn = (): boolean => { try { return localStorage.getItem(BOARD_KEY) !== "off"; } catch { return true; } };
+const matches = (n: number) => `${n} ${n === 1 ? "action matches" : "actions match"}`;
 
+/** Is this one of the person's changes, and one that can be put back? */
+const changedKey = (cmd: string | undefined): boolean => !!cmd && shortcutPrefs.value.overrides[cmd] !== undefined;
+
+/**
+ * The keyboard map (⌘/): every key that works where the person is, first those of the app in front and of their own commands, then
+ * Mini's. A row runs what it names, records other keys for it, or puts its own back. The whole list, app by app, is one press away.
+ */
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
+  const [which, setWhich] = useState<Which>("here");
+  const [board, setBoard] = useState(boardOn);
+  const [done, setDone] = useState<{ text: string; back?: Overrides } | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const reg = useRegistry();
+  // A sidebar that floats lies over a dialog in a narrow window: the map takes its place.
+  useEffect(() => { sidebarSheet.value = false; }, []);
+  const os = shortcutOs, overrides = shortcutPrefs.value.overrides;
   const lab = [...(labBar.value ? PIN_ROWS : []), ...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])];
   // Groups follow the command registry: keys the person moved show where they are now, keys they added show too (Settings › Shortcuts).
-  const all = buildSheet({
-    os: shortcutOs, bindings: activeBindings.value, registry: reg.titles, carried: reg.carried, hand: withPaletteRows(lab),
+  const mini = buildSheet({
+    os, bindings: activeBindings.value.filter((b) => !b.cmd.startsWith(ROW_KEY)), registry: reg.titles, carried: reg.carried, hand: withPaletteRows(lab),
     shown: (cmd) => (LAB_KEYED[cmd]?.() ?? true) && jumpExists(cmd), appName: (id) => appById.value.get(id)?.manifest.name,
   });
-  const groups = filterSheet(all, query, shortcutOs);
+  const view = focused.value && focused.value.slot !== "sidebar-panel" ? appById.value.get(focused.value.appId) : undefined;
+  const front = view && { id: view.id, name: view.manifest.name };
+  const settings = launcherSettings.value;
+  const rows = rowEntries(settings, overrides, [], NO_ENTRIES, NO_TITLES)
+    // One of their own that is gone, or not read yet, has only its id for a name.
+    .filter((e) => (e.cmd.startsWith(`${ROW_KEY}own:`) ? settings.commands.some((c) => e.cmd === `${ROW_KEY}own:${c.id}`) : overrides[e.cmd]));
+  const named = useLauncherTitles(rows.some((e) => !e.cmd.startsWith(`${ROW_KEY}own:`)));
+  const own = ownSheetGroup(rows.map((e) => ({ ...e, title: named.get(e.cmd.slice(ROW_KEY.length)) ?? e.title })), overrides, os);
+  const apps = which === "here" ? [] : launcherApps.value.filter((a) => a.id !== front?.id).flatMap((a) => appSheetGroup({ id: a.id, name: a.manifest.name }, overrides, os));
+  const ofFront = appSheetGroup(front, overrides, os), listed = [...ofFront, ...own, ...mini, ...apps];
+  const all = which === "changed" ? listed.map(([g, r]): SheetGroup => [g, r.filter((x) => changedKey(x.cmd))]).filter(([, r]) => r.length) : listed;
+  const groups = filterSheet(all, query, os), theirs = takenHere(front, overrides, os);
+  const close = () => { shortcutsOpen.value = false; };
+  /** The sheet goes first, so what runs finds the window as the person left it. */
+  const runs = (r: SheetRow): (() => void) | undefined => (r.cmd && r.cmd !== "openShortcuts" && !isAppKey(r.cmd) && (r.cmd.startsWith("open:") || r.cmd.startsWith(ROW_KEY) || reg.runs(r.cmd))
+    ? () => { const cmd = r.cmd!; close(); setTimeout(() => runBinding(cmd), RUN_AFTER_MS); } : undefined);
+  const top = query.trim() ? groups.flatMap(([, r]) => r).find((r) => runs(r)) : undefined;
+  const keep = async (next: Overrides, text: string) => {
+    const before = shortcutPrefs.peek().overrides;
+    if (await saveShortcutPrefs({ ...shortcutPrefs.peek(), overrides: next })) setDone({ text, back: before });
+  };
+  const nameOf = (cmd: string) => listed.flatMap(([, r]) => r).find((r) => r.cmd === cmd)?.name ?? reg.titles.get(cmd)?.title ?? "The other action";
+  const give = (r: SheetRow, k: WantedKey) => void keep(assign(shortcutPrefs.peek().overrides, r.cmd!, "key", k.chord, { os, hyper: labHyper.peek() }, k.from),
+    k.chord ? `${r.name} is now ${formatChord(k.chord, os)}.${k.from ? ` ${nameOf(k.from.cmd)} has no key now.` : ""}` : `${r.name} has no key now.`);
+  const putBack = (r: SheetRow) => void keep(resetTo(shortcutPrefs.peek().overrides, r.cmd!), `${r.name} has its own keys again.`);
+  const undo = done?.back && (() => { const back = done.back!; void saveShortcutPrefs({ ...shortcutPrefs.peek(), overrides: back }).then((ok) => { if (ok) setDone({ text: "Undone." }); }); });
+  // Down from the field goes into the list; the arrows move through it, and Up from the first goes back to the field.
+  const step = (e: KeyboardEvent) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.ctrlKey || e.metaKey || e.altKey || recordingChord.peek()) return;
+    const at = e.target as HTMLElement, stops = [...(list.current?.querySelectorAll<HTMLElement>(".km-run") ?? [])];
+    const typing = at.tagName === "INPUT", i = typing ? -1 : stops.indexOf(at.closest(".km-row")?.querySelector<HTMLElement>(".km-run") ?? at);
+    if (!typing && !list.current?.contains(at)) return;
+    e.preventDefault();
+    const next = i + (e.key === "ArrowDown" ? 1 : -1);
+    if (next < 0) at.closest(".mini-dialog")?.querySelector<HTMLElement>("input")?.focus();
+    else stops[Math.min(next, stops.length - 1)]?.focus();
+  };
+  const uses = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const [, rs] of listed) for (const r of rs) for (const c of r.chords.length ? r.chords : r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) ? [canonical(r.keys.sc, os) ?? ""] : []) if (c && !m.get(c)?.includes(r.name)) m.set(c, [...(m.get(c) ?? []), r.name]);
+    return m;
+  }, [overrides, which, front?.id, reg, activeBindings.value, settings]);
+  const picked = looksLikeKeys(query) ? [...uses.keys()].find((c) => isChordTyped(c, query, os)) ?? null : null;
+  const count = groups.reduce((n, [, r]) => n + r.length, 0);
   return (
-    <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
-      footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
-      <Field ariaLabel="Find a binding" placeholder="Find a binding: a name or keys" icon="search" value={query} onInput={setQuery} autoFocus />
-      {groups.length === 0 && <p class="muted" role="status" style={{ margin: 0 }}>No binding matches. Try “pane” or “sidebar”.</p>}
-      <div class="sc-grid">
-        {groups.flatMap(([g, rows]) => [
-          <h4 key={g}>{g}</h4>,
-          // A list of pairs, so each action is read with its keys and the list with its length; the grid still places the cells.
-          <dl key={`${g}-rows`} class="sc-pairs">{rows.flatMap((r) => [<dt key={r.name}>{r.name}</dt>, <dd key={`${r.name}k`} class="k">{rowKeys(r)}</dd>])}</dl>,
-          ...(g === "Arrange" && rows.some((r) => !!r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) && r.keys.sc.startsWith("Ctrl+Alt+"))
-            ? [<p key="arrange-fixed" class="muted" style={{ gridColumn: "1 / -1", margin: 0, fontSize: "var(--fs-sm)" }}>{ARRANGE_FIXED_NOTE}</p>] : []),
-        ])}
+    <Dialog title="Keyboard map" label="Keyboard shortcuts" class="km" width={860} onClose={close}
+      sub={front && ofFront.length ? `Everything you can press now, in ${front.name} and in Mini` : "Everything you can press now"}
+      footer={<>
+        <span class="km-said" role="status">{done ? done.text : top ? <>Press <Kbd>{formatShortcut("Enter")}</Kbd> for {top.name}</> : ""}</span>
+        {undo && <Button size="sm" onClick={undo}>Undo</Button>}
+        <Button onClick={() => { close(); navigate("settings/shortcuts"); }}>All settings…</Button>
+      </>}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrows move between the field and the rows, which are buttons themselves */}
+      <div class="km-body" onKeyDown={step}>
+        <div class="km-top">
+          <div class="km-find"><Field ariaLabel="Find a binding" placeholder="Find an action, or type keys" icon="search" value={query} onInput={setQuery} onEnter={() => { if (top) runs(top)!(); }} autoFocus /></div>
+          <Segmented<Which> label="Which keys" kind="choice" value={which} onChange={setWhich} items={[{ value: "here", label: "Here" }, { value: "every", label: "Every app" }, { value: "changed", label: "Changed" }]} />
+          <span class="km-draw"><Button icon="keyboard" pressed={board} label={board ? "Hide the keyboard" : "Show the keyboard"} onClick={() => { const on = !board; setBoard(on); try { localStorage.setItem(BOARD_KEY, on ? "on" : "off"); } catch { /* not kept */ } }} /></span>
+        </div>
+        {board && (!query.trim() || looksLikeKeys(query)) && <div class="km-board"><KeyboardMap os={os} uses={(c) => uses.get(c) ?? []} picked={picked} quiet={recordingChord.value} onPick={(c) => setQuery((q) => (q === formatChord(c, os) ? "" : formatChord(c, os)))} /></div>}
+        {groups.length === 0 && <p class="muted km-none" role="status">{which === "changed" && !query.trim() ? "You have not changed any keys." : looksLikeKeys(query) ? `No binding matches. ${keySays(query, uses)}` : "No binding matches. Try “pane” or “sidebar”."}</p>}
+        <div class="sc-grid km-grid" ref={list}>
+          {groups.map(([g, rs]) => (
+            <section key={g} class="km-group">
+              <h4>{g}</h4>
+              {/* A list of pairs, so each action is read with its keys and the list with its length. */}
+              <dl>{rs.map((r) => (
+                <KeyRow key={r.cmd ?? r.name} r={r} top={r === top} here={r.cmd && !isAppKey(r.cmd) ? r.chords.map((c) => theirs.get(c)).find(Boolean) : undefined} fixed={!!r.cmd && isAppKey(r.cmd) && !!appKeyOf(r.cmd)?.row.fixed}
+                  onRun={runs(r)} onKey={(k) => give(r, k)} onBack={changedKey(r.cmd) ? () => putBack(r) : undefined} />
+              ))}</dl>
+              {g === "Arrange" && rs.some((r) => !!r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) && r.keys.sc.startsWith("Ctrl+Alt+")) && <p class="muted km-fixed">{ARRANGE_FIXED_NOTE}</p>}
+            </section>
+          ))}
+        </div>
       </div>
-      <SaidWhenSettled text={query.trim() && groups.length ? found(groups.reduce((n, [, rows]) => n + rows.length, 0)) : ""} />
+      <SaidWhenSettled text={query.trim() && groups.length ? matches(count) : ""} />
     </Dialog>
   );
+}
+const NO_ENTRIES: readonly CatalogEntry[] = [];
+const NO_TITLES: ReadonlyMap<string, string> = new Map();
+/** Time for the sheet to go and give the keyboard back, before what was picked runs. */
+const RUN_AFTER_MS = 60;
+/** What keys nothing is listed for are: free, or kept by the system or by text fields. */
+function keySays(query: string, uses: ReadonlyMap<string, string[]>): string {
+  const c = canonical(query.trim().replace(/\s*\+\s*|\s+/g, "+"), shortcutOs);
+  if (!c || uses.has(c)) return "";
+  const r = checkChord(c, "", "key", shortcutPrefs.peek().overrides, { os: shortcutOs, hyper: labHyper.peek() });
+  return r.kind === "reserved" ? `${formatChord(c, shortcutOs)} belongs to ${r.owner}.` : r.kind === "ok" ? `${formatChord(c, shortcutOs)} is free.` : "";
 }
 
 // ---------------------------------------------------------------- request review

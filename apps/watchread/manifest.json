@@ -28,6 +28,18 @@
       "default": "pane"
     }
   ],
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Add to Watch and read",
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Add to Watch and read",
+      "view": "main"
+    }
+  ],
   "launcher": {
     "search": {
       "action": "watchread.launcher.find.v1"
@@ -192,12 +204,59 @@
           "done": "Added to your list"
         }
       }
+    },
+    {
+      "id": "goals",
+      "title": "Goals for the year",
+      "description": "How many books, films or titles you finished, beside the goal you set",
+      "action": "watchread.widget.goal.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 3600,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "detail": {
+        "view": "main",
+        "params": {
+          "tab": "year"
+        }
+      },
+      "privacy": "private",
+      "preview": {
+        "kind": "progress",
+        "title": "Goals for 2026",
+        "subtitle": "18 of 24 books",
+        "progress": {
+          "value": 18,
+          "max": 24,
+          "label": "2 ahead of plan. 6 to go, about one every 3 weeks"
+        },
+        "glance": {
+          "icon": "flag",
+          "text": "18 of 24"
+        },
+        "footer": {
+          "text": "Your year"
+        }
+      }
     }
   ],
   "capabilities": [
     {
       "id": "storage.kv",
       "reason": "Keep your list, on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Set a reminder that opens a title again, only when you press Remind me about it",
+      "actions": [
+        "platform.reminder.set.v1"
+      ]
     }
   ],
   "actions": [
@@ -249,6 +308,14 @@
             "description": "The year it came out",
             "minimum": 0
           },
+          "out": {
+            "type": "string",
+            "description": "The day it comes out, or came out, YYYY-MM-DD"
+          },
+          "until": {
+            "type": "string",
+            "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+          },
           "length": {
             "type": "string",
             "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -264,6 +331,15 @@
             "description": "Anything worth remembering about it",
             "maxLength": 4000
           },
+          "lists": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "description": "The person's own lists it is on, like “Book club”. This is the whole list: give those it stays on too, and none to take it off all"
+          },
           "season": {
             "type": "integer",
             "description": "For a series: the season they are at",
@@ -274,9 +350,19 @@
             "description": "For a series or podcast: the episode they are at",
             "minimum": 0
           },
+          "episodes": {
+            "type": "integer",
+            "description": "For a series or podcast: how many episodes there are, for a series in this season",
+            "minimum": 0
+          },
           "chapter": {
             "type": "integer",
             "description": "For a book: the chapter they are at",
+            "minimum": 0
+          },
+          "chapters": {
+            "type": "integer",
+            "description": "For a book: how many chapters it has",
             "minimum": 0
           },
           "page": {
@@ -333,6 +419,22 @@
                   "type": "string",
                   "description": "Where the person is, in words"
                 },
+                "left": {
+                  "type": "string",
+                  "description": "How much is left when that is known, like “6 episodes left”"
+                },
+                "soon": {
+                  "type": "boolean",
+                  "description": "It is not out yet"
+                },
+                "hurry": {
+                  "type": "boolean",
+                  "description": "Its last day is near, or was due"
+                },
+                "back": {
+                  "type": "boolean",
+                  "description": "It is finished and still to be given back"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -349,6 +451,18 @@
                   "type": "integer",
                   "description": "The year it came out"
                 },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+                },
+                "next": {
+                  "type": "integer",
+                  "description": "It is up next: the lowest number comes first"
+                },
                 "length": {
                   "type": "string",
                   "enum": [
@@ -360,13 +474,26 @@
                 "notes": {
                   "type": "string"
                 },
+                "lists": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The person's own lists it is on, like “Book club”"
+                },
                 "season": {
                   "type": "integer"
                 },
                 "episode": {
                   "type": "integer"
                 },
+                "episodes": {
+                  "type": "integer"
+                },
                 "chapter": {
+                  "type": "integer"
+                },
+                "chapters": {
                   "type": "integer"
                 },
                 "page": {
@@ -516,6 +643,14 @@
             "description": "Only what was finished in this year",
             "minimum": 1
           },
+          "soon": {
+            "type": "boolean",
+            "description": "Only what is not out yet, like films that come to the cinema later"
+          },
+          "list": {
+            "type": "string",
+            "description": "Only what is on this list of their own, like “Book club”"
+          },
           "limit": {
             "type": "integer",
             "description": "Most titles to return (50 without it)",
@@ -573,6 +708,22 @@
                   "type": "string",
                   "description": "Where the person is, in words"
                 },
+                "left": {
+                  "type": "string",
+                  "description": "How much is left when that is known, like “6 episodes left”"
+                },
+                "soon": {
+                  "type": "boolean",
+                  "description": "It is not out yet"
+                },
+                "hurry": {
+                  "type": "boolean",
+                  "description": "Its last day is near, or was due"
+                },
+                "back": {
+                  "type": "boolean",
+                  "description": "It is finished and still to be given back"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -589,6 +740,18 @@
                   "type": "integer",
                   "description": "The year it came out"
                 },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+                },
+                "next": {
+                  "type": "integer",
+                  "description": "It is up next: the lowest number comes first"
+                },
                 "length": {
                   "type": "string",
                   "enum": [
@@ -600,13 +763,26 @@
                 "notes": {
                   "type": "string"
                 },
+                "lists": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The person's own lists it is on, like “Book club”"
+                },
                 "season": {
                   "type": "integer"
                 },
                 "episode": {
                   "type": "integer"
                 },
+                "episodes": {
+                  "type": "integer"
+                },
                 "chapter": {
+                  "type": "integer"
+                },
+                "chapters": {
                   "type": "integer"
                 },
                 "page": {
@@ -690,6 +866,35 @@
             },
             "description": "What was finished in each year, the latest first"
           },
+          "goals": {
+            "type": "object",
+            "description": "The goals by year, like { \"2026\": { \"book\": 24 } }. “all” counts every title"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "Titles on it"
+                },
+                "finished": {
+                  "type": "integer",
+                  "description": "How many of them are finished"
+                }
+              },
+              "required": [
+                "name",
+                "count",
+                "finished"
+              ]
+            },
+            "description": "The person's own lists"
+          },
           "deleted": {
             "type": "integer",
             "description": "Titles deleted in the last 30 days, which can still come back"
@@ -702,6 +907,8 @@
           "count",
           "total",
           "years",
+          "goals",
+          "lists",
           "deleted"
         ]
       },
@@ -746,6 +953,10 @@
           "from": {
             "type": "string",
             "description": "Only what this person told them about"
+          },
+          "list": {
+            "type": "string",
+            "description": "Only from this list of their own"
           },
           "not": {
             "type": "array",
@@ -799,6 +1010,22 @@
                 "type": "string",
                 "description": "Where the person is, in words"
               },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -815,6 +1042,18 @@
                 "type": "integer",
                 "description": "The year it came out"
               },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
+              },
               "length": {
                 "type": "string",
                 "enum": [
@@ -826,13 +1065,26 @@
               "notes": {
                 "type": "string"
               },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
+              },
               "season": {
                 "type": "integer"
               },
               "episode": {
                 "type": "integer"
               },
+              "episodes": {
+                "type": "integer"
+              },
               "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
                 "type": "integer"
               },
               "page": {
@@ -990,6 +1242,22 @@
                 "type": "string",
                 "description": "Where the person is, in words"
               },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1006,6 +1274,18 @@
                 "type": "integer",
                 "description": "The year it came out"
               },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
+              },
               "length": {
                 "type": "string",
                 "enum": [
@@ -1017,13 +1297,26 @@
               "notes": {
                 "type": "string"
               },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
+              },
               "season": {
                 "type": "integer"
               },
               "episode": {
                 "type": "integer"
               },
+              "episodes": {
+                "type": "integer"
+              },
               "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
                 "type": "integer"
               },
               "page": {
@@ -1176,6 +1469,22 @@
                 "type": "string",
                 "description": "Where the person is, in words"
               },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1192,6 +1501,18 @@
                 "type": "integer",
                 "description": "The year it came out"
               },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
+              },
               "length": {
                 "type": "string",
                 "enum": [
@@ -1203,13 +1524,26 @@
               "notes": {
                 "type": "string"
               },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
+              },
               "season": {
                 "type": "integer"
               },
               "episode": {
                 "type": "integer"
               },
+              "episodes": {
+                "type": "integer"
+              },
               "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
                 "type": "integer"
               },
               "page": {
@@ -1297,6 +1631,237 @@
       }
     },
     {
+      "id": "watchread.upnext.v1",
+      "title": "Put a title up next",
+      "description": "Puts a title that waits first or last in “Up next”, which stands on top of the list in the order they want, or takes it out again. Use this when they say what they want to watch or read next, not to start it now.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "first",
+              "last",
+              "off"
+            ],
+            "description": "Where it goes: first, last, or off to take it out"
+          }
+        },
+        "required": [
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "film",
+                  "series",
+                  "book",
+                  "podcast",
+                  "game"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "description": "waiting is “To watch or read”, underway is “Under way”",
+                "enum": [
+                  "waiting",
+                  "underway",
+                  "finished"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "What is worth knowing beside the title now, like “Season 2, episode 4 · Disney+”"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where the person is, in words"
+              },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who made it"
+              },
+              "from": {
+                "type": "string",
+                "description": "Who told them about it"
+              },
+              "where": {
+                "type": "string",
+                "description": "Where it can be found"
+              },
+              "year": {
+                "type": "integer",
+                "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
+              },
+              "length": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "evening",
+                  "long"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
+              },
+              "season": {
+                "type": "integer"
+              },
+              "episode": {
+                "type": "integer"
+              },
+              "episodes": {
+                "type": "integer"
+              },
+              "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
+                "type": "integer"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pages": {
+                "type": "integer"
+              },
+              "added": {
+                "type": "string",
+                "description": "The day it was added, YYYY-MM-DD"
+              },
+              "began": {
+                "type": "string",
+                "description": "The day they started, YYYY-MM-DD"
+              },
+              "ended": {
+                "type": "string",
+                "description": "The day they finished or stopped, YYYY-MM-DD"
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "They stopped halfway"
+              },
+              "verdict": {
+                "type": "string",
+                "description": "How it was, in their words: loved it, fine, or not for me",
+                "enum": [
+                  "loved",
+                  "fine",
+                  "notForMe"
+                ]
+              },
+              "before": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Days it was finished before this time, YYYY-MM-DD"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "state",
+              "line",
+              "added"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Puts “{name}” {to} in “Up next”"
+      }
+    },
+    {
       "id": "watchread.update.v1",
       "title": "Change a title",
       "description": "Changes what is written down about a title: its kind, who told them, where it is, the episode, chapter or page they are at, the days, or how it was. What you leave out stays as it is; an empty text or 0 takes a detail away. To start or finish a title use “Move a title to another list”.",
@@ -1343,6 +1908,14 @@
             "description": "The year it came out",
             "minimum": 0
           },
+          "out": {
+            "type": "string",
+            "description": "The day it comes out, or came out, YYYY-MM-DD"
+          },
+          "until": {
+            "type": "string",
+            "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+          },
           "length": {
             "type": "string",
             "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -1358,6 +1931,15 @@
             "description": "Anything worth remembering about it",
             "maxLength": 4000
           },
+          "lists": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "description": "The person's own lists it is on, like “Book club”. This is the whole list: give those it stays on too, and none to take it off all"
+          },
           "season": {
             "type": "integer",
             "description": "For a series: the season they are at",
@@ -1368,9 +1950,19 @@
             "description": "For a series or podcast: the episode they are at",
             "minimum": 0
           },
+          "episodes": {
+            "type": "integer",
+            "description": "For a series or podcast: how many episodes there are, for a series in this season",
+            "minimum": 0
+          },
           "chapter": {
             "type": "integer",
             "description": "For a book: the chapter they are at",
+            "minimum": 0
+          },
+          "chapters": {
+            "type": "integer",
+            "description": "For a book: how many chapters it has",
             "minimum": 0
           },
           "page": {
@@ -1428,6 +2020,11 @@
           "expected": {
             "type": "object",
             "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Its place in “Up next”, as Undo gives it back. To put a title there use watchread.upnext.v1."
           }
         },
         "required": [
@@ -1474,6 +2071,22 @@
                 "type": "string",
                 "description": "Where the person is, in words"
               },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1490,6 +2103,18 @@
                 "type": "integer",
                 "description": "The year it came out"
               },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
+              },
               "length": {
                 "type": "string",
                 "enum": [
@@ -1501,13 +2126,26 @@
               "notes": {
                 "type": "string"
               },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
+              },
               "season": {
                 "type": "integer"
               },
               "episode": {
                 "type": "integer"
               },
+              "episodes": {
+                "type": "integer"
+              },
               "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
                 "type": "integer"
               },
               "page": {
@@ -1800,6 +2438,14 @@
                   "description": "The year it came out",
                   "minimum": 0
                 },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+                },
                 "length": {
                   "type": "string",
                   "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -1815,6 +2461,15 @@
                   "description": "Anything worth remembering about it",
                   "maxLength": 4000
                 },
+                "lists": {
+                  "type": "array",
+                  "maxItems": 12,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "description": "The person's own lists it is on, like “Book club”. This is the whole list: give those it stays on too, and none to take it off all"
+                },
                 "season": {
                   "type": "integer",
                   "description": "For a series: the season they are at",
@@ -1825,9 +2480,19 @@
                   "description": "For a series or podcast: the episode they are at",
                   "minimum": 0
                 },
+                "episodes": {
+                  "type": "integer",
+                  "description": "For a series or podcast: how many episodes there are, for a series in this season",
+                  "minimum": 0
+                },
                 "chapter": {
                   "type": "integer",
                   "description": "For a book: the chapter they are at",
+                  "minimum": 0
+                },
+                "chapters": {
+                  "type": "integer",
+                  "description": "For a book: how many chapters it has",
                   "minimum": 0
                 },
                 "page": {
@@ -2035,9 +2700,766 @@
       }
     },
     {
+      "id": "watchread.year.v1",
+      "title": "Look back on a year",
+      "description": "Says what the person finished in a year: how many of each kind, month by month, what they loved, what was quickest and slowest, whose tips they followed, and how their goals went. Use this for “how was my year in books”, “how many films did I see in 2025” or “am I on track with my reading goal”. For the titles themselves with their notes, use “List titles” with the year.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "The year, like 2025. This year without it",
+            "minimum": 0
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many were finished"
+          },
+          "text": {
+            "type": "string",
+            "description": "Like “14 films, 6 books”"
+          },
+          "beside": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How that is beside the year before, like “5 more than in 2025”"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "titles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "month",
+                "count",
+                "titles"
+              ]
+            },
+            "description": "Only the months something was finished in"
+          },
+          "loved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The titles they loved"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "description": "The title it is about"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ]
+            },
+            "description": "What stands out, like the busiest month or the book that took the longest"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "What counts: all is any title",
+                  "enum": [
+                    "all",
+                    "film",
+                    "series",
+                    "book",
+                    "podcast",
+                    "game"
+                  ]
+                },
+                "target": {
+                  "type": "integer"
+                },
+                "done": {
+                  "type": "integer",
+                  "description": "How many are finished so far"
+                },
+                "words": {
+                  "type": "string",
+                  "description": "The goal in words, like “24 books”"
+                },
+                "line": {
+                  "type": "string",
+                  "description": "How it goes, like “2 ahead of plan. 6 to go, about one every 3 weeks”"
+                },
+                "reached": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "done",
+                "words",
+                "line",
+                "reached"
+              ]
+            }
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The years there is something to say about"
+          }
+        },
+        "required": [
+          "year",
+          "count",
+          "text",
+          "beside",
+          "months",
+          "loved",
+          "facts",
+          "goals",
+          "years"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.goal.set.v1",
+      "title": "Set a goal for the year",
+      "description": "Sets how many titles the person wants to finish in a year: of any kind, or films, series, books, podcasts or games. Use this for “I want to read 24 books this year” or “drop my film goal”. What is finished counts by itself. What you leave out stays as it is; 0 takes a goal away. To see how a goal goes, use “Look back on a year”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "The year, like 2026. This year without it",
+            "minimum": 0
+          },
+          "all": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Titles of any kind"
+          },
+          "film": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Films"
+          },
+          "series": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Series"
+          },
+          "book": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Books"
+          },
+          "podcast": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Podcasts"
+          },
+          "game": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Games"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "What counts: all is any title",
+                  "enum": [
+                    "all",
+                    "film",
+                    "series",
+                    "book",
+                    "podcast",
+                    "game"
+                  ]
+                },
+                "target": {
+                  "type": "integer"
+                },
+                "done": {
+                  "type": "integer",
+                  "description": "How many are finished so far"
+                },
+                "words": {
+                  "type": "string",
+                  "description": "The goal in words, like “24 books”"
+                },
+                "line": {
+                  "type": "string",
+                  "description": "How it goes, like “2 ahead of plan. 6 to go, about one every 3 weeks”"
+                },
+                "reached": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "done",
+                "words",
+                "line",
+                "reached"
+              ]
+            }
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "year",
+          "goals",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes your goals for the year"
+      }
+    },
+    {
+      "id": "watchread.lists.change.v1",
+      "title": "Rename or remove a list",
+      "description": "Gives one of the person's own lists another name, or takes the list away. Its titles stay. Use this for “rename Book club to Tuesday club” or “drop my Halloween list”. To put a title on a list or take it off, use “Change a title”; to see the lists, “List titles”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "string",
+            "description": "The list, by its name",
+            "maxLength": 80
+          },
+          "to": {
+            "type": "string",
+            "description": "Its new name. Empty takes the list away",
+            "maxLength": 80
+          },
+          "restore": {
+            "type": "string",
+            "description": "For Undo only: the list that was taken away"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is called now. Null when it was taken away"
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many titles this changed"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "list",
+          "count",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes your list “{list}”. Its titles stay"
+      }
+    },
+    {
+      "id": "watchread.thoughts.list.v1",
+      "title": "Find kept thoughts and lines",
+      "description": "Lists the thoughts and lines the person kept from one title, or from all of them, the last first. Use this for “what did I write about Dune” or “find that line about the sea”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "query": {
+            "type": "string",
+            "description": "Words that must all be in it"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most to return (150 without it)",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thoughts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "description": "The day it was kept, YYYY-MM-DD"
+                },
+                "at": {
+                  "type": "string",
+                  "description": "Where in it, like “Page 143”"
+                },
+                "quote": {
+                  "type": "boolean",
+                  "description": "The words are the title's own, not the person's"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The id of the title it is from"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The title"
+                }
+              },
+              "required": [
+                "id",
+                "text",
+                "on",
+                "title",
+                "name"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many fit"
+          }
+        },
+        "required": [
+          "thoughts",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.thoughts.add.v1",
+      "title": "Keep a thought or a line",
+      "description": "Keeps a thought about a title, or a line from it, with its page or episode. Use this for “note for Dune, page 143: …” or “keep this quote from The Bear”. Give only the person's words, or a line they gave. For one general note about a title, use “Change a title”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "text": {
+            "type": "string",
+            "description": "The thought or the line",
+            "maxLength": 4000
+          },
+          "at": {
+            "type": "string",
+            "description": "Where in it, like “Page 143” or “Season 2, episode 4”",
+            "maxLength": 120
+          },
+          "quote": {
+            "type": "boolean",
+            "description": "True for a line in its own words"
+          },
+          "again": {
+            "type": "object",
+            "description": "For Undo only: one that was deleted, as it was"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thought": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string",
+                "description": "The day it was kept, YYYY-MM-DD"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where in it, like “Page 143”"
+              },
+              "quote": {
+                "type": "boolean",
+                "description": "The words are the title's own, not the person's"
+              },
+              "title": {
+                "type": "string",
+                "description": "The id of the title it is from"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "on",
+              "title",
+              "name"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thought",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps “{text}”"
+      }
+    },
+    {
+      "id": "watchread.thoughts.change.v1",
+      "title": "Change a kept thought",
+      "description": "Changes the words of one kept thought or line, where in the title it is, or whether it is a quote. What you leave out stays. Ids come from “Find kept thoughts and lines”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id"
+          },
+          "thought": {
+            "type": "string",
+            "description": "The id of the thought"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "at": {
+            "type": "string",
+            "description": "Where in it, like “Page 143” or “Season 2, episode 4”",
+            "maxLength": 120
+          },
+          "quote": {
+            "type": "boolean",
+            "description": "True for a line in its own words"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          }
+        },
+        "required": [
+          "id",
+          "thought"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thought": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string",
+                "description": "The day it was kept, YYYY-MM-DD"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where in it, like “Page 143”"
+              },
+              "quote": {
+                "type": "boolean",
+                "description": "The words are the title's own, not the person's"
+              },
+              "title": {
+                "type": "string",
+                "description": "The id of the title it is from"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "on",
+              "title",
+              "name"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thought",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes something you kept"
+      }
+    },
+    {
+      "id": "watchread.thoughts.delete.v1",
+      "title": "Delete a kept thought",
+      "description": "Deletes one kept thought or line. Ids come from “Find kept thoughts and lines”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id"
+          },
+          "thought": {
+            "type": "string",
+            "description": "The id of the thought"
+          }
+        },
+        "required": [
+          "id",
+          "thought"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes something you kept"
+      }
+    },
+    {
       "id": "watchread.widget.underway.v1",
       "title": "Show what is under way in a widget",
       "description": "What the “Under way” widget shows.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.widget.goal.v1",
+      "title": "Show your goals in a widget",
+      "description": "What the “Goals for the year” widget shows. To answer how a goal goes, use “Look back on a year”.",
       "input": {
         "type": "object",
         "properties": {}

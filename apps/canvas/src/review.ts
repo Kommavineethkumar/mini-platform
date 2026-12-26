@@ -4,11 +4,12 @@
 //
 // Everything here is pure: what an Inspect edit may write, which frame holds a shape, and where comment markers sit.
 // Edits go through the canvas room like any other change, so they are undoable and everyone on the board sees them live.
+import { artName } from "./art";
 import { cardName, cardOf } from "./cards";
 import { thingName, thingOf } from "./things";
 import { kindName } from "./kinds";
 import { isLocked } from "./layerFlags";
-import { MAX_TEXT, FILLS, hasField, isConnector, isKnown, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type Tree, textOf } from "./model";
+import { MAX_TEXT, FILLS, hasField, isConnector, isKnown, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Shape, type ShapeId, type Tree, textOf } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
 
 /** The Canvas app's own Labs switch (manifest setting `labsReviewRound`, off by default; also in Settings › Labs). */
@@ -24,8 +25,9 @@ export function shapeName(s: { kind: string; text?: unknown } | undefined): stri
   if (!s) return "a removed shape";
   const card = cardOf(s as Shape);
   if (card) return `${cardName(card)}: ${card.title.slice(0, 40)}`;
-  const thing = thingOf(s as Shape, false);
+  const thing = thingOf(s as Shape, false), art = artName(s);
   if (thing) return thingName(thing, undefined, 40);
+  if (art) return `${kindName(s.kind)}: ${art}`;
   const line = s.kind === "text" ? (textOf(s)?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
   return line ? `Text: ${line}` : kindName(s.kind);
 }
@@ -55,6 +57,8 @@ export function layerName(s: { kind: string; text?: unknown; notInApp?: unknown 
   const line = firstLine(s);
   // Keeping the board in step (Labs): a part no longer in the app says so here too, not only in its colour.
   const gone = s.notInApp && isKnown(s) ? ", not in the app now" : "";
+  const art = artName(s);
+  if (art) return `${kindName(s.kind)}: ${art}`;
   if (!line) return `${kindName(s.kind)}${gone}`;
   // A card of another app's thing: by what the board holds. The board on screen says how it is now too (useThings.tsx `name`).
   const thing = thingOf(s as Shape, false);
@@ -142,21 +146,6 @@ export function shared<S extends Shape, K extends keyof S>(shapes: readonly S[],
   const first = (shapes[0] as S)[key];
   return shapes.every((s) => s[key] === first) ? first : "mixed";
 }
-
-/** What a connector's line style is called in Inspect: `plain` is the absence of `line`, never a stored value. */
-export type LineChoice = "plain" | Line;
-export const LINE_CHOICES: { value: LineChoice; label: string }[] = [
-  { value: "plain", label: "Plain" }, { value: "dashed", label: "Dashed" }, { value: "thick", label: "Thick" },
-];
-
-/** The style every connector shares, or `mixed` when they differ. */
-export const lineChoice = (lines: readonly Connector[]): LineChoice | "mixed" | undefined => {
-  const v = shared(lines, "line");
-  return v === undefined ? (lines.length ? "plain" : undefined) : v;
-};
-
-/** The patch for a chosen style: Plain sets `line` to `undefined`, which `applyOp` stores as no `line` key at all. */
-export const linePatch = (choice: LineChoice): ShapePatch => ({ line: choice === "plain" ? undefined : choice });
 
 /** Anything Inspect can write: a box's fields, or a connector's. */
 export type ShapePatch = Partial<Omit<BoxShape, "kind">> & Partial<Omit<Connector, "kind">>;

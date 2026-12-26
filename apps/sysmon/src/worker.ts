@@ -6,13 +6,15 @@ import { checkMini, type CheckInput, type CheckResult } from "./core/check";
 import { groupsWidget, summaryWidget } from "./core/widgets";
 import { appName, bytes } from "./core/format";
 import { groupName } from "./core/model";
+import { type LimitActions, seeLimits, setLimits } from "./alerts/actions";
+import { lookBack, recordLook, type TimelineActions } from "./timeline/actions";
 
-export type Actions = {
+export type Actions = TimelineActions & LimitActions & {
   "sysmon.snapshot.v1": { input: Record<string, never>; output: { cpuPercent: number; memoryBytes: number; diskBytes: number; processes: number; uptimeMs: number; groups: { name: string; cpuPercent: number; memoryBytes: number; processes: number }[]; health: MetricsSnapshot["health"]; note: string } };
   "sysmon.report.v1": { input: Record<string, never>; output: { report: string } };
   "sysmon.check.v1": { input: CheckInput | undefined; output: CheckResult };
   "sysmon.cache.open.v1": { input: Record<string, never>; output: { opened: boolean } };
-  "sysmon.cache.clear.v1": { input: Record<string, never>; output: { freedBytes: number; folders: number; skippedRunning: string[] } };
+  "sysmon.cache.clear.v1": { input: { kinds?: string[] } | undefined; output: { freedBytes: number; folders: number; skippedRunning: string[] } };
   "sysmon.widget.summary.v1": { input: Record<string, never>; output: WidgetData };
   "sysmon.widget.groups.v1": { input: Record<string, never>; output: WidgetData };
 };
@@ -39,13 +41,18 @@ export default defineWorker<Actions>({
     return checkMini(await ctx.cap<MetricsSnapshot>("host.metrics", "snapshot", { wait: true }), input ?? {});
   },
 
+  "sysmon.record.v1": (_input, ctx) => recordLook(ctx),
+  "sysmon.history.v1": (input, ctx) => lookBack(input, ctx),
+  "sysmon.limits.v1": (_input, ctx) => seeLimits(ctx),
+  "sysmon.limits.set.v1": (input, ctx) => setLimits(input, ctx),
+
   async "sysmon.cache.open.v1"(_input, ctx) {
     await ctx.cap("host.metrics", "reveal", { category: "caches" });
     return { opened: true };
   },
 
-  async "sysmon.cache.clear.v1"(_input, ctx) {
-    const r = await ctx.cap<{ freedBytes: number; folders: number; skippedRunning: string[] }>("host.metrics", "clearCache", { category: "caches" });
+  async "sysmon.cache.clear.v1"(input, ctx) {
+    const r = await ctx.cap<{ freedBytes: number; folders: number; skippedRunning: string[] }>("host.metrics", "clearCache", { category: "caches", ...(input?.kinds ? { kinds: input.kinds } : {}) });
     ctx.log("caches cleared", r.folders);
     return { freedBytes: r.freedBytes, folders: r.folders, skippedRunning: r.skippedRunning };
   },

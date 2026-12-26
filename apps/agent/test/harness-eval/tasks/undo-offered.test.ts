@@ -18,10 +18,11 @@ const APPS: Record<string, Step[]> = {
   Chores: [["chores.add.v1", { name: "Sweep", rhythm: "every week", notes: long(500) }], ["chores.update.v1", { id: "$id", notes: long(500, "b") }]],
   "Chores, a whole list": [["chores.addmany.v1", { chores: Array.from({ length: 50 }, (_, i) => ({ name: `Sweep ${i}`, rhythm: "every week" })) }]],
   Cookbook: [["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: Array.from({ length: 60 }, (_, i) => `${i + 1} thing number ${i}`), notes: long(2000) }], ["cookbook.dish.update.v1", { id: "$id", notes: long(2000, "b") }], ["cookbook.shopping.add.v1", { dish: "Stew" }], ["cookbook.dish.delete.v1", { id: "$id" }]],
+  Creative: [["creative.session.start.v1", { title: long(120), cards: Array.from({ length: 20 }, () => ({ text: long(500) })) }], ["creative.cards.add.v1", { session: "$id", cards: Array.from({ length: 20 }, () => ({ text: long(500, "b"), lane: "Decided", label: "action" })) }]],
   Flashcards: [["flashcards.cards.add.v1", { deck: "Verbs", cards: Array.from({ length: 200 }, (_, i) => ({ front: `Front ${i}`, back: long(300) })) }], ["flashcards.deck.delete.v1", { deck: "Verbs" }]],
   Invoices: [["invoices.create.v1", { client: "Acorn", lines: Array.from({ length: 40 }, () => ({ what: long(200), price: 50 })) }], ["invoices.update.v1", { id: "$id", set: { lines: Array.from({ length: 40 }, () => ({ what: long(200, "b"), price: 50 })) } }]],
   "Keep in touch": [["keepintouch.person.add.v1", { name: "Mia", address: long(300) }], ["keepintouch.note.add.v1", { id: "$id", text: long(1000) }], ["keepintouch.person.delete.v1", { id: "$id" }]],
-  Notes: [["notes.create.v1", { text: long(50000) }], ["notes.update.v1", { id: "$id", text: long(50000, "b") }], ["notes.append.v1", { id: "$id", text: long(20000, "c") }], ["notes.delete.v1", { id: "$id" }]],
+  Notes: [["notes.create.v1", { text: long(50000) }], ["notes.update.v1", { id: "$id", text: long(50000, "b") }], ["notes.append.v1", { id: "$id", text: long(20000, "c") }], ["notes.day.add.v1", { text: long(20000, "d") }], ["notes.delete.v1", { id: "$id" }]],
   "QR codes": [["qrcodes.save.v1", { name: "Site", text: long(250) }], ["qrcodes.change.v1", { id: "$id", text: long(250, "b") }], ["qrcodes.delete.v1", { id: "$id" }]],
   Recipes: [["recipes.save.v1", { recipe: { title: "Look", prompt: long(8000) } }], ["recipes.save.v1", { recipe: { id: "$id", title: "Look", prompt: long(8000, "b") } }], ["recipes.delete.v1", { id: "$id" }]],
   Reminders: [["platform.reminder.set.v1", { id: "tea", text: long(300), daily: "09:00", days: [1, 2] }], ["platform.reminder.set.v1", { id: "tea", text: long(300, "b"), at: "2026-04-01T09:00Z" }]],
@@ -33,7 +34,7 @@ const APPS: Record<string, Step[]> = {
   Workouts: [["workouts.log.v1", { name: "Morning", exercises: lifts(12, 5) }], ["workouts.update.v1", { id: "$id", exercises: lifts(12, 6) }], ["workouts.delete.v1", { id: "$id" }]],
   "Workouts, a plan": [["workouts.plan.save.v1", { name: "Legs", exercises: Array.from({ length: 30 }, (_, i) => ({ name: `Lift ${i}`, sets: 4, reps: 5 })) }], ["workouts.plan.save.v1", { id: "$0.plan.id", exercises: Array.from({ length: 30 }, (_, i) => ({ name: `Lift ${i}`, sets: 5, reps: 5 })) }]],
   Countdowns: [["countdowns.add.v1", { name: "Goa", date: "2026-04-10", note: long(300) }], ["countdowns.update.v1", { id: "$id", note: long(300, "b") }]],
-  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: "$id", note: long(300) }]],
+  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: "$id", note: long(300) }], ["spending.split.v1", { id: "$id", parts: Array.from({ length: 12 }, () => ({ amount: 1, category: "Food", what: long(120), note: long(300) })) }], ["spending.split.undo.v1", { id: "$id" }], ["spending.delete.many.v1", { ids: ["$id"] }]],
 };
 
 /** The id in an answer, wherever the app has it, but for the one in its way back. */
@@ -50,7 +51,7 @@ function filled(v: unknown, answers: readonly unknown[]): unknown {
 }
 
 it.each(Object.entries(APPS))("a large change can be taken back too: %s", async (_app, steps) => {
-  const w = new WholeMini({}), close = await w.open(), answers: unknown[] = [];
+  const w = new WholeMini({ settings: { creative: { agentSessions: true } } }), close = await w.open(), answers: unknown[] = [];
   try {
     for (const [action, input] of steps) answers.push(await w.asAgent(action, filled(input, answers) as Record<string, unknown>));
     const left = answers.flatMap((a, i) => (undoHintOf(a) ? [] : [`${steps[i]?.[0]}: ${JSON.stringify((a as { undo?: unknown }).undo ?? null).slice(0, 160)}`]));

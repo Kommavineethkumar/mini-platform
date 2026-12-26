@@ -4,9 +4,13 @@
 // to nothing: it is not drawn and cannot be hit, and comes back when the shape does.
 import { codeWay, viaOf } from "./codemap/way";
 import type { Label } from "@mini/boardkit";
+import { curveBetween, curvePoints, type Curve } from "./curve";
+import { linePx, routeOf } from "./drawStyle";
+import { markSize } from "./marks";
 import {
   SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
 } from "./model";
+import { meets } from "./moreShapes";
 import { LINE, textPx } from "./textLayout";
 import { IDENTITY, apply, applyLinear, invert, type Mat, type Pt } from "./transform";
 
@@ -20,6 +24,8 @@ export interface ConnectorPath {
   mid: Pt;
   /** The box around the line, with room for arrowheads and the label. */
   bounds: Rect;
+  /** On a curved line: the curve itself, which `points` follow closely. */
+  curve?: Curve;
   /** On a cable between two cards (cards.ts): the same line as an SVG path, with its round corners. */
   d?: string;
   /** The few words on such a cable, where they hide nothing. */
@@ -41,8 +47,10 @@ function axis(v: Pt): Pt {
 }
 
 /** The middle of one side of a `w` by `h` box drawn with `m`. */
-export function sideAnchor(m: Mat, w: number, h: number, side: Side): Anchor {
-  return { p: apply(m, { x: AT[side].x * w, y: AT[side].y * h }), side, dir: axis(applyLinear(m, UNIT[side])) };
+export function sideAnchor(m: Mat, w: number, h: number, side: Side, kind = "rect"): Anchor {
+  // On the outline itself, for a shape whose sides do not reach the edge of its box (moreShapes.ts).
+  const on = meets(kind, w, h, side);
+  return { p: apply(m, on ?? { x: AT[side].x * w, y: AT[side].y * h }), side, dir: axis(applyLinear(m, UNIT[side])) };
 }
 
 const dist2 = (a: Pt, b: Pt) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -51,7 +59,7 @@ function candidates(e: End, boxAt: BoxAt, space: Mat): Anchor[] | null {
   if (!attached(e)) return [{ p: apply(space, e), side: null, dir: null }];
   const b = boxAt(e.shape);
   if (!b) return null;
-  return (e.side === "auto" ? SIDES : [e.side]).map((s) => sideAnchor(b.m, b.shape.w, b.shape.h, s));
+  return (e.side === "auto" ? SIDES : [e.side]).map((s) => sideAnchor(b.m, b.shape.w, b.shape.h, s, b.shape.kind));
 }
 
 /**
@@ -200,29 +208,20 @@ export function distanceTo(points: Pt[], p: Pt): number {
   return best;
 }
 
-/** The two barbs of an arrowhead whose tip is the line's last point (or its first, for the `from` end). */
-export function arrowhead(points: Pt[], end: "from" | "to", size = ARROW): [Pt, Pt] | null {
-  const tip = end === "to" ? points[points.length - 1] : points[0], prev = end === "to" ? points[points.length - 2] : points[1];
-  if (!tip || !prev) return null;
-  const len = Math.hypot(tip.x - prev.x, tip.y - prev.y);
-  if (!len) return null;
-  const ux = (tip.x - prev.x) / len, uy = (tip.y - prev.y) / len, bx = tip.x - ux * size, by = tip.y - uy * size, half = size * 0.45;
-  return [{ x: bx - uy * half, y: by + ux * half }, { x: bx + uy * half, y: by - ux * half }];
-}
-
 /** A connector's line, or null when it cannot be drawn: an end's shape is missing, is itself a connector, or both ends meet in one point. */
 export function connectorPath(c: Connector, boxAt: BoxAt, space: Mat = IDENTITY): ConnectorPath | null {
   const ends = resolveEnds(c, boxAt, space);
   if (!ends) return null;
   const via = viaOf(c.via), way = via && ends.from.side && codeWay(ends.from.p, ends.to.p, ends.from.side !== "top", via, space);
-  const points = way || routeBetween(ends.from, ends.to, c.route);
+  const curve = !way && routeOf(c) === "curve" ? curveBetween(ends.from, ends.to) : undefined;
+  const points = way || (curve ? curvePoints(curve) : routeBetween(ends.from, ends.to, c.route));
   if (points.length < 2 || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
   // Index the full label. Its visible tail can be on screen even when every segment of the connector is offscreen.
-  const mid = pointAlong(points, c.labelAt), px = textPx(c), label = c.text ? c.text.length * (px / 2) : 0, pad = ARROW, tall = c.text ? (px * LINE) / 2 : 0;
+  const mid = pointAlong(points, c.labelAt), px = textPx(c), label = c.text ? c.text.length * (px / 2) : 0, pad = markSize(linePx(c)), tall = c.text ? (px * LINE) / 2 : 0;
   const lx0 = Math.min(x0, mid.x - label), lx1 = Math.max(Math.max(...xs), mid.x + label);
   const top = Math.min(y0 - pad, mid.y - tall), bottom = Math.max(Math.max(...ys) + pad, mid.y + tall);
-  return { points, ...ends, mid, bounds: { x: lx0 - pad, y: top, w: lx1 - lx0 + pad * 2, h: bottom - top } };
+  return { points, ...ends, ...(curve ? { curve } : {}), mid, bounds: { x: lx0 - pad, y: top, w: lx1 - lx0 + pad * 2, h: bottom - top } };
 }
 
 /**

@@ -4,6 +4,7 @@
 
 import { h, type ComponentChildren, type VNode } from "preact";
 import { localHref } from "./previewLinks";
+import { PagePicture } from "./writing/PagePicture";
 import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
 /** `h` for a tag name chosen at run time, with whatever attributes it takes. */
@@ -15,7 +16,7 @@ export type Inline =
   | { t: "strong" | "em" | "del"; children: Inline[] }
   | { t: "link"; href: string; /** Stands in for a picture (`![…](…)`), which is not loaded. */ image?: true; children: Inline[] }
   | { t: "file"; /** To a file of the workspace, or a heading ("#dates"). */ href: string; children: Inline[] }
-  | { t: "image"; children: Inline[] };
+  | { t: "image"; /** Where it is in the workspace, for one that is. */ src?: string; children: Inline[] };
 
 /** The source lines a block came from, the first and the last, counted from 1. Only `parseMarkdown(src, true)` fills them in. */
 interface FromLines { line?: number; end?: number }
@@ -114,7 +115,8 @@ export function parseInline(src: string): Inline[] {
         if (c === "!") {
           // Named by its own words, or its file's name when it has none.
           const children = parseInline(m[1].trim() || (/^data:/i.test(m[2]) ? "picture" : m[2].split(/[?#]/)[0].split("/").pop() || "picture"));
-          emit(href ? { t: "link", href, image: true, children } : { t: "image", children });
+          const src = href || /^data:/i.test(m[2]) ? null : localHref(m[2]);
+          emit(href ? { t: "link", href, image: true, children } : { t: "image", ...(src ? { src } : {}), children });
           i = at + m[0].length;
           continue;
         }
@@ -146,19 +148,23 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const ITEM = /^( *)([-*+]|\d{1,9}[.)])( +)(.*)$/;
 const QUOTE = /^ {0,3}>\s?(.*)$/;
 const SETEXT = /^ {0,3}(=+|-{2,})\s*$/;
-const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+/** The line under a table's heading row. */
+export const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+/** The start of a note to whoever reads the source (`<!-- toc -->`): a page does not show it. */
+const NOTE = /^ {0,3}<!--/;
 const MAX_DEPTH = 8;
 
 const blank = (l: string | undefined): boolean => l !== undefined && !l.trim();
 const indentOf = (l: string): number => l.length - l.trimStart().length;
 /** A line that ends the paragraph before it. An ordered list only does when it starts at 1, so "…in\n2019. Then" stays a paragraph. */
 function startsBlock(l: string): boolean {
-  if (FENCE.test(l) || HEADING.test(l) || RULE.test(l) || QUOTE.test(l)) return true;
+  if (FENCE.test(l) || HEADING.test(l) || RULE.test(l) || QUOTE.test(l) || NOTE.test(l)) return true;
   const m = ITEM.exec(l);
   return !!m && (!/\d/.test(m[2]) || /^1[.)]$/.test(m[2]));
 }
 
-function cells(line: string): string[] {
+/** The cells of a table's line, each without the spaces around it. */
+export function rowCells(line: string): string[] {
   let s = line.trim();
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
@@ -185,6 +191,12 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
     began = i;
     let m: RegExpExecArray | null;
 
+    if (NOTE.test(line)) {
+      let end = i;
+      while (end < lines.length && !lines[end].includes("-->")) end++;
+      // One that never ends, or has words after it, is shown as it is written.
+      if (end < lines.length && !lines[end].slice(lines[end].indexOf("-->") + 3).trim()) { i = end + 1; continue; }
+    }
     if ((m = FENCE.exec(line))) {
       const close = new RegExp(`^ {0,3}${m[1][0] === "`" ? "`" : "~"}{${m[1].length},}\\s*$`);
       const body: string[] = [];
@@ -242,12 +254,12 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
       continue;
     }
 
-    if (line.includes("|") && lines[i + 1] !== undefined && lines[i + 1].includes("-") && TABLE_SEP.test(lines[i + 1]) && cells(lines[i + 1]).length === cells(line).length) {
-      const head = cells(line).map(parseInline);
-      const align = cells(lines[i + 1]).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : undefined) as Align | undefined);
+    if (line.includes("|") && lines[i + 1] !== undefined && lines[i + 1].includes("-") && TABLE_SEP.test(lines[i + 1]) && rowCells(lines[i + 1]).length === rowCells(line).length) {
+      const head = rowCells(line).map(parseInline);
+      const align = rowCells(lines[i + 1]).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : undefined) as Align | undefined);
       const rows: Inline[][][] = [];
       for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes("|"); i++) {
-        const row = cells(lines[i]).slice(0, head.length);
+        const row = rowCells(lines[i]).slice(0, head.length);
         while (row.length < head.length) row.push("");
         rows.push(row.map(parseInline));
       }
@@ -332,13 +344,14 @@ export function renderInline(nodes: Inline[], o: Inner = {}): ComponentChildren[
       // The address is not this page's to follow: Mini opens the file, so a middle press has nowhere to go.
       return el("a", { href: "#", title: n.href, onClick: (e: Event) => { e.preventDefault(); onFile(n.href); }, onAuxClick: (e: Event) => { e.preventDefault(); } }, renderInline(n.children, { ...o, inLink: true }));
     }
+    if (n.t === "image" && n.src && o.onFile) return h(PagePicture, { key: n.src, href: n.src, words: wordsOf(n.children) });
     if (n.t === "image") return el("span", { class: "md-pic", title: "Pictures are not shown here" }, renderInline(n.children, o));
     return el(n.t, null, renderInline(n.children, o));
   });
 }
 
 /** The words of `nodes` alone, for a name read out. */
-const wordsOf = (nodes: Inline[]): string => nodes.map((n) => (typeof n === "string" ? n : n.t === "code" ? n.text : wordsOf(n.children))).join("");
+export const wordsOf = (nodes: Inline[]): string => nodes.map((n) => (typeof n === "string" ? n : n.t === "code" ? n.text : wordsOf(n.children))).join("");
 
 /** Where `b` came from, as attributes, or nothing when the lines were not asked for. */
 const cameFrom = (b: FromLines): Record<string, unknown> | null => (b.line === undefined ? null : { "data-line": b.line, "data-end": b.end });

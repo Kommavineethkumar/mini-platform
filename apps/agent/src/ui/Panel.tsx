@@ -4,6 +4,7 @@
 import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover, ago } from "@mini/kit";
 import { Fragment } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { AnswersLine, hasOpenAnswers, OpenAnswers } from "./AnswerCompareSlots";
 import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -17,13 +18,16 @@ import { IMODE_INFO } from "./Composer";
 import { PanelIdeas } from "./Ideas";
 import type { Controller, UiState } from "./controller";
 import { lazyModule } from "./lazy";
+import { UndoNote } from "./UndoNote";
 
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
+const LazyAnswerPick = lazyModule(() => import("./AnswerCompare").then((m) => m.AnswerPickSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
 const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyBotStudioModal = lazyModule(() => import("./BotStudio").then((m) => m.BotStudioModal));
 const LazyIdeasSheet = lazyModule(() => import("./Ideas").then((m) => m.IdeasSheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
+const LazyPromptWindows = lazyModule(() => import("./prompts/PromptWindows").then((m) => m.PromptWindows));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
 import { inShell } from "./common";
@@ -247,6 +251,7 @@ export function Panel({ c }: { c: Controller }) {
         {more && (
           <Popover x={Math.max(0, more.right - PANEL_MORE_WIDTH)} y={more.bottom + 4} width={PANEL_MORE_WIDTH} label="More" onClose={() => setMore(null)}>
             <MenuItem icon="note" check={s.memory.open} onClick={() => { setMore(null); void c.openMemory(); }}>Memory</MenuItem>
+            <MenuItem icon="chat" onClick={() => { setMore(null); void c.prompts.open(); }}>Prompts</MenuItem>
             {run && <MenuItem icon="eye" onClick={() => { setMore(null); openRun(c, run.id); }}>See steps</MenuItem>}
             {merged && <MenuItem icon="more" onClick={() => { setMore(null); viewOptions(more); }}>View options…</MenuItem>}
           </Popover>
@@ -262,13 +267,15 @@ export function Panel({ c }: { c: Controller }) {
           ) : !run && !s.conv?.items.length ? (
             s.conv?.bot
               ? <Empty icon="agent" title={<h2 style={{ font: "inherit", margin: 0 }}>{`${s.conv.title} is idle`}</h2>} sub="Ask it something, or switch to another bot or chat above." />
-              : <PanelIdeas c={c} s={s} />
+              : hasOpenAnswers(s) ? null : <PanelIdeas c={c} s={s} />
           ) : (
             <>
               <PanelThread c={c} s={s} run={run} />
               <RunPreview c={c} s={s} scroller={threadBox} />
+              {run && s.conv && <AnswersLine c={c} s={s} conv={s.conv} runId={run.id} last={s.conv.items.at(-1)?.kind === "run"} />}
             </>
           )}
+          {s.conv && !s.conv.bot && <OpenAnswers c={c} s={s} conv={s.conv} />}
         </div>
       </div>
       {/* More of the thread lies below: its foot fades out (the strip's own ::before) and a small pill floats over it. */}
@@ -286,8 +293,11 @@ export function Panel({ c }: { c: Controller }) {
       {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
       {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
       {s.modelCheck && <LazyModelCheck c={c} s={s} />}
+      {s.answerPick && <LazyAnswerPick c={c} s={s} />}
       {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
       {s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
+      <UndoNote c={c} s={s} />
+      {(s.promptLibrary || s.promptFill) && <LazyPromptWindows c={c} s={s} />}
       <AgentBarDryRun c={c} />
       {typeof c.togglePalette === "function" && <CommandPalette c={c} s={s} />}
     </div>

@@ -1,11 +1,12 @@
 // Draft state, snapshots and undo for the html app engine (build plan §1.11, with plan-review items 11
 // and 14). Every finished turn stores the html it left under its sha-256, so the same source is kept
 // once however many turns return to it. Undo and redo only move `head` through `turns`: they never
-// call the model. A new turn after an undo drops the redo tail.
+// call the model. A new turn after an undo takes the redo tail out of `turns` and sets it aside in `past`,
+// where History (core/versionHistory.ts) still finds it.
 //
 // The whole draft is one storage.kv value, and the host refuses values over 1 MiB
 // (`crates/mini-caps/src/kv.rs` MAX_VALUE_BYTES). So the history is pruned to at most
-// MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
+// MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON as it is stored (core/app/pack.ts), and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto (in the worker, which has none, by itself). No DOM, no Preact.
 import { sha256Hex } from "@mini/sdk/sha256";
@@ -13,14 +14,21 @@ import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
 import { readTook } from "../carried";
+import { packApp, pageOrder, unpackPages } from "./pack";
 import { isTeamKey, newTeamKey } from "./team";
-import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
+import type { AppDraft, Draft, PastTurn, Turn, TurnStatus } from "../types";
 import { reviveUses } from "./uses";
 
 /** Most distinct sources kept. */
-export const MAX_SNAPSHOTS = 30;
+export const MAX_SNAPSHOTS = 120;
 /** Most turns kept. The first turn and the newest ones stay. */
 export const MAX_TURNS = 100;
+/** Most versions kept that a later change took the place of. Those without a name go first, the oldest before the others. */
+export const MAX_PAST = 60;
+/** The longest name of a version. */
+export const MAX_CALLED = 60;
+/** A version's name as it is kept: one line, or nothing. */
+export const calledOf = (raw: unknown): string | undefined => (typeof raw === "string" && raw.replace(/\s+/g, " ").trim().slice(0, MAX_CALLED).trim()) || undefined;
 /** The most the serialised `app` may take, leaving room under the 1 MiB kv value for the rest of the draft. */
 export const APP_BUDGET_BYTES = 600 * 1024;
 /**
@@ -61,7 +69,7 @@ const encoder = new TextEncoder();
 const byteLength = (text: string) => encoder.encode(text).length;
 
 /** Bytes `app` takes once stored. */
-export const appBytes = (app: AppDraft): number => byteLength(JSON.stringify(app));
+export const appBytes = (app: AppDraft): number => byteLength(JSON.stringify(packApp(app)));
 
 export async function snapshotSha(html: string): Promise<string> {
   // Builder's worker runs without Web Crypto's digest.
@@ -71,8 +79,22 @@ export async function snapshotSha(html: string): Promise<string> {
 }
 
 /**
+ * What is set aside once a new turn follows `head`: what was before, and the turns after it that left a version of their own.
+ * One whose page is no longer kept, or is in the history already, has nothing to bring back, so it goes unless it has a name.
+ */
+function setAside(app: AppDraft | undefined): PastTurn[] {
+  if (!app) return [];
+  const line = new Set([...app.turns.slice(0, app.head + 1), ...(app.past ?? [])].map((t) => t.sha));
+  const gone = app.turns.slice(app.head + 1).flatMap((t, k): PastTurn[] => {
+    const n = app.head + 2 + k, same = t.sha === app.turns[n - 2]?.sha;
+    return app.snapshots[t.sha] !== undefined && (t.called || t.naming || (!same && !line.has(t.sha))) ? [{ ...t, n }] : [];
+  });
+  return [...(app.past ?? []), ...gone];
+}
+
+/**
  * Record a finished turn. Starts the history when `app` is undefined. After an undo, the turns past
- * `head` are dropped first. Throws when the source is too large to store.
+ * `head` are set aside first. Throws when the source is too large to store.
  */
 export async function commit(app: AppDraft | undefined, input: TurnInput): Promise<AppDraft> {
   const bytes = byteLength(input.html);
@@ -84,6 +106,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
   const sha = await snapshotSha(input.html);
   const kept = app ? app.turns.slice(0, app.head + 1) : [];
   const parent = kept[kept.length - 1]?.sha;
+  const past = setAside(app);
   const turn: Turn = {
     id: globalThis.crypto.randomUUID(),
     header,
@@ -109,6 +132,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     head: turns.length - 1,
     snapshots: { ...app?.snapshots, ...(input.took ? { [input.took.from.page]: input.took.page } : {}), [sha]: input.html },
     ...(app?.kept?.length ? { kept: app.kept } : {}),
+    ...(past.length ? { past } : {}),
     ...(reply !== undefined ? { lastReply: reply } : {}),
   });
 }
@@ -146,8 +170,8 @@ export const goForwardTo = (app: AppDraft, i: number): AppDraft => (canGoForward
 /**
  * Keep the history inside its limits: at most MAX_TURNS turns (the first and the newest), only the
  * sources a turn still names, at most MAX_SNAPSHOTS of them, and APP_BUDGET_BYTES in all. The
- * least recently used sources go first; the first, the current and the newest published one always stay, and
- * other published ones (`kept`) go last. Past that, `lastReply` is dropped.
+ * least recently used sources go first, set aside or not; the first, the current and the newest published one always stay, and
+ * those of versions with a name, and then other published ones (`kept`), go last. Past that, `lastReply` is dropped.
  */
 export function prune(app: AppDraft): AppDraft {
   let turns = app.turns;
@@ -164,21 +188,35 @@ export function prune(app: AppDraft): AppDraft {
   const current = turns[head]?.sha;
   /** Each kept source, by the last turn that names it: oldest first. */
   const lastUse = new Map<string, number>();
-  turns.forEach((t, i) => {
+  let past = (app.past ?? []).filter((t) => app.snapshots[t.sha] !== undefined);
+  for (let over = past.length - MAX_PAST; over > 0; over -= 1) past = past.filter((_, i) => i !== Math.max(0, past.findIndex((t) => !t.called)));
+  // Those set aside stand among the others by when they were made; a turn never counts as older than the one before it.
+  let since = 0;
+  const timed = [...past.map((t) => ({ t, at: t.at })), ...turns.map((t) => ({ t, at: (since = Math.max(since, t.at)) }))].sort((a, b) => a.at - b.at);
+  const named = new Set<string>();
+  timed.forEach(({ t }, i) => {
     for (const sha of [t.took?.page, t.sha]) if (sha !== undefined && app.snapshots[sha] !== undefined) lastUse.set(sha, i);
+    if (t.called) named.add(t.sha);
   });
   const kept = (app.kept ?? []).filter((sha) => app.snapshots[sha] !== undefined);
   const droppable = [
-    ...[...lastUse.entries()].sort((a, b) => a[1] - b[1]).map(([sha]) => sha).filter((sha) => !kept.includes(sha)),
+    ...[...lastUse.entries()].sort((a, b) => Number(named.has(a[0])) - Number(named.has(b[0])) || a[1] - b[1]).map(([sha]) => sha).filter((sha) => !kept.includes(sha)),
     ...kept.slice(1).reverse(),
   ].filter((sha) => sha !== first && sha !== current);
   const snapshots: Record<string, string> = {};
   for (const sha of new Set([...lastUse.keys(), ...kept])) snapshots[sha] = app.snapshots[sha];
-  let next: AppDraft = { ...app, turns, head, snapshots };
+  const { past: _past, ...line } = app;
+  const withPast = (list: PastTurn[]) => (list.length ? { past: list } : {});
+  let next: AppDraft = { ...line, turns, head, snapshots, ...withPast(past) };
   let count = Object.keys(snapshots).length;
   while (droppable.length && (count > MAX_SNAPSHOTS || appBytes(next) > APP_BUDGET_BYTES)) {
     delete snapshots[droppable.shift() as string];
     count -= 1;
+  }
+  // A version set aside whose page had to go cannot be shown or brought back.
+  if (past.some((t) => snapshots[t.sha] === undefined)) {
+    const { past: _gone, ...rest } = next;
+    next = { ...rest, ...withPast(past.filter((t) => snapshots[t.sha] !== undefined)) };
   }
   if (next.lastReply !== undefined && appBytes(next) > APP_BUDGET_BYTES) {
     const { lastReply: _dropped, ...rest } = next;
@@ -229,7 +267,7 @@ function reviveNaming(raw: unknown): Turn["naming"] {
 
 function reviveTurn(raw: unknown, index: number): Turn | undefined {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
-  const naming = reviveNaming(raw.naming), took = readTook(raw.took);
+  const naming = reviveNaming(raw.naming), took = readTook(raw.took), called = calledOf(raw.called);
   return {
     id: raw.id,
     at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
@@ -245,7 +283,17 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     ...(naming ? { naming } : {}),
     ...(took ? { took } : {}),
     ...(raw.mine === true ? { mine: true as const } : {}),
+    ...(called ? { called } : {}),
   };
+}
+
+/** The versions set aside, from storage. One that cannot be read, or whose page is not there, is left out; the others stay. */
+function revivePast(raw: unknown, snapshots: Record<string, string>): PastTurn[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((r): PastTurn[] => {
+    const t = reviveTurn(r, 1), n = isRecord(r) ? r.n : undefined;
+    return t && snapshots[t.sha] !== undefined && typeof n === "number" && Number.isInteger(n) && n > 0 ? [{ ...t, n }] : [];
+  });
 }
 
 /** An html app from storage that may be old or damaged. Undefined when there is no usable source or header. */
@@ -254,10 +302,13 @@ export function reviveApp(raw: unknown): AppDraft | undefined {
   const header = reviveHeader(raw.header);
   if (!header) return undefined;
   const turns = Array.isArray(raw.turns) ? raw.turns.map(reviveTurn).filter((t): t is Turn => !!t) : [];
-  const snapshots = isRecord(raw.snapshots)
+  const pages = unpackPages(isRecord(raw.snapshots)
     ? Object.fromEntries(Object.entries(raw.snapshots).filter((e): e is [string, string] => isString(e[1])))
-    : {};
+    : {}, raw.packed);
   const head = typeof raw.head === "number" && Number.isInteger(raw.head) ? Math.min(Math.max(raw.head, 0), turns.length - 1) : turns.length - 1;
+  const past = revivePast(raw.past, pages);
+  // Always in one order, so that the same app read twice compares as the same (core/persist.ts `newerThan`).
+  const snapshots = Object.fromEntries(pageOrder({ turns, past, snapshots: pages }).map((sha) => [sha, pages[sha]]));
   const kept = Array.isArray(raw.kept) ? raw.kept.filter((s): s is string => isString(s) && snapshots[s] !== undefined) : [];
-  return { html: raw.html, header, turns, head, snapshots, ...(kept.length ? { kept } : {}), ...(isString(raw.lastReply) ? { lastReply: raw.lastReply } : {}) };
+  return { html: raw.html, header, turns, head, snapshots, ...(past.length ? { past } : {}), ...(kept.length ? { kept } : {}), ...(isString(raw.lastReply) ? { lastReply: raw.lastReply } : {}) };
 }

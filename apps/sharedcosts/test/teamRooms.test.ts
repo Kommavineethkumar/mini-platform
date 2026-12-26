@@ -278,6 +278,20 @@ describe("changes", () => {
     await until(async () => (await asha.rows()).every((g) => !g.budget));
     expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["set a budget", "took away the budget"]);
   });
+  it("to a budget for each person or each month reach everyone too, with a way back, and only the open app makes them", async () => {
+    ben.did.length = 0;
+    const set = await ben.here("sharedcosts.group.update.v1", { group: flat, budget: 1000, budgetEach: true, budgetFrom: "2026-12-01", budgetTo: "2026-12-05" });
+    expect(await until(async () => (await asha.rows()).find((g) => g.budget))).toMatchObject({ budget: { amount: 3000, each: 1000, spent: 900, from: "2026-12-01", to: "2026-12-05" } });
+    const monthly = await asha.here("sharedcosts.group.update.v1", { group: flat, budget: 2000, budgetEach: false, budgetMonthly: true });
+    await until(async () => (await ben.rows()).some((g) => g.budget?.month && g.budget.amount === 2000 && g.budget.spent === 900));
+    expect(await said(ben.undo(set.undo as Undo))).toMatch(/changed again since/);
+    await asha.undo(monthly.undo as Undo);
+    await until(async () => (await ben.rows()).some((g) => g.budget?.each === 1000 && g.budget.to === "2026-12-05"));
+    await ben.undo(set.undo as Undo);
+    await until(async () => (await asha.rows()).every((g) => !g.budget));
+    expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["set a budget", "took a change back"]);
+    expect(await said(asha.run("sharedcosts.group.update.v1", { group: flat, budget: 5 }))).toMatch(/is shared with .*Open Shared costs to change it/);
+  });
   it("to the day to settle up by reach everyone, and it is in the Schedule of who still owes", async () => {
     const ben_ = (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "";
     ben.did.length = 0;
@@ -649,7 +663,7 @@ describe("while the app is open", () => {
   it("says that a group was not read yet, not that everyone is even", async () => {
     const cara = createTestHost({ manifest, kv: { [`group:${flat}`]: { v: 1, id: flat, name: "Flat", currency: "INR", people: [], months: [], changed: 1, team: { scope: "w:1", project: "", place: "Mini HQ", by: { id: "u1", name: "Asha" }, self: "u3", unread: true } } } });
     expect(await cara.run(worker, "sharedcosts.groups.list.v1", {})).toMatchObject({ groups: [{ state: "Not read yet", mine: "Not read yet" }] });
-    for (const a of ["explain", "summary", "export"]) expect(await said(cara.run(worker, `sharedcosts.${a}.v1`, { group: flat }))).toContain("has not been read on this computer yet");
+    for (const a of ["explain", "insights", "summary", "export"]) expect(await said(cara.run(worker, `sharedcosts.${a}.v1`, { group: flat }))).toContain("has not been read on this computer yet");
     expect(JSON.stringify(await cara.run(worker, "sharedcosts.widget.balances.v1", {}))).toContain("Not read yet");
     expect(JSON.stringify(await cara.run(worker, "sharedcosts.launcher.balances.v1", {}))).not.toContain("Everyone is even");
   });
@@ -823,6 +837,15 @@ describe("what the team is told of a change", () => {
     await until(async () => (await ben.full(flat)).entries.length === 2);
     await ben.here("sharedcosts.payment.confirm.v1", { id: entry.id });
     expect(did(ben)).toEqual(["confirmed a payment"]);
+  });
+  it("says there is no room left when the shared group is full, and that something is too long only when it is", async () => {
+    await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
+    const refuse = (detail?: object) => { team.before = () => { throw Object.assign(new Error("no"), { collabCode: "collab_too_large", ...(detail ? { detail } : {}) }); }; };
+    refuse({ entries: 2000, bytes: 90_000, maxEntries: 2000, maxRoomBytes: 4_194_304 });
+    expect(await said(ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Milk", amount: 2 }))).toBe("There is no room left for this. Take something out first, then try again.");
+    refuse();
+    expect(await said(ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Milk", amount: 2 }))).toContain("too long to be shared");
+    team.before = null;
   });
   it("tells nothing of a change that was refused, that is the person's own, or that waits for a connection", async () => {
     await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });

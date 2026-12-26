@@ -5,10 +5,16 @@ import { w } from "./shared";
 import type { Sheet } from "./words";
 
 export function PaperView({ sheet, logo }: { sheet: Sheet; logo: string | null }) {
-  const box = useRef<HTMLDivElement>(null), html = useMemo(() => paperHtml(sheet, w, logo), [sheet, logo]);
+  const html = useMemo(() => paperHtml(sheet, w, logo), [sheet, logo]);
+  return <Paper html={html} label={`${sheet.title} ${sheet.number} as it is printed`} />;
+}
+
+/** Any paper of the app. */
+export function Paper({ html, label }: { html: string; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (el) (el.shadowRoot ?? el.attachShadow({ mode: "open" })).innerHTML = `<style>${PAPER_CSS}${SCREEN_CSS}</style>${html}`;
   }, [html]);
-  return <section class="paper-edge" aria-label={`${sheet.title} ${sheet.number} as it is printed`}><div ref={box} /></section>;
+  return <section class="paper-edge" aria-label={label}><div ref={box} /></section>;
 }

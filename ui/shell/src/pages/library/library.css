@@ -382,7 +382,7 @@
 .lib-search-x:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 
 /* The line over the catalogue: how many apps show, and the order (index.tsx). */
-.lib-meta { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
+.lib-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
 .lib-count { font-variant-numeric: tabular-nums; }
 /* The narrowest windows: the order's own name says what the list is sorted by, and the count keeps its line. */
 @media (max-width: 379px) { .lib-sort > .muted { display: none; } }
@@ -420,7 +420,7 @@
    edge of the page. When there is no room beside the tabs, the search takes its own full line and the hairline stays with the tabs. */
 .lib-barbox { container-type: inline-size; }
 .lib-bar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; box-shadow: inset 0 -1px 0 var(--hair); }
-.lib-bar > * { margin-block-end: var(--sp-2); }
+.lib-bar > * { margin-block-end: var(--lib-bar-end, var(--sp-2)); }
 .lib-bar > .mini-tabs { align-self: flex-end; margin-block-end: 0; box-shadow: none; }
 .lib-bar-gap { flex: 1; }
 @container (max-width: 520px) {
@@ -433,12 +433,11 @@
 }
 /* With an organisation's scope in the bar it needs more room: the tabs take the first line, and scope and search share the next. */
 @container (max-width: 760px) {
-  .lib-bar:has(select) { box-shadow: none; gap: var(--sp-2); }
-  .lib-bar:has(select) > * { margin-block-end: 0; }
+  .lib-bar:has(select) { box-shadow: none; gap: var(--sp-2); --lib-bar-end: 0; }
   .lib-bar:has(select) > .mini-tabs { flex: 1 0 100%; box-shadow: inset 0 -1px 0 var(--hair); }
   .lib-bar:has(select) > .lib-bar-gap { display: none; }
-  .lib-bar:has(select) > .lib-search { flex: 1; }
-  .lib-bar:has(select) > .lib-search > * { min-width: 100%; }
+  .lib-bar:has(select) > .lib-search { flex: 1; --lib-search-min: 100%; }
+  .lib-search > * { min-width: var(--lib-search-min); }
 }
 
 /* A card's foot: what it can reach, on one quiet line, level across a row. The rest is in its tooltip and on the app's details. An empty tag row takes no room. */

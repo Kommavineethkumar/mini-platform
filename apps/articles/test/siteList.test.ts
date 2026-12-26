@@ -14,6 +14,12 @@ describe("reading a list", () => {
     expect(read(opml(`<outline type="rss" text="River Notes" title="River Notes" xmlUrl="https://river.example/feed" htmlUrl="https://river.example/"/><outline type="rss" text="Hill" xmlUrl="http://hill.example/rss.xml"/>`)))
       .toEqual({ unusable: 0, sites: [{ feed: "https://river.example/feed", title: "River Notes", home: "https://river.example/" }, { feed: "http://hill.example/rss.xml", title: "Hill" }] });
   });
+  it("writes folders, and reads a site that is in two of them once", () => {
+    const at = { feed: "https://a.example/f", home: "https://a.example/" }, out = writeSiteList([{ title: "A", ...at, folders: ["Water & ice", "Art"] }, { title: "B", feed: "https://b.example/f", home: "" }]);
+    const r = readSiteList(out);
+    if ("problem" in r) throw new Error(r.problem);
+    expect(r.sites).toEqual([{ title: "A", ...at, folder: "Art", also: ["Water & ice"] }, { title: "B", feed: "https://b.example/f" }]);
+  });
   it("folders in folders: a site has the innermost, and one after a folder has none", () => {
     const r = read(opml(`<outline text="Outdoors"><outline text="Water" title="Water"><outline xmlUrl="https://a.example/f" text="A"/></outline><outline xmlUrl="https://b.example/f" text="B"/></outline><outline xmlUrl="https://c.example/f" text="C"/>`));
     expect(r.sites.map((s) => [s.title, s.folder])).toEqual([["A", "Water"], ["B", "Outdoors"], ["C", undefined]]);

@@ -5,10 +5,10 @@ import { longDay } from "./days";
 import { leftOf } from "./invoice";
 import { insideRows, type Sheet, sumRows, type Writer } from "./words";
 
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** Text with its line breaks. */
-const lines = (text: string): string => esc(text).replace(/\n/g, "<br>");
-const LOGO = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
+export const lines = (text: string): string => esc(text).replace(/\n/g, "<br>");
+export const LOGO = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
 /** What stands across the top of one that no longer counts. */
 const STAMP: Partial<Record<Sheet["state"], string>> = { cancelled: "Cancelled", replaced: "Replaced" };
@@ -30,10 +30,10 @@ ${some.map(row).join("\n")}
 </tbody></table>`;
   const top = `${stamp ? `<p class="stamp">${stamp}</p>` : ""}
 <header><div class="from">${logo && LOGO.test(logo) ? `<img src="${logo}" alt="">` : ""}${s.from.name ? `<p class="name">${esc(s.from.name)}</p>` : ""}${s.from.address ? `<p>${lines(s.from.address)}</p>` : ""}${taxId(s.from.taxNumber)}</div>
-<div class="what"><h1>${esc(s.title)}</h1><dl>${fact("Number", s.number)}${fact("Date", longDay(s.date))}${fact("Due", longDay(s.due))}${s.corrects ? fact("Replaces", s.corrects) : ""}${many ? fact("Page", `1 of ${pages.length}`) : ""}</dl></div></header>
-<section class="to"><h2>For</h2>${s.client.name ? `<p class="name">${esc(s.client.name)}</p>` : ""}${s.client.address ? `<p>${lines(s.client.address)}</p>` : ""}${taxId(s.client.taxNumber)}</section>`;
+<div class="what"><h1>${esc(s.title)}</h1><dl>${fact("Number", s.number)}${fact("Date", longDay(s.date))}${fact(s.quote ? "Holds until" : "Due", longDay(s.due))}${s.corrects ? fact("Replaces", s.corrects) : ""}${many ? fact("Page", `1 of ${pages.length}`) : ""}</dl></div></header>
+<section class="to"><h2>For</h2>${s.client.name ? `<p class="name">${esc(s.client.name)}</p>` : ""}${s.client.address ? `<p>${lines(s.client.address)}</p>` : ""}${taxId(s.client.taxNumber)}</section>${s.quote?.opening ? `<section class="opening"><p>${lines(s.quote.opening)}</p></section>` : ""}`;
   // How to pay and the note stand beside the sums, so an ordinary invoice stays on one page.
-  const aside = `${s.from.howToPay && left > 0 && !stamp ? `<section class="pay"><h2>How to pay</h2><p>${lines(s.from.howToPay)}</p></section>` : ""}${s.note ? `<section><h2>Note</h2><p>${lines(s.note)}</p></section>` : ""}`;
+  const aside = `${s.from.howToPay && left > 0 && !stamp && (!s.quote || s.quote.pay) ? `<section class="pay"><h2>How to pay</h2><p>${lines(s.from.howToPay)}</p></section>` : ""}${s.quote?.terms ? `<section><h2>Terms</h2><p>${lines(s.quote.terms)}</p></section>` : ""}${s.note ? `<section><h2>Note</h2><p>${lines(s.note)}</p></section>` : ""}`;
   const end = `<div class="end"><table class="sums"><tbody>${sumRows(s).map((r) => sum(esc(r.label), money(r.amount))).join("")}${sum(`Total${s.payments.length ? "" : ` (${esc(s.currency)})`}`, money(s.total), "total")}${insideRows(s).map((r) => sum(esc(r.label), money(r.amount), "quiet")).join("")}
 ${s.payments.map((p) => sum(`Paid ${longDay(p.date)}`, money(-p.amount))).join("")}${s.payments.length ? sum(`Still to pay (${esc(s.currency)})`, money(left), "total") : ""}</tbody></table><div class="aside">${aside}</div></div>`;
   return pages.map((n, i) => {
@@ -90,6 +90,8 @@ export const SCREEN_CSS = [
   ":host{container-type:inline-size}article{padding:clamp(18px,6cqi,60px)}img{max-width:min(52mm,100%)}", // style-ok: ink on paper
   "@container (max-width:560px){header{flex-direction:column-reverse;gap:22px}.what{max-width:none}h1{text-align:left;margin-bottom:8px}dl{justify-content:start}dd{text-align:left}.to,.lines{margin-top:24px}.end{flex-direction:column;gap:22px;align-items:stretch}.sums{min-width:0;width:100%}.aside{max-width:none}", // style-ok: ink on paper
   ".lines thead{display:none}.lines tbody{border-top:1pt solid #111;display:block}.lines,.lines tr{display:block}.lines tr{display:grid;grid-template-columns:auto auto 1fr;padding:8px 0;border-bottom:.5pt solid #d4d4d4}.lines tbody td{border:0;padding:0;width:auto}.lines tbody .n{width:auto}.lines td:first-child{grid-column:1/-1}.lines .p::before{content:'\\00a0×\\00a0'}.lines[data-plain] tr{grid-template-columns:1fr auto;column-gap:16px}.lines[data-plain] td:first-child{grid-column:auto}}", // style-ok: ink on paper
+  // A statement: what it is stands above its day, the amount and the balance after it.
+  "@container (max-width:560px){.lines[data-statement] tr{grid-template-columns:1fr auto auto;column-gap:14px}.lines[data-statement] td:first-child{grid-column:auto}.lines[data-statement] .w{order:-1;grid-column:1/-1}.lines[data-statement] .b::before{content:'Balance\\00a0'}}", // style-ok: ink on paper
 ].join("");
 
 /** The invoice on it. */
@@ -105,5 +107,6 @@ export const PAPER_CSS = [
   ".lines thead th{font-size:8.5pt;font-weight:600;color:#5b5b5b;padding:0 0 1.6mm 5mm;border-bottom:1pt solid #111}.lines tbody td{padding:2mm 0 2mm 5mm;border-bottom:.5pt solid #d4d4d4}.lines tr>:first-child{padding-left:0}.lines .q,.lines .p{color:#444}.lines .q{width:22mm}.lines .p{width:28mm}.lines .a{width:36mm}", // style-ok: ink on paper
   ".end{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-start;gap:10mm;break-inside:avoid;page-break-inside:avoid;margin-top:3mm}.aside{flex:1;min-width:0;max-width:90mm;padding-top:1mm}.aside section{margin:0 0 5mm}.sums{flex:none;width:auto;min-width:74mm}.sums th,.sums td{padding:1mm 0}.sums td{text-align:right;padding-left:10mm;white-space:nowrap}",
   ".sums .total>*{font-size:12.5pt;font-weight:650;padding:2mm 0;border-top:1pt solid #111}.sums .total td{padding-left:10mm}.sums tr:first-child.total>*{border-top:0}.sums .quiet>*{color:#5b5b5b;font-size:9.5pt;padding-block:.4mm}", // style-ok: ink on paper
+  ".lines .d{width:38mm;padding-right:4mm}.lines tbody .d{color:#444}.lines .b{width:34mm}", // style-ok: ink on paper
   ".again{display:flex;justify-content:space-between;gap:8mm;color:#5b5b5b}.again+.lines{margin-top:5mm}.stamp{font-size:12.5pt;font-weight:650;border:1pt solid #111;padding:1.2mm 3mm;width:fit-content;margin-bottom:6mm}", // style-ok: ink on paper
 ].join("");

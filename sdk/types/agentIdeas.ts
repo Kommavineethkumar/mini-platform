@@ -45,6 +45,8 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Prepare me for my next meeting", apps: app("schedule") },
   { id: "triage-tasks", title: "Sort my tasks", sub: "What to do first, and why.", icon: "check", group: "day",
     prompt: "Review open tasks and suggest priorities", apps: app("teamboard") },
+  { id: "review-week", title: "Look back on my week", sub: "What you finished, what is still open, and words for your review.", icon: "chart", group: "day",
+    prompt: "Help me look back on my week in Capital: what I finished, what is still open and what to change", apps: app("capital") },
   { id: "weekly-chore", title: "Put my week in one note every Friday", sub: "It runs by itself each week, until you stop it.", icon: "sync", group: "day",
     prompt: "Every Friday, put my week in one note", apps: app("recipes", "notes") },
 
@@ -54,11 +56,15 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Plan dinners from my cookbook for the evenings I am free this week, and put what they need on the shopping list", apps: app("cookbook") },
   { id: "next-birthday", title: "Be ready for the next birthday", sub: "Whose it is, and an idea for a gift.", icon: "users", topic: "birthdays", group: "home",
     prompt: "Whose birthday is next? Suggest a gift from what I know about them", apps: app("keepintouch") },
+  { id: "journal-line", title: "Write in my journal", sub: "A line about today, kept with your other days in Notes.", icon: "edit", group: "home",
+    prompt: "Write in my journal: ", apps: app("notes") },
 
   { id: "sort-receipt", title: "Sort a receipt", sub: "Add a photo or a PDF. You check one card before anything is saved.", icon: "image", topic: "receipts", group: "money",
     prompt: "Sort this receipt into the right apps.", apps: app("spending", "bills", "belongings"), any: true, file: true },
-  { id: "left-to-spend", title: "See what I can still spend", sub: "Your limit, less what you spent and the bills still to come.", icon: "chart", topic: "spending", group: "money",
+  { id: "left-to-spend", title: "See what I can still spend", sub: "Your budget, less what you spent and the bills still to come.", icon: "chart", topic: "spending", group: "money",
     prompt: "How much can I still spend this month, with the bills still to come?", apps: app("spending") },
+  { id: "spending-changes", title: "See what changed in my spending", sub: "The last months beside the ones before, and anything unusual.", icon: "chart", group: "money",
+    prompt: "How did my spending change over the last six months, and is anything unusual?", apps: app("spending") },
   { id: "check-bills", title: "Check my subscriptions", sub: "What renews next, and what it all costs in a year.", icon: "bell", topic: "bills", group: "money",
     prompt: "Which bills and subscriptions come next, and what do they cost me in a year?", apps: app("bills") },
 
@@ -66,6 +72,10 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Summarise what's in my notes", apps: app("notes") },
   { id: "summarize-page", title: "Sum up this web page", sub: "The page open in the Browser, in a few lines.", icon: "globe", group: "learn",
     prompt: "Summarise the page I'm viewing in Browser", apps: app("browser") },
+  { id: "page-data", title: "Keep an eye on numbers from a website", sub: "Rates, prices or a list, ready to ask about later with the page closed.", icon: "globe", group: "learn",
+    prompt: "Save the table on the page I'm viewing in Browser, so you can read it again later", apps: app("browser") },
+  { id: "show-note", title: "Hear or show a note", sub: "Read aloud to you, or as slides for others.", icon: "note", group: "learn",
+    prompt: "Read me my note about ", apps: app("notes") },
   { id: "make-cards", title: "Make flashcards from a note", sub: "Short questions to learn from. You check them first.", icon: "copy", topic: "flashcards", group: "learn",
     prompt: "Make flashcards from my note about ", apps: app("flashcards", "notes") },
 
@@ -77,6 +87,8 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Show me how you would tidy my folder ", apps: app("files") },
   { id: "draft-plan", title: "Make a plan", sub: "The steps, one after the other, for anything you name.", icon: "list", group: "tidy",
     prompt: "Draft a step-by-step plan for ", apps: [] },
+  { id: "make-app", title: "Make an app of my own", sub: "A stock list, a rota or a tracker, yours to try and change in Builder.", icon: "plus", group: "tidy",
+    prompt: "Make me an app for ", apps: app("builder") },
   { id: "house-rule", title: "Say how I like things done", sub: "A rule it keeps to from then on, like no meetings before ten.", icon: "flag", group: "tidy",
     prompt: "From now on, ", apps: [] },
 ];

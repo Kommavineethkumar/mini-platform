@@ -23,13 +23,17 @@
 /* On a phone-sized pane the close button stays in the corner and the actions take a row of their own. */
 @media (max-width: 560px) { .canvas-app .canvas-history-head > .btn { order: 2; } }
 .canvas-app .canvas-history-newer { margin: 0; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
-.canvas-app .canvas-history-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.canvas-app .canvas-history-main { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.canvas-app .canvas-history-stage { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .canvas-app .canvas-history-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-.canvas-app .canvas-history[data-exit] > .canvas-history-stage { visibility: hidden; }
+.canvas-app .canvas-history[data-exit] > .canvas-history-main { background: none; }
+.canvas-app .canvas-history[data-exit] .canvas-history-stage { visibility: hidden; }
+.canvas-app .canvas-history[data-exit] .hv-panel { background: linear-gradient(var(--side), var(--side)), var(--ground-solid); }
 .canvas-app .canvas-history-stage canvas[data-moment-before] { pointer-events: none; }
 .canvas-app .canvas-history-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: var(--sp-6); text-align: center; color: var(--muted); pointer-events: none; }
+.canvas-app .canvas-history-empty > p { margin: 0; }
 .canvas-app .canvas-history-bar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); padding-bottom: calc(var(--sp-2) + var(--bottom-inset, 0px)); border-top: 1px solid var(--hair); }
-.canvas-app .canvas-history-scrub { flex: 1; min-width: 0; accent-color: var(--accent); }
+.canvas-app .canvas-history-scrub { flex: 1; width: 100%; min-width: 0; accent-color: var(--accent); }
 .canvas-app .canvas-history-count { min-width: 7ch; text-align: right; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .canvas-history-paused { margin: 0; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
 .canvas-history-note { margin: 0; color: var(--muted); }
@@ -43,3 +47,125 @@
 .canvas-app .way-bar > .way-trouble { flex-basis: 100%; white-space: normal; color: var(--danger-ink); font-size: var(--fs-meta); }
 /* Under the bar it is a line of its own, as the one about newer moments is; in the dialog it is a plain paragraph. */
 .canvas-app .canvas-history > .canvas-history-note { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); }
+
+/* ---- the versions beside the board (VersionList.tsx, ChangeList.tsx) and the marks on it (changeDraw.ts) ---- */
+
+/* One colour for each kind of change, the same on the board, in the figures and in the list. A sign or a word always says it too. */
+.canvas-app .canvas-history { --hv-added: var(--ok); --hv-moved: var(--private); --hv-changed: var(--warn); --hv-removed: var(--danger); }
+.canvas-app .canvas-history [data-kind="added"] { --hv: var(--hv-added); --hv-wash: var(--ok-wash); --hv-ink: var(--ok-ink); }
+.canvas-app .canvas-history [data-kind="moved"] { --hv: var(--hv-moved); --hv-wash: var(--private-wash); --hv-ink: var(--private); }
+.canvas-app .canvas-history [data-kind="changed"] { --hv: var(--hv-changed); --hv-wash: var(--warn-wash); --hv-ink: var(--warn-ink); }
+.canvas-app .canvas-history [data-kind="removed"] { --hv: var(--hv-removed); --hv-wash: var(--danger-wash); --hv-ink: var(--danger-ink); }
+
+.canvas-app .hv-panel { flex: none; display: flex; flex-direction: column; width: 324px; max-width: 46%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
+.canvas-app .hv-tabs { flex: none; padding: var(--sp-25) var(--sp-3) var(--sp-2); }
+.canvas-app .hv-tabs .mini-seg, .canvas-app .hv-against .mini-seg { display: flex; }
+.canvas-app .hv-tabs .mini-seg > button, .canvas-app .hv-against .mini-seg > button { flex: 1; }
+.canvas-app .hv-count { min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); line-height: 1.6; }
+.canvas-app .hv-panel > .hv-list:first-child { padding-top: var(--sp-3); }
+.canvas-app .hv-list { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.canvas-app .hv-scroll { position: relative; flex: 1; min-height: 0; padding-bottom: var(--sp-3); overflow: auto; overscroll-behavior: contain; }
+
+/* The board as it is now, on top of its past. */
+.canvas-app .hv-now { display: flex; align-items: center; gap: var(--sp-25); flex: none; margin: 0 var(--sp-3) var(--sp-2); padding: var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--raised); }
+.canvas-app .hv-now > .btn { flex: none; }
+.canvas-app .hv-now > .hv-name { flex: 1; }
+.canvas-app .hv-what { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.canvas-app .hv-what > strong { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.canvas-app .hv-what > strong > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .hv-what > small { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.canvas-app .hv-thumb { flex: none; box-sizing: border-box; overflow: hidden; border-radius: var(--r-md); background: var(--ground-solid); box-shadow: 0 0 0 1px var(--hair); }
+.canvas-app .hv-thumb > canvas { display: block; width: 100%; height: 100%; }
+
+.canvas-app .hv-filter { flex: none; padding: 0 var(--sp-3) var(--sp-1); }
+.canvas-app .hv-only { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 26px; padding: 0 var(--sp-25); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.canvas-app .hv-only:hover { background: var(--hover); color: var(--ink); }
+.canvas-app .hv-only[aria-pressed="true"] { border-color: transparent; background: var(--sel-strong); color: var(--ink); }
+.canvas-app .hv-link { padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.canvas-app .hv-link:hover { text-decoration: underline; }
+.canvas-app .hv-trouble { flex: none; margin: 0 var(--sp-3) var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
+
+.canvas-app .hv-day { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-2) var(--sp-4) var(--sp-15); background: linear-gradient(var(--side), var(--side)), var(--ground-solid); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); } /* style-ok: over the rows that scroll under it, inside the list only */
+.canvas-app .hv-day > .hv-link { margin-left: auto; font-weight: var(--fw-regular); }
+.canvas-app .hv-list :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
+
+/* A line runs through the day with a dot for each version; a named one has a full, larger dot. */
+.canvas-app .hv-row { position: relative; margin: 0 var(--sp-2) 0 var(--sp-3); padding-left: var(--sp-4); }
+.canvas-app .hv-row::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--hair2); }
+.canvas-app ol > .hv-row:first-child::before { top: 50%; }
+.canvas-app ol > .hv-row:last-child::before { bottom: 50%; }
+.canvas-app ol > .hv-row:only-child::before { display: none; }
+.canvas-app .hv-row::after { content: ""; position: absolute; top: calc(50% - 3px); left: 1px; box-sizing: border-box; width: 7px; height: 7px; border: 1.5px solid var(--faint); border-radius: var(--r-round); background: var(--ground-solid); transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.canvas-app .hv-row[data-named]::after { top: calc(50% - 4px); left: 0; width: 9px; height: 9px; border-color: var(--accent); background: var(--accent); }
+.canvas-app .hv-row[data-on]::after { border-color: var(--ink); background: var(--ink); }
+.canvas-app .hv-row[data-named][data-on]::after { border-color: var(--accent); background: var(--accent); outline: 3px solid var(--sel-strong); }
+.canvas-app .hv-pick { display: flex; align-items: center; gap: var(--sp-25); width: 100%; padding: var(--sp-15); border: 0; border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.canvas-app .hv-row:hover > .hv-pick { background: var(--hover); }
+.canvas-app .hv-row[data-on] > .hv-pick { background: var(--sel); }
+.canvas-app .hv-row[data-named] .hv-what > strong { font-weight: var(--fw-semibold); }
+.canvas-app .hv-row[data-named] .hv-what > strong > svg { flex: none; color: var(--accent); }
+.canvas-app :is(.hv-pick, .hv-only, .hv-link, .hv-change > button, .hv-legend > button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* What can be done with a version comes up on the one pointed at or on show; by touch it is always there. */
+.canvas-app .hv-do { position: absolute; top: var(--sp-15); right: var(--sp-15); display: flex; opacity: 0; border-radius: var(--r-md); background: var(--ground-solid); box-shadow: 0 0 0 1px var(--hair); transition: opacity var(--dur-fast) var(--ease); }
+.canvas-app .hv-row:hover > .hv-do, .canvas-app .hv-row:focus-within > .hv-do, .canvas-app .hv-row[data-on] > .hv-do { opacity: 1; }
+@media (pointer: coarse) { .canvas-app .hv-do { opacity: 1; } }
+.canvas-app .hv-wait { display: flex; align-items: center; gap: var(--sp-25); padding-block: var(--sp-15); padding-left: calc(var(--sp-4) + var(--sp-15)); }
+.canvas-app .hv-wait .hv-what { gap: var(--sp-2); }
+
+.canvas-app .hv-people { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.canvas-app .hv-faces { display: inline-flex; flex: none; }
+.canvas-app .hv-faces > * + * { margin-left: calc(-1 * var(--sp-1)); outline: 1.5px solid var(--ground-solid); }
+.canvas-app .hv-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .hv-chips { display: inline-flex; gap: var(--sp-1); }
+.canvas-app .hv-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--hv-wash); color: var(--hv-ink); font-size: var(--fs-micro); font-weight: var(--fw-medium); line-height: 1.6; }
+
+.canvas-app .hv-name { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: var(--sp-15); }
+.canvas-app .hv-now > .hv-name { padding: 0; }
+.canvas-app .hv-name > .inp { width: 100%; }
+.canvas-app .hv-name-do { display: flex; justify-content: flex-end; gap: var(--sp-1); }
+
+/* What changed, item by item. */
+.canvas-app .hv-against { flex: none; padding: 0 var(--sp-3) var(--sp-1); }
+.canvas-app .hv-label { display: block; margin: 0 var(--sp-1) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .hv-against > p { margin: var(--sp-2) var(--sp-1) 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.canvas-app .hv-none { margin: var(--sp-6) var(--sp-5); color: var(--muted); text-align: center; line-height: 1.5; }
+.canvas-app .hv-sign { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--r-round); background: var(--hv); color: var(--ground-solid); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1; }
+.canvas-app .hv-change { display: flex; align-items: center; margin: 0 var(--sp-2); border-radius: var(--r-md); }
+.canvas-app .hv-change[data-lit] { background: var(--hover); }
+.canvas-app .hv-change[data-on] { background: var(--sel); }
+.canvas-app .hv-change > .mini-check { flex: none; align-self: stretch; align-items: center !important; padding: 0 var(--sp-05) 0 var(--sp-2); cursor: pointer; }
+.canvas-app .hv-change > button { display: flex; flex: 1; align-items: flex-start; gap: var(--sp-2); min-width: 0; min-height: var(--row); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.canvas-app .hv-change > button > .tool-ico { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.canvas-app .hv-item { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.canvas-app .hv-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .hv-item > small { color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; overflow-wrap: anywhere; }
+.canvas-app .hv-changes section > .btn { margin: var(--sp-1) var(--sp-3); }
+
+/* What the marks on the board mean, each a switch for its kind. */
+.canvas-app .hv-legend { position: absolute; bottom: var(--sp-3); left: var(--sp-3); display: flex; flex-wrap: wrap; gap: var(--sp-05); max-width: calc(100% - 76px); padding: var(--sp-05); border-radius: var(--r-xl); background: var(--ground-solid); box-shadow: var(--hover-shadow); animation: mini-fade var(--dur-enter) var(--ease); }
+.canvas-app .hv-legend > button { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-lg); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.canvas-app .hv-legend > button:hover { background: var(--hover); }
+.canvas-app .hv-legend > button[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+.canvas-app .hv-swatch { box-sizing: border-box; width: 9px; height: 9px; border-radius: var(--r-xs); background: var(--hv); }
+.canvas-app .hv-legend > button[aria-pressed="false"] > .hv-swatch { border: 1.5px solid var(--hv); background: none; }
+.canvas-app .hv-corner { position: absolute; right: var(--sp-3); bottom: var(--sp-3); border-radius: var(--r-md); background: var(--ground-solid); box-shadow: var(--hover-shadow); }
+.canvas-app .hv-toast { position: absolute; bottom: calc(var(--sp-3) + 44px); left: 50%; transform: translateX(-50%); }
+
+/* Named versions on the scrubber: a small mark over their place on it. */
+.canvas-app .hv-track { position: relative; display: flex; flex: 1; align-items: center; min-width: 0; }
+.canvas-app .hv-tick { position: absolute; top: -5px; left: calc(8px + (100% - 16px) * var(--at)); width: 6px; height: 6px; margin-left: calc(-1 * var(--sp-05) - 1px); border-radius: var(--r-2xs); background: var(--faint); transform: rotate(45deg); pointer-events: none; }
+.canvas-app .hv-tick[data-on] { background: var(--accent); }
+
+/* A narrow pane: the versions stand under the board, which keeps the larger part. */
+@media (max-width: 760px) {
+  .canvas-app .canvas-history-main { flex-direction: column; }
+  .canvas-app .hv-panel { width: 100%; max-width: none; height: 46%; border-top: 1px solid var(--hair); border-left: 0; }
+  .canvas-app .canvas-history-bar { gap: var(--sp-1); }
+  .canvas-app .hv-label { display: none; }
+}
+/* On a phone-sized pane the figures speak for the marks, and the words stay for a screen reader. */
+@media (max-width: 560px) {
+  .canvas-app .hv-word { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+  .canvas-app .hv-legend > button { position: relative; }
+}
+@media (forced-colors: active) { .canvas-app .hv-swatch, .canvas-app .hv-sign, .canvas-app .hv-row::after { forced-color-adjust: none; } }

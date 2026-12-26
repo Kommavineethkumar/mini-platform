@@ -1,18 +1,19 @@
 // The small windows: a payment, a sent invoice that is about to change, the person's details, the clients that are kept, and a year.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, ListRow, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf, type RowOut } from "./answers";
 import { CURRENCIES, currencyOf } from "@mini/types/currencies";
 import { dayOf, shortDay } from "./days";
 import { inField, readAmount, toDecimal } from "./money";
 import { LOGO_ACCEPT, readLogo } from "./logo";
+import { moveRows } from "./InvoiceList";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
 import { invoicesWord } from "./words";
 import type { SetupInput, SetupOut, YearOut } from "./worker";
 import type { YearBy } from "./year";
 
 /** Runs the change of a dialog: a problem stays in it, beside what was typed. */
-function useWork(): { busy: boolean; error: string; run: (work: () => Promise<void>) => void; clear: () => void } {
+export function useWork(): { busy: boolean; error: string; run: (work: () => Promise<void>) => void; clear: () => void } {
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), on = useRef(false);
   const run = (work: () => Promise<void>): void => {
     if (on.current) return;
@@ -46,8 +47,8 @@ export function PaymentDialog({ of, desk, onClose }: { of: Payable; desk: Desk; 
   );
 }
 
-/** Changing what a client already has is asked first. */
-export function SentDialog({ of, onCorrect, onAnyway, onClose }: { of: RowOut; onCorrect: () => void; onAnyway: () => void; onClose: () => void }) {
+/** Changing what a client already has is asked first, for an invoice and a quote alike. */
+export function SentDialog({ of, onCorrect, onAnyway, onClose }: { of: Pick<RowOut, "number" | "client" | "sentOn" | "date">; onCorrect: () => void; onAnyway: () => void; onClose: () => void }) {
   return (
     <Dialog title={`${of.number} was sent on ${shortDay(of.sentOn ?? of.date, dayOf(new Date()))}`} width={420} onClose={onClose} first=".btn.primary"
       footer={<><Button onClick={onAnyway}>Change it anyway</Button><Button kind="primary" onClick={onCorrect}>Make a corrected copy</Button></>}>
@@ -62,7 +63,7 @@ export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompa
 
 export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk: Desk; onClose: () => void }) {
   const was = setup.details;
-  const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber });
+  const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber });
   const [days, setDays] = useState<number | null>(setup.dueDays), [logo, setLogo] = useState<string | null | undefined>(undefined), [kept, setKept] = useState<string | null>(null), [bad, setBad] = useState("");
   const { busy, error, run, clear } = useWork(), picture = logo === undefined ? kept : logo;
   useEffect(() => { if (was.logo) void api.call("invoices.logo.v1", { logo: was.logo }).then((r) => setKept(r.image), () => { /* the dialog works without it */ }); }, [was.logo]);
@@ -73,7 +74,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
     if (image) { setBad(""); setLogo(image); } else setBad("That picture cannot be opened here. Try a PNG or JPEG.");
   };
   const save = (): void => run(async () => {
-    const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber };
+    const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber };
     const input: SetupInput = { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k])), ...(days !== null && days !== setup.dueDays ? { dueDays: days } : {}), ...(logo === undefined ? {} : { logo }) };
     if (Object.keys(input).length) { const r = await api.call("invoices.setup.save.v1", input); onClose(); desk.did(r); await desk.reload(); } else onClose();
   });
@@ -101,6 +102,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
               <Field label="Next number" value={now.nextNumber} onInput={put("nextNumber")} hint="It counts up by itself. A year in it moves on with the year." />
               <NumberField label="Due after" unit="days" value={days} onInput={(v) => { clear(); setDays(v); }} min={0} max={365} />
             </div>
+            {setup.quotes.count > 0 && <Field label="Next number of a quote" value={now.nextQuoteNumber} onInput={put("nextQuoteNumber")} />}
             <Select label="Currency" value={now.currency} onChange={put("currency")} options={currencyOptions} />
             <Field label="Title on the paper" value={now.title} onInput={put("title")} hint="Some countries ask for another word, like Tax invoice." />
           </div>
@@ -113,17 +115,17 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
 
 // ------------------------------------------------------------------ clients
 
-export function ClientsDialog({ setup, desk, onClose }: { setup: SetupOut; desk: Desk; onClose: () => void }) {
+export function ClientsDialog({ setup, desk, onOpen, onClose }: { setup: SetupOut; desk: Desk; /** To the page of one. */ onOpen: (name: string) => void; onClose: () => void }) {
   const list = useRef<HTMLUListElement>(null), { error, run } = useWork();
   useKeepFocus(list);
   return (
-    <Dialog title="Clients" sub="Everyone you wrote an invoice for. A client's address is changed on their next invoice." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title="Clients" sub="Everyone you wrote an invoice or a quote for. Choose one to see what they owe, or to change their details." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <ErrorNote error={error} />
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul ref={list} class="people" role="list">
+      <ul ref={list} class="people" role="list" onKeyDown={moveRows}>
         {setup.clients.map((c) => (
-          <li key={c.id} class="person"><div><b>{c.name}</b>{(c.address || c.taxNumber) && <p class="muted">{[c.address.replace(/\n/g, ", "), c.taxNumber].filter(Boolean).join(" · ")}</p>}</div>
-            <IconButton icon="trash" label={`Remove ${c.name}`} onClick={() => run(async () => { desk.did(await api.call("invoices.client.forget.v1", { client: c.id })); await desk.reload(); })} /></li>
+          <li key={c.id} class="person"><ListRow title={c.name} data-col="open" onClick={() => onOpen(c.name)} sub={[c.address.replace(/\n/g, ", "), c.taxNumber].filter(Boolean).join(" · ") || undefined}
+            actions={<IconButton icon="trash" label={`Remove ${c.name}`} onClick={() => run(async () => { desk.did(await api.call("invoices.client.forget.v1", { client: c.id })); await desk.reload(); })} />} /></li>
         ))}
       </ul>
       {!setup.clients.length && <p class="muted plain">No clients are kept.</p>}

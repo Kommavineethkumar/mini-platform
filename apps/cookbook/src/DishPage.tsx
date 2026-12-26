@@ -3,8 +3,15 @@ import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton, useDe
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
+import type { CookedOut } from "./cooked";
+import { HowWasIt, Made, MadeDialog } from "./CookedPage";
 import { dishText, LIMITS, minutesText } from "./dish";
+import { MeasuresLine, measuresItem, useMeasures } from "./MeasuresLine";
+import { inMeasures } from "./measures";
 import { Dots, More, Top, useEscape, Words } from "./parts";
+import { StartDialog } from "./StartDialog";
+import { SwapsDialog } from "./SwapsDialog";
+import { hasSwaps } from "./swaps";
 import { useCook } from "./unfinished";
 
 /** A web address without what every one begins with. */
@@ -46,12 +53,12 @@ export const Steps = ({ steps }: { steps: readonly string[] }) => <ol role="list
 export const textOfDish = (dish: DishOut): string => dishText({ v: 1, id: dish.id, name: dish.name, serves: dish.servings, ingredients: linesOf(dish), steps: dish.steps, tags: [], at: 0, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.notes ? { notes: dish.notes } : {}), ...(dish.source ? { source: dish.source } : {}) });
 export const copying = (desk: Desk) => async (text: string, done: string): Promise<void> => { if (await copyText(text)) desk.tell(done); else desk.fail(new Error("This window could not copy it.")); };
 
-export function DishPage({ id, name, servings, stamp, when = "", desk, onBack }: { id: string; name: string; servings?: number; stamp: number; /** When it is planned, or was last. */ when?: string; desk: Desk; onBack: () => void }) {
+export function DishPage({ id, name, servings, stamp, when = "", missing = "", made = [], desk, onBack }: { id: string; name: string; servings?: number; stamp: number; /** When it is planned, or was last. */ when?: string; /** What of it is not at home, once something is written down there. */ missing?: string; /** The days it was cooked, the newest first. */ made?: readonly CookedOut[]; desk: Desk; onBack: () => void }) {
   const [dish, setDish] = useState<DishOut | null>(null), [error, setError] = useState("");
   /** For how many the person asked, or null for as many as the dish is saved for. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
-  const cook = useCook(id, desk.today);
+  const cook = useCook(id, desk.today), [measures, setMeasures] = useMeasures(), [cooked, setCooked] = useState(false), [swapping, setSwapping] = useState(false), [starting, setStarting] = useState(false);
   useEscape(onBack);
 
   useEffect(() => {
@@ -70,7 +77,7 @@ export function DishPage({ id, name, servings, stamp, when = "", desk, onBack }:
       </>
     );
   }
-  const other = dish.servings !== dish.serves, copy = copying(desk);
+  const other = dish.servings !== dish.serves, copy = copying(desk), shown = inMeasures(dish, measures);
   return (
     <>
       <Top title={dish.name} back={{ label: "All dishes", go: onBack }}>
@@ -79,13 +86,18 @@ export function DishPage({ id, name, servings, stamp, when = "", desk, onBack }:
         <More label="More" items={[
           { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },
           ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
+          { label: "When to start", icon: "clock", onSelect: () => setStarting(true) },
+          { label: "I cooked this", icon: "check", onSelect: () => setCooked(true) },
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
-          { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) },
+          ...(hasSwaps(dish.ingredients) ? [{ label: "Use something else", icon: "refresh" as const, onSelect: () => setSwapping(true) }] : []),
+          measuresItem(measures, setMeasures),
+          { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(shown), `Copied ${dish.name}.`) },
           { label: "Export", icon: "download", onSelect: () => desk.takeOut({ id, name: dish.name }) },
           { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(dish) },
         ]} />
       </Top>
       <About dish={dish} first={when} copy={copy} />
+      <HowWasIt days={made} desk={desk} />
       <div class="dish">
         <section class="dish-needs" aria-labelledby="needs">
           <h2 id="needs">Ingredients</h2>
@@ -94,15 +106,21 @@ export function DishPage({ id, name, servings, stamp, when = "", desk, onBack }:
             {other && <LinkButton onClick={() => setAsked(null)}>{`Back to ${dish.serves}`}</LinkButton>}
           </div>
           <NewAmounts servings={dish.servings} />
-          {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
+          {missing && <p class="at-home muted small">{missing}</p>}
+          {dish.ingredients.length > 0 ? <Ingredients dish={shown} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
           {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
+          <MeasuresLine was={dish} now={shown} to={measures} onBack={() => setMeasures(null)} />
         </section>
         <section class="dish-steps" aria-labelledby="steps">
           <h2 id="steps">Steps</h2>
-          {dish.steps.length > 0 ? <Steps steps={dish.steps} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
+          {dish.steps.length > 0 ? <Steps steps={shown.steps} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
           {dish.notes && <div class="notes"><h2>Notes</h2><p dir="auto" class="words lines">{dish.notes}</p></div>}
+          <Made days={made} desk={desk} />
         </section>
       </div>
+      {starting && <StartDialog dish={dish} desk={desk} onClose={() => setStarting(false)} />}
+      {swapping && <SwapsDialog dish={shown} onClose={() => setSwapping(false)} />}
+      {cooked && <MadeDialog dish={{ id, name: dish.name, serves: dish.servings }} desk={desk} onClose={() => setCooked(false)} />}
     </>
   );
 }

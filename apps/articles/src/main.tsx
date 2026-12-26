@@ -4,6 +4,8 @@ import { mini } from "@mini/sdk";
 import { explain } from "./api";
 import { App } from "./ui/App";
 import "./styles.css";
+import "./ui/front/front.css";
+import "./ui/topics/topics.css";
 
 // Make an app from this (labs): whether an article's More menu offers it (ui/makeAppFrom.ts). Listen before the handshake, so the
 // first word after it is heard.

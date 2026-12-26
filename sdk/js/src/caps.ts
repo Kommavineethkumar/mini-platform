@@ -457,10 +457,21 @@ export const makeModel = (c: CapCaller) => ({
 });
 
 // ------------------------------------------------------------------ vault
+/** One of `totpCodes`. `error` in place of a code when the saved key cannot be read. */
+export interface VaultTotpCode { id: string; code?: string; next?: string; digits?: number; period?: number; secondsRemaining?: number; error?: "unreadable" }
 export interface VaultItemMeta {
   id: string; kind?: string; title?: string; name?: string; site?: string; username?: string;
-  hasTotp?: boolean; createdAt?: number; updatedAt?: number; [k: string]: unknown;
+  hasTotp?: boolean; createdAt?: number; updatedAt?: number;
+  /** A login's password is at least this old. */
+  passwordChangedAt?: number;
+  /** How many earlier passwords are kept with a login. */
+  earlierPasswords?: number;
+  hasNotes?: boolean;
+  favourite?: boolean;
+  tags?: string[]; [k: string]: unknown;
 }
+/** `goesAt`: when it goes for good. */
+export type DeletedVaultItem = VaultItemMeta & { deletedAt: number; goesAt: number };
 export type NewVaultItemInput =
   | { name?: string; kind: "login"; site: string; username?: string; password: string; totpSecret?: string; notes?: string }
   | { name?: string; kind: "api_key"; provider: string; key: string }
@@ -468,14 +479,48 @@ export type NewVaultItemInput =
 export interface TotpCodeResult { code: string; digits: number; period: number; secondsRemaining: number }
 export interface GeneratePasswordOptions { passphrase?: boolean; words?: number; length?: number; uppercase?: boolean; lowercase?: boolean; digits?: boolean; symbols?: boolean }
 export interface PasswordStrengthResult { entropyBits: number; score: number; label: string; suggestions: string[] }
+/** How good each saved login's password is (0 to 4, as `checkPassword` scores it), a word for why a weak one is weak, and which logins share one. */
+export interface PasswordHealthResult {
+  locked: boolean;
+  logins: { id: string; score: number; why?: "common" | "own" | "pattern" | "digits" | "few_words" | "short" }[];
+  reused: string[][];
+}
 export const makeVault = (c: CapCaller) => ({
   /** Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). */
   status: () => c.cap<{ locked: boolean; count: number }>("vault", "status", {}),
   /** Metadata only — secrets never reach apps. */
   list: (opts: { site?: string; kind?: string } = {}) => c.cap<VaultItemMeta[] | { items: VaultItemMeta[] }>("vault", "list", opts).then((r) => (Array.isArray(r) ? r : r?.items ?? [])),
   listStatus: (opts?: { site?: string; kind?: string }) => c.cap<{ items: VaultItemMeta[]; locked: boolean }>("vault", "list", opts ?? {}),
+  /** How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). */
+  health: () => c.cap<PasswordHealthResult>("vault", "health", {}),
   create: (item: NewVaultItemInput) => c.cap<VaultItemMeta>("vault", "create", item),
-  delete: (id: string) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id }),
+  /** To Recently deleted, where the person can bring it back; `forever` takes it away for good. */
+  delete: (id: string, opts?: { forever?: boolean }) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id, ...opts }),
+  /** Change an item: only the fields given, by kind (login: name, site, username, password, notes; api_key: name, provider, key; note: name, text).
+   *  Answers with its metadata, never a secret. `ifUpdatedAt` refuses with `conflict` when it was changed since (host 2026-12-26 or later). */
+  update: (id: string, change: { name?: string; site?: string; username?: string; password?: string; notes?: string; provider?: string; key?: string; text?: string }, opts: { ifUpdatedAt?: number } = {}) => c.cap<VaultItemMeta>("vault", "update", { id, ...change, ...opts }),
+  /** The current 2FA code of every login that has one, with the one after it: one question covers them all (host 2026-12-26 or later). */
+  totpCodes: () => c.cap<{ codes: VaultTotpCode[] }>("vault", "totpCodes", {}),
+  /** Put a 2FA setup key or `otpauth://totp` link on a login that is there. A login that has one needs `replace`. The key is never read back. */
+  setTotp: (id: string, secret: string, opts: { replace?: boolean } = {}) => c.cap<VaultItemMeta>("vault", "setTotp", { id, secret, ...opts }),
+  /** Several at once to Recently deleted: all of them or none. */
+  deleteMany: (ids: string[]) => c.cap<{ ok: boolean }>("vault", "delete", { ids }),
+  /** Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). */
+  organise: (ids: string[], change: { favourite?: boolean; addTags?: string[]; removeTags?: string[] }) => c.cap<{ items: VaultItemMeta[] }>("vault", "organise", { ids, ...change }),
+  /** Give a tag another name on every item, or with `null` take it off them all. A name that is there already joins the two. */
+  renameTag: (from: string, to: string | null) => c.cap<{ changed: number }>("vault", "renameTag", { from, to }),
+  /** What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). */
+  deleted: () => c.cap<{ locked: boolean; keepDays: number; items: DeletedVaultItem[] }>("vault", "deleted", {}),
+  /** Bring a deleted item back as it was. */
+  restore: (id: string) => c.cap<VaultItemMeta>("vault", "restore", { id }),
+  /** Take one deleted item away for good, or all of them. */
+  purge: (what: { id: string } | { all: true }) => c.cap<{ ok: boolean; removed: number }>("vault", "purge", what),
+  /** When a login's earlier passwords were used, the last one first. Never the passwords. */
+  earlier: (id: string) => c.cap<{ earlier: { since?: number; until: number }[] }>("vault", "earlier", { id }),
+  /** Put the earlier password that was replaced at `until` back on its login. The one it has now is kept in turn. */
+  putBack: (id: string, until: number) => c.cap<VaultItemMeta>("vault", "putBack", { id, until }),
+  /** Forget one earlier password, or all of them. */
+  forgetEarlier: (id: string, which: { until: number } | { all: true }) => c.cap<VaultItemMeta>("vault", "forgetEarlier", { id, ...which }),
   totpCode: (id: string) => c.cap<TotpCodeResult>("vault", "totpCode", { id }),
   generatePassword: (opts?: GeneratePasswordOptions) => c.cap<{ password: string }>("vault", "generatePassword", opts ?? {}),
   checkPassword: (password: string) => c.cap<PasswordStrengthResult>("vault", "checkPassword", { password }),

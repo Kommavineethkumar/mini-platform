@@ -10,7 +10,8 @@ import { botAddress } from "@mini/types";
 import { MAX_COMMENT, MAX_NAME, newReply, noteId, type Author, type Note, type Reply, type ThreadId } from "./feedback";
 import { kindName } from "./kinds";
 import { leftOut } from "./stored";
-import { FILLS, isConnector, textOf, type BoxKind, type Fill, type OpaqueKind, type Rect, type Shape, type ShapeId, type Tree } from "./model";
+import { wordsIn } from "./table";
+import { FILLS, isConnector, isKnown, type BoxKind, type Fill, type OpaqueKind, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 
 /** The Canvas app's own Labs switch (manifest setting `labsTagBots`, off by default). */
 export const LABS_TAG_BOTS = "labsTagBots";
@@ -203,7 +204,7 @@ export function frameBoard(layout: { doc: ReadonlyMap<ShapeId, Shape>; tree: Pic
     if (!sh || !b || isConnector(sh)) continue;
     // A kind this build does not know keeps its place and size; its text, fill and turn are read only when they are
     // what a known shape would store.
-    const text = textOf(sh)?.replace(/\s+/g, " ").trim();
+    const text = (isKnown(sh) ? wordsIn(sh) : undefined)?.replace(/\s+/g, " ").trim();
     const rot = typeof sh.rot === "number" && Number.isFinite(sh.rot) ? Math.round((sh.rot * 180) / Math.PI) : 0;
     const fill = (FILLS as readonly unknown[]).includes(sh.fill) ? (sh.fill as Fill) : "none";
     rows.push({ id, s: {

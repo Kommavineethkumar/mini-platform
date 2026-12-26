@@ -2,13 +2,15 @@
 // person types. What is missing about themselves is asked for here, in its place, the first time.
 import { mini } from "@mini/sdk";
 import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, RollingTally, Segmented, Select, TextArea, useKeepClear, useKeepFocus, useListMotion, useMakesRoom, useUnsaved } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut } from "./answers";
+import { keptAt } from "./client";
 import type { Content } from "./content";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOf, daysBetween, isDay, shortDay } from "./days";
 import { currencyOptions } from "./dialogs";
-import { LINES_MAX, NAME_MAX, WHAT_MAX } from "./invoice";
+import { LINES_MAX, NAME_MAX, type Party, WHAT_MAX } from "./invoice";
 import { inField, readAmount, readQuantity, readRate, type Said, toDecimal } from "./money";
 import { isSeveral, type PastedLine, readPasted } from "./pasted";
 import { api, messageOf, w } from "./shared";
@@ -35,9 +37,24 @@ const short = (s: string): string => { const all = [...s]; return all.length > 2
 const partsIn = (r: Said): number => ("value" in r ? r.value : 0);
 const rateText = (t: { name: string; rate: number }): Rate => ({ name: t.name, rate: String(t.rate) });
 
-export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: InvoiceOut; /** The first lines of a new one, from another app. */ sent?: PastedLine[]; onSaved: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
-  const today = dayOf(new Date()), startTaxes = of?.taxes ?? setup.taxes, startCode = of?.currency ?? setup.currency.code;
-  const [client, setClient] = useState(of?.client ?? ""), [address, setAddress] = useState(of?.clientAddress ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? "");
+/** What the form reads of the paper that is changed. */
+export type Written = Pick<InvoiceOut, "id" | "number" | "client" | "clientAddress" | "clientTaxNumber" | "lines" | "currency" | "taxes" | "pricesIncludeTax" | "discount" | "discountPercent" | "date" | "due" | "note" | "sentOn">;
+type Extra = Record<string, unknown>;
+/** What the form does otherwise when it writes a quote (QuotesView.tsx): its words, its numbers, what else stands on it and where it is saved. */
+export interface OtherForm {
+  word: "quote"; number: string; days: number; offers: readonly number[]; until: string; untilWords: (days: number) => string;
+  extra: Extra;
+  fields: (value: Extra, put: (change: Extra) => void) => ComponentChildren;
+  /** Rejects with what went wrong. Of one that is changed it gets only what was changed here. */
+  save: (content: Content, extra: Extra, changeSent: boolean) => Promise<void>;
+  /** The one that is changed as it is kept now: it may have been sent from elsewhere. */
+  now: () => Promise<Pick<Written, "client" | "sentOn">>;
+}
+
+export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: Written; other?: OtherForm; /** The first lines of a new one, from another app. */ sent?: PastedLine[]; /** Whom a new one is for, when it was begun from their page. */ whom?: Party; /** Without it, `other` says what comes after. */ onSaved?: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
+  const word = other?.word ?? "invoice", nextNumber = other?.number ?? setup.nextNumber, usualDays = other?.days ?? setup.dueDays;
+  const today = dayOf(new Date()), theirs = whom && setup.clients.find((c) => c.name === whom.name), startTaxes = of?.taxes ?? theirs?.taxes ?? setup.taxes, startCode = of?.currency ?? (theirs?.currency || setup.currency.code);
+  const [client, setClient] = useState(of?.client ?? whom?.name ?? ""), [address, setAddress] = useState(of?.clientAddress ?? whom?.address ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? whom?.taxNumber ?? "");
   const keys = useRef(0), blank = (): LineText => ({ key: ++keys.current, what: "", quantity: "1", price: "" });
   const [lines, setLines] = useState<LineText[]>(() => (of?.lines.length ? of.lines.map((l) => ({ key: ++keys.current, what: l.what, quantity: String(l.quantity), price: inField(minorOf(l.price, startCode), startCode) })) : sent.length ? sent.map((l) => ({ ...blank(), ...l })) : [blank()]));
   /** The lines as they were before several were put in at once. */
@@ -46,10 +63,10 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
   const [latest, setLatest] = useState<RowOut | null>(null);
   const [removed, setRemoved] = useState<{ line: LineText; at: number } | null>(null);
   const [code, setCode] = useState(startCode), [taxes, setTaxes] = useState<Taxes>(startTaxes.length > 1 ? "two" : startTaxes.length ? "one" : "none");
-  const [first, setFirst] = useState<Rate>(startTaxes[0] ? rateText(startTaxes[0]) : BLANK_RATE), [second, setSecond] = useState<Rate>(startTaxes[1] ? rateText(startTaxes[1]) : BLANK_RATE), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? setup.pricesIncludeTax);
+  const [first, setFirst] = useState<Rate>(startTaxes[0] ? rateText(startTaxes[0]) : BLANK_RATE), [second, setSecond] = useState<Rate>(startTaxes[1] ? rateText(startTaxes[1]) : BLANK_RATE), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? theirs?.pricesIncludeTax ?? setup.pricesIncludeTax);
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
-  const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? addDays(today, setup.dueDays)), [number, setNumber] = useState(of?.number ?? setup.nextNumber), [note, setNote] = useState(of?.note ?? "");
-  const me = setup.details, [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || !me.howToPay));
+  const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? addDays(today, usualDays)), [number, setNumber] = useState(of?.number ?? nextNumber), [note, setNote] = useState(of?.note ?? ""), [extra, setExtra] = useState<Extra>(other?.extra ?? {});
+  const me = setup.details, [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || (!other && !me.howToPay)));
   const [wrong, setWrong] = useState<{ at: string; text: string } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [more, setMore] = useState(!!of?.discount);
   const form = useRef<HTMLFormElement>(null), box = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null), rows = useRef<HTMLUListElement>(null), extras = useRef<HTMLDivElement>(null), hadTaxes = useRef(taxes);
   useKeepFocus(box);
@@ -63,10 +80,10 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
   /** What the invoice says, in the parts that are kept together: another currency or tax goes with every amount it is for. */
   const parts: Record<string, unknown> = { client, clientAddress: address, clientTaxNumber: taxNumber, lines: lines.filter((l) => !isEmpty(l)).map(({ key: _key, ...l }) => l), discount: discount.trim() && [off, discount], taxes: rates, inclusive, date, due, note, code };
   const [asOpened] = useState(parts);
-  const typed = JSON.stringify([client, address, taxNumber, lines.map(({ key: _key, ...l }) => l), code, taxes, first, second, inclusive, off, discount, date, due, number, note, mine]);
+  const typed = JSON.stringify([client, address, taxNumber, lines.map(({ key: _key, ...l }) => l), code, taxes, first, second, inclusive, off, discount, date, due, number, note, mine, extra]);
   const [opened] = useState(typed);
   useUnsaved(typed !== opened);
-  useEffect(() => { form.current?.querySelector<HTMLElement>(of?.client ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { form.current?.querySelector<HTMLElement>(of?.client || whom ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
 
   /** Setting one field clears what was said about any. */
   const put = <T,>(set: (v: T) => void) => (v: T): void => { setWrong(null); setError(""); set(v); };
@@ -81,7 +98,7 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
   }, [typed]);
 
   // ---------------------------------------------------------------- the client
-  const words = client.trim().toLowerCase(), known = setup.clients.find((c) => c.name.toLowerCase() === words);
+  const words = client.trim().toLowerCase(), known = setup.clients[keptAt(setup.clients, client)];
   const offered = known ? [] : setup.clients.filter((c) => c.name.toLowerCase().includes(words)).slice(0, OFFERED);
   function fill(c: ClientOut): void {
     put(setClient)(c.name);
@@ -106,8 +123,8 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
     if (!whose) { setLatest(null); return; }
     let on = true;
     // Only a help: when it cannot be read, the form works as it does without.
-    api.call("invoices.list.v1", { query: whose, limit: LOOK_MOST }).then((r) => {
-      if (on) setLatest(r.invoices.filter((x) => x.client === whose && x.total > 0 && !x.cancelledOn).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))[0] ?? null);
+    api.call("invoices.client.get.v1", { client: whose, limit: LOOK_MOST }).then((r) => {
+      if (on) setLatest(r.invoices.filter((x) => x.total > 0 && !x.cancelledOn).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))[0] ?? null);
     }, () => { if (on) setLatest(null); });
     return () => { on = false; };
   }, [whose]);
@@ -186,7 +203,7 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
       if ("help" in price) return { at: `price ${l.key}`, text: l.price.trim() ? price.help : "Type the price of one." };
       out.push({ what: l.what, quantity: quantity.value / 1000, price: toDecimal(price.value, code) });
     }
-    if (!client.trim() && !out.length) return { at: "client", text: "Say who the invoice is for, or add a line." };
+    if (!client.trim() && !out.length) return { at: "client", text: `Say who the ${word} is for, or add a line.` };
     for (const [i, t] of rates.entries()) {
       const rate = readRate(t.rate);
       if (!t.name.trim()) return { at: `tax ${i}`, text: "Type what it is called, like VAT." };
@@ -195,13 +212,13 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
     const cut = !discount.trim() ? null : off === "percent" ? readRate(discount) : readAmount(discount, code);
     if (cut && "help" in cut) return { at: "discount", text: cut.help };
     if (cut && off === "amount" && cut.value > sums.subtotal) return { at: "discount", text: "That is more than the lines come to." };
-    if (!isDay(date)) return { at: "date", text: "Choose the day of the invoice." };
-    if (!isDay(due)) return { at: "due", text: "Choose the day it is due." };
+    if (!isDay(date)) return { at: "date", text: `Choose the day of the ${word}.` };
+    if (!isDay(due)) return { at: "due", text: other ? "Choose the last day it holds." : "Choose the day it is due." };
     if (due < date) return { at: "due", text: "Choose a day after the date." };
-    if (!number.trim()) return { at: "number", text: "Give it a number, like 2026-001." };
+    if (!number.trim()) return { at: "number", text: `Give it a number, like ${other ? "Q-0001" : "2026-001"}.` };
     return {
       client, clientAddress: address, clientTaxNumber: taxNumber, lines: out, discountPercent: cut && off === "percent" ? cut.value / 1000 : null, discountAmount: cut && off === "amount" ? toDecimal(cut.value, code) : null,
-      taxes: rates.map((t) => ({ name: t.name, rate: partsIn(readRate(t.rate)) / 1000 })), pricesIncludeTax: inclusive, date, due, note, currency: code, ...(number.trim() === (of?.number ?? setup.nextNumber) ? {} : { number }),
+      taxes: rates.map((t) => ({ name: t.name, rate: partsIn(readRate(t.rate)) / 1000 })), pricesIncludeTax: inclusive, date, due, note, currency: code, ...(number.trim() === (of?.number ?? nextNumber) ? {} : { number }),
     };
   }
   /** Only what was changed here: what another window or the Agent changed meanwhile stays. */
@@ -229,10 +246,12 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
     try {
       const told = Object.fromEntries(Object.entries(mine).filter(([k, v]) => v.trim() !== me[k as keyof Mine]));
       if (asks && Object.keys(told).length) await api.call("invoices.setup.save.v1", told);
-      onSaved(await (of ? api.call("invoices.update.v1", { id: of.id, set: changes(content), ...(of.sentOn || sentSince.current ? { changeSent: true } : {}) }) : api.call("invoices.create.v1", content)));
+      const anyway = !!of?.sentOn || sentSince.current;
+      if (other) { await other.save(of ? changes(content) : content, of ? Object.fromEntries(Object.entries(extra).filter(([k, v]) => v !== other.extra[k])) : extra, anyway); return; }
+      onSaved?.(await (of ? api.call("invoices.update.v1", { id: of.id, set: changes(content), ...(anyway ? { changeSent: true } : {}) }) : api.call("invoices.create.v1", content)));
     } catch (e) {
-      // The worker's own words are for the Agent. Here the invoice was a draft when the form opened, and was sent from elsewhere since.
-      const since = of && !of.sentOn && !sentSince.current && await api.call("invoices.get.v1", { id: of.id }).catch(() => null);
+      // The worker's own words are for the Agent. Here it was a draft when the form opened, and was sent from elsewhere since.
+      const since = of && !of.sentOn && !sentSince.current && await (other ? other.now() : api.call("invoices.get.v1", { id: of.id })).catch(() => null);
       sentSince.current ||= !!since && !!since.sentOn;
       setError(since && since.sentOn ? `${of.number} was marked as sent while you were changing it, so ${since.client} may have it as it was. Press Save changes again to do it anyway.` : messageOf(e));
       setBusy(false);
@@ -251,10 +270,10 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
   return (
     <div ref={box} class="column editor">
       <header class="page-head">
-        <IconButton icon="left" label={of ? `Back to ${of.number}` : "All invoices"} onClick={leave} />
-        <div class="page-name"><h2>{of ? `Edit ${of.number}` : "New invoice"}</h2></div>
+        <IconButton icon="left" label={of ? `Back to ${of.number}` : `All ${word}s`} onClick={leave} />
+        <div class="page-name"><h2>{of ? `Edit ${of.number}` : `New ${word}`}</h2></div>
       </header>
-      <form ref={form} aria-label={of ? `Edit ${of.number}` : "New invoice"} onSubmit={(e) => { e.preventDefault(); void save(); }}
+      <form ref={form} aria-label={of ? `Edit ${of.number}` : `New ${word}`} onSubmit={(e) => { e.preventDefault(); void save(); }}
         onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); leave(); } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>
         <section>
           <h3>Who it is for</h3>
@@ -297,10 +316,10 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
           <h3>Dates and number</h3>
           <div class="three">
             <DateField label="Date" value={date} onInput={(v) => { put(setDate)(v); if (isDay(v) && isDay(date) && isDay(due)) setDue(addDays(v, Math.max(0, quick))); }} error={err("date")} />
-            <DateField label="Due" value={due} min={date} onInput={put(setDue)} error={err("due")} hint={isDay(date) && isDay(due) && quick >= 0 ? (quick === 0 ? "The same day" : `${quick} day${quick === 1 ? "" : "s"} later`) : undefined} />
+            <DateField label={other?.until ?? "Due"} value={due} min={date} onInput={put(setDue)} error={err("due")} hint={isDay(date) && isDay(due) && quick >= 0 ? (other ? other.untilWords(quick) : quick === 0 ? "The same day" : `${quick} day${quick === 1 ? "" : "s"} later`) : undefined} />
             <Field label="Number" value={number} onInput={put(setNumber)} error={err("number")} />
           </div>
-          {isDay(date) && <ChipGroup label="Days to pay in">{[...new Set([...DAYS, setup.dueDays])].sort((a, b) => a - b).map((n) => <Chip key={n} pressed={isDay(due) && quick === n} onClick={() => put(setDue)(addDays(date, n))}>{n ? `${n} day${n === 1 ? "" : "s"}` : "The same day"}</Chip>)}</ChipGroup>}
+          {isDay(date) && <ChipGroup label={other ? "Days it holds" : "Days to pay in"}>{[...new Set([...(other?.offers ?? DAYS), usualDays])].sort((a, b) => a - b).map((n) => <Chip key={n} pressed={isDay(due) && quick === n} onClick={() => put(setDue)(addDays(date, n))}>{n ? `${n} day${n === 1 ? "" : "s"}` : "The same day"}</Chip>)}</ChipGroup>}
         </section>
 
         <Disclosure title="Tax, discount and currency" sub={about} open={more} onToggle={setMore}>
@@ -317,15 +336,16 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
           </div>
         </Disclosure>
 
-        <TextArea label="Note on the invoice" value={note} onInput={put(setNote)} rows={2} placeholder="Thank you, an order number, a project" />
+        {other?.fields(extra, (change) => put(setExtra)({ ...extra, ...change }))}
+        <TextArea label={`Note on the ${word}`} value={note} onInput={put(setNote)} rows={2} placeholder="Thank you, an order number, a project" />
 
         {asks ? (
           <section>
             <h3>From you</h3>
-            <p class="muted plain">Asked once, and kept for every invoice. You can also fill it in later.</p>
+            <p class="muted plain">Asked once, and kept for every {word}. You can also fill it in later.</p>
             <div class="who">
               <div class="who-name"><Field label="Your name or business" value={mine.name} onInput={(v) => put(setMine)({ ...mine, name: v.slice(0, NAME_MAX) })} />
-                <TextArea label="How to pay you" value={mine.howToPay} onInput={(v) => put(setMine)({ ...mine, howToPay: v })} rows={2} placeholder="Bank account, UPI or a payment link" /></div>
+                {!other && <TextArea label="How to pay you" value={mine.howToPay} onInput={(v) => put(setMine)({ ...mine, howToPay: v })} rows={2} placeholder="Bank account, UPI or a payment link" />}</div>
               <TextArea label="Your address" value={mine.address} onInput={(v) => put(setMine)({ ...mine, address: v })} rows={5} />
             </div>
           </section>
@@ -335,7 +355,7 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
           <ErrorNote error={error} />
           <p class="total" aria-live="off"><span class="total-name">{sums.tax ? `Total with ${money(sums.tax)} tax` : "Total"}</span><b class="money"><RollingTally value={money(sums.total)} /></b></p>
           <Button onClick={leave}>Cancel</Button>
-          <BusyButton kind="primary" type="submit" busy={busy} busyLabel="Saving…">{of ? "Save changes" : "Save invoice"}</BusyButton>
+          <BusyButton kind="primary" type="submit" busy={busy} busyLabel="Saving…">{of ? "Save changes" : `Save ${word}`}</BusyButton>
         </div>
       </form>
       {leaving && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setLeaving(false)}

@@ -26,10 +26,10 @@ interface OnSchedule extends Days { id: string; /** Not said of an event that is
 type Dated = Pick<Trip, "id" | "name" | "from" | "to">;
 export interface CostsGroup { id: string; name: string; costs: number; payments: number; archived?: boolean; trip?: string; settleBy?: string; shared?: unknown }
 
-/** Undefined when the other app is not here, does not know the call, or takes too long: nothing of a trip waits for that. */
-async function ask<T>(invoke: Invoke | undefined, action: string, input: unknown, ms = LOOK_MS): Promise<T | undefined> {
+/** Undefined when the other app is not here, does not know the call, or takes too long: nothing of a trip waits for that. `onLate`: it took too long. */
+async function ask<T>(invoke: Invoke | undefined, action: string, input: unknown, ms = LOOK_MS, onLate?: () => void): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); });
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => { onLate?.(); resolve(undefined); }, ms); });
   try { return (await Promise.race([invoke?.<T>(action, input), late])) ?? undefined; } catch { return undefined; } finally { clearTimeout(timer); }
 }
 
@@ -48,8 +48,8 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 const wholeDays = ({ start, end }: { start: number; end: number }): boolean => { const days = Math.round((end - start) / DAY); return days > 0 && Math.abs(end - start - days * DAY) <= HOUR; };
 /** The days of a trip that are on or still to come there. An hour that the person set aside for something of the trip leads back to it
  *  too (Schedule's "Time for your dates"). It is theirs, so only whole days count. Undefined when Schedule cannot say. */
-export async function onSchedule(invoke: Invoke | undefined, trip: string, ms = LOOK_MS): Promise<OnSchedule[] | undefined> {
-  const r = await ask<{ events?: { id: string; start: number; end: number; title?: string; repeats?: boolean }[] }>(invoke, SCHEDULE, { app: ME, params: { trip } }, ms);
+export async function onSchedule(invoke: Invoke | undefined, trip: string, ms = LOOK_MS, onLate?: () => void): Promise<OnSchedule[] | undefined> {
+  const r = await ask<{ events?: { id: string; start: number; end: number; title?: string; repeats?: boolean }[] }>(invoke, SCHEDULE, { app: ME, params: { trip } }, ms, onLate);
   if (!Array.isArray(r?.events)) return undefined;
   // Noon of the first and of the last day: the same day in most time zones that the person may be in by now.
   return r.events.filter((e) => !e.repeats && wholeDays(e)).map((e) => ({ id: e.id, date: localDay(e.start + DAY / 2), until: localDay(e.end - DAY / 2), ...(e.title ? { title: e.title } : {}) })).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -92,6 +92,11 @@ export async function follow(invoke: Invoke | undefined, before: Dated, after: D
   if (!await run(invoke, steps)) return { schedule: "Its days on your Schedule could not be changed" };
   return eventsFor(after, today).length ? { schedule: "Changed on your Schedule too" } : { schedule: "Taken off your Schedule too", off: true };
 }
+/** The days of a trip that is not there any more. Nobody waits for this, so Schedule has the time to open. "late" when it did not answer all the same. */
+export async function leftOnSchedule(invoke: Invoke | undefined, trip: string): Promise<OnSchedule[] | "late"> {
+  let late = false;
+  return (await onSchedule(invoke, trip, WRITE_MS, () => { late = true; })) ?? (late ? "late" : []);
+}
 /** Takes a trip's days off the person's Schedule. True when some were there. */
 export async function takeOff(invoke: Invoke | undefined, trip: string): Promise<{ were: boolean; off: boolean }> {
   const there = (await onSchedule(invoke, trip)) ?? [];
@@ -103,10 +108,11 @@ export async function putOn(invoke: Invoke | undefined, trip: Dated, today: stri
   return run(invoke, stepsTo(there, trip, there.some((e) => e.title !== trip.name), today));
 }
 /** The days that stand there for the trip `was` are for `trip` from now on: a shared trip ended, and what the person put in it is a trip of their own.
- *  Each event stays the one it is, with the days, the name and the notes that they gave it. False when one still leads to the trip that is gone. */
-export async function handOn(invoke: Invoke | undefined, was: string, trip: Dated): Promise<boolean> {
-  // Nobody waits for this, so Schedule has the time to open.
-  const there = (await onSchedule(invoke, was, WRITE_MS)) ?? [], left: string[] = [];
+ *  Each event stays the one it is, with the days, the name and the notes that they gave it. False when one still leads to the trip that is gone,
+ *  "late" when Schedule did not say what is there. */
+export async function handOn(invoke: Invoke | undefined, was: string, trip: Dated): Promise<boolean | "late"> {
+  const there = await leftOnSchedule(invoke, was), left: string[] = [];
+  if (there === "late") return there;
   for (const { id } of there) if (!(await ask<{ changed?: boolean }>(invoke, CHANGE, { id, from: fromOf(trip) }, WRITE_MS))?.changed) left.push(id);
   // "It is like that already", from a Schedule that knows of this. An older one says it too, and there it still leads to the trip that is gone.
   return !left.length || (await onSchedule(invoke, was, WRITE_MS))?.length === 0;

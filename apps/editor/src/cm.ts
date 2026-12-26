@@ -25,6 +25,9 @@ import { type TextMark, toggleMark } from "./textMarks";
 import { runMarksSlot } from "./run/marksSlot";
 import { runSlot } from "./run/runField";
 import { valuesSlot } from "./seevalue/slot";
+import { writingSlot } from "./writing/slot";
+import { colourSlot } from "./colours/slot";
+import { waySlot } from "./wayfinding/slot";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -32,12 +35,12 @@ export const wrapCompartment = new Compartment();
 export const wrapExtension = (on: boolean): Extension => (on ? EditorView.lineWrapping : []);
 
 /** Google Sans Code from @mini/kit's tokens, so the editor matches every other monospaced surface. */
-const mono = "var(--mono)";
+const mono = "var(--code-font, var(--mono))";
 
 const theme = EditorView.theme({
-  "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--ed-surface, var(--ground))", fontSize: "calc(12.5px * var(--text-scale))" },
+  "&": { height: "100%", color: "var(--code-ink, var(--ink))", backgroundColor: "var(--ed-surface, var(--ground))", fontSize: "calc(var(--code-size, 12.5px) * var(--text-scale))" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: mono, lineHeight: "1.7", overflow: "auto" },
+  ".cm-scroller": { fontFamily: mono, lineHeight: "var(--code-lines, 1.7)", overflow: "auto" },
   ".cm-content": { caretColor: "var(--ink)", // Room under the last line, so it can be scrolled clear of the bar that comes up over the corner for a selection.
     padding: "8px 0 calc(56px * var(--text-scale))" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)" },
@@ -100,20 +103,20 @@ const theme = EditorView.theme({
 });
 
 export const highlight = HighlightStyle.define([
-  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--agent-ink)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: "var(--link)" },
-  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--ok-ink)" },
-  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--private)" },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--faint)", fontStyle: "italic" },
-  { tag: [t.typeName, t.className, t.namespace, t.macroName], color: "var(--progress-ink)" },
-  { tag: [t.propertyName, t.attributeName], color: "var(--ink)" },
-  { tag: [t.tagName], color: "var(--agent-ink)" },
-  { tag: [t.heading], color: "var(--ink)", fontWeight: "650" },
+  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--code-word, var(--agent-ink))" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: "var(--code-name, var(--link))" },
+  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--code-text, var(--ok-ink))" },
+  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--code-value, var(--private))" },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--code-note, var(--faint))", fontStyle: "italic" },
+  { tag: [t.typeName, t.className, t.namespace, t.macroName], color: "var(--code-type, var(--progress-ink))" },
+  { tag: [t.propertyName, t.attributeName], color: "var(--code-ink, var(--ink))" },
+  { tag: [t.tagName], color: "var(--code-word, var(--agent-ink))" },
+  { tag: [t.heading], color: "var(--code-ink, var(--ink))", fontWeight: "650" },
   { tag: [t.emphasis], fontStyle: "italic" },
   { tag: [t.strong], fontWeight: "650" },
-  { tag: [t.link, t.url], color: "var(--link)", textDecoration: "underline" },
+  { tag: [t.link, t.url], color: "var(--code-name, var(--link))", textDecoration: "underline" },
   { tag: [t.invalid], color: "var(--danger-ink)" },
-  { tag: [t.punctuation, t.separator, t.bracket, t.operator], color: "var(--muted)" },
+  { tag: [t.punctuation, t.separator, t.bracket, t.operator], color: "var(--code-sign, var(--muted))" },
 ]);
 
 export interface EditorCallbacks extends IndentCallbacks {
@@ -225,6 +228,7 @@ const roomForCards = (view: EditorView) => { const { clientWidth, clientHeight }
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. `indent`: how this file is indented (indent/). */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
+    waySlot.of([]), // first, so a bookmark stands before the line's number
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ markerDOM: foldMarker }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), findBar, searchPhrases, matchCount, cb.onFindAll ? lookInAllFiles.of((text) => cb.onFindAll?.(text)) : [],
@@ -245,6 +249,8 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     namesSlot.of([]),
     saySlot.of([]),
     valuesSlot.of([]),
+    writingSlot.of([]),
+    colourSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

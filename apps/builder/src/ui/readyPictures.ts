@@ -16,11 +16,16 @@ const keyOf = (id: string, theme: Theme) => `${theme}|${id}`;
 export const keptPicture = (id: string, theme: Theme): string | undefined => kept.get(keyOf(id, theme));
 
 /** The first screen of an app as a still document, or null when it did not draw in time. */
-export function firstScreen(html: string, theme: Theme): Promise<string | null> {
+export function firstScreen(html: string, theme: Theme, o: {
+  /** What the app starts with. */
+  kv?: Record<string, string>;
+  /** It is one that a person made, which may draw only once it has read what it kept: wait for that. */
+  settles?: boolean;
+} = {}): Promise<string | null> {
   return new Promise((resolve) => {
     const channel = crypto.getRandomValues(new Uint32Array(4)).join("-");
     const frame = document.createElement("iframe");
-    frame.title = "Picture of a ready-made app";
+    frame.title = "Picture of an app";
     frame.tabIndex = -1;
     frame.setAttribute("aria-hidden", "true");
     frame.setAttribute("sandbox", "allow-scripts");
@@ -37,7 +42,7 @@ export function firstScreen(html: string, theme: Theme): Promise<string | null> 
     };
     const late = setTimeout(() => done(null), DEADLINE_MS);
     window.addEventListener("message", hear);
-    frame.srcdoc = buildAppDoc(html, { theme, shots: "first" }, channel);
+    frame.srcdoc = buildAppDoc(html, { theme, shots: o.settles ? true : "first", ...(o.kv ? { kv: o.kv } : {}) }, channel);
     document.body.append(frame);
   });
 }
@@ -46,6 +51,8 @@ export function firstScreen(html: string, theme: Theme): Promise<string | null> 
 export function pictureTaker(onTaken: () => void, take: (id: string, theme: Theme) => Promise<string | null> = async (id, theme) => firstScreen((await makeReady(id)).html, theme)) {
   let wanted: { id: string; theme: Theme }[] = [];
   let busy = false, over = false;
+  /** How many places in sight show an app: one large and one in its group. */
+  const places = new Map<string, number>();
   const next = async () => {
     if (busy || over) return;
     const now = wanted.shift();
@@ -60,11 +67,16 @@ export function pictureTaker(onTaken: () => void, take: (id: string, theme: Them
   };
   return {
     want(id: string, theme: Theme) {
+      places.set(id, (places.get(id) ?? 0) + 1);
       wanted = wanted.filter((w) => w.id !== id || w.theme !== theme);
       if (!kept.has(keyOf(id, theme))) wanted.push({ id, theme });
       void next();
     },
-    leave(id: string) { wanted = wanted.filter((w) => w.id !== id); },
+    leave(id: string) {
+      const left = (places.get(id) ?? 1) - 1;
+      places.set(id, left);
+      if (left < 1) wanted = wanted.filter((w) => w.id !== id);
+    },
     stop() { over = true; wanted = []; },
   };
 }

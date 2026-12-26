@@ -28,7 +28,7 @@ describe("versions of an app", () => {
     const a = app([turn(0, "a", "A tally"), turn(1, "b", "Make it blue"), turn(2, "b", "Fix the problem"), turn(3, "c", "Add a reset")]);
     const { versions, earlier } = versionsOf(a);
     expect(earlier).toBe(0);
-    expect(versions.map((v) => [v.number, v.index, v.ask, v.turns])).toEqual([[1, 0, "A tally", 1], [2, 2, "Make it blue", 2], [3, 3, "Add a reset", 1]]);
+    expect(versions.map((v) => [v.number, v.index, v.ask, v.turns])).toEqual([[1, 0, "A tally", 1], [3, 2, "Make it blue", 2], [4, 3, "Add a reset", 1]]);
     expect(versions.map((v) => v.current)).toEqual([false, false, true]);
     expect(versions[0].html).toContain("<h1>a</h1>");
   });

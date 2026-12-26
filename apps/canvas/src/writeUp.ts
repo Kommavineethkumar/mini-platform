@@ -17,6 +17,7 @@ import { isSourceLine } from "./fromLine";
 import { cut, line } from "./handoff";
 import { offBoard } from "./layerFlags";
 import { mindForest } from "./mindTree";
+import { tableMarkdown, tableOf } from "./table";
 import { attached, isBox, isConnector, textOf, type ParentId, type ShapeId } from "./model";
 import { inReadingOrder } from "./readingFlow";
 
@@ -166,7 +167,15 @@ export function writeUp(b: WordsBoard, ids: readonly ShapeId[], o: WriteUpOption
       return;
     }
     seen(id, part);
-    if (isSourceLine(s)) return;
+    if (isSourceLine(s) || s.kind === "drawing") return;
+    const cells = tableOf(s);
+    if (cells) {
+      // A table goes in as one, its name over it.
+      if (line(text(id))) part.blocks.push({ kind: "text", text: `**${line(text(id))}**` });
+      part.blocks.push({ kind: "text", text: tableMarkdown(cells) });
+      part.count++;
+      return;
+    }
     const source = b.sourceOf(id), { own, votes } = wordsOf(id);
     if (!own && !source) { wordless++; return; }
     part.count++;

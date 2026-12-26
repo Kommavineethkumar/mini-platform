@@ -10,13 +10,18 @@ import worker from "../src/worker";
 
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, title: "" as string | undefined, params: {} as Record<string, unknown>, listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
-  apps: [] as unknown, notes: [] as { text: string }[], timers: [] as { name: string; minutes: number }[], opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
+  apps: [] as unknown, notes: [] as { text: string }[], timers: [] as { name: string; minutes: number }[], changed: [] as string[], gone: false, opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
 }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
     if (h.refuse && action.includes(h.refuse)) throw new Error("Mini is not answering. Try again in a moment.");
     if (action === "notes.create.v1") { await h.answer; h.notes.push(input as { text: string }); return { id: `n_${h.notes.length}` }; }
-    if (action === "platform.timer.start.v1") { const t = input as { name: string; minutes: number }; h.timers.push(t); return { id: "t", nextAt: Date.now() + t.minutes * 60_000 }; }
+    if (action === "platform.timer.start.v1") { const t = input as { name: string; minutes: number }; h.timers.push(t); return { id: `t${h.timers.length}`, nextAt: Date.now() + t.minutes * 60_000 }; }
+    if (action === "platform.timer.change.v1" || action === "platform.reminder.remove.v1") {
+      const i = input as { id: string; do?: string }; h.changed.push(`${i.do ?? "remove"} ${i.id}`);
+      if (h.gone) throw Object.assign(new Error("That timer is not there any more."), { code: "not_found" });
+      return i.do === "pause" ? { id: i.id, nextAt: null, leftMs: 300_000 } : { id: i.id, nextAt: Date.now() + (i.do === "add" ? 11 : 5) * 60_000 };
+    }
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input)));
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
@@ -342,6 +347,127 @@ describe("cooking", () => {
     expect(h.timers).toEqual([{ name: "Dal, step 2", minutes: 10 }]); expect(text()).toContain("Timer for 10 minutes is up at"); expect(text()).not.toContain("not answering");
     await press("Next step"); expect(text()).not.toContain("is up at"); await press("All steps");
     expect(text()).toContain("Timer for 10 minutes is up at"); expect(has("Start a timer for 10 minutes")).toBe(false);
+    // Done with it: its timers are not in the bar of the next dish.
+    await press("Finish");
+  });
+  const curry = (): Promise<string> => add("Curry", ["2 tbsp oil", "1 onion, chopped", "400 g tinned tomatoes"], { serves: 2, steps: ["Heat half of the oil and fry the onion for 8 minutes.", "Add the tomatoes and the rest of the oil.", "Serve."] });
+  const needs = (): string[] => [...document.querySelectorAll(".needs li, .needs-line li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
+  it("says how much goes in at each step, for as many as they cook for", async () => {
+    await open({ dish: await curry(), cook: true });
+    expect(needs()).toEqual(["1 tbsp oil half of it", "1 onion chopped"]);
+    await write("People", "4");
+    expect(text()).toContain("Ingredients for 4"); expect(needs()).toEqual(["2 tbsp oil half of it", "2 onions chopped"]);
+    await press("Next step"); expect(needs()).toEqual(["800 g tinned tomatoes", "oil some of the 4 tbsp"]);
+    await press("Next step"); expect(needs()).toEqual([]);
+    // The number of people stays with their place, and is let go once the dish is done.
+    await press("Stop cooking"); await press("All dishes"); await press("Carry on cooking Curry"); expect(text()).toContain("Ingredients for 4");
+    await press("Finish"); await press("Cook"); expect(text()).toContain("Ingredients for 2");
+    await press("All steps"); expect(needs()).toHaveLength(4);
+  });
+  it("keeps every timer in sight, and pauses, adds to and stops it", async () => {
+    Object.assign(h, { timers: [], changed: [], gone: false, apps: [{ id: "dev.mini.platform", enabled: true }] });
+    await open({ dish: await curry(), cook: true });
+    await press("Start a timer for 8 minutes"); await press("Next step");
+    const bar = (): string => document.querySelector(".timer-bar")?.textContent ?? "";
+    expect(bar()).toContain("8:00"); expect(bar()).toContain("Step 1");
+    await press("Pause the timer for Step 1"); expect(bar()).toContain("5:00"); expect(bar()).toContain("paused");
+    await press("Go on with the timer for Step 1"); await press("+1 min for Step 1"); expect(bar()).toContain("11:00");
+    await press(/^Step 1: 11 minutes left$/); expect(text()).toContain("Step 1 of 3");
+    await press("Another timer"); await press("3 minutes"); expect(h.timers.at(-1)).toEqual({ name: "Curry, step 1", minutes: 3 }); expect(document.querySelectorAll(".timer-bar li")).toHaveLength(2);
+    await press("Stop the timer for Step 1"); expect(document.querySelectorAll(".timer-bar li")).toHaveLength(1);
+    expect(h.changed).toEqual(["pause t1", "resume t1", "add t1", "remove t2"]);
+    // Stopped in Mini meanwhile: it goes from here too.
+    h.gone = true; await press("Pause the timer for Step 1"); expect(document.querySelector(".timer-bar")).toBeNull();
+  });
+  it("shows a dish in other measures, on its page and while cooking, and as written again", async () => {
+    const id = await add("Bread", ["2 cups flour", "8 oz butter", "1 tsp salt"], { serves: 2, steps: ["Heat the oven to 350°F.", "Rub the butter into the flour in a 9 inch tin.", "Bake."] });
+    await open({ dish: id }); expect(text()).toContain("2 cups flour"); expect(text()).not.toContain("Show as written");
+    await press("More"); await press(/^Measures/); await press(/^Metric/);
+    expect(text()).toContain("about 240 g flour"); expect(text()).toContain("225 g butter"); expect(text()).toContain("Heat the oven to 180 °C."); expect(text()).toContain("in a 23 cm tin"); expect(text()).toContain("Turned into metric measures. “About” means the weight of a cup");
+    await press("More"); await press("Copy as text"); expect(h.copied).toContain("- 225 g butter");
+    // More people, still metric; the dish itself stays as it was written.
+    await write("Serves", "4"); expect(text()).toContain("450 g butter"); expect((await run<{ dish: { ingredients: { text: string }[] } }>("cookbook.dish.get.v1", { id })).dish.ingredients[1]?.text).toBe("8 oz butter");
+    await press("Cook"); expect(text()).toContain("Heat the oven to 180 °C."); await press("Next step"); expect(needs()).toEqual(["450 g butter", "480 g flour"]);
+    await press("Show as written"); expect(needs()).toEqual(["1 lb butter", "4 cups flour"]); expect(text()).not.toContain("Turned into"); await press("Next step"); await press("Finish");
+  });
+  it("says what to use instead, what is missing first, from the dish and while cooking", async () => {
+    await run("cookbook.pantry.add.v1", { text: "Milk, Lemon juice, Eggs" });
+    const id = await add("Pancakes", ["2 eggs", "250 ml buttermilk", "200 g flour"], { serves: 2, steps: ["Mix.", "Fry."] });
+    await open({ dish: id }); await press("More"); await press("Use something else");
+    const swaps = (): string[] => [...document.querySelectorAll(".swaps > li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
+    expect(swaps()).toHaveLength(2); expect(swaps()[0]).toMatch(/^250 ml buttermilk Not at home250 ml milk and 16 ml lemon juice At homeHas milk\.Stir/); expect(swaps()[1]).toMatch(/^2 eggs2 tbsp ground flaxseed/);
+    await press("Done"); expect(document.querySelector(".swaps")).toBeNull();
+    // For more people while cooking, and without what they leave out.
+    await run("cookbook.avoid.change.v1", { add: ["dairy"] });
+    await press("Cook"); await write("People", "4"); await press("Run out of something?"); expect(swaps()).toHaveLength(1); expect(swaps()[0]).toContain("4 tbsp ground flaxseed"); await press("Done");
+    await press("Next step"); await press("Finish");
+  });
+  it("says when to start each dish of today to eat at a chosen time, and reminds them", async () => {
+    Object.assign(h, { timers: [], apps: [{ id: "dev.mini.platform", enabled: true }] });
+    const dal = await add("Slow dal", ["1 cup dal"], { minutes: 90 }), rice = await add("Plain rice", ["1 cup rice"], { minutes: 25 });
+    await run("cookbook.week.plan.v1", { date: "2026-12-24", dish: rice });
+    await open({ dish: dal }); await press("More"); await press("When to start");
+    const starts = (): string[] => [...document.querySelectorAll(".starts li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
+    expect(starts()).toHaveLength(2); expect(starts()[0]).toMatch(/^(5:30 PM|17:30)Slow dal/); expect(starts()[1]).toMatch(/^(6:35 PM|18:35)Plain rice/);
+    await press("Remind me"); expect(h.timers).toEqual([{ name: "Start cooking Slow dal", minutes: 450 }, { name: "Start cooking Plain rice", minutes: 515 }]); expect(text()).toContain("Mini tells you when to start Slow dal at"); expect(document.querySelector(".starts")).toBeNull();
+    // Mini did not answer: they can try again.
+    h.timers = []; h.refuse = "timer.start"; await press("More"); await press("When to start"); await press("Remind me"); expect(text()).toContain("Mini is not answering."); expect(h.timers).toEqual([]);
+    h.refuse = null; await press("Remind me"); expect(h.timers).toHaveLength(2);
+    // Too soon: it says when they can eat. What is left out is not counted.
+    await press("More"); await press("When to start"); await write("Eat at", "11:00"); expect(starts()[0]).toMatch(/^NowSlow dal/); expect(text()).toContain("That is too soon for Slow dal. If you start now, you can eat at");
+    await press("Use that"); expect(text()).not.toContain("too soon"); await press("Plain rice"); expect(starts()).toHaveLength(1);
+  });
+  describe("read aloud", () => {
+    let said: string[] = [], voices: { lang: string; localService: boolean; default: boolean }[] = [];
+    beforeEach(() => {
+      said = []; voices = [{ lang: "en-US", localService: true, default: true }];
+      vi.stubGlobal("SpeechSynthesisUtterance", class { onend: (() => void) | null = null; constructor(public text: string) {} });
+      vi.stubGlobal("speechSynthesis", { getVoices: () => voices, speak: (u: { text: string }) => { said.push(u.text); }, cancel: () => { said.push("(quiet)"); } });
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+    it("reads the step in front with what goes in, and each one they go to", async () => {
+      await open({ dish: await curry(), cook: true }); expect(said).toEqual([]); expect(has("Read it again")).toBe(false);
+      await press("Read the steps aloud"); expect(find("Read the steps aloud").getAttribute("aria-pressed")).toBe("true");
+      expect(said).toEqual(["Step 1.", "Heat half of the oil and fry the onion for 8 minutes.", "You need 1 tablespoon oil, 1 onion."]);
+      said = []; await press("Next step"); expect(said).toEqual(["(quiet)", "Step 2.", "Add the tomatoes and the rest of the oil.", "You need 400 grams tinned tomatoes, some of the 2 tablespoons oil."]);
+      said = []; await press("Read it again"); expect(said.slice(0, 2)).toEqual(["(quiet)", "Step 2."]);
+      said = []; await press("All steps"); expect(said).toEqual(["(quiet)"]);
+      await press("One step"); said = []; await press("Read the steps aloud"); expect(said).toEqual(["(quiet)"]); await press("Next step"); expect(said).toEqual(["(quiet)"]);
+      await press("Finish");
+    });
+    it("goes quiet when they stop cooking", async () => {
+      const id = await curry(); await open({ dish: id, cook: true }); await press("Read the steps aloud");
+      said = []; await press("Stop cooking"); expect(said).toEqual(["(quiet)"]);
+    });
+    it("says that a timer is up, once", async () => {
+      Object.assign(h, { timers: [], gone: false, apps: [{ id: "dev.mini.platform", enabled: true }] });
+      await open({ dish: await curry(), cook: true }); await press("Read the steps aloud"); await press("Start a timer for 8 minutes"); said = [];
+      await act(async () => { await h.host.clock.advance(9 * 60_000); await new Promise((r) => setTimeout(r, 1100)); }); await settle(); expect(said).toEqual(["Time is up for step 1."]);
+      await press("Next step"); expect(said.filter((x) => x.startsWith("Time is up"))).toHaveLength(1);
+      await press("Done"); await press("Read the steps aloud"); await press("Next step"); await press("Finish");
+    });
+    it("says so when this device has no voice of its own", async () => {
+      voices = [{ lang: "en-US", localService: false, default: true }];
+      await open({ dish: await curry(), cook: true }); await press("Read the steps aloud");
+      expect(said).toEqual([]); expect(text()).toContain("This device has no voice for this."); expect(find("Read the steps aloud").getAttribute("aria-pressed")).toBe("false");
+      await press("Next step"); await press("Next step"); await press("Finish");
+    });
+  });
+  it("says when time is up, and gives one more minute", async () => {
+    Object.assign(h, { timers: [], gone: false, apps: [{ id: "dev.mini.platform", enabled: true }] });
+    await open({ dish: await curry(), cook: true }); await press("Start a timer for 8 minutes");
+    await act(async () => { await h.host.clock.advance(9 * 60_000); }); await press("Next step");
+    expect(document.querySelector(".timer-bar [role=alert]")?.textContent).toBe("Time is up: Step 1");
+    await press("1 more minute"); expect(h.timers.at(-1)).toEqual({ name: "Curry, step 1", minutes: 1 }); expect(document.querySelector(".timer-bar")?.textContent).toContain("1:00");
+    await act(async () => { await h.host.clock.advance(2 * 60_000); }); await press("Back"); await press("Done"); expect(document.querySelector(".timer-bar")).toBeNull();
+  });
+  it("goes between two dishes on the stove, each at its own step", async () => {
+    const rice = await add("Rice", ["1 cup rice"]);
+    await open({ dish: await curry(), cook: true }); await press("Next step"); await press("Stop cooking");
+    await act(async () => { render(null, root); }); await open({ dish: rice, cook: true });
+    await press("Curry, step 2 of 3"); expect(h1()).toBe("Curry"); expect(text()).toContain("Step 2 of 3"); expect(text()).not.toContain("Also cooking");
+    await press("Stop cooking"); await press("All dishes"); expect(text()).toContain("Step 2 of 3");
+    await press("Stop keeping your place in Curry"); expect(has("Carry on cooking Curry")).toBe(false);
   });
   it("shows the person's own notes beside the steps, and nothing where there are none", async () => {
     await open({ dish: await add("Dal", ["1 cup dal"], { notes: "Less salt than it says.\nSoak it overnight." }), cook: true });
@@ -364,6 +490,41 @@ async function moving(work: () => Promise<void>): Promise<Element[]> {
   try { await work(); } finally { applyMotion("system"); box.mockRestore(); delete proto.animate; }
   return seen;
 }
+
+describe("what was cooked", () => {
+  it("keeps the day once a dish is finished, asks how it was, and shows it with the others", async () => {
+    const id = await add("Khichdi"); await add("Pie");
+    await open({ dish: id, cook: true }); await press("All steps"); await press("Finish");
+    expect(text()).toContain("You cooked this today. How was it?"); await press("Loved it"); expect(text()).not.toContain("How was it?"); expect(text()).toContain("Cooked once, today");
+    await press("Cooked once, today"); expect(document.querySelector(".made-days")?.textContent).toContain("Loved it");
+    await press("More"); await press("I cooked this"); await write("Day", "2026-12-20"); await press("Good"); await press("Save"); expect(text()).toContain("Cooked 2 times, last today");
+    await press("All dishes"); expect(text()).toContain("Loved it"); await press("More"); await press("What you cooked");
+    expect(h1()).toBe("You cooked twice this month"); expect(text()).toContain("You make these most"); expect(document.querySelectorAll(".rows li")).toHaveLength(2);
+    await press("More for Khichdi, today"); await press("Remove this day"); expect(document.querySelectorAll(".rows li")).toHaveLength(1); await press("Undo"); expect(document.querySelectorAll(".rows li")).toHaveLength(2);
+  });
+});
+
+describe("at home", () => {
+  it("says what can be cooked from what is there, and buys only what is missing", async () => {
+    await add("Khichdi", ["200 g rice", "100 g lentils", "Salt"]); await add("Saag", ["400 g spinach", "1 onion"]);
+    await open({ tab: "home" }); expect(h1()).toBe("What is at home?");
+    await press("Rice is at home"); await write("Add what is at home", "red lentils, 3 onions"); await press("Add");
+    expect(h1()).toBe("You can cook 1 dish now"); expect(h.title).toBe("3 things at home"); expect(text()).toContain("You have everything"); expect(text()).toContain("Missing spinach");
+    await press("Add what is missing for Saag to shopping"); expect(text()).toContain("At home already: onion."); expect((await run<{ groups: { items: { name: string }[] }[] }>("cookbook.shopping.list.v1", {})).groups.flatMap((g) => g.items.map((i) => i.name))).toEqual(["Spinach"]);
+    await press("Rice is used up"); expect(text()).toContain("Rice is used up."); expect(h1()).toBe("3 things at home".replace("3", "2")); await press("Undo"); expect(h1()).toBe("You can cook 1 dish now");
+    await press("More for Onions"); await press(/^Runs low/); expect(document.querySelector(".thing-note")?.textContent).toBe("Runs low");
+    await press("More for Onions"); await press(/^Use by a day/); await write("Use by", "2026-12-25"); await press("Save"); expect(text()).toContain("Use by tomorrow, Runs low"); expect(text()).toContain("Uses your onions");
+    await press("More for Onions"); await press(/^Always at home/); expect(document.querySelector(".always")?.textContent).toContain("Salt, Water, Oil, Onions");
+  });
+  it("takes what was bought, and asks what is used up once a dish is done", async () => {
+    const id = await add("Khichdi", ["200 g rice", "100 g lentils"]);
+    await run("cookbook.shopping.add.v1", { text: "rice, milk" }); await run("cookbook.shopping.tick.v1", { name: "rice" });
+    await open({ tab: "shopping" }); await press("Put them away at home"); expect(text()).toContain("Put 1 thing away at home."); expect(h1()).toBe("1 thing to buy");
+    await act(async () => { render(null, root); }); await open({ dish: id }); expect(text()).toContain("Missing lentils"); await press("Cook"); await press("All steps"); await press("Finish");
+    await press("Used something up"); await press("Rice"); await press("1 thing used up"); expect(text()).toContain("Rice is used up, and on the shopping list.");
+    expect(h1()).toBe("Khichdi"); expect((await run<{ things: unknown[] }>("cookbook.pantry.get.v1", {})).things).toEqual([]);
+  });
+});
 
 describe("the week", () => {
   it("shows a dish travel to its new day, also when it is the only one", async () => {
@@ -463,7 +624,7 @@ describe("shopping", () => {
     const line = () => document.querySelector(".head-text p")?.textContent;
     expect(line()).toBe("Tick what you have.");
     await press(/^Onions2$/);
-    expect(line()).toBe("1 tickedClear ticked");
+    expect(line()).toBe("1 tickedPut them away at homeClear ticked");
     expect(items()).toEqual(["Carrots", "x Onions, 2", "Milk"]); expect(focused()).toBe("Carrots");
     expect(h.title).toBe("2 things to buy");
     await key("ArrowDown"); expect(focused()).toBe("Onions2"); await key("End"); expect(focused()).toBe("Milk");

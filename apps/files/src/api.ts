@@ -6,6 +6,7 @@ import type { ArriveInput } from "./across/receive";
 import type { RestoreReview } from "./core";
 import { type Own, tellOwn } from "./newhere/own";
 import type { PutBackAsk } from "./keepfolder/putBack";
+import type { RulesInput } from "./rules/engine";
 import type { TidyMoveInput } from "./tidy/move";
 import type { FilesActions } from "./worker";
 
@@ -42,6 +43,13 @@ export const api = {
     for (const { from, to } of out?.back ?? []) tellOwn({ did: "moved", from, to });
     return out;
   },
+  /** What the folder rules do is news to the person, so it is not told as their own doing. */
+  rulesRun: (input: RulesInput) => files.call("files.rules.run.v1", input),
+  rulesUndo: async (id: string) => {
+    const out = await files.call("files.rules.undo.v1", { id });
+    for (const { from, to } of out?.moved ?? []) tellOwn({ did: "moved", from, to });
+    return out;
+  },
   move: (path: string, to: string) => did(files.call("files.move.v1", { path, to }), (out) => ({ did: "moved", from: path, to: out.path })),
   /** In a workspace the person has, wherever this view is (across/): the host refuses one it does not know. */
   listIn: (context: Context, path: string) => files.call("files.list.v1", { path, includeHidden: true, includeGit: true }, { context }),
@@ -57,6 +65,8 @@ export const api = {
   putBackKept: (id: string, items: PutBackAsk[]) => did(files.call("files.folder.checkpoint.restore.v1", { id, items }), (out) => [...all("wrote", out.back), ...all("gone", out.trashed)]),
   undoPutBack: (id: string) => did(files.call("files.folder.checkpoint.undo.v1", { id }), (out) => [...all("wrote", out.back), ...all("gone", out.gone)]),
   deleteKept: (id: string) => files.call("files.folder.checkpoint.delete.v1", { id }),
+  /** Take back one entry of the history, or some of its items (history/). */
+  historyBack: (id: string, items?: readonly number[]) => files.call("files.history.back.v1", { id, ...(items ? { items: [...items] } : {}) }),
   /** The file's handle, for a way back that leaves Files (handle/ref.ts); made when it has none yet. */
   handle: (path: string) => files.call("files.handle.v1", { path }),
   fileOfHandle: (ref: string) => files.call("files.handle.find.v1", { ref }),

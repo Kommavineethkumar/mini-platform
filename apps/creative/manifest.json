@@ -105,6 +105,672 @@
         "template": "Takes the card “{text}” off the session again, if nothing happened to it since"
       },
       "handler": "worker"
+    },
+    {
+      "id": "creative.sessions.find.v1",
+      "title": "Find sessions",
+      "description": "Lists the person's sessions, those on now first, with what each came to and its id. Use this when they ask which brainstorms, meetings or reviews they had, or name one. For the cards of one use creative.session.read.v1. Only sessions in a personal workspace, on this device, once the person allows it in Creative's settings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words of the title, or of the group it is in"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Only this kind",
+            "enum": [
+              "meeting",
+              "brainstorm",
+              "build",
+              "review"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "description": "Only from this day on, YYYY-MM-DD"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most sessions, 1 to 20. Left out: 10"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "For the other actions of Creative"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "on now, coming up or earlier"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD: when it is planned, or was made"
+                },
+                "starts": {
+                  "type": "string"
+                },
+                "ends": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": "string",
+                  "description": "The group the person keeps it in"
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "cameTo": {
+                  "type": "string",
+                  "description": "In a few words, like 3 decided, 5 actions"
+                }
+              }
+            }
+          },
+          "more": {
+            "type": "integer",
+            "description": "How many more fit"
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Always true: what is in a session is the person's own"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "creative.session.read.v1",
+      "title": "Read a session",
+      "description": "Gives the cards of one session, lane by lane, with labels, votes and answers, and the card ids. Use this when the person asks what was said in a session, or before a card is changed. Cards that lie face down and hidden votes are left out, and nobody is named. For decisions and open actions of many sessions use creative.outcomes.list.v1. Only sessions in a personal workspace, on this device, once the person allows it in Creative's settings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "description": "The session's id from creative.sessions.find.v1, or its title"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "For the other actions of Creative"
+              },
+              "title": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "description": "on now, coming up or earlier"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD: when it is planned, or was made"
+              },
+              "starts": {
+                "type": "string"
+              },
+              "ends": {
+                "type": "string"
+              },
+              "group": {
+                "type": "string",
+                "description": "The group the person keeps it in"
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "cameTo": {
+                "type": "string",
+                "description": "In a few words, like 3 decided, 5 actions"
+              }
+            }
+          },
+          "lanes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "cards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "votes": {
+                        "type": "integer"
+                      },
+                      "answers": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "faceDown": {
+            "type": "integer",
+            "description": "Cards that nobody may read yet"
+          },
+          "votesHidden": {
+            "type": "boolean"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "There are more cards than these"
+          },
+          "open": {
+            "type": "object",
+            "description": "Opens it in Creative"
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Always true: what is in a session is the person's own"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "creative.outcomes.list.v1",
+      "title": "List decisions and open actions",
+      "description": "Lists what came of the person's sessions: decisions, actions, questions and changes, the newest session first. Use this when they ask what was decided, or what is still to do from their sessions. It lists cards, not tasks: those are on the Board. Only sessions in a personal workspace, on this device, once the person allows it in Creative's settings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "description": "Only this",
+            "enum": [
+              "decision",
+              "action",
+              "question",
+              "change"
+            ]
+          },
+          "open": {
+            "type": "boolean",
+            "description": "true: only what is still open. false: only what is settled"
+          },
+          "since": {
+            "type": "string",
+            "description": "Only sessions from this day on, YYYY-MM-DD"
+          },
+          "session": {
+            "type": "string",
+            "description": "Only this session: its id or title"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most rows, 1 to 100. Left out: 30"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string",
+                  "description": "The session's id"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The session's title"
+                },
+                "card": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "boolean"
+                },
+                "step": {
+                  "type": "string",
+                  "description": "In a build session, the lane it is in"
+                },
+                "date": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "more": {
+            "type": "integer"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "Not every session was looked through"
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Always true: what is in a session is the person's own"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "creative.session.start.v1",
+      "title": "Start a session",
+      "description": "Makes a new session in the person's personal workspace, with first cards if there are any. Use this when they want to start a brainstorm, a meeting, a build session or a review. To add to one that is there use creative.cards.add.v1. Only sessions in a personal workspace, on this device, once the person allows it in Creative's settings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Its name, at most 120 characters. Left out: the kind and today's date"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Left out: read from the title, else a brainstorm",
+            "enum": [
+              "meeting",
+              "brainstorm",
+              "build",
+              "review"
+            ]
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "The words of the card, at most 500 characters"
+                },
+                "lane": {
+                  "type": "string",
+                  "description": "The lane's title or id. Left out: the first lane"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "What the card is",
+                  "enum": [
+                    "idea",
+                    "question",
+                    "risk",
+                    "action"
+                  ]
+                }
+              },
+              "required": [
+                "text"
+              ]
+            },
+            "maxItems": 20,
+            "description": "At most 20 cards"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            }
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "lane": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "open": {
+            "type": "object",
+            "description": "Opens it in Creative"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take it back",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Starts the session “{title}” on this device; Undo takes it off the list again"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "creative.cards.add.v1",
+      "title": "Add cards to a session",
+      "description": "Adds one or more cards to a session, each to a lane and with a label if given. Use this when the person wants ideas, notes, actions or questions put on a session's board. One call takes up to 20 cards. Only sessions in a personal workspace, on this device, once the person allows it in Creative's settings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "description": "The session's id from creative.sessions.find.v1, or its title"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "The words of the card, at most 500 characters"
+                },
+                "lane": {
+                  "type": "string",
+                  "description": "The lane's title or id. Left out: the first lane"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "What the card is",
+                  "enum": [
+                    "idea",
+                    "question",
+                    "risk",
+                    "action"
+                  ]
+                }
+              },
+              "required": [
+                "text"
+              ]
+            },
+            "maxItems": 20,
+            "description": "At most 20 cards"
+          }
+        },
+        "required": [
+          "session",
+          "cards"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            }
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "lane": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "open": {
+            "type": "object",
+            "description": "Opens it in Creative"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take it back",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds cards to the session “{session}” on this device; Undo takes them off again"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "creative.card.change.v1",
+      "title": "Move or label a card",
+      "description": "Moves a card to another lane of its session, changes its label, or both. Use this when the person says that an idea is decided, a thing is done, or a card is a risk. The words of a card are never changed. Only sessions in a personal workspace, on this device, once the person allows it in Creative's settings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "description": "The session's id from creative.sessions.find.v1, or its title"
+          },
+          "card": {
+            "type": "string",
+            "description": "The card's id, from creative.session.read.v1 or creative.outcomes.list.v1"
+          },
+          "lane": {
+            "type": "string",
+            "description": "The title or id of the lane it goes to"
+          },
+          "label": {
+            "type": "string",
+            "description": "Its new label; none takes the label off",
+            "enum": [
+              "idea",
+              "question",
+              "risk",
+              "action",
+              "none"
+            ]
+          },
+          "expected": {
+            "type": "object",
+            "description": "Filled in by Undo. Leave it out."
+          }
+        },
+        "required": [
+          "session",
+          "card"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            }
+          },
+          "card": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "lane": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take it back",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Changes a card of the session “{session}” on this device; Undo puts it back"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "creative.cards.undo.v1",
+      "title": "Take added cards off again",
+      "description": "Only for Undo: takes back creative.cards.add.v1 and creative.session.start.v1, with the input they answered. What was changed since stays, and then nothing is taken off.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "cards": {
+            "type": "object"
+          },
+          "started": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "cards"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Takes the added cards off the session again, if nothing happened to them since"
+      },
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -203,9 +869,26 @@
     }
   ],
   "intents": [
-    { "intent": "share.text", "title": "Add to a Creative session", "view": "main" },
-    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" },
-    { "intent": "share.file", "title": "Add to a Creative session", "view": "main", "types": ["image/png", "image/jpeg", "image/webp"] }
+    {
+      "intent": "share.text",
+      "title": "Add to a Creative session",
+      "view": "main"
+    },
+    {
+      "intent": "share.url",
+      "title": "Add to a Creative session",
+      "view": "main"
+    },
+    {
+      "intent": "share.file",
+      "title": "Add to a Creative session",
+      "view": "main",
+      "types": [
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+      ]
+    }
   ],
   "capabilities": [
     {
@@ -251,6 +934,13 @@
     }
   ],
   "settings": [
+    {
+      "key": "agentSessions",
+      "type": "boolean",
+      "title": "Let Mini's Agent work with my sessions",
+      "description": "When you ask it, the Agent may then find and read your sessions in a personal workspace, list what was decided and what is still to do, start a session, add cards, and move or label them. Each change can be undone. What it reads goes to the AI model that answers you. It never reads cards that lie face down, hidden votes or anyone's name, and never a session you share with other people. Off by default.",
+      "default": false
+    },
     {
       "key": "labsDoorway",
       "type": "boolean",
@@ -298,6 +988,13 @@
       "type": "boolean",
       "title": "Labs: Card reactions",
       "description": "Each card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions (Agree, Applause, Love, Laugh, Not sure), counted on small pills under the card that say who reacted. Press a pill to add yours or take it back. While the votes are hidden, you see only your own reactions until they are shown. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFind",
+      "type": "boolean",
+      "title": "Labs: Find on the board",
+      "description": "Mod+F, or More › Find on the board, finds cards in a session by their words, who wrote them, their label or their lane. The cards that match come forward with the words lit, each lane counts its matches, and Enter walks through them; a name shows that person, and whoever runs a live session can put the match on screen for everyone. Cards that come to match while you look land lit. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -385,6 +1082,13 @@
       "default": false
     },
     {
+      "key": "labsVoice",
+      "type": "boolean",
+      "title": "Labs: Hear live sessions calmly",
+      "description": "For people who use a screen reader or the keyboard: what other people do in a live session (new cards, cards moved or taken off, votes once they are shown, reactions) is told in short, calm lines through one voice that never talks over itself. A burst becomes one line (\"Asha and Ben added 3 cards to Ideas\"), news waits while you type and is said when you pause, and time running out always comes first. Alt+Shift+H, or More › Recently said, lists everything said lately, with a way to the card each line is about, and lets you choose how much of other people's news to hear; the choice is kept on this device. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been in Creative",
@@ -444,21 +1148,21 @@
       "key": "labsHostPlan",
       "type": "boolean",
       "title": "Labs: Session plan",
-      "description": "A session plan in a live Creative session: whoever runs it lays the session out in a few steps (the usual ones for its kind, or their own), each with a length and, if they like, a lane of the board to call. Everyone sees the steps as a path under the live bar, each as long as its minutes, filling as the step's time goes; the lane the step calls is lit, and the live bar's timer counts the step down. Past its time the step turns warm instead of red, and the host moves everyone on with one button that names the next step. Moving on is a courtesy, not a lock. Off by default; also in Settings \u203a Labs.",
+      "description": "A session plan in a live Creative session: whoever runs it lays the session out in a few steps (the usual ones for its kind, or their own), each with a length and, if they like, a lane of the board to call. Everyone sees the steps as a path under the live bar, each as long as its minutes, filling as the step's time goes; the lane the step calls is lit, and the live bar's timer counts the step down. Past its time the step turns warm instead of red, and the host moves everyone on with one button that names the next step. Moving on is a courtesy, not a lock. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsFollowHost",
       "type": "boolean",
       "title": "Labs: Follow the host",
-      "description": "Follow the host in a live Creative session: whoever runs it can have everyone's board follow the card they are on, shown as a soft ring in the host's colour with their name that glides from card to card, and can bring everyone to one card with a single press, even people looking around. Following is never a lock: anyone who reaches for the board is left to look around on their own, with one button to follow again. Off by default; also in Settings \u203a Labs.",
+      "description": "Follow the host in a live Creative session: whoever runs it can have everyone's board follow the card they are on, shown as a soft ring in the host's colour with their name that glides from card to card, and can bring everyone to one card with a single press, even people looking around. Following is never a lock: anyone who reaches for the board is left to look around on their own, with one button to follow again. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsGiveFloor",
       "type": "boolean",
       "title": "Labs: Give the floor",
-      "description": "Give the floor in a live Creative session: whoever runs it can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. The room can go quiet while they speak: floating reactions rest and are saved, then rise together for the speaker when they pass the floor back. Off by default; also in Settings \u203a Labs.",
+      "description": "Give the floor in a live Creative session: whoever runs it can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. The room can go quiet while they speak: floating reactions rest and are saved, then rise together for the speaker when they pass the floor back. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -571,7 +1275,11 @@
       "type": "enum",
       "title": "Labs: How loud live moments are",
       "description": "How loud Sound for live moments plays, when it is on. Even Loud stays soft.",
-      "options": ["Quiet", "Medium", "Loud"],
+      "options": [
+        "Quiet",
+        "Medium",
+        "Loud"
+      ],
       "default": "Quiet"
     },
     {
@@ -704,7 +1412,7 @@
       "key": "labsGames",
       "type": "boolean",
       "title": "Labs: Game modes",
-      "description": "Game modes in a Creative session: whoever runs it starts a game over the session's cards from More \u203a Play a game. Idea battle puts two cards face to face at a time and everyone picks the one they'd keep; the cards that win most rise to the top. Bracket knocks cards out two at a time, seeded by votes when they are not hidden, until one is left, and an upset is called as one. Hot seat gives each person's card a minute in the seat while everyone fires quick builds at it, which land around the card in each person's colour and stay with it. Picks are not votes and never change a card's count. Off by default; also in Settings \u203a Labs.",
+      "description": "Game modes in a Creative session: whoever runs it starts a game over the session's cards from More › Play a game. Idea battle puts two cards face to face at a time and everyone picks the one they'd keep; the cards that win most rise to the top. Bracket knocks cards out two at a time, seeded by votes when they are not hidden, until one is left, and an upset is called as one. Hot seat gives each person's card a minute in the seat while everyone fires quick builds at it, which land around the card in each person's colour and stay with it. Picks are not votes and never change a card's count. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

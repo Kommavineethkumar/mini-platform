@@ -537,6 +537,48 @@ describe("settling up", () => {
     await press("Undo");
     expect(document.querySelector(".all")?.textContent).toContain("₹210 over the ₹5,000 budget");
   });
+  it("sets a budget for each person on the days of a trip from the insights, and shows there how it goes", async () => {
+    const id = await goa(["Ana"]);
+    await run("cost.add", { group: id, what: "Hotel", amount: 8000, date: "2026-12-01" });
+    for (const date of ["2026-12-18", "2026-12-19"]) await run("cost.add", { group: id, what: "Dinner", amount: 1000, date });
+    await open();
+    await press("Insights");
+    await press("Set a budget");
+    await type("Budget (₹)", "10000");
+    await act(async () => { (control(/^For each person/, "input") as HTMLInputElement).click(); });
+    expect(page() + document.querySelector(".mini-dialog")?.textContent).toContain("2 people now, ₹20,000 together");
+    await press("First and last day");
+    await type("First day", "2026-12-18");
+    await enter();
+    expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toBe("Choose both the first and the last day, or leave both empty.");
+    await type("Last day", "2026-12-23");
+    await enter();
+    expect(told()).toContain("₹10,000 of the ₹20,000 budget spent, ₹10,000 left, about ₹2,500 a day for the 4 days left.");
+    const part = (): string => document.querySelector(".budget-part")?.textContent ?? "";
+    for (const words of ["₹10,000 of the ₹20,000 budget spent, ₹10,000 left.", "Day 3 of 6, 18 to 23 December, the mark on the bar. About ₹2,500 a day for the 4 days left.", "Going on like this, it comes to about ₹14,000, inside the budget. ₹8,000 is counted once", "Your share is ₹5,000 of your ₹10,000. ₹10,000 for each of 2 people."]) expect(part()).toContain(words);
+    expect(document.querySelector<HTMLElement>(".budget-today")?.style.getPropertyValue("--at")).toBe("0.5");
+    expect(all("button").map(nameOf)).not.toContain("Set a budget");
+    await press("Undo");
+    expect(document.querySelector(".budget-part")).toBeNull();
+    expect(all("button").map(nameOf)).toContain("Set a budget");
+  });
+  it("sets a budget for each month, and says after a cost that it is nearly used and then over", async () => {
+    const id = await goa(["Ana"]);
+    await run("cost.add", { group: id, what: "Rent", amount: 5000, date: "2026-11-02" });
+    await run("cost.add", { group: id, what: "Rent", amount: 5000, date: "2026-12-02" });
+    await open();
+    await press("More"); await press("Set a budget", "[role=menuitem]");
+    await type("Budget (₹)", "6000"); await press("Each month");
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("It counts from December on, and starts again each month.");
+    await enter();
+    expect(document.querySelector(".all")?.textContent).toBe("₹5,000 of the ₹6,000 budget for December spent, ₹1,000 left, about ₹83 a day for the 12 days left. Your share is ₹2,500.");
+    const add = async (amount: string): Promise<void> => { await press("Add cost"); await type("What for", "Food"); await type("Amount (₹)", amount); await press("Add cost"); };
+    await add("500");
+    expect(told()).toContain("Only ₹500 of the ₹6,000 budget for December is left.");
+    await add("600");
+    expect(told()).toContain("That is ₹100 over the ₹6,000 budget for December.");
+    expect(document.querySelector(".budget [data-over]")).not.toBeNull();
+  });
   it("writes a budget the way the person's language writes amounts", async () => {
     vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
     const id = await goa(["Ana"]);
@@ -567,7 +609,7 @@ describe("settling up", () => {
     await run("payment.add", { from: "Ben", to: "Ana", amount: 25 });
     await open();
     await press(/^Ana gets back/);
-    expect(lines(".explain tr")).toEqual(["Dinner18 December · Paid ₹100, share ₹25+₹75", "Ben paid Ana20 December · Payment−₹25", "Ana gets back ₹50+₹50"]);
+    expect(lines(".explain tr")).toEqual(["Dinner18 December · Paid ₹100, share ₹25+₹75now +₹75", "Ben paid Ana20 December · Payment−₹25now +₹50", "Ana gets back ₹50+₹50"]);
     await press("Done");
     expect(nameOf(document.activeElement as HTMLElement)).toMatch(/^Ana gets back/);
   });
@@ -1176,5 +1218,111 @@ describe("in a group of many, and in many groups", () => {
     for (let i = 0; i < 12; i++) await run("cost.add", { what: `Tea ${i}`, amount: 10 + i });
     await open(); await type("Search costs", "tea 7"); await key("ArrowDown");
     expect(nameOf(document.activeElement as HTMLElement)).toMatch(/^Tea 7/);
+  });
+});
+
+describe("the insights of a group", () => {
+  const figs = (label: string): string[] => all(`[aria-label="${label}"] > li > .fig`).map(nameOf);
+  const spent = async (): Promise<string> => {
+    const id = await goa(["Ana", "Ben"]);
+    await run("cost.add", { group: id, what: "Hotel", amount: 900, paidBy: "Ana", date: "2026-10-10" });
+    await run("cost.add", { group: id, what: "Dinner", amount: 300, date: "2026-12-02" });
+    await run("cost.add", { group: id, what: "Zuma", amount: 60, date: "2026-12-18" });
+    await run("payment.add", { group: id, from: "Ben", to: "Ana", amount: 100, date: "2026-12-19" });
+    return id;
+  };
+  it("open from the group, say what was spent, and lead from a bar to its costs and to the cost itself", async () => {
+    await spent(); await open();
+    await press("Insights");
+    expect((document.activeElement as HTMLElement).textContent).toBe("Insights");
+    expect(page()).toContain("Spent in all₹1,2603 costs · About ₹450 in a usual month · Your share is ₹420");
+    expect(figs("Over time")).toEqual(["October: ₹900, 1 cost", "November: ₹0, No costs", "December, so far: ₹360, 2 costs"]);
+    expect(figs("By kind")).toEqual(["Places to stay: ₹900, 1 cost, 71%", "Food and drinks: ₹300, 1 cost, 24%", "Other: ₹60, 1 cost, 5%"]);
+    expect(figs("Who paid, and whose share")).toEqual(["Ana: paid ₹900, share ₹420. Paid ₹480 more than their share", "You: paid ₹360, share ₹420. Paid ₹60 less than your share", "Ben: paid ₹0, share ₹420. Paid ₹420 less than their share"]);
+    expect(page()).toContain("1 payment between you, ₹100 in all, is not counted here.");
+    // Nothing is behind a month without a cost.
+    await press(/^November/);
+    expect(all(".behind")).toHaveLength(0);
+    await press(/^December, so far/);
+    expect(control(/^December, so far/).getAttribute("aria-expanded")).toBe("true");
+    expect(lines(".behind li .mini-lr-title")).toEqual(["Zuma", "Dinner"]);
+    await key("ArrowDown");
+    expect((document.activeElement as HTMLElement).textContent).toContain("Zuma");
+    await act(async () => { (document.activeElement as HTMLElement).click(); }); await settle();
+    expect(control("What for", "input")).toHaveProperty("value", "Zuma");
+    // Its kind is chosen where it is changed, and the insights follow.
+    await press("More details");
+    await type("Kind of cost", "food");
+    await press("Save");
+    expect(figs("By kind")).toEqual(["Places to stay: ₹900, 1 cost, 71%", "Food and drinks: ₹360, 2 costs, 29%"]);
+    await press("Undo");
+    expect(figs("By kind")).toHaveLength(3);
+    await press("Back to Goa");
+    expect(rows()).toHaveLength(4);
+    expect(nameOf(document.activeElement as HTMLElement)).toBe("Insights");
+  });
+  it("show one period, days chosen by hand too, and keep what is there while the days make no sense", async () => {
+    await spent(); await open();
+    await press("Insights");
+    expect([...(control("Period", "select") as HTMLSelectElement).options].map((o) => o.text)).toEqual(["All time", "This month", "Choose days"]);
+    await type("Period", "this-month");
+    expect(page()).toContain("Spent, December₹360");
+    expect(figs("Over time")[0]).toMatch(/^1 to \d December: ₹300, 1 cost$/);
+    await type("Period", "days");
+    await type("From", "2026-10-01"); await type("To", "2026-10-31");
+    expect(page()).toContain("Spent, 1 to 31 October₹900");
+    await type("From", "2026-11-05");
+    expect(page()).toContain("The first day is after the last one.");
+    await type("To", "2026-11-06");
+    expect(page()).toContain("No costs in this time");
+    // What each balance is made of has no period.
+    expect(figs("Balances")).toHaveLength(3);
+  });
+  it("show how a balance came about, down to the payment", async () => {
+    await spent(); await open();
+    await press("Insights");
+    await press(/^Ben owes/);
+    expect(document.querySelector(".explain-made")?.textContent).toBe("Share ₹420, gave ₹100.");
+    expect(lines(".explain tr").at(-1)).toBe("Ben owes ₹320−₹320");
+    expect(lines(".explain tr").at(-2)).toContain("now −₹320");
+    await press(/^Ben paid Ana/);
+    expect(page() + (document.querySelector(".mini-dialog")?.textContent ?? "")).toMatch(/payment/i);
+  });
+  it("open from a link with a period, and give a summary of it to copy", async () => {
+    const id = await spent(); await open({ group: id, insights: "this-month" });
+    expect(page()).toContain("Spent, December");
+    await press("Copy summary");
+    expect((control("Text", "textarea") as HTMLTextAreaElement).value).toContain("December: ₹360 for 2 costs.");
+    expect((control("Text", "textarea") as HTMLTextAreaElement).value).toContain("Ben pays Ana ₹320");
+    await press("What was spent, and who paid what", "input");
+    expect((control("Text", "textarea") as HTMLTextAreaElement).value).not.toContain("December");
+    await press("Cancel");
+    await act(async () => { for (const f of shell.heard.get("params") ?? []) f({ group: id }); }); await settle();
+    expect(rows()).toHaveLength(4);
+  });
+  it("are printed alone on their paper, and saved as a web page where the window cannot print", async () => {
+    const id = await spent(); await open({ group: id, insights: true });
+    let paper = "";
+    window.print = () => { paper = document.querySelector(".insights-print")?.shadowRoot?.textContent ?? ""; window.dispatchEvent(new Event("beforeprint")); window.dispatchEvent(new Event("afterprint")); };
+    await press("Print or save as PDF");
+    expect(paper).toContain("GoaIn all");
+    expect(paper).toContain("Ben pays Ana ₹320");
+    expect(document.querySelector(".insights-print")).toBeNull();
+    expect(told()).toBe("");
+  });
+  it("wait for the first cost, and stay calm with one cost and with twenty people", async () => {
+    const id = await goa(["Ana"]); await open({ group: id, insights: true });
+    expect(page()).toContain("Nothing to look back on yet");
+    await press("Back to the group");
+    expect(all(".to-insights")).toHaveLength(0);
+    await act(async () => { render(null, root); });
+    const long = "A person whose name takes all of the forty", many = await goa([long.slice(0, 40), ...Array.from({ length: 19 }, (_, i) => `P${i}`)], "Bus");
+    await run("cost.add", { group: many, what: "Bus", amount: 210 });
+    await open({ group: many, insights: true });
+    expect(all('select')).toHaveLength(0);
+    expect(all('[aria-label="Over time"]')).toHaveLength(0);
+    expect(figs("Who paid, and whose share")).toHaveLength(10);
+    await press("Show 11 more");
+    expect(figs("Who paid, and whose share")).toHaveLength(21);
   });
 });

@@ -319,6 +319,16 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
       toastError(c, e instanceof Error ? e.message : String(e));
     }
   };
+  // A message or an answer kept at the top of its chat (marks/PinStrip.tsx).
+  const pinned = open?.kind === "menu" && !!chatId && !!c.state.marks?.all[chatId]?.pins.some((p) => p.item === itemId);
+  const pinThis = async () => {
+    close();
+    if (!chatId) return;
+    try {
+      if (pinned) await c.marks.unpin(chatId, itemId);
+      else { await c.marks.pin(chatId, { item: itemId, who: what === "answer" ? "agent" : "you", text: plainTextOf(text) }); toast(c, "Pinned to the top of this chat"); }
+    } catch (e) { toastError(c, e instanceof Error ? e.message : String(e)); }
+  };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const stickies = useMemo(() => (open?.kind === "menu" && board && what === "answer" && notes ? answerBoard(notes, text, sources) : null), [open?.kind, board, what, notes?.id, text]);
@@ -343,7 +353,9 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
   // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
   const answer = what === "answer" && !!text.trim();
-  const rows = [!!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, true].filter(Boolean).length;
+  // The same message to other models, beside this answer (AnswerCompare.tsx). A bot answers with its own.
+  const canCompare = answer && !!notes && !!run && !c.state.conv?.bot && (c.state.models?.length ?? 0) > 1 && typeof c.answers === "function";
+  const rows = [canCompare, !!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, answer && !!notes, !!c.marks && !!chatId, true].filter(Boolean).length;
   const long = rows > MENU_MOST;
   const rarer = (
     <>
@@ -357,6 +369,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
         <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
           <span class="l"><Icon name="grid" size={14} />Put on a board</span>
           <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
+        </button>
+      )}
+      {answer && notes && (
+        <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); c.set({ exportChat: { id: notes.id, item: itemId } }); }}>
+          <span class="l"><Icon name="image" size={14} />Save as a picture or file…</span>
+          <span class="s">With what you asked, in a style you pick</span>
         </button>
       )}
       {canTeach && (
@@ -412,10 +430,22 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                   {open.picked ? <span class="s">Just the part you selected</span> : null}
                 </button>
               )}
+              {canCompare && run && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void c.answers((a) => a.openPick({ runId: run.id })); }}>
+                  <span class="l"><Icon name="columns" size={14} />Try with another model…</span>
+                  <span class="s">Side by side with this answer</span>
+                </button>
+              )}
               {text.trim() && what === "message" && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void keepPrompt()}>
                   <span class="l"><Icon name="pin" size={14} />{kept ? "Remove from saved prompts" : "Save as a prompt"}</span>
                   {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
+                </button>
+              )}
+              {kept && (
+                <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); c.prompts.edit(kept.id); }}>
+                  <span class="l"><Icon name="edit" size={14} />Edit saved prompt…</span>
+                  <span class="s">Give it a name, a folder, or blanks to fill in</span>
                 </button>
               )}
               {door?.scope.capabilities.canWrite && text.trim() && what === "message" && (
@@ -434,6 +464,11 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => void keepThis()}>
                   <span class="l"><Icon name="bookmark" size={14} />{marked ? "Remove from kept answers" : "Keep this answer"}</span>
                   {!marked && <span class="s">Find it again under Kept in your list of chats</span>}
+                </button>
+              )}
+              {c.marks && chatId && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void pinThis()}>
+                  <span class="l"><Icon name="pin" size={14} />{pinned ? "Unpin from the top" : "Pin to the top"}</span>
                 </button>
               )}
               {notes && text.trim() && (

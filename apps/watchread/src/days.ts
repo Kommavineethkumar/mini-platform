@@ -3,7 +3,7 @@
 
 import { sayDate } from "@mini/sdk/days";
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAY_MS = 86_400_000;
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
@@ -34,6 +34,24 @@ export function dateText(day: string, today: string): string {
   const ago = daysBetween(day, today);
   return ago === 0 ? "today" : ago === 1 ? "yesterday" : shortDate(day, yearOf(day) === yearOf(today) ? undefined : yearOf(day));
 }
+/** Days after it came out that this is still worth saying. */
+const OUT_NEWS = 30;
+/** "out 14 Mar", "out tomorrow", "out today", "out since 14 Mar"; nothing once that is old news. */
+export function outText(day: string, today: string): string {
+  const until = daysBetween(today, day), when = shortDate(day, yearOf(day) === yearOf(today) ? undefined : yearOf(day));
+  return until > 1 ? `out ${when}` : until === 1 ? "out tomorrow" : until === 0 ? "out today" : until >= -OUT_NEWS ? `out since ${when}` : "";
+}
+/** Days before its last one from which that is pressing. */
+export const LAST_WEEKS = 14;
+/** "until 14 Mar", "until tomorrow", "last day today"; for what is given back "due back 14 Mar", "was due back 14 Mar". Nothing once a film has been gone for long. */
+export function lastText(day: string, today: string, back: boolean): string {
+  const left = daysBetween(today, day), when = shortDate(day, yearOf(day) === yearOf(today) ? undefined : yearOf(day));
+  const near = left === 0 ? "today" : left === 1 ? "tomorrow" : when;
+  if (back) return left < 0 ? `was due back ${when}` : `due back ${near}`;
+  return left === 0 ? "last day today" : left > 0 ? `until ${near}` : left >= -OUT_NEWS ? `was there until ${when}` : "";
+}
+/** "in 12 days", for a day that has not come. */
+export const untilText = (day: string, today: string): string => { const n = daysBetween(today, day); return n === 1 ? "tomorrow" : `in ${n} days`; };
 /** "2 November 2026". */
 export const fullDate = (day: string): string => sayDate(parts(day)[2], monthName(day), yearOf(day));
 

@@ -15,6 +15,7 @@ import { LIMITS, MINUTE, addDays, dayFromKey, dayKey, eventProblem, type Schedul
 import { readOrigin } from "./origin";
 import { clean } from "./reminders";
 import { AGENT_APP } from "./useAgentOn";
+import { whereOf, withWhere } from "./where";
 import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
 export const CHANGE_ACTION = "schedule.event.change.v1", REMOVE_ACTION = "schedule.event.remove.v1";
@@ -166,7 +167,9 @@ export async function changeAsked(input: unknown, by: Asking, room: ChangeRoom |
   const ask = input as Record<string, unknown>, was = entry.value, when = whenAsked(was, ask, now), from = askedFrom(ask);
   if ("message" in when) return { changed: false, message: when.message };
   if (from === null) return { changed: false, message: NOT_FROM };
-  const { notes: had, ...rest } = was, next: ScheduleEvent = { ...rest, ...when };
+  // A place that an older Schedule kept in the notes leaves them once either of the two is changed (where.ts).
+  const old = was.where === undefined && !!whereOf(was) && (typeof ask.where === "string" || typeof ask.notes === "string") ? withWhere(was, whereOf(was)) : was;
+  const { notes: had, ...rest } = typeof ask.where === "string" ? withWhere(old, ask.where) : old, next: ScheduleEvent = { ...rest, ...when };
   const notes = typeof ask.notes === "string" ? cleanNotes(ask.notes) : had;
   if (notes) next.notes = notes;
   // Another thing of the app's own now stands behind it: a shared trip ended, and the person has one of their own.
@@ -178,7 +181,7 @@ export async function changeAsked(input: unknown, by: Asking, room: ChangeRoom |
     id: entry.id, ...(by.reads || typeof ask.title === "string" ? { title: next.title } : {}),
     start: localStamp(next.start), end: localStamp(next.end), ...(isWholeDays(next) ? { until: dayKey(lastDayOf(next)) } : {}),
   };
-  if (next.title === was.title && next.start === was.start && next.end === was.end && (next.notes ?? "") === (had ?? "") && (!from || JSON.stringify(from) === JSON.stringify(readOrigin(was.from)))) return { changed: false, ...said, message: "It is like that already." };
+  if (next.title === was.title && next.start === was.start && next.end === was.end && (next.notes ?? "") === (was.notes ?? "") && whereOf(next) === whereOf(was) && (!from || JSON.stringify(from) === JSON.stringify(readOrigin(was.from)))) return { changed: false, ...said, message: "It is like that already." };
   let saved: Entry;
   try { saved = await room.update(entry.id, next, { ifSeq: entry.seq }); }
   catch (e) { if (e instanceof CollabConflictError) return { changed: false, message: SINCE }; throw e; }

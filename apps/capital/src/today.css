@@ -1,6 +1,9 @@
 /* The plan card on Today: its heading row, and the form that adds an hour. */
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0 0 var(--sp-35); }
 .card-head > h2:first-child { margin: 0; }
+.card-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+/* The menu of the whole day stands right beside its Day and Week switch. */
+.card-head > .view-switch + .ib { flex: none; margin-inline-start: calc(-1 * var(--sp-1)); }
 .card-head > h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 
 .taken-note { display: block; margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
@@ -20,8 +23,8 @@ form > .taken-note { grid-column: 1 / -1; margin: 0; }
 
 /* Hours of other days: how much an hour was worth when it is answered with one press, and what is done to all of them. */
 .open-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); font-size: var(--fs-sm); }
-.open-value .mini-seg > button, .open-value .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
-.open-value .mini-seg > button { min-width: var(--hit-sm); }
+.one-to-five .mini-seg > button, .one-to-five .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.one-to-five .mini-seg > button { min-width: var(--hit-sm); }
 .other-days-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .other-days-foot:not(:empty) { margin-top: var(--sp-2); }
 /* In a narrow pane the three answers and the menu keep to one line. */
@@ -29,3 +32,5 @@ form > .taken-note { grid-column: 1 / -1; margin: 0; }
   .other-days .row-acts { gap: var(--sp-1); }
   .other-days .row-acts > button:not(.ib) { padding-inline: var(--sp-2); }
 }
+/* The line under the first question Capital asks. */
+.first-hour { margin: 0 0 var(--sp-3); }

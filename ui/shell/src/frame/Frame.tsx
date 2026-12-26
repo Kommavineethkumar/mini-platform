@@ -15,7 +15,9 @@ import { labZoomOut, wireLabs, labCommons, labCueSheet } from "../state/labs";
 import { isCommonsKey } from "./commonsCommands";
 import { CUE_GO } from "./cueSheetCommands";
 import { runLabKey, wireLabKeys } from "./labKeys";
+import { wireAppKeys } from "./appKeys";
 import { wireRunKeys } from "./runKeys";
+import { wireTrailItems } from "./trailItem";
 import { recentsBlur, recentsKeyDown, recentsKeyUp, recentsOpen } from "./recentTabsKeys";
 import { wireFrameSwipes } from "./frameSwipes";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
@@ -70,7 +72,8 @@ import { wireMaterials } from "../state/materialsStore";
 import { followGlanceLab, glanceAudience } from "../state/glanceSafeStore";
 import { glanceWindowTitle } from "../state/glanceSafe";
 import { wireDeskTape } from "../state/deskTapeStore";
-import { bandSettled, wireChromeOnDemand } from "../state/chromeOnDemand";
+import { wireChromeOnDemand } from "../state/chromeOnDemand";
+import { barAway, barLeaving, barPeek, calm, topBar, wireBars } from "../state/bars";
 import { wireBaton } from "../state/baton";
 import { ChromeSeam } from "./ChromeSeam";
 import { currentPeekEdge, edgeRevealOn, sidebarPeeking } from "../state/sidebarPeek";
@@ -110,6 +113,7 @@ import { isLabKey, isShellKey, shellKeyOf, type ShellKey } from "@mini/types/she
 
 import { Panes, isInteracting, arrange } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
+import { CALM_VIEW } from "../state/shortcutsModel";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
 import { currentSlideW, isReducedMotion, sidebarGlidingOut, sidebarSliding, useSidebarSlide } from "./sidebarSlide";
 import { Sidebar } from "./Sidebar";
@@ -126,6 +130,7 @@ import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
 import { installPageBack } from "./pageBack";
 import { focusFrontView, holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
+import { NowLone } from "./NowBar";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
@@ -153,7 +158,7 @@ import { glideFromFrame } from "../state/glideStore";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 import { settingsKey, settingsKeyFromFrame } from "./layoutEdit/pointGesture";
-import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
+import { keyShown, runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { wireGestures } from "../state/gestures";
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
@@ -411,11 +416,13 @@ export function Frame() {
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
   useEffect(() => wireSitesWait(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireOpenLinksApps(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectDeskFrames(); wireProjectSessionFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); wireWaitingComments(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireAppKeys(); wireTrailItems(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireBars(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireOpenLinksApps(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectDeskFrames(); wireProjectSessionFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); wireWaitingComments(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
   useEffect(() => whenIdle(wireNextSteps), []);
+  // The history of settings changes (Settings › General › Changes) follows from the start, so a change made anywhere is on it.
+  useEffect(() => whenIdle(() => { void import("../pages/settings/settingsHistory").then((m) => { m.wireSettingsHistory(); }, () => {}); }), []);
   const lm = layoutMode.value;
   // A full-window core page (Themes) stands over the shell; drawn into the class so a re-render never drops it.
   const themesCover = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
@@ -532,10 +539,10 @@ export function Frame() {
   const slideW = sliding ? currentSlideW() : null;
   return (
     <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${sliding ? " sb-anim sb-live sb-sliding" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}${tools ? " has-tools" : ""}${toolsResizing.value ? " is-resizing" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
-      data-chrome={!def && bandSettled.value ? "seam" : undefined}
+      data-chrome={!def && barAway.value ? "seam" : undefined} data-bar-peek={def ? undefined : barPeek.value ? "" : barLeaving.value && barAway.value ? "out" : undefined} data-topbar={!def && topBar.value === "slim" && lm === "shell" ? "slim" : undefined}
       style={def ? undefined : { "--sbw": slideW !== null ? `${slideW}px` : mode === "full" ? sidebarWidthPx() : mode === "rail" ? "var(--rail-w)" : "0px", "--rpw": tools ? `${toolsWidthNow()}px` : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
-      {def ? <><def.Chrome /><FrameInbox /></> : (
+      {def ? <><def.Chrome /><FrameInbox /><NowLone /></> : (
         <>
           {(mode !== "hidden" || sidebarGlidingOut.value) && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
           {/* Out of the way, by the person or because the window is too narrow for it, it comes back at the window's edge. Not at phone widths. */}
@@ -560,7 +567,7 @@ export function Frame() {
           </>
         )
       )}
-      {lm === "shell" && stage === "full-skin" && <SkinExit onExit={exitSkin} />}
+      {lm === "shell" && stage === "full-skin" && <SkinExit label={calm.value ? "Leave the calm view" : undefined} shortcut={calm.value ? keyShown(CALM_VIEW) : undefined} onExit={() => { exitSkin(); focusFrontView(); }} />}
       <StaticShellLayers />
     </div>
   );

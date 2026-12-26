@@ -81,7 +81,7 @@ pub fn react(
     )?;
     tx.discussion_meta(comment)
 }
-pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool) -> MiniResult<Value> {
+pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool, news: bool, away: bool) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
@@ -135,11 +135,21 @@ pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool) -> MiniResult<
             visible.push(item);
         }
     }
+    if news {
+        visible.extend(crate::service::announcements::notices(tx, user, &org.id, mini_contract::now_ms())?);
+    }
+    if away {
+        visible.extend(crate::service::time_away::notices(tx, user, &org.id, mini_contract::now_ms())?);
+    }
     if apps {
         visible.extend(crate::service::app_sharing::notices(tx, user, &org.id)?);
-        visible.sort_by_key(|v| std::cmp::Reverse(v["createdAt"].as_i64().unwrap_or(0)));
-        visible.truncate(100);
     }
+    // Reminders of messages they saved, and messages of theirs that could not go at their time.
+    visible.extend(crate::service::message_saved::inbox_rows(tx, user, &org.id)?);
+    visible.extend(crate::service::message_later::inbox_rows(tx, user, &org.id)?);
+    visible.extend(crate::service::thanks::inbox_rows(tx, user, &org)?);
+    visible.sort_by_key(|v| std::cmp::Reverse(v["createdAt"].as_i64().unwrap_or(0)));
+    visible.truncate(100);
     Ok(json!({"notifications":visible}))
 }
 /// An explicit read of one current review note, not a read marker or review action.
@@ -229,7 +239,19 @@ pub fn open_assigned_plan_successor(tx:&mut Tx<'_>, user:&User, org:&str, id:&st
 pub fn mark_read(tx: &mut Tx<'_>, user: &User, org: &str, id: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    if let Some(announcement) = crate::service::announcements::of_notice(id) {
+        // One to confirm stays in the inbox: opening it is not the confirmation.
+        crate::service::announcements::seen(tx, user, &org.id, announcement, mini_contract::now_ms())?;
+        return Ok(json!({"ok":true}));
+    }
+    if crate::service::time_away::is_notice(id) {
+        // A question about covering is answered, not read: it goes with the answer.
+        return Ok(json!({"ok":true}));
+    }
     tx.notification_read(&org.id, &user.id, id)?;
+    crate::service::message_later::mark_read(tx, user, &org.id, id)?;
+    crate::service::message_saved::mark_read(tx, user, id)?;
+    crate::service::thanks::mark_read(tx, user, id)?;
     Ok(json!({"ok":true}))
 }
 

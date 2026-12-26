@@ -55,7 +55,17 @@ import { BlockWords } from "./BlockWords";
 import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledRowActs } from "./InstalledRowActs";
+import { collectionForm } from "./collections/acts";
+import { AddToCollection, CardCollections, CollectionMenu } from "./collections/AppCollections";
+import { CollectionForms } from "./collections/CollectionForms";
+import { CollectionPage, CollectionsAll, type PageActs } from "./collections/CollectionPage";
+import { CollectionShelf } from "./collections/CollectionShelf";
+import { CollectionFilter, filterable } from "./collections/CollectionFilter";
+import { useCollectionsHere } from "./collections/useHere";
 import { InstalledUseLine } from "./InstalledUseLine";
+import { InstalledChips, InstalledTidyBar, TidyBox, TidyEmpty, TidyWhy } from "./InstalledTidyBar";
+import { inTidyFilter, type TidyFacts } from "./installedTidy";
+import { useInstalledTidy } from "./useInstalledTidy";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
 import { insteadWords } from "../../state/calmRows";
@@ -63,6 +73,7 @@ import { bestFirst, findIn, hitsIn, meantSearch, whyFound } from "./findApps";
 import { noteSeen } from "./newApps";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { labGroupId } from "../settings/labsGroups";
+import { menuAt } from "../../frame/HomeSection";
 
 const BROWSER_ID = "dev.mini.browser";
 
@@ -239,6 +250,9 @@ export function LibraryPage(props: PageProps) {
   const [sourcesDlg, setSourcesDlg] = useState(false);
   const [allNotices, setAllNotices] = useState(false);
   const [listings, setListings] = useState<{ account?: string; outcome?: PublishOutcome } | undefined>();
+  // Installed: the collection it is narrowed to, and the app whose menu of collections is open.
+  const [onlyCollection, setOnlyCollection] = useState("");
+  const [collect, setCollect] = useState<{ id: string; name: string; at: { x: number; y: number } }>();
   const toggle = useAction();
   const growOn = labGrow.value;
   const [growView, setGrowViewState] = useState<GrowView>(readGrowView);
@@ -271,7 +285,8 @@ export function LibraryPage(props: PageProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   // A chip, a scope, another order, or cards that become a list put other things in the same places, so the panel settles for those too; a search never moves it.
-  const listKey = (tab === "installed" ? [tab, growView] : [tab, streetMode, kind, purpose, scope, sort, view]).join("|");
+  const tidy = useInstalledTidy(ctxKey, tab === "installed" && !(growOn && growView === "garden"));
+  const listKey = (tab === "installed" ? [tab, growView, tidy.filter] : [tab, streetMode, kind, purpose, scope, sort, view]).join("|");
   useSettleSm(panel, listKey);
   const addedTo = useRef(listKey);
   useEffect(() => {
@@ -294,6 +309,24 @@ export function LibraryPage(props: PageProps) {
     backTo.current = undefined;
     if (at && focusIsLost()) (at.closest<HTMLElement>("tr") ?? at).focus();
   }, [appId, !apps.data]);
+  // A collection, or all of them, takes the page over (`library {collection}`); Back shows the list where it was, on the cover pressed.
+  const collectionId = typeof p.collection === "string" && p.collection ? p.collection : sub === "collections" ? "all" : sub.startsWith("collection/") ? sub.slice(11) : undefined;
+  const listTop = useRef<number>();
+  const cameTo = useRef<string>();
+  const goCollection = (id: string | undefined) => {
+    if (!collectionId) listTop.current = panel.current?.closest<HTMLElement>("[data-page-scroll]")?.scrollTop;
+    if (id && id !== "all") cameTo.current = id;
+    props.navigate("library", id ? { collection: id } : {});
+  };
+  useLayoutEffect(() => {
+    if (collectionId) { document.querySelector<HTMLElement>(".col-page")?.closest<HTMLElement>("[data-page-scroll]")?.scrollTo?.({ top: 0 }); return; }
+    if (listTop.current === undefined) return;
+    const page = panel.current?.closest<HTMLElement>("[data-page-scroll]");
+    if (page) page.scrollTop = listTop.current;
+    listTop.current = undefined;
+    if (focusIsLost()) (page?.querySelector<HTMLElement>(`[data-collection="${CSS.escape(cameTo.current ?? "")}"]`) ?? page?.querySelector<HTMLElement>(".col-fold"))?.focus({ preventScroll: true });
+  }, [collectionId]);
+  useEffect(() => () => { collectionForm.value = null; }, []);
   const refresh = () => { void catalog.reload(); void apps.reload(); };
   const note = useRef<() => void>(() => {});
   note.current = () => {
@@ -345,6 +378,7 @@ export function LibraryPage(props: PageProps) {
       return (e.packageId === BROWSER_ID || catalog.error) && e.updateAvailable ? { ...e, updateAvailable: false } : e;
     });
   }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data, browserUpdate, doneUpdates, added]); // eslint-disable-line react-hooks/exhaustive-deps
+  const around = useCollectionsHere(entries, apps.data, tree.data);
   // Once, when the list is there to be scrolled.
   const goTo = useRef(back?.top ?? 0);
   useLayoutEffect(() => {
@@ -466,10 +500,11 @@ export function LibraryPage(props: PageProps) {
     if (e.savedAt) { props.toast(`${e.name} can’t be installed while ${sourceLabel(e.source, tree.data)} is offline.`, undefined, "error"); return; }
     getNow(e);
   };
-  const getNow = (e: RichEntry, just = false) => { getting.current = e.installed ? undefined : e.packageId; setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
+  const targetOf = (e: RichEntry, just = false): InstallTarget => ({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
     ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }), about: e.summary || e.description }),
     // Someone here shared it: added for the person alone, without asking who it is for. Whoever may add it for a whole workspace still chooses.
-    ...(!e.installed && isShared(e) && (just || installScopes(tree.data).filter((o) => !o.disabled).length < 2) ? { shared: { by: e.publisher || "someone here" } } : {}) }); };
+    ...(!e.installed && isShared(e) && (just || installScopes(tree.data).filter((o) => !o.disabled).length < 2) ? { shared: { by: e.publisher || "someone here" } } : {}) });
+  const getNow = (e: RichEntry, just = false) => { getting.current = e.installed ? undefined : e.packageId; setFlow(targetOf(e, just)); };
   const update = (e: RichEntry) => {
     if (catalog.error || !mayStartUpdate(e)) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
@@ -501,11 +536,16 @@ export function LibraryPage(props: PageProps) {
     if (ev.key === "Enter" && !ev.repeat) first.click();
   };
   const removeApp = (id: string) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() });
-  const installedApps = sortInstalled(installedAll.filter(({ app: a }) => findIn({ name: a.manifest.name, description: a.manifest.description, id: a.id, manifest: a.manifest }, query)), installedSort, launcher.recent.value, opens);
+  const narrow = filterable(around.all, new Set(installedAll.map((x) => x.id))), only = narrow.find((c) => c.id === onlyCollection);
+  const nameOf = (id: string) => around.names.get(id) ?? id;
+  const inOnly = only ? installedAll.filter((x) => only.apps.includes(x.id)) : installedAll;
+  const tidyFacts: TidyFacts = { usage: usageInfo.value, noted: (a) => !!noteOf(a) };
+  const tidyFilter = growOn && growView === "garden" ? "all" : tidy.filter;
+  const installedApps = sortInstalled(inOnly.filter(({ app: a }) => inTidyFilter(a, tidyFilter, tidyFacts) && findIn({ name: a.manifest.name, description: a.manifest.description, id: a.id, manifest: a.manifest }, query)), installedSort, launcher.recent.value, opens);
   const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
 
   // With a search typed, the one next step is clearing it; with none, getting a first app.
-  const installedEmpty = inventory ? null : query.trim()
+  const installedEmpty = inventory ? null : tidyFilter !== "all" && installedAll.length > 0 ? <TidyEmpty filter={tidyFilter} query={query.trim()} onAll={() => tidy.setFilter("all")} /> : query.trim()
     ? <Empty icon="search" title={`No installed apps match “${query.trim().length > 40 ? `${query.trim().slice(0, 39)}…` : query.trim()}”`} sub="Check the spelling, or look in the Apps tab." action={<Button onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}>Clear search</Button>} />
     : <Empty icon="grid" title="No apps installed yet" sub="Install one from the Apps tab, or from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
   const body = () => {
@@ -532,17 +572,20 @@ export function LibraryPage(props: PageProps) {
             onOpen={openSettings} onRemove={removeApp}
             onNotNow={snoozeGrowNudge} onStartOver={forgetGrow} /> : installedEmpty) :
           (installedApps.length > 0 || !inventory) && <>
-          {/* One or two apps have no order to choose. */}
-          {installedApps.length > 2 && <div class="lib-meta">
-            <span class="lib-count muted" role="status" data-testid="installed-count">{countLine(installedApps.length, installedAll.length, !!query.trim())}</span>
+          <InstalledChips tidy={tidy} rows={inOnly} facts={tidyFacts} />
+          {/* One or two apps have no order to choose, and are not several. */}
+          {(!!only || installedApps.length > 2 || (installedApps.length > 0 && installedAll.length > 2 && (tidy.on || tidyFilter !== "all"))) && <div class="lib-meta">
+            <span class="lib-count muted" role="status" data-testid="installed-count">{countLine(installedApps.length, installedAll.length, !!query.trim() || tidyFilter !== "all" || !!only)}</span>
             <span style={{ flex: 1 }} />
+            {!tidy.on && installedApps.length > 0 && <Button size="sm" kind="ghost" label="Select apps" onClick={tidy.start}>Select</Button>}
+            <CollectionFilter list={narrow} value={only?.id ?? ""} onChange={setOnlyCollection} />
             <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<InstalledSort> width={140} ariaLabel="Sort installed apps" value={installedSort} onChange={setInstalledSort} options={INSTALLED_SORT_OPTIONS} /></span>
           </div>}
-          <div class={`lib-installed${installedApps.every((x) => x.installs.length === 1) ? " is-plain" : ""}`}><Table rows={installedApps}
+          <div class={`lib-installed${installedApps.every((x) => x.installs.length === 1) ? " is-plain" : ""}${tidy.on ? " is-picking" : ""}`} {...tidy.keys(installedApps)}><Table rows={installedApps}
             empty={installedEmpty}
-            onRowClick={(e) => openSettings(e.id)}
+            onRowClick={(e) => { if (tidy.on) tidy.press(e.id, installedApps); else openSettings(e.id); }}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={removeApp} /></span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}>{tidy.on && <TidyBox app={a} picked={tidy.picked.has(a.id)} />}<AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "normal" }}>{installedOffLine(a)}</span>}{tidy.on && <TidyWhy app={a} />}<InstalledUseLine app={a} onRemove={removeApp} /></span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 // One copy that runs here is the usual case: plain words, so a coloured pill still means something needs a look.
@@ -555,8 +598,10 @@ export function LibraryPage(props: PageProps) {
               // With nothing to say about any app, the column is not there.
               ...(installedApps.some(({ app: a }) => statusOf(a)) ? [{ key: "status", title: "Status", render: ({ app: a }: (typeof installedApps)[number]) => { const s = statusOf(a); return s && <Pill kind={s.kind}>{s.text}</Pill>; } }] : []),
               { key: "on", title: "On", width: 70, align: "center", render: ({ app: a }) => <span class="lib-on" role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Turn on ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
-              { key: "acts", title: <span class="sr-only">Open or remove</span>, width: 110, align: "right", render: ({ app: a }) => <InstalledRowActs app={a} onSettings={openSettings} onRemove={removeApp} /> },
-            ]} /></div></>}
+              { key: "acts", title: <span class="sr-only">Open or remove</span>, width: 110, align: "right", render: ({ app: a }) => <InstalledRowActs app={a} onSettings={openSettings} onRemove={removeApp} onCollect={(at) => setCollect({ id: a.id, name: a.manifest.name, at })} /> },
+            ]} /></div>
+          {tidy.on && <InstalledTidyBar tidy={tidy} all={installedAll} shown={installedApps} tree={tree.data} toast={props.toast} refresh={refresh}
+            also={(ids) => <AddToCollection small ids={ids} nameOf={nameOf} />} />}</>}
           {installedAll.some((e) => e.installs.length > 1) && <details class="set-disc"><summary>Some apps are installed more than once</summary>
             <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: "var(--sp-1) 0 0" }}>Mini selects the most specific copy that is turned on. An incompatible copy stays selected but cannot run. Removing one copy never removes the others.</p></details>}
         </>
@@ -607,6 +652,31 @@ export function LibraryPage(props: PageProps) {
     </>;
   };
 
+  const pageActs: PageActs = { onOpen: goCollection, onAll: () => goCollection("all"), onBack: () => goCollection(undefined), onDetails: (e) => setSelected(catalogKey(e)), onUpdate: update, onGet: get, onChanged: refresh, targetOf };
+  const dialogs = <>
+      {collect && <CollectionMenu ids={[collect.id]} nameOf={() => collect.name} at={collect.at} onClose={() => setCollect(undefined)} />}
+      <CollectionForms around={around} onOpen={goCollection} />
+      {entry && <AppDetail entry={entry} engine={enginePackView(entry, engineRows.data)} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
+        openApp={(id, view, params) => props.openApp(id, view, params)} onChanged={refresh} toast={props.toast} />}
+      {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => { setFlow(undefined); setBackToEngine(false); }} onCheckUpdates={() => { setFlow(undefined); refresh(); }}
+        onDone={(app) => { setFlow(undefined); if (!flow.updating && app?.id) { setAdded((was) => new Set(was).add(app.id)); setLit(app.id); } refresh(); if (backToEngine) { setBackToEngine(false); openEngineSettings(); } }} />}
+      {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(source, name) => { setFileDlg(false); setFlow({ source, name }); }} />}
+      {sourcesDlg && <CatalogSourcesDialog rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} onClose={() => setSourcesDlg(false)}
+        goAccounts={() => { setSourcesDlg(false); props.navigate("settings", { section: "accounts" }); }} />}
+      {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })}
+        resubmit={publishDlg === true ? undefined : publishDlg.row} initialAccount={publishDlg === true ? undefined : publishDlg.account}
+        onSubmitted={(account, outcome) => setListings({ account, outcome })} />}
+      {listings && <MyListings tree={tree.data} account={listings.account} outcome={listings.outcome} onClose={() => setListings(undefined)}
+        onResubmit={(row, account) => { setListings(undefined); setPublishDlg({ account, row }); }} />}
+  </>;
+  if (collectionId) return (
+    <Page>
+      <Body max={1180}>
+        {collectionId === "all" ? <CollectionsAll around={around} loading={catalog.loading} {...pageActs} /> : <CollectionPage id={collectionId} around={around} loading={!entries.length && (catalog.loading || apps.loading)} {...pageActs} />}
+      </Body>
+      {dialogs}
+    </Page>
+  );
   return (
     <Page>
       <Body max={1180}>
@@ -628,7 +698,7 @@ export function LibraryPage(props: PageProps) {
               trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
                 : <span aria-hidden="true" title="Press / to search"><kbd class="lib-search-key">/</kbd></span>} />
           </div>
-          <LibraryMenu installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
+          <LibraryMenu collections={() => goCollection("all")} installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
         </div></div>
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}
@@ -702,6 +772,9 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" kind="ghost" label="Clear recently viewed" onClick={() => { forgetViewed(); setRecentViewed([]); }}>Clear</Button>
           </section>
         )}
+        {tab === "apps" && entries.length > 0 && scope === "all" && kind === "all" && purpose === "all" && (
+          <CollectionShelf list={around.all} around={around} query={query} onOpen={goCollection} onAll={() => goCollection("all")} />
+        )}
         {tab === "apps" && shown.length > 0 && (
           <div class="lib-meta">
             <span class="lib-count muted" role="status" data-testid="lib-count">{countLine(shown.length, appsTotal, filtersActive, kind === "theme")}{meant && ` · ${insteadWords(meant)}`}</span>
@@ -722,18 +795,7 @@ export function LibraryPage(props: PageProps) {
         )}
       </Body>
 
-      {entry && <AppDetail entry={entry} engine={enginePackView(entry, engineRows.data)} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
-        openApp={(id, view, params) => props.openApp(id, view, params)} onChanged={refresh} toast={props.toast} />}
-      {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => { setFlow(undefined); setBackToEngine(false); }} onCheckUpdates={() => { setFlow(undefined); refresh(); }}
-        onDone={(app) => { setFlow(undefined); if (!flow.updating && app?.id) { setAdded((was) => new Set(was).add(app.id)); setLit(app.id); } refresh(); if (backToEngine) { setBackToEngine(false); openEngineSettings(); } }} />}
-      {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(source, name) => { setFileDlg(false); setFlow({ source, name }); }} />}
-      {sourcesDlg && <CatalogSourcesDialog rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} onClose={() => setSourcesDlg(false)}
-        goAccounts={() => { setSourcesDlg(false); props.navigate("settings", { section: "accounts" }); }} />}
-      {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })}
-        resubmit={publishDlg === true ? undefined : publishDlg.row} initialAccount={publishDlg === true ? undefined : publishDlg.account}
-        onSubmitted={(account, outcome) => setListings({ account, outcome })} />}
-      {listings && <MyListings tree={tree.data} account={listings.account} outcome={listings.outcome} onClose={() => setListings(undefined)}
-        onResubmit={(row, account) => { setListings(undefined); setPublishDlg({ account, row }); }} />}
+      {dialogs}
     </Page>
   );
 }
@@ -805,8 +867,10 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
   // One update control per card: when the "Update" button (review flow) shows, the one-click icon steps aside.
   // It is still on the launcher tile, the sidebar and the Updates tab rows; UpdateStatus below still shows progress and retry.
   const updateButton = block ? !!block.update : !dev && !!e.updateAvailable;
+  // "More" on the card, and a right press anywhere on it: its details, and the person's collections.
+  const [menu, setMenu] = useState<{ x: number; y: number }>();
   return (
-    <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} data-lit={lit ? "" : undefined}>
+    <div role="listitem" data-grid-cell data-rest-scope="" class={`card lib-card${selected ? " sel" : ""}`} data-lit={lit ? "" : undefined} {...(engine ? {} : menuAt((x, y) => setMenu({ x, y })))}>
       <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={list ? 28 : 40} />
         <div class="lib-name">
@@ -846,6 +910,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
       <AddsToFoot entry={e} all={all} />
       {/* What it can reach is the card's foot, so the line sits level across a row however long the summaries are. */}
       {can && <div class="lib-can muted" data-testid="lib-can"><Icon name="shield" size={13} /><span title={can}>{can}</span></div>}
+      {!engine && <CardCollections id={e.packageId} name={e.name} onDetails={onOpen} at={menu} setAt={setMenu} />}
     </div>
   );
 }

@@ -36,7 +36,7 @@ vi.mock("@mini/sdk", async (orig) => {
     ui: { openView: (o: unknown) => { w.asked.push(o); } },
     portal: { request: async (_a: string, method: string, path: string, body?: any) => {
       if (path === "/orgs/org1/bots/members") return { bots: w.bots };
-      if (!path.includes("/tasks?")) w.calls.push({ method, path, body });
+      if (!/\/((tasks|polls|thanks)\?|(later|saved)$)/.test(path)) w.calls.push({ method, path, body });
       if (w.lose) throw w.lose;
       if (path.startsWith("/orgs/org1/tasks?")) return { tasks: path.includes("assignee=mybots") ? [...w.tasks.values()].filter((t) => String(t.assignee).startsWith("bot:amy/")) : [] };
       if (method === "POST" && path === "/workspaces/ws1/tasks") { const task = { createdAt: Date.now(), createdBy: { id: "amy" }, id: `t${w.tasks.size + 1}`, work: { state: "queued" }, comments: [], ...body }; w.tasks.set(task.id, task); return { task }; }

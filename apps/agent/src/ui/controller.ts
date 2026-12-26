@@ -119,8 +119,11 @@ import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { ideaUntouched } from "@mini/types";
+import { MarkActions } from "./controllerMarks";
 import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
+import { PROMPT_LIMITS } from "../core/promptLibrary";
+import { PromptActions } from "./controllerPrompts";
 import { SetupActions } from "./controllerSetups";
 import { appSetupId } from "../core/harness/app";
 import { setupForTask } from "../core/harness/board";
@@ -128,6 +131,7 @@ import type { TaskWords } from "../core/harness/pick";
 import { PanelActions } from "./work/panelActions";
 import { HookActions } from "./controllerHooks";
 import { RuleActions } from "./controllerRules";
+import type { AnswerCompareActions } from "./controllerAnswerCompare";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -267,7 +271,7 @@ const TEMPLATES_KEY = "ui:promptTemplates";
 const isPrompt = (t: unknown): t is PromptTemplate => !!t && typeof (t as PromptTemplate).name === "string" && typeof (t as PromptTemplate).body === "string";
 /** The answers the person kept (core/kept-answers.ts). */
 const KEPT_ANSWERS_KEY = "ui:keptAnswers";
-const MAX_TEMPLATES = 50;
+const MAX_TEMPLATES = PROMPT_LIMITS.count;
 const MAX_PINS = 20;
 const MAX_RULES = 100;
 const BRANCH_REASONS: Record<string, string> = {
@@ -544,6 +548,8 @@ export class Controller {
   private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** "Move to another model" (controllerModelCheck.ts), once loaded. */
   private modelCheckLoaded: ModelCheckActions | undefined;
+  /** "Compare answers" (controllerAnswerCompare.ts), once loaded. */
+  private answersLoaded: AnswerCompareActions | undefined;
   /** "What went wrong?" about a finished run (controllerDiagnose.ts), once loaded. */
   private diagnoseLoaded: DiagnoseActions | undefined;
   private teamBotsLoaded: TeamBotActions | undefined;
@@ -580,8 +586,12 @@ export class Controller {
   readonly skillKeep: SkillKeepActions;
   /** What the Agent can do, and what fits today (controllerIdeas.ts). */
   readonly ideas: IdeaActions;
+  /** Highlights in answers and the messages pinned to a chat (controllerMarks.ts). */
+  readonly marks: MarkActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** The prompt library (controllerPrompts.ts). */
+  readonly prompts: PromptActions;
   /** The work panel of a setup that says how to work (core/harness/): what is filled in, the time given, choices, lessons. */
   readonly workPanel: PanelActions;
   /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
@@ -873,6 +883,11 @@ export class Controller {
       newId: () => partId("su"),
       view: (target) => { try { this.mini.ui.openView(target as never); } catch { this.mini.ui.toast?.("Builder is not available here."); } },
     });
+    this.prompts = new PromptActions({
+      kv: mini.kv, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("tpl"), now: () => Date.now(),
+      change: (edit) => this.changePrompts(edit, true), reload: () => this.loadTemplates(), toChat: () => this.leavePage?.(),
+      takenNames: () => [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...(this.state.skills ?? [])].map((x) => x.name),
+    });
     this.workPanel = new PanelActions({
       kv: platform.store, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
       improve: (id, change) => this.setups.improve(id, change), now: () => Date.now(), newId: (prefix) => partId(prefix),
@@ -892,6 +907,7 @@ export class Controller {
     };
     this.skillEdit = new SkillEditActions(skillHost);
     this.skillKeep = new SkillKeepActions(skillHost);
+    this.marks = new MarkActions(this);
     this.ideas = new IdeaActions(this, { store: platform.store, isDisposed: () => this.disposed });
     this.skillAdd = new SkillAddActions({ ...skillHost, openSkills: () => this.openSkills(), inOrg: () => !!this.mini.context?.org });
   }
@@ -1293,6 +1309,7 @@ export class Controller {
     this.modelBarrier?.finish();
     this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
+    this.answersLoaded?.dispose();
     this.scheduler?.stop();
     this.mail?.stop();
     this.work?.stop();
@@ -1359,6 +1376,7 @@ export class Controller {
     const bgBoot = Promise.allSettled([
       this.loadTemplates(),
       this.loadKeptAnswers(),
+      this.marks.load(),
       this.setups.load(),
       this.startSchedules(),
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
@@ -3243,6 +3261,27 @@ export class Controller {
   }
   modelCheckAct(act: (a: ModelCheckActions) => void | Promise<void>): void { if (this.modelCheckLoaded) void act(this.modelCheckLoaded); }
   closeModelCheck(): void { this.modelCheckLoaded?.close(); }
+  /** Do something with this chat's compared answers (controllerAnswerCompare.ts). */
+  async answers<T>(act: (a: AnswerCompareActions) => T | Promise<T>): Promise<T | undefined> {
+    try {
+      const { AnswerCompareActions } = await import("./controllerAnswerCompare");
+      if (this.disposed) return undefined;
+      this.answersLoaded ??= new AnswerCompareActions({
+        platform: this.platform, mini: this.mini,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+        blocked: (chat) => this.turnBlocked(chat), getConversation: (id) => this.store.getConversation(id), saveConversation: (conv) => this.store.saveConversation(conv),
+        editConv: (fn, id) => this.editConv(fn, id), getRun: (id) => this.store.getRun(id), saveRun: (run) => this.store.saveRun(run),
+        runOptions: (chat) => this.runOptions(chat), draft: (chat) => this.draftOf(chat),
+        clearBox: (chat, text) => { this.saveDraft(chat, ""); this.set({ attachments: [], takeBack: { text, n: (this.state.takeBack?.n ?? 0) + 1 } }); },
+        refreshChats: async () => { this.set({ convs: await this.store.listConversations() }); }, open: (id) => this.open(id, undefined, { fresh: true }),
+        switchBranch: (id) => this.switchChatBranch(id), setModel: (model) => this.setModel(model), send: (text) => this.send(text, { literal: true, attachments: [], asked: true }),
+      });
+      return await act(this.answersLoaded);
+    } catch (e) {
+      this.set({ error: `Could not compare answers: ${errMessage(e)}` });
+      return undefined;
+    }
+  }
   /** Open "What went wrong?" on a finished run. It reads and shows; a model is asked only on its own press. */
   async openDiagnose(runId: string): Promise<void> {
     try {
@@ -3748,6 +3787,7 @@ export class Controller {
     this.set({ stainKept: this.stainKeptStore.list });
     // Its kept answers go too: their first words must not outlast it.
     void this.changeKeptAnswers((l) => dropChatAnswers(l, id)).catch((e: unknown) => console.warn("[agent] a deleted chat's kept answers could not be removed", e));
+    void this.marks.forget(id).catch((e: unknown) => console.warn("[agent] a deleted chat's highlights could not be removed", e));
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -9407,6 +9447,7 @@ export class Controller {
   private templateLoad = 0;
   private async loadTemplates() {
     const generation = ++this.templateLoad;
+    void this.prompts.load();
     const context = this.memoryContext();
     try {
       const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
@@ -9422,10 +9463,14 @@ export class Controller {
    * Changes the saved prompts as they are stored now. The list on screen can lack some: it may not have loaded, and a "/" command
    * file hides a prompt of its name.
    */
-  private async changePrompts(change: (list: PromptTemplate[]) => PromptTemplate[]): Promise<void> {
+  private async changePrompts(change: (list: PromptTemplate[]) => PromptTemplate[], show = false): Promise<void> {
     const stored = await this.mini.kv.get<unknown>(TEMPLATES_KEY);
     const odd = leftOut(stored, isPrompt, "Your saved prompts");
-    await this.mini.kv.set(TEMPLATES_KEY, [...change(((stored ?? []) as unknown[]).filter(isPrompt)), ...odd]);
+    const next = change(((stored ?? []) as unknown[]).filter(isPrompt));
+    await this.mini.kv.set(TEMPLATES_KEY, [...next, ...odd]);
+    if (!show || this.disposed) return;
+    const files = this.state.templates.filter((t) => t.id.startsWith("file:"));
+    this.set({ templates: [...files, ...next.filter((t) => !files.some((f) => f.name === t.name))] });
   }
 
   /** Save one of the person's prompt templates; one with the same name is replaced. */
@@ -9471,7 +9516,8 @@ export class Controller {
   // ---------------------------------------------------------------- kept answers (core/kept-answers.ts)
 
   private undoCount = 0;
-  private offerUndo(text: string, undo: () => Promise<void>) {
+  /** Say what was just taken away, with Undo over the message box (UndoNote.tsx). */
+  offerUndo(text: string, undo: () => Promise<void>) {
     this.set({ undoNote: { id: ++this.undoCount, text, undo } });
   }
 

@@ -6,12 +6,15 @@ import { HourKnown } from "./day/HourKnown";
 import { useHourSuggestion } from "./day/useDay";
 import { MoreOptions } from "./MoreOptions";
 import { useFilledIn } from "./motion";
+import { OneToFive } from "./OneToFive";
+import { useSpent } from "./work/useWork";
+import { fromSteps, stepsWords } from "./work/workModel";
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown, or: number) => (typeof v === "number" ? v : or);
 
 /** What was written for an hour and is not saved yet, as the form holds it. */
-export interface CloseDraft { activity: string; output: string; score: number; focus: number; interruptions: number; notes: string; followUp: string; keep: boolean; energy: string }
+export interface CloseDraft { activity: string; output: string; score: number; focus: number; interruptions: number; notes: string; followUp: string; keep: boolean; energy: string; /** Minutes really spent, where they are known. */ spent: string }
 /** The unsaved close-outs by hour, and the one that was open. App keeps it, so a look at another section or hour loses no words. In memory only. */
 export interface CloseDrafts { open: { id: string; again: string } | null; byHour: Map<string, CloseDraft> }
 export const noDrafts = (): CloseDrafts => ({ open: null, byHour: new Map() });
@@ -32,22 +35,26 @@ export function CloseOut({ hour, lookedAt, energy: last, setEnergy: setLast, dra
   /** Escape: the form goes, and what is written stays for the next time it is opened. */ onLeave?: () => void;
 }) {
   const again = hour.status === "completed";
+  // What was ticked off while it was worked on, and the time Focus counted, are where the form starts.
+  const timed = useSpent(hour.id, ""), worked = fromSteps(hour);
   const start: Omit<CloseDraft, "energy"> = {
-    activity: again && text(hour.actualActivity) || text(hour.intention), output: text(again ? hour.output : hour.expectedOutput),
-    score: num(hour.score, 3), focus: num(hour.focus, 3), interruptions: num(hour.interruptions, 0), notes: text(hour.notes), followUp: text(hour.followUp), keep: false,
+    activity: again && text(hour.actualActivity) || text(hour.intention), output: again ? text(hour.output) : worked.output,
+    score: num(hour.score, 3), focus: num(hour.focus, 3), interruptions: num(hour.interruptions, 0), notes: text(hour.notes), followUp: text(hour.followUp) || (again ? "" : worked.followUp), keep: false,
+    spent: typeof hour.spentMinutes === "number" ? String(hour.spentMinutes) : timed ? String(timed.minutes) : "",
   };
   const from = draft ?? start, [own, setOwn] = useState(draft?.energy ?? (text(hour.energy) || "Medium"));
   const energy = again ? own : last, setEnergy = again ? setOwn : setLast;
   const [activity, setActivity] = useState(from.activity), [output, setOutput] = useState(from.output);
   const [score, setScore] = useState(from.score), [focus, setFocus] = useState(from.focus), [interruptions, setInterruptions] = useState(from.interruptions);
   const [notes, setNotes] = useState(from.notes), [followUp, setFollowUp] = useState(from.followUp), [keep, setKeep] = useState(from.keep);
-  const written = { activity, output, score, focus, interruptions, notes, followUp, keep };
+  const [ownSpent, setSpent] = useState<string | null>(draft && draft.spent !== start.spent ? draft.spent : null), spent = ownSpent ?? start.spent;
+  const written = { spent, activity, output, score, focus, interruptions, notes, followUp, keep };
   const changed = (Object.keys(start) as (keyof typeof start)[]).some(k => written[k] !== start[k]) || (again && own !== (text(hour.energy) || "Medium"));
   useEffect(() => { onDraft?.(changed ? { ...written, energy } : null); }, [changed, energy, ...Object.values(written)]);
   // What was planned is most often what was done: it is filled in, with the cursor after it. It is not selected: the shell shows
   // its card for selected text, which would cover the form.
   useEffect(() => { const el = document.getElementById("close-activity"); if (el instanceof HTMLInputElement) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
-  const suggestion = useHourSuggestion(hour, lookedAt), known = activity.includes(suggestion) ? "" : suggestion;
+  const suggestion = useHourSuggestion(hour, lookedAt), steps = stepsWords(hour.steps, !again), known = activity.includes(suggestion) ? "" : suggestion;
   const filledIn = useFilledIn();
   const useKnown = () => { setActivity(withSuggestion(activity, known)); filledIn("#close-activity"); document.getElementById("close-activity")?.focus(); };
   // The whole form in sight when it opens and when its suggestion comes, not only the field that has focus.
@@ -55,13 +62,15 @@ export function CloseOut({ hour, lookedAt, energy: last, setEnergy: setLast, dra
   useEffect(() => { if (form.current?.contains(document.activeElement)) form.current.scrollIntoView?.({ block: "nearest" }); }, [offered]);
   const name = text(hour.intention) || "this hour";
   return <section ref={form} data-flip-key={`close/${text(hour.id)}`}><h2>{again ? "Change this hour" : "Close out"}</h2>
-    <form class="close-form" aria-label={`${again ? "Change" : "Close out"} ${name}`} onSubmit={e => { e.preventDefault(); onSave({ actualActivity: activity, output, score, focus, energy, interruptions, notes, followUp }, keep && followUp.trim() ? followUp.trim() : undefined); }}
+    <form class="close-form" aria-label={`${again ? "Change" : "Close out"} ${name}`} onSubmit={e => { e.preventDefault(); onSave({ actualActivity: activity, output, score, focus, energy, interruptions, notes, followUp, ...(/^\d{1,4}$/.test(spent) ? { spentMinutes: Number(spent) } : {}) }, keep && followUp.trim() ? followUp.trim() : undefined); }}
       onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onLeave(); } }}>
       <label class="close-activity">What happened<input id="close-activity" required value={activity} onInput={e => setActivity(e.currentTarget.value)}/></label>
       <HourKnown words={known} onUse={useKnown}/>
       <label>Output<input value={output} onInput={e => setOutput(e.currentTarget.value)}/></label>
-      <label>Value (1–5)<input type="number" min="1" max="5" value={score} onInput={e => setScore(Number(e.currentTarget.value))}/></label>
-      <label>Focus (1–5)<input type="number" min="1" max="5" value={focus} onInput={e => setFocus(Number(e.currentTarget.value))}/></label>
+      <div class="close-rate"><span>Value<span class="quiet"> · 1 low, 5 high</span></span><OneToFive label="Value, 1 low to 5 high" value={score} onChange={setScore}/></div>
+      <div class="close-rate"><span>Focus<span class="quiet"> · 1 low, 5 high</span></span><OneToFive label="Focus, 1 low to 5 high" value={focus} onChange={setFocus}/></div>
+      {(start.spent !== "" || spent !== "") && <label>Time spent (minutes)<input type="number" min="0" max="1440" value={spent} onInput={e => setSpent(e.currentTarget.value)}/></label>}
+      {steps && <p class="close-steps quiet" dir="auto">{steps}</p>}
       <MoreOptions hasValue={energy !== "Medium" || interruptions > 0 || notes !== "" || followUp !== ""}>
         <label>Energy<select value={energy} onChange={e => setEnergy(e.currentTarget.value)}>{["Low", "Medium", "High"].map(x => <option key={x}>{x}</option>)}</select></label>
         <label>Interruptions<input type="number" min="0" value={interruptions} onInput={e => setInterruptions(Number(e.currentTarget.value))}/></label>

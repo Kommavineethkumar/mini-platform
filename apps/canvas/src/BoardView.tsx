@@ -40,7 +40,9 @@ import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
   descendants, isBox, isConnector, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
-import { TOOL_ENTRIES } from "./kinds";
+import { InkTray } from "./ink/InkTray";
+import type { InkChoices } from "./ink/choices";
+import { isInkTool, TOOL_ENTRIES, type ToolEntry } from "./kinds";
 import { readPalette } from "./palette";
 import { TEXT_SIZE, type Palette } from "./render";
 import type { Layout } from "./spatial";
@@ -53,12 +55,15 @@ import { tidyScope } from "./lineup";
 import type { TidyAction } from "./Tidy";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type MoreRow } from "./boardMenus";
+import type { Library } from "./LibraryPanel";
+import { isMoreKind, wordBox } from "./moreShapes";
 import { OpenLock, ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
 import type { StarterId } from "./starters";
 import { keepBoardKeys } from "./keymap";
 import { MENU_SHORTCUT } from "./navigation";
-import { FirstRunCard, StarterDialog, toolHint } from "./FirstRun";
+import { FirstRunCard, toolHint } from "./FirstRun";
+import { LayoutGallery, type GalleryView } from "./LayoutGallery";
 import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { EXPORT_NOTICE_MS, ExportMenu } from "./ExportMenu";
@@ -81,13 +86,24 @@ import { anyTimeline } from "./timelineAim";
 import { BoardContextMenu, boardRows, lockedRows, selectionRows, type ContextActs } from "./BoardContextMenu";
 import { alike } from "./alike";
 import type { ReshapeKind } from "./reshape";
-import type { SizeChoice } from "./textSize";
+import { sizeOf, type SizeChoice } from "./textSize";
+import { isMindNode } from "./mindTree";
 import type { BoardClipboard } from "./useBoardClipboard";
 import { ColourBar } from "./ColourBar";
+import { StackTools, stackFoot } from "./StackTools";
+import type { Stacks } from "./useStacks";
+import { openStyle, StylePicker } from "./StylePicker";
+import { TypingBar } from "./WordsBar";
+import { lookStyle, pickedIn, typedIn, WordsField } from "./WordsField";
+import { useWordDraft } from "./wordDraft";
+import { laidHere, layWords, nextListItem } from "./wordLayout";
+import { wordKeyOf, type WordChange } from "./wordOps";
+import { alignOf, fontOfWords, looksOf, placeOf, usualAlign, usualPlace, type WordLook } from "./wordStyle";
 import { FRAME_NAME_MAX, frameNameField } from "./frameLabel";
 import { SelectionDroplet } from "./SelectionDroplet";
 import { textPx } from "./textLayout";
-import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField, shapeHeightFor } from "./textFit";
+import type { Tables } from "./useTables";
+import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField, shapeHeightFor, type Measure } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
 import { addedShapes, addedWords, selectedWords, toolWords, zoomWords } from "./boardSay";
@@ -113,7 +129,7 @@ const TOOLS = TOOL_ENTRIES;
 /** The tools that are always a tab; every other shape waits in the shape picker, and the last one used is a tab too. */
 const TAB_TOOLS: readonly Tool[] = ["select", "text", "sticky", "connector"];
 // Frame holds other shapes rather than being one, so it ends the list.
-const SHAPE_TOOLS = TOOLS.filter((t) => !TAB_TOOLS.includes(t.value)).sort((a, b) => Number(a.value === "frame") - Number(b.value === "frame"));
+const SHAPE_TOOLS = TOOLS.filter((t) => !TAB_TOOLS.includes(t.value) && !isInkTool(t.value)).sort((a, b) => Number(a.value === "frame") - Number(b.value === "frame"));
 /** The shape tab before any shape is picked: Rectangle. */
 const FIRST_SHAPE = SHAPE_TOOLS[0];
 
@@ -155,6 +171,8 @@ export interface BoardViewProps {
   timelines?: import("./TimelinePanels").Timelines;
   /** Layouts kept here (KeptLayouts.tsx): the row that saves one, its dialog, and their list. */
   layouts?: import("./KeptLayouts").TeamLayouts;
+  /** The library of parts, the bar by a selected one and the dialog that makes one (useParts.tsx). */
+  parts?: import("./useParts").Parts & { open: boolean; setOpen(open: boolean): void };
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -175,6 +193,8 @@ export interface BoardViewProps {
   lineUpNote?: LineUpNoteProps | null;
   lineUp?: (() => void) | null;
   /** Laser (Labs): everyone's trails, drawn while its switch is on; `on` while mine is in hand, with a way to put it down. */
+  /** What the person draws with (ink/choices.ts), and how to change it. */
+  ink?: { choices: InkChoices; change(to: Partial<InkChoices>): void; /** The pointer to show, as wide as the ink. */ cursor: string | null };
   laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; stop(): void } | null;
   /** Edge marks (Labs): tabs on the edge of the view for teammates out of it; `go` takes the view to a board point. */
   edges?: { go(at: { x: number; y: number }, who: FollowWho, shift: boolean): void } | null;
@@ -219,6 +239,8 @@ export interface BoardViewProps {
   draft: string;
   draftWorkspace: string;
   editShape: Rect | undefined;
+  /** Changes how the words of the selected shapes look (wordOps.ts), or of the one shape typed in. */
+  setWords?: ((change: WordChange, only?: ShapeId) => void) | undefined;
   /** The open card's fields (CardEditor.tsx), when one is being changed. */
   cardEditor: ComponentChildren;
   /** What the board says for itself, and the box to talk to it (useFilm.tsx, useBoardAsk.tsx). */
@@ -328,6 +350,10 @@ export interface BoardViewProps {
   openLandedBack?: () => void;
   /** The sketch knows its app (Trail, Labs; MadeMark.tsx): the "Made in Builder" marks below the frames apps were made from. */
   madeMarks?: ComponentChildren;
+  /** The controls of the table a person is in (useTables.tsx). */
+  tables?: Tables;
+  /** The shape and sticker library (LibraryPanel.tsx). */
+  library?: Library;
   /** New cards from the session (Trail, Labs; sessionInStep.ts): the quiet line, when a session has cards the board does not. */
   sessionNews?: { arrival: string; text: string; onBring?: () => void; focus?: boolean; onFocused?: () => void } | null;
   /** The board's sketch since you looked (Labs, Trail; sketchSince.ts): what Builder changed on a sketch while you were away. */
@@ -348,6 +374,8 @@ export interface BoardViewProps {
   saveFiles?: SaveToFiles;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
   pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void; textSize(size: SizeChoice): void; centreLabel(): void; copyLook(): void; /** Null when no look was copied. */ pasteLook(): (() => void) | undefined };
+  /** Stacks (useStacks.ts): the bar and grips on a selected one, and the menus' rows. */
+  stacks?: Stacks;
   setToast: Dispatch<StateUpdater<string | null>>;
   /** The words of `toast` when it tells of something done. */
   goodToast?: string | null;
@@ -393,8 +421,10 @@ export interface BoardViewProps {
   /** Put a starter layout (starters.ts) in the middle of the view, as one undo step. */
   startLayout: (id: StarterId) => void;
   /** "Start from a layout…" is open. */
-  layoutPicker: boolean;
-  setLayoutPicker: (on: boolean) => void;
+  layoutPicker: GalleryView | null;
+  setLayoutPicker: (on: GalleryView | null) => void;
+  /** The layouts used last on this device. */
+  recentLayouts?: readonly StarterId[];
 }
 
 /** The notes and groups whose buttons leave with the press: the keyboard goes back to the board. */
@@ -434,13 +464,13 @@ export function typeHere(kind: string | undefined): string | undefined {
  * Where the editor goes over a box being typed into, on screen: over the box, with its words placed as the board draws
  * them (textFit.ts `editorLayout`), `h` tall in board units. A growing box's height is kept in step by the draw loop.
  */
-export function editorStyle(kind: string, text: string, box: Rect, h: number, vp: Viewport, measure: (t: string) => number, px = TEXT_SIZE): JSX.CSSProperties {
-  const z = vp.zoom, { side, top, centre } = editorLayout(kind, text, box.w, h, measure, px);
+export function editorStyle(kind: string, text: string, box: Rect, h: number, vp: Viewport, measure: Measure, px = TEXT_SIZE, look?: WordLook | null): JSX.CSSProperties {
+  const z = vp.zoom, { side, top, centre } = editorLayout(kind, text, box.w, h, measure, px, look);
   // A shape grown to hold its words grew over and under alike (textFit.ts shapeHeightFor).
   const shift = !centre ? top : grows(kind) ? 0 : (box.h - h) / 2;
   return {
     left: (box.x - vp.x) * z, top: (box.y + shift - vp.y) * z, width: Math.max(40, box.w * z), minHeight: box.h * z, fontSize: px * z,
-    ...(centre ? { paddingTop: top * z, paddingLeft: side * z, paddingRight: side * z, textAlign: "center" } : {}),
+    ...(centre ? { paddingTop: top * z, paddingLeft: side * z, paddingRight: side * z, textAlign: look?.align ?? "center" } : look?.align ? { textAlign: look.align } : {}),
     ...(grows(kind) ? {} : { height: h * z }),
   };
 }
@@ -533,22 +563,51 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // A frame's name is typed in a field of one line, above the frame where the name is drawn (frameLabel.ts).
   const naming = editingShape?.kind === "frame";
   // The words are typed at the size the shape has them drawn at (textSize.ts).
+  // Looks chosen while typing (wordDraft.ts): the letters in the field, with where they stand and their face as the shape has them.
+  const words = useWordDraft(editBox ? editing : null, editBox, draft, setDraft);
+  const typedText = editBox ? words.text() : draft;
+  const typedLook: WordLook | null = editBox ? { chars: words.chars, align: alignOf(editBox), place: placeOf(editBox), font: fontOfWords(editBox) } : null;
+  const plainLook = !typedLook || (!typedLook.chars && !typedLook.font && (typedLook.align ?? usualAlign(editBox?.kind ?? "")) === usualAlign(editBox?.kind ?? "") && (typedLook.place ?? usualPlace(editBox?.kind ?? "")) === usualPlace(editBox?.kind ?? ""));
+  const look = plainLook ? null : typedLook;
   const typedPx = textPx(editBox), textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current), typedPx);
   // How tall a shape that is no note and no text box is with the words typed so far. Opened and not yet typed into, it is as it was;
   // a node of a mind map gets its size from its map.
   const roomTall = !editBox || !editing || grows(editBox.kind) || mind.text(editing, editBox.text ?? "") ? null
-    : draft === (editBox.text ?? "") ? editBox.h : shapeHeightFor(editBox.kind, draft, editBox.w, editBox.h, textMeasure, typedPx);
+    : typedText === (editBox.text ?? "") && words.chars === looksOf(editBox) ? editBox.h : shapeHeightFor(editBox.kind, typedText, editBox.w, editBox.h, textMeasure, typedPx, look);
   useLayoutEffect(() => {
     const s = editing ? store.current.doc.get(editing) : undefined;
     if (!editing || !isBox(s) || !editBox) { endGrow(); return; }
     const t = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (!grows(s.kind)) {
-      if (roomTall === null) endGrow(); else growTo(editing, s.h, roomTall, draft, t, reducedMotion(), true);
+      if (roomTall === null) endGrow(); else growTo(editing, s.h, roomTall, typedText, t, reducedMotion(), true);
       return;
     }
-    growTo(editing, s.h, heightFor(s.kind, draft, s.w, s.h, textMeasure, typedPx), draft, t, reducedMotion());
-  }, [editing, draft]);
+    growTo(editing, s.h, heightFor(s.kind, typedText, s.w, s.h, textMeasure, typedPx, look), typedText, t, reducedMotion());
+  }, [editing, typedText, words.chars, typedPx, typedLook?.font, typedLook?.align, typedLook?.place, editBox?.h]);
   useEffect(() => () => endGrow(), []);
+  /** How tall the shape typed in is once it has made room for the words. */
+  const typedTall = editing && editBox ? roomTall ?? grownFor(editing, typedText) ?? editBox.h : 0;
+  // A shape of the library holds its words in a part of it (moreShapes.ts): the field stands over that part, as tall as it is now, and is laid out as a plain box.
+  const wholeBox = editBox && editing ? store.current.rectOf(editing) : undefined;
+  const partOf = editBox && wholeBox && isMoreKind(editBox.kind) ? wordBox(editBox.kind, { ...wholeBox, y: wholeBox.y - (typedTall - wholeBox.h) / 2, h: typedTall }) : null;
+  const area = { kind: partOf ? "rect" : editBox?.kind ?? "rect", box: partOf ?? editShape ?? { x: 0, y: 0, w: 0, h: 0 }, tall: partOf?.h ?? typedTall };
+  // While the plain field gives way to the one for words with looks, losing the focus does not end the typing.
+  const swapping = useRef(false), wasRich = useRef<ShapeId | null>(null);
+  if (editing && words.rich && wasRich.current !== editing) swapping.current = true;
+  wasRich.current = editing && words.rich ? editing : null;
+  useLayoutEffect(() => { swapping.current = false; });
+  /** The keys that change how the picked letters look. */
+  const wordKey = (e: KeyboardEvent): boolean => {
+    const c = editBox ? wordKeyOf(e) : null;
+    if (c) { e.preventDefault(); words.change(c); }
+    return !!c;
+  };
+  /** Enter in a list with dots or numbers starts its next line. A node of a mind map ends with Enter. */
+  const listKey = (e: KeyboardEvent, at: { from: number; to: number }, put: (n: { from: number; to: number; put: string }) => void): boolean => {
+    const next = editBox && editing && e.key === "Enter" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !isMindNode(editBox) ? nextListItem(typedText, at.from, at.to) : null;
+    if (next) { e.preventDefault(); put(next); }
+    return !!next;
+  };
   // Comment markers (commentMotion.ts): a new one drops in, and the Comments count pops when someone else adds a comment.
   // What is already there when a board's comments open is taken in quietly; another board starts afresh.
   const commentsKey = room ? JSON.stringify([room.scope.key, room.name]) : "";
@@ -592,7 +651,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [hereOpen, setHereOpen] = useState(false);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
-  const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
+  // Drawing by hand is one tab: the pen or the highlighter, whichever was last in hand. The tray has the rest.
+  const inkTab = isInkTool(tool) ? tool : p.ink?.choices.tool ?? "pen";
+  const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current || t.value === inkTab);
+  const tabName = (t: ToolEntry) => (isInkTool(t.value) ? "Draw" : t.label);
   const forYou = p.asks?.mine.size ?? 0;
   const toggleWorkshop = () => {
     if (!workshopOpen) setWorkshopOpen(true);
@@ -698,8 +760,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const stage = stageRef.current;
   const localFocus = shown && stage?.ownerDocument.hasFocus() ? stage.ownerDocument.activeElement : null;
   const recovery = recovered.length === 1 ? recovered[0] : undefined;
-  const retiredEditor = recovery && !editing && localFocus instanceof HTMLTextAreaElement && stage?.contains(localFocus) &&
-    localFocus.matches("textarea.text-edit") && localFocus.value === recovery.text ? localFocus : null;
+  const retiredEditor = recovery && !editing && localFocus instanceof HTMLElement && stage?.contains(localFocus) &&
+    localFocus.matches(".text-edit") && typedIn(localFocus) === recovery.text ? localFocus : null;
   useLayoutEffect(() => {
     seenTextConflicts.current = textConflicts;
     if (unavailable || !recovery || !retiredEditor || retiredEditor.isConnected) return;
@@ -865,7 +927,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   else if (side && side !== sheets.current.side) sheets.current.front = "side";
   sheets.current.layers = layersOpen;
   sheets.current.side = side;
-  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && layersOpen);
+  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && (layersOpen || p.parts?.open));
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
   const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null) ?? offer, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
@@ -889,12 +951,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
-    { label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) },
+    { label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker("all") },
     { label: "New mind map", icon: "plus", run: mind.start },
   ];
   if (!selection.length) moreDaily.push(...starting);
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
+  if (p.parts && room) { const parts = p.parts; moreDaily.push({ label: "Parts", icon: "puzzle", check: parts.open, run: () => parts.setOpen(!parts.open) }); }
   // Once More has closed, so that Export takes its place and the keyboard.
   if (tight && !unavailable) moreDaily.push({ label: "Export…", icon: "download", run: () => { const under = barRef.current?.querySelector<HTMLElement>(':scope > [aria-label="More"]'); if (under) void Promise.resolve().then(() => openExport.current?.(under)); } });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
@@ -974,11 +1037,11 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const menuActs: ContextActs | null = menuUp && p.pressMenu ? {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
-    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, textSize: p.pressMenu.textSize, centreLabel: p.pressMenu.centreLabel, copyLook: p.pressMenu.copyLook, pasteLook: p.pressMenu.pasteLook(), order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, stack: p.stacks?.can() === "make" ? { make: p.stacks.make } : p.stacks?.can() === "loose" && onlySelected ? { loose: () => p.stacks?.loose(onlySelected) } : undefined, reshape: p.pressMenu.reshape, moreShapes: p.library ? () => p.library?.open("shape") : undefined, textSize: p.pressMenu.textSize, words: (c) => p.setWords?.(c), style: openStyle, centreLabel: p.pressMenu.centreLabel, copyLook: p.pressMenu.copyLook, pasteLook: p.pressMenu.pasteLook(), order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
-    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu, find: p.openFind,
+    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker("all"), apps: () => p.things?.add?.(), commandMenu: nav.openMenu, find: p.openFind,
     // A shape unlocked where it was pressed is picked, as a press on it now does.
     flag: (flag, on) => { const { locked } = menuUp; p.flagLayer?.(locked ? [locked] : selection, flag, on); if (locked) setSelection([locked]); },
   } : null;
@@ -994,7 +1057,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     // A fieldset, so the buttons are one named group ("Selection") for a screen reader, as the sticky's surface strip is.
     <fieldset ref={selLeaves} class={floating ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
-      {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
+      {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} onStack={p.stacks?.can() === "make" ? () => p.stacks?.make() : null} />}
       {floating && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
     </fieldset>
@@ -1055,12 +1118,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   }, [holding]);
 
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined} data-in-page={p.pages?.inside ? "" : undefined}>
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined} data-in-page={p.pages?.inside ? "" : undefined} style={p.ink?.cursor ? { "--ink-cursor": p.ink.cursor } : undefined}>
       <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar" onMouseDown={(e) => keepBoardKeys(e, canvasRef.current)}>
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
-          <span class="tool-tab" title={`${t.label} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{t.label}</span></span>
+          <span class="tool-tab" title={`${tabName(t)} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{tabName(t)}</span></span>
         ) }))} value={tool} onChange={(t) => setTool(t)} />}
-        {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} onApps={p.things?.add ?? null} />}
+        {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} onApps={p.things?.add ?? null} onMore={p.library ? () => p.library?.open() : null} />}
         {/* Undo and Redo keep their place whatever happens: Redo is greyed out, not hidden, when there is nothing to redo. */}
         {!readOnly && (
           <span class="group hist-group">
@@ -1151,6 +1214,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {follow && <FollowNote {...follow} />}
           {spotlight && !nav.presenting && <SpotlightNote {...spotlight} />}
           {hop && <HopNote {...hop} />}
+          {p.ink && !readOnly && !nav.presenting && isInkTool(tool) && <InkTray tool={tool} choices={p.ink.choices} change={p.ink.change} pick={setTool} />}
           {laser?.on && (
             <div class="laser-pill" role="status">
               <span>Laser on. Drag to point; draw a loop to ring shapes.</span>
@@ -1198,7 +1262,31 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.pages?.node}
           {p.boardDock}
           {p.cardEditor}
-          {editing && editShape && (
+          {p.tables?.node}
+          {p.library?.node}
+          {editing && editShape && editBox && words.rich && (
+            <WordsField key={editing} id={editing} kind={editBox.kind} text={typedText} words={words} font={typedLook?.font} zoom={vp.zoom} placeholder={typeHere(editBox.kind)}
+              laid={layWords(area.kind, typedText, partOf?.w ?? editBox.w, area.tall, look, textMeasure, typedPx)}
+              style={{ ...editorStyle(area.kind, typedText, area.box, area.tall, vp, textMeasure, typedPx, laidHere(editBox.kind, typedText, look) ? look : typedLook) }}
+              hold={setEditorField}
+              first={() => { const at = takeAim(editing); return at ? caretAt(area.kind, typedText, partOf?.w ?? editBox.w, area.tall, textMeasure, { x: at.x - area.box.x, y: at.y - area.box.y }, typedPx, typedLook) : null; }}
+              onDone={(text) => finishText(editing, text)} onPasted={(text) => p.pastedLines?.(editing, text)}
+              onKey={(e, field) => {
+                const at = pickedIn(field) ?? { from: typedText.length, to: typedText.length }, focusBoard = () => { const stage = canvasRef.current; if (stage?.isConnected && !stage.hidden) stage.focus({ preventScroll: true }); };
+                if (wordKey(e) || listKey(e, at, (n) => words.edit(n.from, n.to, n.put))) return;
+                const sticky = editBox.kind === "sticky" && !e.shiftKey && !e.altKey && e.key === "Enter" ? e.metaKey || e.ctrlKey ? tickAt(typedText, at.from) : nextItem(typedText, at.from, at.to) : null;
+                if (sticky) { e.preventDefault(); words.edit(sticky.from, sticky.to, sticky.put, sticky.caret); if (sticky.ticked) p.saySoftly?.(tickWords(sticky.ticked)); }
+                else if (e.key === "Escape") { e.preventDefault(); focusBoard(); field.blur(); }
+                else if (mind.editKey(e, editing, typedText, finishText) && e.key === "Enter") focusBoard();
+                else if (!e.defaultPrevented && e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && p.noteTab?.(editing, typedText)) e.preventDefault();
+              }} />
+          )}
+          {editing && editShape && editBox && !readOnly && p.setWords && (
+            <TypingBar box={{ ...(wholeBox ?? editShape), y: grows(editBox.kind) ? editShape.y : (wholeBox ?? editShape).y + ((wholeBox ?? editShape).h - typedTall) / 2, h: typedTall }} vp={vp} stageRef={stageRef} words={words} size={sizeOf(editBox)}
+              now={{ marks: words.now.marks, ink: words.now.ink, list: words.now.list, align: typedLook?.align ?? usualAlign(editBox.kind), place: typedLook?.place ?? usualPlace(editBox.kind), font: typedLook?.font ?? null, plain: !look }}
+              act={(c) => p.setWords?.(c, editing)} setSize={(size) => p.setWords?.({ size }, editing)} />
+          )}
+          {editing && editShape && !(editBox && words.rich) && (
             <textarea class="text-edit" aria-label={naming ? "Frame name" : "Text"} data-shape={editing} value={draft} data-frame-name={naming ? "" : undefined}
               rows={naming ? 1 : undefined} maxLength={naming ? FRAME_NAME_MAX : undefined}
               placeholder={naming ? "Name this frame" : captioned ? "Add a caption" : typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
@@ -1210,25 +1298,29 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 // A double-click puts the caret where it pressed; Enter, or a box just made, puts it after the words.
                 const at = takeAim(editing);
                 const caret = at && editBox
-                  ? caretAt(editBox.kind, el.value, editShape.w, grownFor(editing, el.value) ?? editShape.h, textMeasure, { x: at.x - editShape.x, y: at.y - editShape.y }, typedPx)
+                  ? caretAt(area.kind, el.value, area.box.w, partOf ? area.tall : grownFor(editing, el.value) ?? editShape.h, textMeasure, { x: at.x - area.box.x, y: at.y - area.box.y }, typedPx, look)
                   : el.value.length;
                 el.setSelectionRange(caret, caret);
               }}
               style={naming ? frameNameField(editShape, vp) : captioned
                 ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
-                : editBox ? editorStyle(editBox.kind, draft, editShape, roomTall ?? grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx)
+                : editBox ? { ...editorStyle(area.kind, draft, area.box, area.tall, vp, textMeasure, typedPx, look), ...lookStyle(words.whole, typedLook?.font) }
                 : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: textPx(isConnector(editingShape) ? editingShape : undefined) * vp.zoom }}
-              onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
+              onInput={(e) => { words.at(e.currentTarget.selectionStart, e.currentTarget.selectionEnd); setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value); }}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
               onCompositionEnd={(e) => {
                 if (composingText.current === e.currentTarget) composingText.current = null;
                 setDraft(e.currentTarget.value);
               }}
               onPaste={(e) => { const text = e.clipboardData?.getData("text/plain"); if (text) p.pastedLines?.(editing, text); }}
-              onBlur={(e) => finishText(editing, e.currentTarget.value)}
+              // The field for words with looks took over: this one is on its way out, and the typing goes on there.
+              onSelect={(e) => words.picked(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
+              onBlur={(e) => { if (!swapping.current) finishText(editing, e.currentTarget.value); }}
               onKeyDown={(e) => {
                 const field = e.currentTarget;
                 if (composingText.current === field || e.isComposing || e.keyCode === 229) return;
+                if (editBox) words.picked(field.selectionStart, field.selectionEnd);
+                if (wordKey(e) || listKey(e, { from: field.selectionStart, to: field.selectionEnd }, (n) => typeInto(field, { ...n, caret: n.from + n.put.length }))) return;
                 const focusBoard = () => {
                   const stage = canvasRef.current;
                   if (field.ownerDocument.activeElement === field && stage?.isConnected && !stage.hidden) stage.focus({ preventScroll: true });
@@ -1247,21 +1339,26 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 else if (!e.defaultPrevented && e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && p.noteTab?.(editing, field.value)) e.preventDefault();
               }} />
           )}
+          {p.stacks && <StackTools layout={store.current} selection={selection} vp={vp} stageRef={stageRef} acts={p.stacks}
+            off={readOnly || nav.presenting || past.open || !!editing || !!p.tables?.inside} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)} />}
           {dropletOn ? (
             <SelectionDroplet doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
-              readOnly={readOnly} presenting={nav.presenting} off={nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
+              readOnly={readOnly} presenting={nav.presenting} off={nav.presenting || past.open || !!editing || !!p.tables?.inside} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
               recents={nav.recents} run={nav.runCommand} clear={() => setSelection([])} focusBoard={() => canvasRef.current?.focus({ preventScroll: true })} />
           ) : (
             <ColourBar doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
-              off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={p.saySoftly} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)}
-              near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} addText={(id) => p.dispatch({ type: "edit", id })} />
+              off={readOnly || nav.presenting || past.open || !!editing || !!p.tables?.inside} commit={(ops) => commit(ops)} say={p.saySoftly} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)}
+              near={(r) => store.current.seen(r)} foot={p.stacks ? stackFoot(store.current.doc, selection) : 0} setTextSize={p.pressMenu?.textSize} setWords={p.setWords} addText={(id) => p.dispatch({ type: "edit", id })} />
           )}
+          <StylePicker doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
+            off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={p.saySoftly} />
+          {!nav.presenting && !past.open && !unavailable && p.parts?.bar}
           {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={opening} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint nothing">Nothing on this board yet. What your team draws shows up here.</div>}
           {room && !readOnly && rs.status !== "loading" && !count && !editing && toolHint(tool, TOOLS) && <p class="hint tool-hint">{toolHint(tool, TOOLS)} <Kbd>{hintText("Escape")}</Kbd> goes back to Select.</p>}
-          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter} own={p.layouts?.start} {...(p.boardFiles?.open ? { onImport: () => p.boardFiles?.open?.() } : {})}
+          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter} onMore={() => p.setLayoutPicker("all")} own={p.layouts?.start} {...(p.boardFiles?.open ? { onImport: () => p.boardFiles?.open?.() } : {})}
             copied={p.pressMenu?.clipboard.copied()} onPaste={p.pressMenu && (() => {
               const c = p.pressMenu?.clipboard;
               // The card is on its way out: the keyboard goes to the board, where what was pasted is selected.
@@ -1295,6 +1392,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               renaming={renaming} setRenaming={setRenaming} startRename={readOnly || !p.renameShape ? null : startRename} rename={p.renameShape} thingName={p.things?.name} move={readOnly ? undefined : p.moveLayers} flag={readOnly ? undefined : p.flagLayer} openMenu={openLayerMenu} />
           </div>
         )}
+        {!unavailable && p.parts?.panel}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           closeRequest={chatCloseRequest} opens={p.asks?.opener} onClose={() => setChatOpen(false)} />}
@@ -1309,7 +1407,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
         {reviewOn && room && reviewMod && (
-          <reviewMod.ReviewPanel shown={reviewOpen} commentsTitleRef={inspectPinTitle} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
+          <reviewMod.ReviewPanel shown={reviewOpen} commentsTitleRef={inspectPinTitle} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)} stacks={p.stacks}
             onWriteConfirmed={p.confirmInspectGeometry} pinnedCommentCurrent={p.pinnedCommentCurrent} frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
             comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries,
@@ -1340,8 +1438,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, open: p.things?.row, card: p.things?.rows, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, part: p.parts?.row, open: p.things?.row, card: p.things?.rows, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
+      {p.parts?.dialog}
       {p.tasks?.dialog}
       {p.copies?.dialog}
       {p.layOut?.dialog}
@@ -1356,7 +1455,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {p.boardFiles?.overlay}
       {past.overlay}
       {diagram.overlay}
-      {p.layoutPicker && !readOnly && <StarterDialog timeline={p.timelines?.starter} onPick={p.startLayout} own={p.layouts?.list(() => p.setLayoutPicker(false))} onClose={() => p.setLayoutPicker(false)} />}
+      {p.layoutPicker && !readOnly && <LayoutGallery first={p.layoutPicker} recent={p.recentLayouts} timeline={p.timelines?.starter} onPick={p.startLayout} own={p.layouts?.list(() => p.setLayoutPicker(null))} onClose={() => p.setLayoutPicker(null)} />}
       {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, find: !!p.openFind, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
     </div>
   );

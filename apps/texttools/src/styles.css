@@ -15,6 +15,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .head-do { display: flex; align-items: center; gap: var(--sp-2); }
 .tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
+.step-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.save-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); }
 /* The text at the left and the result at the right; one under the other where that is too narrow. */
 .pair { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
 /* Comparing: what changed stands in sight under the two texts. */
@@ -49,9 +51,56 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 }
 
 .form { display: flex; flex-direction: column; gap: var(--sp-3); }
-.form p { margin: 0; }
+.form :is(p, ul, ol) { margin: 0; }
+.form .sets { padding: 0; list-style: none; }
+/* Rename and delete are what this list is for, so they show without a pointer over the row. */
+.sets .mini-lr-actions { opacity: 1; }
+.step-list { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 40vh; overflow: auto; padding-inline-start: var(--sp-5); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 @media (max-width: 599px) {
   .pair { grid-template-columns: 1fr; flex: none; }
   .box textarea { min-height: 180px; }
+}
+
+/* Choosing what to keep: the change in hand stays in sight above the text while the text scrolls under it. */
+.choose {
+  position: sticky; top: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow);
+}
+.choose-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.walk { display: flex; align-items: center; gap: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-2)); }
+.walk h3 { margin: 0; min-width: 8.5em; text-align: center; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.choose-head .muted { flex: 1; }
+.bar { height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill); overflow: hidden; }
+.bar span { display: block; height: 100%; border-radius: inherit; background: var(--ok-ink); transform-origin: left; transition: transform var(--dur-base) var(--ease); }
+:dir(rtl) > .bar span { transform-origin: right; }
+.sides { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.side {
+  display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; min-height: calc(var(--hit-lg) * 1.6); padding: var(--sp-3);
+  border: 1px solid var(--line); border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.side:hover { background: var(--hover); }
+.side:active { background: var(--press); }
+.side-title { display: flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.side-words { max-height: 6.5em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.side[aria-pressed="true"] { border-color: var(--ink); background: var(--sel); }
+.side[aria-pressed="true"] .side-title { color: var(--ink); }
+.choose-all { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)) calc(-1 * var(--sp-2)); }
+
+.chosen-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); align-items: stretch; margin-top: var(--sp-2); }
+.choosing { line-height: 1.9; }
+.nth {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 1.7em; height: 1.7em; margin-inline: var(--sp-05); padding: 0 var(--sp-1); vertical-align: 0.1em;
+  border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1; cursor: pointer;
+  scroll-margin-block: calc(var(--hit-lg) * 7) var(--sp-10);
+}
+.here .nth { background: var(--ink); color: var(--ground); }
+.choosing .left { background: transparent; color: var(--muted); text-decoration: line-through; }
+.choosing .kept { background: var(--fill); color: var(--ink); text-decoration: none; }
+
+@media (max-width: 599px) {
+  .chosen-pair { grid-template-columns: 1fr; }
+  .choose { padding-inline: var(--sp-3); }
+  .sides { gap: var(--sp-2); }
 }

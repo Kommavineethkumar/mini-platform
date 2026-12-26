@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
 import type { SheetText } from "@mini/bring/sheet";
 import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData } from "../core/dataFile";
+import { didYouMean, withWord } from "../core/didYouMean";
 import { missing, missingSaid, type OpenTable, readTables, withTable } from "../core/openTables";
 import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
 import { EXAMPLE_VIEW, FIRST_SCRIPT } from "../core/samples";
@@ -46,6 +47,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const signal = useRef<{ aborted: boolean } | null>(null);
   const running = result.state === "running";
   const [exampleLeads, setExampleLeads] = useState(false);
+  const [ranOwn, setRanOwn] = useState(false);
 
   useEffect(() => { store.get<string>("play:source").then((kept) => { saved.current ??= kept; setSource((now) => now ?? kept ?? FIRST_SCRIPT); }); }, [store]);
   const edit = (next: string) => { setChosen(true); setSource(next); };
@@ -157,6 +159,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
     if (ctl.aborted) return setResult({ state: "stopped" });
     setResult({ state: "done", outcome, source, full: mode === "print" });
     if (!outcome.result.ok) return;
+    if (source !== FIRST_SCRIPT && source !== EXAMPLE_VIEW) setRanOwn(true);
     // A script that calls inspect() asked for it; "Run and inspect" opens the last inspected value, else the final one.
     const last = outcome.inspected.length - 1;
     if (mode === "inspect" || last >= 0) inspect(last >= 0 ? outcome.inspected[last] : outcome.result.value);
@@ -164,6 +167,16 @@ export function Playground({ services, inspect, active = true, incoming, announc
 
   const failed = result.state === "done" && !result.outcome.result.ok ? result.outcome.result.error : undefined;
   const gone = failed && missing(failed.message, tables.current);
+  // One name was meant and one letter was wrong: said, and put right with one press while the script is still as it was run.
+  const meant = failed && !gone ? didYouMean(failed.message, [...Object.keys(session.variables()), ...failed.frames.flatMap((f) => Object.keys(f.locals))]) : null;
+  const slip = meant && failed ? /([\w$]+)(?:\(\.{3}\))? is not /.exec(failed.message)?.[1] ?? "" : "";
+  const putRight = meant && slip && result.state === "done" && result.source === source ? withWord(result.source, failed?.line ?? 0, slip, meant) : null;
+  const changeAndRun = () => {
+    if (putRight === null) return;
+    toScript(() => root.current?.querySelector<HTMLTextAreaElement>(".mo-editor-input"));
+    edit(putRight);
+    void run("run", putRight);
+  };
   const room = useResultRoom(failed ? "failed" : result.state);
   const vars = session.variables();
   const varCount = Object.keys(vars).length;
@@ -196,7 +209,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
       </Toolbar>
       {data.error && <ErrorNote error={data.error} />}
       {data.said && <p role="status" class="mo-note">{data.said} <code>{data.name}</code>.{data.asText && <> <Button size="sm" kind="ghost" onClick={data.asText}>Paste as text instead</Button></>}</p>}
-      <Coach services={services} running={running} onLead={setExampleLeads} onExample={openExample}
+      <Coach services={services} running={running} ranOwn={ranOwn} onLead={setExampleLeads} onExample={openExample}
         onLoadSample={async () => { await services.loadSample(); onOpenSurface("notebook"); }} />
       {source === null ? <Skeleton height={200} /> : <Editor value={source} onChange={edit} onRun={run} onPaste={pasteTable}
         errorLine={failed && result.state === "done" && result.source === source ? failed.line : undefined} />}
@@ -205,7 +218,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
       {result.state === "stopped" && <p role="status" class="mo-note">Stopped.</p>}
       {result.state === "done" && (failed
         ? <Debugger error={failed} source={result.source} printed={result.outcome.printed} onInspect={inspect}
-            help={gone && <p class="mo-note">{missingSaid(gone)}{gone.file && <> <Button size="sm" onClick={() => picker.current?.click()}>Open a data file…</Button></>}</p>}
+            help={meant ? <p class="mo-note">Did you mean <code>{meant}</code>?{putRight !== null && <> <Button size="sm" onClick={changeAndRun}>Change it and run</Button></>}</p> : gone && <p class="mo-note">{missingSaid(gone)}{gone.file && <> <Button size="sm" onClick={() => picker.current?.click()}>Open a data file…</Button></>}</p>}
             onCopy={async (text) => announce((await services.copy(text)) ? "Copied." : "Could not copy.")} />
         : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} session={session} onInspect={inspect} again={room.again} />)}
       </Room>

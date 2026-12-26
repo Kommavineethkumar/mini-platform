@@ -2,6 +2,7 @@
 // gesture at a time (move, resize or draw a new event); while it lasts the grid shows the result, and only letting
 // go writes it. Everything a drag does is also on the keyboard: the arrows go from event to
 // event (up and down in a day, left and right to the next day with one), Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
+import { labelSaid, paint, type Label } from "./labels";
 import type { ComponentChildren, Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle, useMakesRoom } from "@mini/kit";
@@ -31,6 +32,9 @@ import { daySaid as keptSaid, keptOn, type KeptSpan } from "./kept";
 import { awayOnDay, type AwayItem } from "./otherPlaces";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
 import { YOU_LEAD } from "./turns";
+import { waySaid, withTravel, type Way } from "./travel";
+import { whereOf } from "./where";
+import { TravelStretch } from "./WhereView";
 import { useTextScale } from "./textScale";
 
 /** An hour, unless the person chose another size (viewOptions.ts). */
@@ -51,7 +55,7 @@ type Gesture = { pointerId: number } & (
   | { kind: "draw"; day: number; anchor: number; x: number; y: number; live: boolean; from: number; to: number });
 
 /** What the grid lays out in a day: an event's occurrence, or an item from another app that has a time. */
-interface Cell extends Span { occ?: Occurrence; item?: OverlayItem; mark?: TimeMark; away?: AwayItem }
+interface Cell extends Span { occ?: Occurrence; item?: OverlayItem; mark?: TimeMark; away?: AwayItem; /** The way to it and back, which the span then holds as well. */ way?: Way }
 
 export interface WeekGridProps {
   /** Start of each day shown, in order. */
@@ -100,10 +104,18 @@ export interface WeekGridProps {
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   /** Blocks being chosen and not added yet ("Block out my week"): drawn where they would be, and the first one brought into sight. */
   planned?: readonly Ghost[] | undefined;
+  /** What an event with reminders of its own says (ownRemind.ts); null for any other. */
+  remindSaid?: ((o: Occurrence) => string | null) | undefined;
   /** This person leads it (turns.ts). */
   leads?: ((o: Occurrence) => boolean) | undefined;
+  /** The person's own label for it (labels.ts). */
+  labelOf?: ((o: Occurrence) => Label | undefined) | undefined;
+  /** How long the person's own way to it takes (travel.ts): a lighter stretch before and after it. */
+  travel?: ((o: Occurrence) => Way | null) | undefined;
   /** Who is away on these days (AwayView.tsx), under the day heads. */
   whoIsAway?: ComponentChildren;
+  /** The person's own line for a day, under its name (DayLine.tsx). */
+  dayLine?: ((day: number, late: boolean) => ComponentChildren) | undefined;
   /** The times the team keeps free of meetings (kept.ts), behind the events. */
   kept?: readonly KeptSpan[];
   /** The whole grid, for the settle when another view takes its place. */
@@ -143,7 +155,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, labelOf, travel, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const px = (minutes: number) => (minutes / 60) * hourPx;
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
@@ -326,14 +338,21 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
   const anyAllDay = bars.length > 0 || !!sharedMilestones?.length || allDay.some(x => x.length > 0);
   const scale = useTextScale();
   const layouts = useMemo(() => {
-    const shownCells: Entry<Cell>[] = shown.filter((o) => !isWholeDays(o.value)).map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } }));
+    const shownCells: Entry<Cell>[] = shown.filter((o) => !isWholeDays(o.value)).map((o) => {
+      const way = proposed.has(o.id) ? null : travel?.(o) ?? null;
+      return { id: o.id, value: { ...withTravel({ start: o.value.start, end: o.value.end }, way), occ: o, ...(way ? { way } : {}) } };
+    });
     const markCells: Entry<Cell>[] = (marks ?? []).map((m) => ({ id: m.id, value: { start: m.start, end: m.end, mark: m } }));
     return days.map((d, i) => {
       const timedCells: Entry<Cell>[] = (overlaysByDay[i]?.timed ?? []).map((it) => ({ id: it.id, value: { start: it.start, end: it.end, item: it } }));
       const awayCells: Entry<Cell>[] = awayOnDay(away ?? [], d).map((a) => ({ id: a.key, value: { start: a.start, end: a.end, away: a } }));
-      return layoutDay([...shownCells, ...timedCells, ...markCells, ...awayCells], d);
+      // The way to an event keeps its lane free, and the block itself is as long as the event. On a day it only sets out or comes home, nothing is drawn.
+      return layoutDay([...shownCells, ...timedCells, ...markCells, ...awayCells], d).flatMap((b) => {
+        const own = b.value.way && b.value.occ?.value, span = own ? spanInDay(own, d) : null;
+        return !own ? [b] : !span ? [] : [{ ...b, ...span, lead: span.from - b.from, tail: b.to - span.to, continuesBefore: own.start < d, continuesAfter: own.end > addDays(d, 1) }];
+      });
     });
-  }, [days, shown, overlaysByDay, marks, away]);
+  }, [days, shown, overlaysByDay, marks, away, travel, proposed]);
 
   const other = secondClock?.choice ?? null;
   const plan = useMemo(() => (other ? planColumn(days, other.zone, hour12) : null), [days, other, hour12]);
@@ -430,7 +449,7 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
     if (minute >= 0 && minute < DAY_MINUTES) onChange(entry.id, moved(v, day, minute, STEP));
   };
 
-  const block = (b: Block<Cell>, day: number) => {
+  const block = (b: Block<Cell> & { lead?: number; tail?: number }, day: number) => {
     if (b.value.item) return itemBlock(b as Block<Cell> & { value: Cell & { item: OverlayItem } }, day);
     if (b.value.mark) return markBlock(b, b.value.mark, day);
     if (b.value.away) return awayBlock(b, b.value.away, day);
@@ -452,15 +471,17 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
     const cant = who?.mine?.answer === "no";
     const coming = who && who.coming !== null && hasOthers(who) ? `${who.coming} coming` : null;
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
-    const leading = status !== "past" && !!leads?.(occ);
-    const said = [leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null, clashes ? `${clashes.charAt(0).toLowerCase()}${clashes.slice(1)}` : null].filter(Boolean);
+    const leading = status !== "past" && !!leads?.(occ), label = labelOf?.(occ);
+    const { way } = b.value, where = whereOf(v);
+    const bell = ghost || status === "past" ? null : remindSaid?.(occ) ?? null;
+    const said = [labelSaid(label), where ? `at ${where}` : null, way ? waySaid(v, way, hour12) : null, leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, bell?.toLowerCase() ?? null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null, clashes ? `${clashes.charAt(0).toLowerCase()}${clashes.slice(1)}` : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
         key={`${occ.id}@${day}`}
         data-flip-key={flipKey(occ.id)}
-        class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
-        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, scale, size !== "md"), "--lines-narrow": titleLines(height, scale, false, true) }}
+        class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${cant ? " cant" : ""}${label ? " labelled" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
+        style={{ ...paint(label), top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, scale, size !== "md"), "--lines-narrow": titleLines(height, scale, false, true) }}
       >
         <button
           type="button"
@@ -470,7 +491,7 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
           {...stopProps(b.value, day)}
           aria-label={goes ? `New time for ${v.title}, ${dayLabel(v.start)}, ${time}, not moved yet. Delete leaves it where it is` : ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${kindSaid(v)}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
           aria-keyshortcuts={goes ? "Delete" : locked ? undefined : ghost ? `${MOVE_KEYS} Delete` : `${MOVE_KEYS} Alt+Shift+ArrowUp Alt+Shift+ArrowDown`}
-          title={[clashes, locked ? "" : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`].filter(Boolean).join(". ") || undefined}
+          title={[label ? `Label: ${label.name}` : "", clashes, locked ? "" : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`].filter(Boolean).join(". ") || undefined}
           onPointerDown={(e) => {
             // On a Mac a press with Control is a right-click: it opens the menu.
             if (e.button !== 0 || e.ctrlKey) return;
@@ -490,23 +511,26 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
         >
           <span class="ev-title">
             <Icon name={ghost && !goes ? "kanban" : iconFor(v)} size={12} /><span class="t">{v.title}</span>
-            {!ghost && (occ.repeating || occ.private || v.live || task || clashes || (asks && size !== "md")) && (
+            {!ghost && (occ.repeating || occ.private || v.live || bell || task || clashes || (asks && size !== "md")) && (
               <span class="marks" aria-hidden="true">
                 {occ.repeating && <Icon name="sync" size={12} />}
                 {occ.private && <Icon name="lock" size={12} />}
                 {v.live && <Icon name="play" size={12} />}
+                {bell && <span class="task-mark" title={bell}><Icon name="bell" size={12} /></span>}
                 {clashes && <ClashMark words={clashes} />}
                 {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "kanban"} size={12} /></span>}
                 {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={12} /></span>}
               </span>
             )}
           </span>
-          <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}</span>
+          <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}{where && size === "sm" && !ghost ? ` · ${where}` : ""}</span>
           {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={12} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">{goes ? "Not moved yet" : "Proposed"}</span>}
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
-          {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
+          {size === "md" && !ghost && where && <span class="ev-meta ev-where"><Icon name="map" size={11} /><span class="t">{where}</span></span>}
+          {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, label?.name, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
         </button>
+        {way && <TravelStretch span={v} way={way} lead={px(b.lead ?? 0)} tail={px(b.tail ?? 0)} scale={scale} hour12={hour12} onOpen={() => onOpen(occ.id)} />}
         {/* A short event, or one beside another, has no room for its hours, and they are what a drag is about. */}
         {dragging && (size === "xs" || b.columns > 1) && <span class="drag-time" aria-hidden="true">{time}</span>}
         {!locked && !ghost && !b.continuesAfter && (
@@ -569,14 +593,15 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
 
   /** An event of whole days: one bar over its days. It opens as any event does, and goes to another day by dragging or with the arrows. */
   const wholeBar = ({ o, from, to, row, before, after }: Bar) => {
-    const v = o.value, locked = o.readOnly, who = turnout?.(o), cant = who?.mine?.answer === "no";
+    const v = o.value, locked = o.readOnly, who = turnout?.(o), cant = who?.mine?.answer === "no", label = labelOf?.(o);
     const dragging = gesture?.kind === "move" && gesture.live && gesture.id === o.id;
-    const more = [repeatSaid(v), o.private ? "only you can see it" : null, cant ? CANT.toLowerCase() : null, who?.asks && v.end > now ? askSaid(who) : null].filter(Boolean).join(", ");
+    const bell = v.end > now ? remindSaid?.(o) ?? null : null;
+    const more = [labelSaid(label), repeatSaid(v), bell?.toLowerCase() ?? null, o.private ? "only you can see it" : null, cant ? CANT.toLowerCase() : null, who?.asks && v.end > now ? askSaid(who) : null].filter(Boolean).join(", ");
     return (
-      <button key={o.id} type="button" class={`whole-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${before ? " from-before" : ""}${after ? " runs-on" : ""}`}
-        style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 1 }} data-event={o.eventId} data-occ={o.id}
+      <button key={o.id} type="button" class={`whole-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}${label ? " labelled" : ""}${dragging ? " dragging" : ""}${before ? " from-before" : ""}${after ? " runs-on" : ""}`}
+        style={{ ...paint(label), gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 1 }} data-event={o.eventId} data-occ={o.id}
         aria-label={`${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${wholeSaid(v)}${more ? `, ${more}` : ""}`}
-        aria-keyshortcuts={locked ? undefined : "Alt+ArrowLeft Alt+ArrowRight"} title={locked ? v.title : `${v.title}. Move it to another day with ${formatShortcut("Alt+ArrowLeft")} or ${formatShortcut("Alt+ArrowRight")}`}
+        aria-keyshortcuts={locked ? undefined : "Alt+ArrowLeft Alt+ArrowRight"} title={locked ? `${v.title}${label ? `. Label: ${label.name}` : ""}` : `${v.title}.${label ? ` Label: ${label.name}.` : ""} Move it to another day with ${formatShortcut("Alt+ArrowLeft")} or ${formatShortcut("Alt+ArrowRight")}`}
         onPointerDown={(e) => {
           if (e.button !== 0 || e.ctrlKey || locked) return;
           const box = columns.current?.getBoundingClientRect() ?? null, at = locate(e.clientX, e.clientY, box);
@@ -589,7 +614,7 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
           onChange(o.id, movedDays(v, e.key === "ArrowLeft" ? -1 : 1));
         }}>
         {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={11} />}<span class="t">{v.title}</span>
-        {(o.repeating || o.private) && <span class="marks" aria-hidden="true">{o.repeating && <Icon name="sync" size={10} />}{o.private && <Icon name="lock" size={10} />}</span>}
+        {(o.repeating || o.private || bell) && <span class="marks" aria-hidden="true">{bell && <Icon name="bell" size={10} />}{o.repeating && <Icon name="sync" size={10} />}{o.private && <Icon name="lock" size={10} />}</span>}
       </button>
     );
   };
@@ -634,6 +659,13 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
         ))}
       </div>
       {loads?.said && <p class="load-said">{loads.said}</p>}
+      {dayLine && (
+        // biome-ignore lint/a11y/useSemanticElements: a row of the grid, not a set of fields
+        <div class={`day-lines${days.length === 1 ? " one" : ""}`} role="group" aria-label="Your line for each day">
+          <div class="gutter" />
+          {days.map((d, i) => <div key={d} class="day-line-at">{dayLine(d, days.length > 1 && i >= days.length / 2)}</div>)}
+        </div>
+      )}
       {whoIsAway}
       <div ref={allDayRoom}>{anyAllDay && (
         <div class="grid-allday" role="group" aria-label={bars.length > 0 ? "All day" : "All day, from other apps"}>

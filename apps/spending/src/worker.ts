@@ -8,33 +8,40 @@ import {
   type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, findScreen, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
 } from "./answers";
 import {
-  type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, visible, withCurrency, withNew,
+  type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, withCurrency, withNew,
 } from "./book";
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { FILE_MAX, type FileChoices, type FileRead, readFile, ROWS_MAX, toCsv } from "./csv";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, dayTitle, isDay, isMonth, monthOf, monthTitle } from "./days";
+import { type BudgetsOut, budgets, carriedFor, crossed } from "./budgetsOut";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
+import { amountOf, categoryOf, needId, newId, textOf } from "./fields";
 import { chosenBefore, guessCategory, type Learned, learn } from "./guess";
 import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, planImport } from "./importPlan";
-import { type Cash, fromDecimal, MAX_WHOLE, plainMoney, toDecimal } from "./money";
+import { type Cash, plainMoney, toDecimal } from "./money";
 import { matcher } from "./month";
 import { overview, type OverviewOut } from "./overview";
+import { daysOfYear, type DaysOut, type Find, insights, type InsightsIn, type InsightsOut, settleFinding } from "./insightsWorker";
+import { shopKey } from "./insights";
+import { planIn, setPlan } from "./plans";
+import { asWholes, intact } from "./split";
 import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
+import { changeAll, deleteMany, idsOf, joinParts, type PartIn, restoreMany, SOME_MAX, splitEntry } from "./tidy";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Saved { entry: EntryOut; message: string; undo: Undo }
 
 /** `already`: another app wrote it here before with the same key, so nothing was added and there is nothing to take back. */
-export interface Added extends Omit<Saved, "undo"> { undo?: Undo; already?: true }
+export interface Added extends Omit<Saved, "undo"> { undo?: Undo; already?: true; /** What it did to a budget, when that is nearly used, used up or over now. It is in `message` too. */ budget?: string }
 /** An entry as the app that wrote it sees it. `changed`: the person made it their own since. */
 export interface LinkedOut { key: string; id: string; date: string; amount: number; what: string; changed: boolean }
 /** changed and removed: done; kept: the person changed the entry since, so it stays as they left it; gone: it is not here any more. */
 export type LinkedResult = "changed" | "removed" | "kept" | "gone";
 
 export interface EntryFields { amount?: number; what?: string; category?: string; date?: string; moneyBack?: boolean; note?: string }
-export interface CategorySetup { id: string; name: string; hidden: boolean; limit: number | null }
+export interface CategorySetup { id: string; name: string; hidden: boolean; limit: number | null; /** What is left of its budget moves into the next month. */ carryOver?: true }
 export interface SetupOut {
   currency: CurrencyOut & { decided: boolean; keptDecimals: number };
   limit: number | null;
@@ -83,19 +90,26 @@ export interface PreviewOut {
 export type Actions = {
   "spending.add.v1": { input: { text?: string; key?: string; currency?: string } & EntryFields; output: Added };
   "spending.month.v1": { input: { month?: string; limit?: number }; output: MonthOut };
+  "spending.budgets.v1": { input: { month?: string }; output: BudgetsOut };
   "spending.overview.v1": { input: { month?: string }; output: OverviewOut };
-  "spending.search.v1": { input: { query: string; limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
+  "spending.insights.v1": { input: InsightsIn; output: InsightsOut };
+  "spending.days.v1": { input: { year?: number }; output: DaysOut };
+  "spending.insights.settle.v1": { input: { key: string; settled?: boolean }; output: { message: string; /** Left out where nothing changed. */ undo?: Undo } };
+  "spending.search.v1": { input: Find & { limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
   "spending.update.v1": { input: { id: string; expected?: Record<string, unknown> } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
-  "spending.categories.set.v1": { input: { entries: { id: string; category: string }[] }; output: { changed: number; message: string; undo?: Undo } };
+  "spending.split.v1": { input: { id: string; parts: PartIn[] }; output: { entries: EntryOut[]; message: string; undo: Undo } };
+  "spending.split.undo.v1": { input: { id: string; expected?: Record<string, unknown> }; output: Saved };
+  "spending.categories.set.v1": { input: { entries: { id: string; category: string }[]; onlyFrom?: string }; output: { changed: number; message: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
-  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string; /** Left out where the entry was in Spending already. */ undo?: Undo } };
+  "spending.delete.many.v1": { input: { ids: string[] }; output: { deleted: number; total: number; currency: string; message: string; undo: Undo } };
+  "spending.restore.v1": { input: { id?: string; together?: string }; output: { entry: EntryOut; message: string; /** How many came back, where several were deleted together. */ restored?: number; /** Left out where the entry was in Spending already. */ undo?: Undo } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
-  "spending.limit.set.v1": { input: { limit: number | null; category?: string; expected?: Record<string, unknown> }; output: { limit: number | null; category?: string; message: string; undo: Undo } };
+  "spending.limit.set.v1": { input: { limit?: number | null; category?: string; carryOver?: boolean; expected?: Record<string, unknown> }; output: { limit: number | null; category?: string; carryOver?: boolean; message: string; undo: Undo } };
   "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
   "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean }; output: { category: CategorySetup; undo: Undo | null } };
-  "spending.export.v1": { input: { month?: string }; output: { name: string; csv: string; rows: number } };
+  "spending.export.v1": { input: { month?: string; ids?: string[] }; output: { name: string; csv: string; rows: number } };
   "spending.import.preview.v1": { input: FilesInput; output: PreviewOut };
   "spending.import.v1": { input: FilesInput; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
   "spending.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
@@ -116,44 +130,11 @@ const SEARCH_LIMIT = 50;
 const MONTH_LIMIT = 50;
 const LIST_MAX = MONTH_MAX;
 const LEFT_ROWS = 100;
-/** Entries one step puts in another category, and the months it writes together. */
-const SET_MAX = 500, SET_MONTHS = 6;
 /** Entries one step of an import writes together: with what is there already, well under storage's 4 MB for a step. */
 const IMPORT_STEP = 6000;
 
 const today = (): string => dayOf(new Date());
-const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
 const howMany = (v: unknown, usual: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(LIST_MAX, Math.max(1, Math.floor(v))) : usual);
-
-function needId(v: unknown): string {
-  if (typeof v !== "string" || !v.trim()) throw refuse("id is needed: spending.search.v1 and spending.month.v1 give each entry's id.");
-  return v.trim();
-}
-
-function amountOf(v: unknown, cash: Cash): number {
-  const { name, digits } = currencyOf(cash.code);
-  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) throw refuse("amount must be a number above 0, like 12.5. For a refund, keep it above 0 and set moneyBack.");
-  if (v >= MAX_WHOLE) throw refuse("That amount is too large to keep. Give one below 10 billion.");
-  // An amount kept in a currency with more decimals may still have them, so it can be saved again unchanged.
-  const minor = fromDecimal(v, cash) ?? (Math.abs(v * 10 ** cash.scale - Math.round(v * 10 ** cash.scale)) < 1e-4 ? Math.round(v * 10 ** cash.scale) : null);
-  if (minor === null) throw refuse(`amount has more decimals than ${name} have (${digits}).`);
-  if (minor <= 0) throw refuse("amount must be a number above 0, like 12.5.");
-  return minor;
-}
-
-function textOf(v: unknown, field: string, max: number): string {
-  if (typeof v !== "string") throw refuse(`${field} must be text.`);
-  const t = oneLine(v, max + 1);
-  if (t.length > max) throw refuse(`${field} can be up to ${max} characters.`);
-  return t;
-}
-
-/** A category by name. A hidden one is not for new entries, but one that was written before may have it, or go back to it. */
-function categoryOf(v: unknown, book: Book, hiddenToo = false): string {
-  const found = typeof v === "string" ? findCategory(book, v) : undefined;
-  if (found && (!found.hidden || hiddenToo)) return found.id;
-  throw refuse(`There is no category “${String(v)}”. Use one of these: ${visible(book).map((c) => c.name).join(", ")}.`);
-}
 
 async function learned(ctx: WorkerCtx, months?: readonly string[]): Promise<Learned> {
   const recent = (months ?? await listMonths(ctx)).slice(0, LEARN_MONTHS);
@@ -235,7 +216,7 @@ function filesOf(input: FilesInput | undefined, cash: Cash): Given[] {
 const allRows = (files: readonly Given[]): FileRead["rows"] => files.flatMap((f) => f.read.rows);
 const inMonths = (files: readonly Given[], months: readonly string[]): FileRead[] => files.map(({ read: f }) => ({ ...f, rows: f.rows.filter((r) => months.includes(monthOf(r.date))) }));
 
-const categorySetup = (c: Category, cash: Cash): CategorySetup => ({ id: c.id, name: c.name, hidden: !!c.hidden, limit: c.limit ? toDecimal(c.limit, cash) : null });
+const categorySetup = (c: Category, cash: Cash): CategorySetup => ({ id: c.id, name: c.name, hidden: !!c.hidden, limit: c.limit ? toDecimal(c.limit, cash) : null, ...(c.carry ? { carryOver: true as const } : {}) });
 
 export default defineWorker<Actions>({
   async "spending.add.v1"(input, ctx) {
@@ -257,23 +238,32 @@ export default defineWorker<Actions>({
     const start: Entry = { id: newId("e"), date: typed?.date ?? today(), amount: typed?.minor ?? 0, what, cat, at: Date.now() };
     const month = monthOf(input.date !== undefined && isDay(input.date) ? input.date : start.date);
     const known = by && await lookFor(ctx, isLink(by));
-    return change(ctx, known ? [month, monthOf(known.date)] : [month], (d) => {
+    const out = await change(ctx, known ? [month, monthOf(known.date)] : [month], (d): { saved: Added; e?: Entry } => {
       sameCurrency(input.currency, d.book);
       const there = by && d.find(isLink(by));
-      if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.`, already: true as const }; }
+      if (there) { const entry = entryOut(there, d.book); return { saved: { entry, message: `${nameOf(entry)} is in Spending already.`, already: true as const } }; }
       const e = applyFields(start, { moneyBack: typed?.back, ...input, category }, d.book);
       if (by) e.by = { ...by, mark: markOf(e, d.book.cash) };
       d.put(e);
       const entry = entryOut(e, d.book);
-      return { entry, message: saying("Added", entry, e.amount, d.book), undo: { action: "spending.delete.v1", input: { id: e.id }, title: `Take back ${nameOf(entry)}` } };
+      return { e, saved: { entry, message: saying("Added", entry, e.amount, d.book), undo: { action: "spending.delete.v1", input: { id: e.id }, title: `Take back ${nameOf(entry)}` } } };
     });
+    // The entry is kept by now: what it did to a budget is only a help, and never a reason to say that it was not.
+    const budget = out.e && await crossed(ctx, out.e, today()).catch(() => null);
+    return budget ? { ...out.saved, message: `${out.saved.message} ${budget}`, budget } : out.saved;
   },
 
   async "spending.month.v1"(input, ctx) {
     const now = today(), month = input?.month ?? monthOf(now);
     if (!isMonth(month)) throw refuse("month must be written like 2026-12.");
     const { book, months } = await read(ctx, [month, previousMonth(month)]);
-    return monthOut(month, months.get(month) ?? [], months.get(previousMonth(month)) ?? [], book, now, howMany(input?.limit, MONTH_LIMIT));
+    return monthOut(month, months.get(month) ?? [], months.get(previousMonth(month)) ?? [], book, now, howMany(input?.limit, MONTH_LIMIT), await carriedFor(ctx, book, month, now));
+  },
+
+  async "spending.budgets.v1"(input, ctx) {
+    const now = today(), month = input?.month ?? monthOf(now);
+    if (!isMonth(month)) throw refuse("month must be written like 2026-12.");
+    return budgets(ctx, month, now);
   },
 
   async "spending.overview.v1"(input, ctx) {
@@ -281,19 +271,30 @@ export default defineWorker<Actions>({
     return overview(ctx, input?.month);
   },
 
+  "spending.insights.v1": (input, ctx) => insights(ctx, input),
+  "spending.days.v1": (input, ctx) => daysOfYear(ctx, input?.year),
+  "spending.insights.settle.v1": (input, ctx) => settleFinding(ctx, input),
+
   async "spending.search.v1"(input, ctx) {
-    const query = textOf(input?.query, "query", 200), limit = howMany(input?.limit, SEARCH_LIMIT);
-    if (!query) throw refuse("query needs a word to look for, like coffee.");
-    const { book } = await read(ctx), fits = matcher(query, book);
+    const { from, to, category, shop } = input ?? {}, narrowed = [from, to, category, shop].some((v) => v !== undefined);
+    const query = narrowed && input?.query === undefined ? "" : textOf(input?.query, "query", 200), limit = howMany(input?.limit, SEARCH_LIMIT);
+    if (!query && !narrowed) throw refuse("query needs a word to look for, like coffee.");
+    for (const [name, day] of [["from", from], ["to", to]]) if (day !== undefined && !isDay(day)) throw refuse(`${name} must be a real day written like 2026-12-03.`);
+    const { book } = await read(ctx), words = matcher(query, book), cat = category === undefined ? null : categoryOf(category, book, true), key = shop === undefined ? null : shopKey(textOf(shop, "shop", WHAT_MAX));
+    if (key === "") throw refuse("shop needs a name, like Tesco.");
+    const known = new Set(book.categories.map((c) => c.id));
+    const fits = (e: Entry): boolean => (from === undefined || e.date >= from) && (to === undefined || e.date <= to) && (cat === null || (known.has(e.cat) ? e.cat : OTHER) === cat) && (key === null || shopKey(e.what) === key) && words(e);
     const found: Entry[] = [];
     let count = 0, total = 0;
+    const whole = new Set<string>();
     await eachMonth(ctx, (_month, entries) => {
       const hits = entries.filter(fits);
+      if (hits.some((e) => e.part)) for (const id of intact(entries)) whole.add(id);
       count += hits.length;
       total += sum(hits);
       found.push(...hits.slice(0, Math.max(0, limit - found.length)));
-    });
-    return { entries: found.map((e) => entryOut(e, book)), count, total: toDecimal(total, book.cash), currency: book.cash.code, more: count - found.length };
+    }, (m) => (from === undefined || m >= monthOf(from)) && (to === undefined || m <= monthOf(to)));
+    return { entries: found.map((e) => entryOut(e, book, whole)), count, total: toDecimal(total, book.cash), currency: book.cash.code, more: count - found.length };
   },
 
   async "spending.update.v1"(input, ctx) {
@@ -319,36 +320,35 @@ export default defineWorker<Actions>({
   async "spending.categories.set.v1"(input, ctx) {
     const list: unknown = input?.entries;
     if (!Array.isArray(list) || !list.length) throw refuse("entries must be a list, each with the id of an entry and its new category.");
-    if (list.length > SET_MAX) throw refuse(`Up to ${SET_MAX} entries can change at once.`);
-    const { book } = await read(ctx);
+    if (list.length > SOME_MAX) throw refuse(`Up to ${SOME_MAX} entries can change at once.`);
+    const { book } = await read(ctx), onlyFrom = input.onlyFrom === undefined ? null : categoryOf(input.onlyFrom, book, true);
     const wanted = new Map((list as ({ id?: unknown; category?: unknown } | null)[]).map((e) => [needId(e?.id), categoryOf(e?.category, book, true)]));
-    const months: string[] = [];
-    await eachMonth(ctx, (month, entries) => { if (entries.some((e) => wanted.has(e.id))) months.push(month); });
-    const was: { id: string; category: string }[] = [], into = new Set<string>();
-    for (let i = 0; i < months.length; i += SET_MONTHS) {
-      const done = await change(ctx, months.slice(i, i + SET_MONTHS), (d) => {
-        const step: typeof was = [];
-        for (const entries of d.months.values()) for (const e of [...entries]) {
-          const cat = wanted.get(e.id);
-          if (!cat || cat === e.cat) continue;
-          step.push({ id: e.id, category: entryOut(e, d.book).category });
-          const next: Entry = { ...e, cat };
-          // As with one entry: what the person changed is theirs, and stays when its import is taken back.
-          if (e.from) { delete next.from; next.src = e.src ?? markOf(e, d.book.cash); }
-          d.take(e);
-          d.put(next);
-          into.add(entryOut(next, d.book).category);
-        }
-        return step;
-      });
-      was.push(...done);
-    }
+    const steps = await changeAll(ctx, (e) => wanted.has(e.id), (d) => {
+      const step: { id: string; category: string }[] = [], names: string[] = [];
+      for (const entries of d.months.values()) for (const e of [...entries]) {
+        const cat = wanted.get(e.id);
+        if (!cat || cat === e.cat || (onlyFrom !== null && e.cat !== onlyFrom)) continue;
+        step.push({ id: e.id, category: entryOut(e, d.book).category });
+        const next: Entry = { ...e, cat };
+        // As with one entry: what the person changed is theirs, and stays when its import is taken back.
+        if (e.from) { delete next.from; next.src = e.src ?? markOf(e, d.book.cash); }
+        d.take(e);
+        d.put(next);
+        names.push(entryOut(next, d.book).category);
+      }
+      return { step, names };
+    });
+    const was = steps.flatMap((x) => x.step), into = new Set(steps.flatMap((x) => x.names));
     const [only] = into;
     return {
       changed: was.length, message: was.length ? `Moved ${entriesWord(was.length)}${into.size === 1 ? ` to ${only}` : ""}.` : "Nothing had to change.",
-      ...(was.length ? { undo: { action: "spending.categories.set.v1", input: { entries: was }, title: `Put ${entriesWord(was.length)} back in ${was.length === 1 ? "its category" : "their categories"}` } } : {}),
+      ...(was.length ? { undo: { action: "spending.categories.set.v1", input: { entries: was, ...(into.size === 1 && only ? { onlyFrom: only } : {}) }, title: `Put ${entriesWord(was.length)} back in ${was.length === 1 ? "its category" : "their categories"}` } } : {}),
     };
   },
+
+  "spending.split.v1": (input, ctx) => splitEntry(ctx, input),
+  "spending.split.undo.v1": (input, ctx) => joinParts(ctx, input, today()),
+  "spending.delete.many.v1": (input, ctx) => deleteMany(ctx, input?.ids),
 
   async "spending.delete.v1"(input, ctx) {
     const id = needId(input?.id);
@@ -361,6 +361,7 @@ export default defineWorker<Actions>({
   },
 
   async "spending.restore.v1"(input, ctx) {
+    if (input?.together !== undefined) return restoreMany(ctx, needId(input.together));
     const id = needId(input?.id);
     const months = await look(ctx, (d) => d.trash.filter((t) => t.entry.id === id).map((t) => monthOf(t.entry.date)));
     const gone = refuse("That entry can no longer be brought back.", "not_found");
@@ -368,7 +369,7 @@ export default defineWorker<Actions>({
     // The app that wrote it may have written it again since: then it is here, and a second one would count twice.
     const by = await look(ctx, (d) => d.trash.find((t) => t.entry.id === id)?.entry.by), again = by && await lookFor(ctx, isLink(by));
     return change(ctx, again ? [...months, monthOf(again.date)] : months, (d) => {
-      const e = d.fromTrash(id), there = e?.by && d.find(isLink(e.by));
+      const e = d.fromTrash(id), link = e?.by, there = link && d.find((x) => isLink(link)(x) && (!x.part || x.part.id !== e.part?.id));
       if (!e) throw gone;
       if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.` }; }
       d.put(e);
@@ -382,7 +383,8 @@ export default defineWorker<Actions>({
     const { book } = await read(ctx), app = ctx.actor.appId, prefix = input?.prefix, entries: LinkedOut[] = [];
     if (typeof prefix !== "string") return { currency: book.cash.code, entries };
     await eachMonth(ctx, (_month, list) => {
-      for (const e of list) if (e.by?.app === app && e.by.key.startsWith(prefix)) entries.push({ key: e.by.key, id: e.id, date: e.date, amount: toDecimal(e.amount, book.cash), what: e.what, changed: isTheirs(e, book.cash) });
+      // The parts of one that was split are one payment to the app that wrote it, and the person's own.
+      for (const e of asWholes(list)) if (e.by?.app === app && e.by.key.startsWith(prefix)) entries.push({ key: e.by.key, id: e.id, date: e.date, amount: toDecimal(e.amount, book.cash), what: e.what, changed: list.some((x) => x.id === e.id && !!x.part) || isTheirs(e, book.cash) });
     });
     return { currency: book.cash.code, entries };
   },
@@ -415,24 +417,29 @@ export default defineWorker<Actions>({
   },
 
   async "spending.limit.set.v1"(input, ctx) {
-    if (input?.limit === undefined) throw refuse("limit must be a number above 0, or null to have no limit.");
+    const { category: named, carryOver } = input ?? {};
+    if (carryOver !== undefined && typeof carryOver !== "boolean") throw refuse("carryOver must be true or false.");
+    if (input?.limit === undefined && carryOver === undefined) throw refuse("limit must be a number above 0, or null to have no budget.");
+    if (carryOver !== undefined && named === undefined) throw refuse("Only the budget of a category carries over. Give the category too.");
+    if (carryOver && input.limit === null) throw refuse("Without a budget there is nothing to carry over.");
+    const month = monthOf(today());
     return change(ctx, [], (d) => {
-      const limit = input.limit === null ? null : amountOf(input.limit, d.book.cash);
-      const say = limit === null ? "No limit" : `A limit of ${plainMoney(limit, d.book.cash)} a month`;
-      // The limit there was before, to go back to.
-      const undo = (was: number | null | undefined, name?: string): Undo => ({ action: "spending.limit.set.v1", input: { limit: was ? toDecimal(was, d.book.cash) : null, ...(name ? { category: name } : {}), expected: { limit: input.limit } }, title: `Put back the limit${name ? ` for ${name}` : ""}` });
-      const asLeft = (now: number | null | undefined) => { if (!isStill(input.expected, { limit: now ? toDecimal(now, d.book.cash) : null })) throw refuse("The limit was changed again since, so it was left as it is.", "conflict"); };
-      if (input.category === undefined) {
-        const was = d.book.limit;
-        asLeft(was);
-        d.book = { ...d.book, limit };
-        return { limit: input.limit, message: `${say}.`, undo: undo(was) };
-      }
-      const cat = categoryOf(input.category, d.book), was = d.book.categories.find((c) => c.id === cat)?.limit;
-      asLeft(was);
-      d.book = { ...d.book, categories: d.book.categories.map((c) => { if (c.id !== cat) return c; const { limit: _was, ...rest } = c; return limit === null ? rest : { ...rest, limit }; }) };
-      const category = categoryName(d.book, cat);
-      return { limit: input.limit, category, message: `${say} for ${category}.`, undo: undo(was, category) };
+      // A hidden category gets no new budget, but one that it has can change or go.
+      const { cash } = d.book, cat = named === undefined ? undefined : categoryOf(named, d.book, input.limit === null || !!input.expected || !!findCategory(d.book, named)?.limit), at = d.book.categories.find((c) => c.id === cat);
+      const was = planIn(at ?? d.book, month), limit = input.limit === undefined ? was.limit : input.limit === null ? null : amountOf(input.limit, cash), carries = limit !== null && (carryOver ?? !!was.carry);
+      if (limit === null && input.limit === undefined) throw refuse(`${at?.name} has no budget yet. Give its limit too.`);
+      const out = (n: number | null): number | null => (n === null ? null : toDecimal(n, cash)), carryChanged = carries !== !!was.carry;
+      // Only what this changes, so that Undo leaves the rest as it is.
+      if (!isStill(input.expected, { limit: out(was.limit), carryOver: !!was.carry })) throw refuse("The budget was changed again since, so it was left as it is.", "conflict");
+      const { limit: next, carry, past } = setPlan(at ?? d.book, limit, carries, month), kept = past ? { past } : {};
+      if (!at) { const { past: _past, ...rest } = d.book; d.book = { ...rest, limit: next ?? null, ...kept }; }
+      else d.book = { ...d.book, categories: d.book.categories.map((c) => { if (c !== at) return c; const { limit: _limit, carry: _carry, past: _past, ...rest } = c; return { ...rest, ...(next ? { limit: next } : {}), ...(carry ? { carry } : {}), ...kept }; }) };
+      const category = at && categoryName(d.book, at.id), move = !carryChanged ? "" : carries ? " What is left at the end of a month moves into the next one." : limit === null ? "" : " What is left no longer moves into the next month.";
+      return {
+        limit: out(limit), ...(category ? { category, carryOver: carries } : {}),
+        message: `${limit === null ? "No budget" : `A budget of ${plainMoney(limit, cash)} a month`}${category ? ` for ${category}` : ""}.${move}`,
+        undo: { action: "spending.limit.set.v1", input: { limit: out(was.limit), ...(category ? { category } : {}), ...(carryChanged && was.limit !== null ? { carryOver: !!was.carry } : {}), expected: { limit: out(limit), ...(carryChanged ? { carryOver: carries } : {}) } }, title: `Put back the budget${category ? ` for ${category}` : ""}` },
+      };
     });
   },
 
@@ -469,6 +476,12 @@ export default defineWorker<Actions>({
 
   async "spending.export.v1"(input, ctx) {
     if (input?.month !== undefined && !isMonth(input.month)) throw refuse("month must be written like 2026-12. Leave it out for everything.");
+    if (input?.ids !== undefined) {
+      const wanted = new Set(idsOf(input.ids)), { book } = await read(ctx), some: Entry[] = [];
+      await eachMonth(ctx, (_m, list) => { some.push(...list.filter((e) => wanted.has(e.id))); return some.length >= wanted.size; });
+      if (!some.length) throw refuse("Those entries are not here any more.", "not_found");
+      return { name: "spending-selected.csv", csv: toCsv(some, book), rows: some.length };
+    }
     const { book, months } = await read(ctx, input?.month === undefined ? [] : [input.month]);
     const entries = [...(months.get(input?.month ?? "") ?? [])];
     if (input?.month === undefined) await eachMonth(ctx, (_m, list) => { entries.push(...list); });
@@ -548,10 +561,10 @@ export default defineWorker<Actions>({
         return gone.length;
       });
     }
-    // Its categories go too, but only those nothing uses any more and the person did not rename, hide or give a limit.
+    // Its categories go too, but only those nothing uses any more and the person did not rename, hide or give a budget.
     if (file.made?.length) {
       const used = new Set<string>();
-      await eachMonth(ctx, (_month, entries) => { for (const e of entries) used.add(e.cat); });
+      await eachMonth(ctx, (_month, entries) => { for (const e of entries) { used.add(e.cat); if (e.part?.whole) used.add(e.part.whole.cat); } });
       categories = await change(ctx, [], (d) => {
         const binned = new Set(d.trash.map((t) => t.entry.cat));
         const gone = d.book.categories.filter((c) => file.made?.some((m) => m.id === c.id && m.name === c.name) && !used.has(c.id) && !binned.has(c.id) && !c.hidden && c.limit === undefined).map((c) => c.id);
@@ -581,7 +594,7 @@ export default defineWorker<Actions>({
   async "spending.launcher.month.v1"(_input, ctx) {
     const now = today(), month = monthOf(now);
     const { book, months } = await read(ctx, [month]);
-    return monthScreen(months.get(month) ?? [], book, now);
+    return monthScreen(months.get(month) ?? [], book, now, await carriedFor(ctx, book, month, now));
   },
 
   async "spending.launcher.find.v1"(input, ctx) {

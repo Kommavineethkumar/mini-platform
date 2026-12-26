@@ -1060,10 +1060,16 @@ pub fn router(state: PortalState) -> Router {
         .merge(p59_blocked_escalation::routes())
         .merge(p39_external_review::routes())
         .merge(p34_check_digests::routes())
+        .merge(announcements::routes())
+        .merge(time_away::routes())
         .merge(workspace_access::routes())
+        .merge(profiles::routes())
+        .merge(thanks::routes())
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
+        .merge(message_later::routes())
+        .merge(message_polls::routes())
         .merge(webhook_inbox::routes(&state))
         .merge(crate::federation::share::api())
         .merge(crate::federation::partner_orders::api())
@@ -1216,10 +1222,12 @@ macro_rules! tx_handler_item {
 
 /// Declares thin Axum handlers that extract `State(s)`, `Auth(c)`, and optional extractors,
 /// then run a single `read!`, `write!`, or `private_json_response` store transaction.
-/// `apps=1`: rows about shared apps too. An older Mini does not ask, since it would show them as something else.
+/// `apps=1`: rows about shared apps too; `news=1`: announcements too; `away=1`: who asks the caller to cover too. An older Mini does not ask, since it would show them as something else.
 #[derive(serde::Deserialize, Default)]
 struct InboxQ {
     apps: Option<String>,
+    news: Option<String>,
+    away: Option<String>,
 }
 
 macro_rules! tx_handlers {
@@ -1687,10 +1695,15 @@ tx_handlers! {
 #[derive(Debug, Deserialize, Default)]
 struct ProjectUpdatesQ {
     limit: Option<i64>,
+    /// Only those from before this time (ms).
+    before: Option<i64>,
+    /// With `before`: the update of that very time to go on after, so that none posted in the same moment is passed over.
+    #[serde(rename = "beforeId")]
+    before_id: Option<String>,
 }
 
 tx_handlers! {
-    read list_project_updates(Path(p): Path<String>, Q(q): Q<ProjectUpdatesQ>) |tx, u| service::project_management::list_project_updates(tx, u, &p, q.limit);
+    read list_project_updates(Path(p): Path<String>, Q(q): Q<ProjectUpdatesQ>) |tx, u| service::project_management::list_project_updates(tx, u, &p, q.limit, q.before.map(|at| (at, q.before_id.as_deref().unwrap_or(""))));
 }
 async fn create_project_update(
     State(s): State<PortalState>,
@@ -2203,6 +2216,14 @@ struct ReviewedTemplateDelete {
     expected_updated_at: i64,
 }
 
+/// Settings that are saved whole: the time of the version the writer changed. Without it nothing is checked.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SeenVersion {
+    #[serde(default)]
+    pub(crate) expected_updated_at: Option<i64>,
+}
+
 tx_handlers! {
     write delete_reviewed_template(Path(id): Path<String>, Q(q): Q<ReviewedTemplateDelete>) |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at));
 }
@@ -2427,9 +2448,9 @@ tx_handlers! {
     read get_access(Path(org): Path<String>) |tx, u| service::access::get(tx, u, &org);
     write put_access(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::access::put(tx, u, &org, b);
     read list_policies(Path(org): Path<String>) |tx, u| admin::list_policies(tx, u, &org);
-    write put_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::put_policy_draft(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
+    write put_policy(Path((org, area)): Path<(String, String)>, Q(q): Q<SeenVersion>, JsonIn(b): JsonIn<Value>) |tx, u| admin::put_policy_draft(tx, u, &org, &area, b, q.expected_updated_at) .map(|p| json!({"policy": p}));
     write patch_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::set_policy_keys(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
-    write publish_policy(Path((org, area)): Path<(String, String)>) |tx, u| admin::publish_policy(tx, u, &org, &area) .map(|p| json!({"policy": p}));
+    write publish_policy(Path((org, area)): Path<(String, String)>, Q(q): Q<SeenVersion>) |tx, u| admin::publish_policy(tx, u, &org, &area, q.expected_updated_at) .map(|p| json!({"policy": p}));
     write create_policy_preview(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<crate::service::policy_preview::PreviewIn>) |tx, u| crate::service::policy_preview::create_preview(tx, u, &org, &area, b);
 }
 
@@ -2905,7 +2926,7 @@ tx_handlers! {
     write read_task_comments(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReadIn>) |tx, u| tasks::read_comments(tx, u, &id, b);
     write add_task_comment(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::discussion::CommentInput>) |tx, u| tasks::discussion::add(tx, u, &id, b);
     write task_reaction(Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) |tx, u| tasks::discussion::react(tx,u,&id,&comment,b);
-    read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"));
+    read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"),q.news.as_deref() == Some("1"),q.away.as_deref() == Some("1"));
     private_read open_assigned_plan_change(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_change(tx, u, &org, &id);
     private_read open_assigned_plan_revision(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_revision(tx, u, &org, &id);
     private_read open_assigned_plan_outcome(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_outcome(tx, u, &org, &id);
@@ -3939,11 +3960,16 @@ tx_handlers! {
     write step_deliverable(Path((id, step)): Path<(String, String)>, JsonIn(b): JsonIn<service::deliverable::StepIn>) |tx, u| service::deliverable::step(tx, u, &id, &step, b);
 }
 
+mod announcements;
 mod knowledge;
+mod message_later;
+mod message_polls;
+mod thanks;
 mod p32_document_review;
 mod p34_check_digests;
 mod webhook_inbox;
 mod workspace_access;
+mod profiles;
 mod project_access_request;
 mod p59_blocked_escalation;
 
@@ -4031,3 +4057,4 @@ async fn withdraw_handoff(
     handoff_write!(s, c, |tx, u| service::handoffs::withdraw(tx, u, &org, &id, b))
 }
 mod p39_external_review;
+mod time_away;

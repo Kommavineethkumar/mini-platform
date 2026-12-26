@@ -12,7 +12,7 @@ A canvas is an unbounded board made of shapes. A shape is one box on the board: 
 
 ### The toolbar
 
-The row along the top of the Canvas starts with a group labelled `Tool`. It shows five tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note` and `Connector`. The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder` and `Frame`, each with its key; it shows as active while one of them is the tool. Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
+The row along the top of the Canvas starts with a group labelled `Tool`. It shows six tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note`, `Connector` and `Draw` (see [Drawing by hand](#drawing-by-hand)). The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Table` and `Frame`, each with its key; it shows as active while one of them is the tool. `More shapes and stickers…` under them opens [the shape and sticker library](#the-shape-and-sticker-library). Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
 
 After the tools, the toolbar holds the following controls, left to right. It stays one calm row: controls that apply only now and then appear when they apply, and everything else is in `More` (the `...` button at the end).
 
@@ -32,18 +32,37 @@ The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a
 
 ### Starting a board
 
-An empty board shows a card in the middle titled `Start your board`, with one main button and a row of starter layouts. `Add a sticky note` puts a sticky note in the middle of the view and opens it for typing. When shapes were copied or cut on this Canvas, `Paste 3 shapes` (or however many) stands beside it and puts them in the middle of the view; pressing `Mod+V` when nothing comes of it brings up a plain `Paste`, which reads the clipboard or says why it cannot. The four layout cards each add a ready-made arrangement made of ordinary shapes:
+An empty board shows a card in the middle titled `Start your board`, with one main button and a row of starter layouts. `Add a sticky note` puts a sticky note in the middle of the view and opens it for typing. When shapes were copied or cut on this Canvas, `Paste 3 shapes` (or however many) stands beside it and puts them in the middle of the view; pressing `Mod+V` when nothing comes of it brings up a plain `Paste`, which reads the clipboard or says why it cannot. The four layout cards each add a ready-made arrangement made of ordinary shapes, and `All 32 layouts…` opens the rest:
 
 | Layout | What it adds |
 | --- | --- |
 | `Brainstorm` | A `Brainstorm` title and six sticky notes in a grid. |
 | `Look back` | Three frames, `Went well`, `To improve` and `Next steps`, with two sticky notes in each. |
-| `Flow chart` | A short flowchart: `Start`, `First step`, `Decision`, `Next step` and `Done`, joined by arrows. |
+| `Flow chart` | A short flowchart: `Start`, `First step`, `Decision`, `Next step` and `Done`, joined by arrows, with `Another way` when the answer is `No`. |
 | `User journey` | Four stage headings (`Discover`, `Try`, `Buy`, `Use`) over three lanes (`Doing`, `Thinking`, `Feeling`), with a sticky note for each stage in each lane. |
 
 A layout goes in the middle of the view, or beside what is already there when the middle is taken, in front of everything else. It is added as one step (one `Undo` takes all of it away), it is shared with everyone on the board like anything drawn by hand, and its shapes are selected and brought into view once it is in. A layout that would take the board past its limit is refused whole with the board's usual message. Under the cards, a quiet line lists the keys for `Sticky note`, `Rectangle`, `Text` and the command menu.
 
-The layouts stay available after the first shape: `Start from a layout…` in `More` opens the same cards in a dialog, and the command menu has `Start from a layout…` and one `Add layout: …` command for each (`Add layout: Brainstorm` and so on). None of them is offered on a view-only board.
+The layouts stay available after the first shape: `Start from a layout…` in `More`, in the right-click menu of empty ground and in the command menu opens all of them. The command menu also has one `Add layout: …` command for each; the four above are always listed, and the others show when you type their name or another word for them. None of them is offered on a view-only board.
+
+#### All the layouts
+
+`Start from a layout…` shows every layout with a picture of what it puts on the board, drawn from its own shapes in the colours of the page.
+
+| Group | Layouts |
+| --- | --- |
+| Planning | `Week plan`, `Roadmap`, `Project brief`, `What to do first`, `Goals`, `What could go wrong` |
+| Workshops | `Brainstorm`, `Sort the ideas`, `From a problem to ideas`, `Where we stand`, `Choose together`, `Workshop plan` |
+| Diagrams | `Flow chart`, `Who does what`, `System map`, `Team chart`, `Decision tree`, `Loop`, `Why did it happen?` |
+| Research | `User journey`, `Who we make it for`, `What people told us`, `From facts to ideas`, `Compare with others`, `Try it out` |
+| Team rituals | `Look back`, `Daily check`, `How was your week?`, `First meeting`, `How we work together`, `Thank you`, `What we decided` |
+
+- Pick a group on the left, or type in the search. It finds a layout by its name and by other words people use for it, such as `swot`, `okr` or `standup`.
+- Press a card to see it larger beside the list, then `Add to the board`. A double press, or `Enter` on a card, adds it at once. The arrow keys go from card to card, and `Arrow down` in the search goes to the first one.
+- `Used last` on top has up to four layouts you used on this device.
+- On a narrow pane the groups are a menu, and a card opens its picture over the list, with `All layouts` to go back.
+
+The layouts your team shares are in the same dialog, at the top and under their own name on the left.
 
 #### Layouts your team shares
 
@@ -54,6 +73,26 @@ Sticky notes are saved empty unless you tick `Keep the words on sticky notes`, s
 `More` beside a layout has `Rename` and `Remove for everyone`, with `Undo`. No board changes when a layout is renamed or removed. Anyone who may edit in the workspace or project can do both; people who can only look cannot save or place one. A place keeps at most 30 layouts, each of up to 200 shapes and 30 KB. You need to be online to save, rename or remove one; the ones read before can be placed offline. In a personal workspace the row is `Save as a layout…` and they stay on this device.
 
 They are kept in the room `canvas.layouts` of the workspace or project, one entry per layout: `{v: 1, title, by, at, top, shapes}`.
+
+### Parts: draw once, use everywhere
+
+A part is something you use again and again: a button, a card, a header. One frame is its original, and every linked copy of it follows, on this board and on every other board of the workspace or project.
+
+**Make one.** Select a frame or a few shapes and press `Mod+Alt+K`, or choose `Make a part…` in the command menu, in the right-click menu under `More…`, or in the `Parts` panel. The dialog shows it, asks for a name and says who can use it. A frame becomes the original as it is; loose shapes get a see-through frame round them, which is no slide. Cards that show something of another app, code and timelines stay on the board, and the dialog says how many.
+
+**Find and place one.** `More` > `Parts` opens the library beside the board: each part as a small picture, with its name and how many of it are on this board. With more than four there is a search over names and over the words inside. Press a part to put a copy in the middle of the view, or drag it to where it goes. The arrow keys go from one to the next and `Enter` places it. Duplicate, copy and paste, and dragging with `Alt` make linked copies too, of the original or of a copy. Layers and Parts stand in the same place, so opening one puts the other away.
+
+**Edit the original.** Change anything in it: words, colours, places, sizes, what it holds. Copies on the open board follow a moment later, for everyone; copies on another board follow when somebody who can edit opens it. Following is no step of `Undo`. `Edit original` on a copy goes to its original, on whichever board it is.
+
+**Change one copy.** Double-click its words to type others, or hold `Mod` and click a piece to pick it and give it another colour, outline or text style. `Delete` hides a piece. What you change stays when the original changes; all else keeps following. The bar under a selected copy says how many changes it has and has `Reset` for all of them; the `Parts` panel lists them, each with its own reset. Where things stand in a copy is the original's to say, so dragging a piece or resizing a copy does nothing but tell you so. Nothing is dropped into a copy.
+
+**Detach.** `Detach copy` (in the bar, the panel and the command menu) makes a copy plain shapes, as they look now. `Make this the original` lets a copy take over: the others follow it, and the one before becomes a copy.
+
+On the board a part has its name in the accent colour, with a diamond before it: filled for the original, in outline for a copy. `Rename` in the library and naming the original's frame are the same thing. Deleting a part takes it off the list for everyone, with `Undo`, and leaves the copies as they are. Deleting the original's frame leaves the part in the library: `Edit original` then puts an original on that board again, or, where copies of it stand, `Make this the original` on one of them does. A part inside a part works; one that would end up inside itself is left out.
+
+A place keeps at most 100 parts, each of up to 150 shapes and 30 KB. You need to be online to make, rename or delete one; copies can be placed offline. People who can only look see the library and cannot place.
+
+They are kept in the room `canvas.parts` of the workspace or project, one entry a part: `{v: 1, title, by, at, home: {board, shape}, uses, top, shapes}`. On the board the original's frame carries `part: {v: 1, key, name}`, a copy's `part: {v: 1, key, copy: true}`, and each shape in a copy `piece: {of, b}`: which shape of the original it is, and its words and colours when it last followed. A Canvas that does not know these fields keeps them and shows plain shapes. A board saved to a file leaves them out.
 
 ### More boards
 
@@ -78,6 +117,7 @@ When your access to a canvas is view only, the `Tool` group, `Undo`, `Redo`, `De
 | `Hexagon` | 140 × 100 | Purple fill and outline | A six-sided box, conventionally a preparation step. |
 | `Cylinder` | 100 × 120 | Neutral fill and outline | A can shape, conventionally a database or store. |
 | `Sticky note` | 160 × 160 | Blue fill, no outline | A square note. |
+| `Table` | 420 × 152 | Neutral lines | Rows and columns you type in on the board. See [Tables](#tables). |
 
 Sizes are in canvas units, which are the pixels at 100% zoom. The colour names are the theme's own (`Neutral`, `Accent`, `Green`, `Blue`, `Red`, `Purple` and `None`), so the actual colours follow the light or dark theme. Any colour can be changed afterwards in Inspect, under `Colours`.
 
@@ -89,13 +129,72 @@ Text in a shape or on a connector is at most 4000 characters. Inspect refuses lo
 
 A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a note under the toolbar says `This board holds {count} of 1999 shapes and connectors. Start another board for more.` At the limit, anything that would add to the board (drawing, pasting, duplicating, quick-adding, inserting a diagram, bringing shapes back from history, or an undo that restores deleted shapes) is refused whole with the message `This board is full: it holds 1999 shapes and connectors. Delete some to add more.` Nothing is half-added. Moving, editing and deleting still work on a full canvas.
 
+### The shape and sticker library
+
+`More shapes and stickers…` under `Pick a shape`, or `Shapes, stickers and icons` in the command menu, opens a panel over the left of the board. It has three parts, `Shapes`, `Stickers` and `Icons`, and the five you used last on this device on top. On a narrow board it is a sheet at the foot.
+
+- Press a piece to put it in the middle of the view, or drag it to where it goes. The panel stays open, so several go on one after another. Each is one undo step.
+- The search looks through all three parts, by name and by what a thing is for: `data` finds the cylinder and the parallelogram, `done` finds the tick.
+- From the keyboard: the search has the focus when the panel opens, `Down` goes to the pieces, the arrows, `Home` and `End` move between them, `Enter` adds one, a letter goes on with the search, and `Escape` closes the panel and goes back to the board. `Enter` in the search adds the first thing it found.
+
+| Part | What is in it |
+| --- | --- |
+| Basic | The toolbar's shapes, and `Triangle`, `Right triangle`, `Pentagon`, `Octagon`, `Star`, `Heart`, `Plus sign`. |
+| Flow chart | `Parallelogram`, `Trapezoid`, `Document`, `Sub-process`, `Delay`, `Step`. |
+| Arrows | Block arrows: right, left, up, down and two-way. |
+| Talk | `Speech bubble` and `Cloud`. |
+| Stickers | 12 reactions and 12 workshop marks, such as `Agreed`, `Question`, `Blocked` and `One`, drawn for Mini. |
+| Icons | 72 of Mini's own icons. |
+
+The shapes work as the toolbar's do: they hold words, in the part of the shape that has room for them, they grow for words that need more, take a colour, change into one another, and a press on an empty corner of their box goes through to what is under it. A line meets them on their edge: half way down a triangle's side, not beside it.
+
+A sticker keeps its own colours in light and dark, and has a white edge. An icon takes the colour you give it, and is in the ink colour until then. Neither holds words. Double-click one, press `Enter` on it, or choose `Change picture…` in its menu, to make it another. Stickers stay on the board; quick reactions, which rise and are gone, are [something else](#quick-reactions).
+
+Find on the board finds an icon or a sticker by its name. All of them are in PNG and SVG exports as drawn, and on a slide as shapes whose colours and points can be changed. In Mermaid, a parallelogram, a trapezoid, a sub-process, a triangle, a document and a delay are written as Mermaid's own. The others are a box of a class named after the shape (`:::star`), which Canvas reads back as that shape. An icon or a sticker that a line joins is a box with its name.
+
+An older Canvas shows a plain box in the place of these, and keeps them as they are.
+
 ### Changing a shape's kind
 
-Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, connectors and the cards of a session board in it are left as they are.
+Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. `More shapes…` at the end of the menu, or `Change to another shape` in the command menu, opens the library with every shape to change to; it stays open, so you can try a few. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, tables, connectors and the cards of a session board in it are left as they are.
+
+### Shape style
+
+Select one or more shapes and press the button with three lines (`Shape style`), beside the colours over the selection. It has:
+
+| Row | Choices |
+| --- | --- |
+| `Fill` | `Solid`; `See-through`, where what is under the shape shows; or `None` |
+| `Outline` | None, thin (1 canvas unit), medium (2), thick (3), extra thick (5) |
+| `Style` | A solid, dashed or dotted outline. Not shown when there is no outline. |
+| `Corners` | Square, rounded or very rounded. For rectangles and sticky notes. |
+| `Shadow` | `None` or `Soft` |
+
+A pick changes every selected shape that can take it, as one undo step. A shape always keeps a fill or an outline: with `None` for its fill, a sticky note gets an outline in its colour, and the outline of a shape with no fill cannot be taken away. When lines and shapes are selected together the picker has the rows of both, under `2 lines` and `3 shapes`. Text, tables, pictures, cards of other apps, web pages and locked shapes have no style of their own to pick. `Copy look` and `Paste look` carry a style, and so do copies, team layouts and board files.
+
+PNG, SVG and slides show the same styles. PowerPoint draws a hollow triangle filled. A Canvas from before there were styles keeps them and draws the nearest thing it can: see Older versions on the same board.
 
 ### Text size
 
-The words of a shape are `Small`, `Normal` or `Large`. Select one or more shapes with words and press `Aa` at the end of the colour row, or choose `Text size…` in the right-click menu (behind `More…`); the size they are now is ticked. The command menu has the same as `Text size: large` and so on. A selection changes together, as one undo step. A sticky note and a text box grow to hold larger words, and a mind map makes room for them; any other shape keeps its size. Exports and slides show the same sizes. Frame names, captions, labels on lines and the cards of other apps have one size. A teammate on an older Canvas sees the words at the normal size, and the choice is kept.
+The words of a shape are `Small`, `Normal` or `Large`. Select one or more shapes with words and press `Aa` at the end of the colour row, or choose `Text style…` and then `Text size…` in the right-click menu (behind `More…`); the size they are now is ticked. A line's label has `Text size…` there at once. The command menu has the same as `Text size: large` and so on. A selection changes together, as one undo step. A sticky note and a text box grow to hold larger words, and a mind map makes room for them; any other shape keeps its size. Exports and slides show the same sizes. Frame names, captions, labels on lines and the cards of other apps have one size. A teammate on an older Canvas sees the words at the normal size, and the choice is kept.
+
+### Text style
+
+The words of a shape can be bold, italic, underlined, struck through or in another colour, all of them or only the ones you pick; they can stand at the left, in the middle or at the right, and at the top, in the middle or at the foot of the shape; and they can be in one of three other fonts, `Serif`, `Handwritten` and `Typewriter`, which use what your computer has of that kind.
+
+- **For whole shapes**, select one or more with words and press `Aa` at the end of the colour row. The panel shows how the words are now, and each press changes the whole selection as one undo step. The same choices are in the right-click menu (`More…`, `Text style…`) and in the command menu (`Bold text`, `Bulleted list`, `Align text: left`, `Font: serif`, `Text colour: red` and so on). `Clear text style` takes them all off and keeps the words, the size and a list.
+- **For chosen words**, open the shape for typing, pick the words, and press a button on the small bar over it or one of the keys. With nothing picked, the choice is for what you type next. `Aa` on that bar has size, place, font and colour. `Mod+Z` goes back through what you typed and chose; once you leave the shape it is all one undo step.
+
+| Keys | What they do |
+| --- | --- |
+| `Mod+B`, `Mod+I`, `Mod+U`, `Mod+Shift+X` | Bold, italic, underline, strikethrough: on, or off when all of it has it. |
+| `Mod+Shift+8`, `Mod+Shift+7` | Bulleted list, numbered list. |
+
+A line that starts with `- ` or `1. ` is drawn with a dot or its number, and what does not fit the line goes on under the words, not under the dot. It takes two such lines, or one that is all the shape says, so a dash before a name under a quote stays a dash. Two spaces in front push a line in. While you type, `Enter` starts the next line of the list, `Enter` on a line with nothing in it ends the list, and `Backspace` right after a dot or a number takes it off. Lists work in every shape with words and go together with the boxes of a [checklist](#checklists) in a sticky note.
+
+A sticky note and a text box grow for wider words, a mind map makes room for them, and any other shape keeps its size. Copies, `Copy look` and `Paste look`, board files, team layouts, PNG, SVG and slides carry the style; on a slide the words can still be edited. The words themselves stay plain: search, `Copy as text`, Mermaid, notes and the Agent read them as they always did, with a list as `- ` and `1. `. Frame names, line labels, captions and the cards of other apps have no text style.
+
+How it is kept: four optional fields on the shape, `textMarks`, `textAlign`, `textPlace` and `textFont`, so two people who change different ones both keep their change. Marks on some of the words keep the text they were made for beside them. When the words are changed by something that knows nothing of marks (an older Canvas, the Agent, a name typed in `Layers`), the two texts are compared when the shape is drawn, and the marks stay on their words. A copy that leaves the board carries only the words of now. A teammate on an older Canvas sees plain words, and the style is kept.
 
 ### Selecting
 
@@ -103,7 +202,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text size…` (for shapes with words), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Edit the cells` for a table, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Make a stack…` (`Make a stack` for a frame, or `Turn back into loose items` for a [stack](#stacks)), `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text style…` (for shapes with words; `Text size…` for a table or a line's label), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -134,6 +233,7 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 - A copied frame brings everything it holds, and the lines between two copied shapes come along even if you did not select them. A line to a shape that stays behind is not copied, so a line copied on its own says `Select the shapes a line joins to copy it with them.`
 - A paste goes under the pointer while it is over the board, and otherwise in the middle of the view. Each shape goes into the frame under its middle, as if you had dropped it there. Pasting again at the same place steps 24 canvas units aside, so no copy hides another. The new shapes are selected, and one `Undo` takes them all off.
 - The words of the shapes go on the clipboard too, top to bottom, so the same copy can be pasted into a note or a message.
+- Cells copied from a spreadsheet, a web page or a document, and a Markdown table, become a table. See [Tables](#tables).
 - Words copied anywhere else become a `Text` box, as wide as their longest line (up to 480 canvas units, then they wrap). Mermaid text, an outline and, with its Labs setting on, a list are still read as a diagram, a mind map and sticky notes. More than 4000 characters is refused with `Text is at most 4000 characters. Paste it in parts.`
 - A copy, a duplicate and a paste keep where a shape came from (see Where a shape came from).
 - A cut takes the shapes off the board with the same notice as a delete, so `Undo` is one press away.
@@ -176,6 +276,26 @@ A frame can clip what it holds. Select one or more frames and run `Clip frame co
 - The same picture is drawn on the board, while presenting, in board history, in PNG and SVG exports and in the picture sent to the Agent.
 - Duplicating a frame, copying it out of history and copying a board keep the setting. Mermaid has no place for it, so `Copy the board as Mermaid` does not write it and frames made from Mermaid or by `Describe a diagram` do not clip.
 
+### Stacks
+
+A stack is a frame that arranges what it holds: in a row, a column or a grid, with the same space between every item. When an item grows, goes or is added, the others make room or close up, and the stack takes the size it needs.
+
+To make one, select two or more shapes and press `Shift+A`, or choose `Make a stack` in the toolbar's `Arrange`. It takes the way the shapes already run, their order and about the space they already have. The right-click menu's `More…` › `Make a stack…` and the command menu's `Stack in a row`, `Stack in a column` and `Stack in a grid` choose the way for you. With one frame selected, that frame becomes the stack. A timeline can't be one.
+
+Drag a shape over a stack and a dashed place shows where it would land, while the items there make room; let go to put it in. Drag an item out and the rest close up. Let go of an item in its own place and nothing changes. With `Alt` held a copy lands instead, and what you draw or place over a stack takes the nearest place too. With an item selected, the arrow keys move it along the stack, and the status line says which place it has.
+
+With the stack selected, the bar under it switches between row, column and grid, and lines the items up at the start, in the middle or at the end. Pull a mark between two items to change the spacing, or one along an edge to change the padding; `Shift` goes in steps of 8, and with the keyboard the arrow keys do the same. The last button has every number, and so has `Stack` in Inspect, where several stacks change together.
+
+- **A row** grows wider as items come in. Pull its side, or choose `When full` › `New line`, and it keeps its width and goes on in a new line.
+- **A column** is as wide as its widest item.
+- **A grid** keeps its number of columns and grows down. Pull its side to have as many columns as fit.
+
+Stacks can stand in stacks: when the inner one grows, so does the one round it. A stack in a [part](#parts-draw-once-use-everywhere) goes along to its copies: when the original's items move, so do theirs, and the copy itself is not arranged. An empty stack keeps its size and says `Drop items here`. Lines are not arranged; they follow what they join. A hidden item leaves no hole. A turned stack has no marks to pull: set its numbers in the panel.
+
+`Turn back into loose items`, in the panel, in Inspect and in the right-click menu, takes the frame off and leaves everything where it stands. `Keep as a plain frame` keeps the frame and stops arranging. Each change is one undo step, with everything that moved for it.
+
+A stack is a frame with a `stack` field (`{ v, dir, gap, pad, align, wrap?, cols? }`); the order is the items' own order in the frame, and their places are stored as on any frame. A Canvas from before this keeps the field and shows a plain frame with the items where they are; the next change here puts them back in line. When two people drop something in the same place at once, both stay, one after the other.
+
 #### Where a frame stands
 
 Say of a frame whether it is being worked on, waits for a look or is settled. Right-click it, choose `Where this frame stands…` behind `More…`, then `Working on it`, `Ready to look at` or `Agreed`. A small mark with those words appears beside the frame's name, and everyone who has the board open sees it at once. Its tooltip says who set it and when. Press the mark to choose again or to `Remove this mark`; a frame without a mark has none of this on the board. A notice offers `Undo`.
@@ -193,9 +313,91 @@ A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline.
 
 To write several in a row, press `Tab` while typing: what you typed is kept, and a new note in the same colour opens for typing to the right. A spot that is taken is passed over, and at the edge of a frame the notes go on in a new row. In an empty note `Tab` leaves the note instead. `Add a sticky note beside this one` in the command menu does the same for a selected note.
 
+### Drawing by hand
+
+`Draw` in the toolbar takes up the pen, or the highlighter if that was used last. While one is in hand, a tray stands at the foot of the board with the pen (`B`), the highlighter (`M`) and the eraser (`X`), and beside them what the one in use can be told. The tool stays in hand from stroke to stroke; `Escape` or `Select` puts it down.
+
+| Tool | What it does | What you can choose |
+| --- | --- | --- |
+| `Pen` | Draws a smooth line. A stylus that feels pressure makes it thinner and thicker as you press. | Six colours, and `Thin`, `Medium` or `Thick` (2, 4 or 8 canvas units). |
+| `Highlighter` | Draws a wide see-through band. It colours what is under it and leaves words at full strength, on a light board and a dark one. | Six colours, and `Thin`, `Medium` or `Thick` (12, 20 or 32 canvas units). |
+| `Eraser` | Rubs out drawings, and nothing else. What will go fades while you hold it. | `Whole drawing`, or `Part of it` to rub out only what the eraser passes over. |
+
+- Hold `Shift` for a straight line. One that is nearly level, upright or at 45° snaps to it. Let go of `Shift` to carry on by hand.
+- The first colour is the ink words are in: black on a light board, white on a dark one. The colours and widths are remembered on this device, for the pen and the highlighter each.
+- Once you have used a stylus, a finger moves the board while a drawing tool is in hand, so a resting palm leaves no mark. The eraser end of a stylus erases whichever tool is picked.
+- `Escape` or a second finger gives up a stroke, or puts back what the eraser took. Each stroke, and each pass of the eraser, is one undo step.
+
+A stroke is a shape like any other, called `Drawing`: with `Select`, click its line to select it, then move, resize, turn, recolour, copy, lock or order it. Drawn over a frame, it belongs to the frame. It holds no words and does not become another shape. A part cut off by the eraser is a drawing of its own; the longest part stays the one it was, so lines joined to it and comments on it stay.
+
+Others see a stroke while you draw it. PNG, SVG and slide exports hold drawings; on a slide each is a line of one width that can be recoloured. A stroke is kept as the few points its curve needs, usually some hundred bytes and never more than 8,000 characters, so a very long scribble keeps a little less detail. A copy of Mini older than drawings shows a dashed box named `drawing` in its place and leaves it unchanged.
+
+## Tables
+
+A table is one thing on the board, with rows and columns you type in where it stands. Pick `Table` under `Pick a shape` (or press `G`) and click, or drag out a box, which is filled with as many columns and rows as fit it. A new table has three columns, a heading row and three rows under it, and its first cell is ready to type in. `Add a table` in the command menu puts one in the middle of the view.
+
+### Typing in the cells
+
+One click selects the table as a whole, to move, copy or join with a line. A second click, a double-click or `Enter` steps into it: the cell you pressed has a ring, and typing writes in it. `Escape`, or a press outside, steps out. A row grows with the words in it, so nothing is cut off. A cell holds up to 2,000 characters.
+
+| Keys, with a cell picked | Action |
+| --- | --- |
+| Any letter | Write in the cell, in place of what was there. |
+| `Enter`, `F2` or a double-click | Change the words that are there. |
+| `Tab`, `Shift+Tab` | The next cell, or the one before. `Tab` in the last cell adds a row. |
+| `Arrow`, `Home`, `End` | Move by a cell, or to the end of the row. With `Mod`, to the edge of the table. With `Shift`, pick a range. |
+| `Mod+A` | Pick every cell. |
+| `Delete` or `Backspace` | Empty the picked cells. |
+| `Alt+Arrow` | Move the picked rows up or down, or the picked columns left or right. |
+| `Mod+Shift+Arrow` | Make the picked columns wider or narrower, or the picked rows taller or shorter. |
+| `Mod+C`, `Mod+X`, `Mod+V` | Copy, cut and paste cells. |
+| `Shift+F10` | The table's menu. |
+
+While you type, `Enter` keeps the words and goes down, `Tab` keeps them and goes right, `Shift+Enter` starts a new line, and `Escape` leaves the cell as it was.
+
+### Rows, columns and colours
+
+While you are in a table, a strip stands over each column and beside each row. Press one to pick the whole column or row, and drag it to move it. Drag the edge between two strips to change a width or a height; a double-click on it fits the words. The `+` under the table adds a row, and the one at its side adds a column.
+
+The bar over the table has `Cell colour`, `Align`, `Heading row`, `Add a row under this one` and `Add a column to the right`. The rest is behind `...`: rows and columns before or after, moving, deleting, a heading column, and pasting. Each step is one undo. The colours are the board's own, so they follow light and dark. Heading cells are bold on a tinted ground.
+
+Dragging a side or a corner handle of the whole table shares the new size among its columns and rows. A row never gets lower than its words.
+
+A table has a name when you give it one: its row in `Layers`, `F2`, changes it, and it stands in a line over the cells.
+
+### To and from a spreadsheet
+
+- Copy cells in a spreadsheet and press `Mod+V` on the board, and they become a table in the place you point at. The first row becomes a heading row when it reads as one (every cell in it is words, with something under it), and columns of numbers stand to the right. A Markdown table does the same.
+- Inside a table, the paste starts at the cell you are in and adds the rows and columns it needs.
+- `Mod+C` on picked cells, or on a table alone, puts them on the clipboard as cells, so they land in cells in Sheets, Excel or Numbers. They are also there as a table for a document or an email.
+- Tab-separated words with the Labs setting for notes from a list on still become notes. `Paste as a table` in the command menu makes a table of what is on the clipboard either way.
+
+A table holds up to 200 rows, 30 columns and about 30,000 characters in all. What goes over is refused whole, with a message, and nothing is half pasted.
+
+### With others
+
+The cell a teammate is in has a ring in their colour, with their name. Two people can type in different cells of one table, and add, move and size rows and columns, at the same time: each cell, row and column is kept on its own. When two people change the same cell at once, the first one saved stays and the other is told, as with the words of a shape. `Undo` takes back your own cells and leaves what a teammate wrote since. On a view-only board you can step in, pick cells and copy them.
+
+A table is found by the words in its cells, joined by lines, copied, duplicated, put in frames, kept in Board history, and drawn in PNG, SVG and slides as it stands on the board. In PowerPoint its cells are boxes and words you can change. The Agent reads its rows, and `Write up as a note…` writes it as a table.
+
+### What is stored
+
+A table is one shape of the kind `table`, with its name in `text` and the rest in `table`:
+
+```ts
+{ v: 1,
+  cols:  { "k3f9": { p: "V", w: 140, a: "right" } },   // place, width, and how its words stand (absent = left)
+  rows:  { "q81z": { p: "V", h: 48 } },                 // place, and the least height it was given (absent = as its words need)
+  cells: { "q81z.k3f9": "Priya" },                      // words, by "row.column"; an empty cell is absent
+  fills: { "q81z.k3f9": "ok" },                         // colours, the same way
+  head: true, side: true }                              // the first row, the first column, are headings
+```
+
+Columns and rows are in order of `p`, a fractional index like a shape's own place. Each key is separate because the portal merges a shape's fields one inside the other, which is what lets two people work in one table. The width and height of the shape are not stored as anyone's choice: they are the sum of the columns and rows (`sizedTable`). To read the cells from code, use `tableOf(shape)` and `tableRows(table)` in `apps/canvas/src/table.ts`.
+
 ## Checklists
 
-Start a line in a sticky note with `[]` or `- [ ]` and a space, and it shows a box; a press on the box ticks it. While you type, `Enter` starts the next item with its box, `Enter` on an item with nothing in it ends the list, and `Mod+Enter` ticks the line you are on. A pasted list with boxes stays one note.
+Start a line in a sticky note with `[]` or `- [ ]` and a space, and it shows a box; a press on the box ticks it. While you type, `Enter` starts the next item with its box, `Enter` on an item with nothing in it ends the list, and `Mod+Enter` ticks the line you are on. A pasted list with boxes stays one note. Lists with dots and numbers are in [Text style](#text-style).
 
 A frame that holds checklists says how far they are after its name, such as `2 of 5 done`. It counts the frames in it too, leaves out hidden notes, and is not shown where the name would have too little room.
 
@@ -207,7 +409,7 @@ A connector is a line between two things on the board. It is drawn with the `Con
 
 Pick `Connector` in the toolbar (or press `L`) and drag from where the line should start to where it should end. Let go over a shape to attach that end to the shape, or over empty ground to leave the end free, fixed at that point on the board. A connector that has both ends free, or one free end, is valid. After a connector is made the tool returns to `Select`.
 
-A new connector is drawn with an elbow route (right-angled segments), no arrowhead at its start, an arrowhead at its end and the accent colour. It is placed in front of everything else.
+A new connector is drawn with an elbow route (right-angled segments), no arrowhead at its start, an arrowhead at its end and the accent colour, or in the line style you picked last on this device (see Line style). It is placed in front of everything else.
 
 A connector is not made when:
 
@@ -228,18 +430,22 @@ Select a connector to see a handle at each end. Drag a handle to a shape to atta
 
 Double-click a connector to type a label for it. The label is drawn where you double-clicked the line, or at the middle when that is near. Drag the label to slide it along its line; near the middle it settles there. With a line between two shapes selected the arrow keys slide its label too, by 1 canvas unit or by 10 with `Shift`, and `Put label in the middle` in the right-click menu (behind `More…`) puts it back. A double-click on the label edits it. It has the same 4000-character limit as other text.
 
-The route, the arrowheads and the colour are set in Inspect (the `Inspect` toolbar button, on with the Labs setting `Labs: Review round`). With connectors selected it has a `Line` section. `Route`, `Start` and `End` are shown when exactly one connector is selected; `Line style` is shown for one connector or several:
+### Line style
 
-| Group | Choices |
+Select one or more connectors and press the button with three lines (`Line style`), beside the colours over the selection. `Line style…` in the right-click menu (behind `More…`, and there under `Less used…` when the list is long) and `Line and shape style…` in the command menu open the same picker. It opens beside what is selected, so you see each choice on the board as you make it, and stays open until you press elsewhere or `Escape`.
+
+| Row | Choices |
 | --- | --- |
-| `Route` | `Elbow`, `Straight` |
-| `Start` | `None`, `Arrow` |
-| `End` | `None`, `Arrow` |
-| `Line style` | `Plain`, `Dashed`, `Thick` |
+| `Route` | `Elbow`, `Curved`, `Straight` |
+| `Start`, `End` | Nothing, an arrow, an open arrow, a hollow triangle, a dot, a diamond, a bar or a cross |
+| `Width` | Thin (1 canvas unit), medium (1.5), thick (3), extra thick (5) |
+| `Style` | Solid, dashed or dotted, at any width |
 
-The `Colours` section shows `Outline` for a connector: the line's colour. Choosing `None` leaves a connector's colour as it was, because a line with no colour could not be seen or picked again. A connector has no `Fill`, and no position or size fields.
+A curved line leaves each shape straight out of its side and bends in between; to a free end it comes in one bend. Its label slides along the curve, and it is pressed, snapped, exported and followed (Loops, Follow the flow) like any other line. The command menu also has `Make line curved`, `Make line elbow` and `Make line straight`.
 
-`Line style` sets every selected connector at once, as one undo step; boxes in the same selection are left alone. When the selected connectors differ, the group is labelled `Line style, mixed` and no choice is marked until you pick one. A connector is dashed or thick, not both. On a view-only board the group is shown, as `Route` is, but choosing does nothing. Inspect's `Label` field edits the label's text too.
+A pick sets every selected connector at once, as one undo step. Where they differ, nothing is marked in that row until you pick. What you pick is remembered on this device, part by part: the next connector you draw or quick-add has it. The colour is not. Cables between the cards of a session board, the arrows of a map of code and locked connectors keep their own look.
+
+The same rows are in Inspect, under `Style`. The `Colours` section there shows `Outline` for a connector: the line's colour. Choosing `None` leaves a connector's colour as it was, because a line with no colour could not be seen or picked again. A connector has no `Fill`, and no position or size fields. Inspect's `Label` field edits the label's text too. On a view-only board Inspect shows the rows, but choosing does nothing.
 
 ### What happens when things move, are deleted, copied or undone
 
@@ -251,7 +457,7 @@ The `Colours` section shows `Outline` for a connector: the line's colour. Choosi
 | Delete a shape | Every connector attached to it is deleted in the same step. Undo brings back the shape and its connectors together. |
 | Delete a connector | Only the line goes. |
 | Duplicate | Connectors between two copied shapes are copied and joined to the copies. See Duplicating, deleting and ordering. |
-| Undo or redo | Drawing a connector, moving one of its ends, and changing its route, arrowheads or colour are each one step. |
+| Undo or redo | Drawing a connector, moving one of its ends, and changing its style or colour are each one step. |
 
 ### Quick-add
 
@@ -400,7 +606,9 @@ There are no section headings. The menu is one list. When the search box is empt
 
 | Commands | Listed when |
 | --- | --- |
-| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `L`) | You can edit the board. |
+| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Table tool`, `Connector tool`, `Pen tool`, `Highlighter tool`, `Eraser tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `G`, `L`) | You can edit the board. |
+| `Add a table`, `Paste as a table` | You can edit the board. |
+| `Edit the cells of this table`, `Add a row`, `Add a column`, `Heading row on or off`, `Heading column on or off` | One table is selected. All but the first need edit access. |
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
 | `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`), `Bring forward` (`Shift+]`), `Send backward` (`Shift+[`) | You can edit and something is selected. |
 | `Select all of the same kind`, `Select all in the same colour` | Something is selected and there is more like it. |
@@ -408,7 +616,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Cut selection` (`Mod+X`) | You can edit and something is selected. |
 | `Paste` (`Mod+V`) | You can edit the board. |
 | `Select all` (`Mod+A`), `Select the next shape` (`Page Down`), `Select the previous shape` (`Page Up`) | The board has shapes. |
-| `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Look back`, `Add layout: Flow chart`, `Add layout: User journey` | You can edit the board. |
+| `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Look back`, `Add layout: Flow chart`, `Add layout: User journey`, and one for each other layout once you type a word for it | You can edit the board. |
 | `Save as a team layout…` (`Save as a layout…` in a personal workspace) | You can edit and something is selected. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
 | `Make an app from this`, `Start a session about this`, `Ask the Agent about this`, `Send to…` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
@@ -423,6 +631,9 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
 | `Show all frame contents` | You can edit and the selection has a frame that clips. |
 | `Change to rectangle`, `Change to ellipse`, `Change to diamond`, `Change to pill`, `Change to hexagon`, `Change to cylinder`, `Change to sticky note` | You can edit and the selection has a shape of another of these kinds. |
+| `Make a stack` (`Shift+A`), `Stack in a row`, `Stack in a column`, `Stack in a grid` | You can edit and two or more shapes, or one frame that is no stack or timeline, are selected. |
+| `Turn stack back into loose items`, `Keep stack as a plain frame` | You can edit and one stack is selected. |
+| `Bold text`, `Italic text`, `Underline text`, `Strikethrough text`, `Bulleted list`, `Numbered list`, `Align text: …`, `Font: …`, `Text colour: …`, `Clear text style` | You can edit and a selected shape has words of its own. A choice that holds already is left out. |
 | `Put in a new frame` (`Mod+G`) | You can edit and a shape is selected. |
 | `Remove frame, keep shapes` | You can edit and exactly one frame is selected. |
 | `Name this frame` | You can edit and exactly one frame is selected. |
@@ -438,6 +649,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Describe a diagram`, `Refine diagram` | The Labs setting `Labs: Describe a diagram` is on and you can edit. |
 | `Suggest children` | The same Labs setting is on, you can edit, and exactly one ordinary shape is selected. |
 | `Board history` | Always (except while presenting). |
+| `Save this version of the board…` | You can edit the board (and are not presenting). |
 
 While a presentation is running the menu can still be opened, but nearly everything above is left out; `Copy as Mermaid` is the one that stays when the board has shapes. While the board history view is open, commands that change the board are left out as if the board were view-only.
 
@@ -708,18 +920,19 @@ Flowchart text into the board:
 
 | Mermaid feature | What happens |
 |---|---|
-| Node shapes `[ ]`, `[[ ]]`, `[/ /]`, `[\ \]`, `( )`, `>]` | Kept as a rectangle. The distinction between them is lost without a message. |
+| Node shapes `[[ ]]`, `[/ /]`, `[\ \]`, `[/ \]` | A sub-process, a parallelogram and a trapezoid. The way a parallelogram leans is lost without a message. |
+| Node shapes `[ ]`, `( )`, `>]` | Kept as a rectangle. The distinction between them is lost without a message. |
 | `([ ])` | A pill (rounded) box. |
 | `[( )]` | A cylinder. |
 | `(( ))`, `((( )))` | An ellipse. |
 | `{{ }}` | A hexagon. |
 | `{ }` | A diamond. |
-| `id@{ shape: … }` | The common shape names map to rectangle, pill, diamond, hexagon, cylinder or ellipse. `card` and `notch-rect` become a sticky note. Any other name becomes a rectangle. |
+| `id@{ shape: … }` | The common shape names map to rectangle, pill, diamond, hexagon, cylinder, ellipse, triangle, parallelogram, trapezoid, document, delay, sub-process or cloud. `card` and `notch-rect` become a sticky note. Any other name becomes a rectangle. |
 | Labels | Quotes are removed, `<br>` becomes a line break, and HTML entities are decoded. |
 | Direction `TB`, `TD`, `BT`, `LR`, `RL` | Used to lay the diagram out. Positions are chosen by Canvas, not copied from anywhere. `TD` is the same as `TB`. |
 | Connector `-->`, `---`, `==>`, `-.->`, `<-->` and longer versions | Drawn as an elbow connector. Arrowheads at the ends are kept. |
-| Circle (`o`) and cross (`x`) arrowheads | Drawn as ordinary arrows. Counted as `N arrowhead(s) drawn as an arrow`. |
-| Dashed and thick lines (`-.->`, `==>`) | Kept. The connector is drawn dashed, or twice as wide, on the board and in PNG and SVG exports. The style can be changed afterwards in Inspect (`Line style`), and it stays through moving, copying, duplicating and undo. |
+| Circle (`o`) and cross (`x`) arrowheads | Kept, as a dot and a cross. |
+| Dashed and thick lines (`-.->`, `==>`) | Kept. The connector is drawn dashed, or twice as wide, on the board and in PNG and SVG exports. The style can be changed afterwards (see Line style), and it stays through moving, copying, duplicating and undo. |
 | Hidden links `~~~` | Left out. Counted as `N hidden edge(s) left out`. |
 | A node linked to itself | Left out. Counted as `N self-loop(s) left out`. |
 | Connector labels `-->|text|` and `-- text -->` | Kept. |
@@ -736,7 +949,7 @@ Mind map text into the board:
 | Mermaid feature | What happens |
 |---|---|
 | One node per line, nested by indentation | Becomes a real mind map (see Mind maps below). The first line is the root. |
-| Node shapes `[ ]`, `( )`, `(( ))`, `{{ }}`, `)) ((`, `) (` | Rectangle, pill, ellipse, hexagon, sticky and ellipse, in that order. |
+| Node shapes `[ ]`, `( )`, `(( ))`, `{{ }}`, `)) ((`, `) (` | Rectangle, pill, ellipse, hexagon, sticky and cloud, in that order. |
 | A second top-level line | Hung from the root, with the warning `a second root; hung from the first`. |
 | A `:::` line under a node | Sets that node's colour when one of its names is a board colour (`neutral`, `accent`, `ok`, `progress`, `danger`, `private`); the first such name is used. Any other class is ignored without a message. |
 | Lines starting with `::` (icons) and `%%` comments | Ignored without a message. |
@@ -748,8 +961,9 @@ Board out to Mermaid:
 | Board feature | What happens |
 |---|---|
 | Rectangle, pill, diamond, hexagon, cylinder, ellipse, sticky note | Written with the matching Mermaid shape. A sticky note is written with the class `sticky`. |
+| The shapes of the library | Parallelogram, trapezoid, sub-process, triangle, document and delay are written as Mermaid's own. The others are a box of a class named after the shape, such as `star`. |
 | Frame | Written as a subgraph with the frame title (`Frame` if it has none). Frames inside frames are kept. |
-| Connector between two written shapes | Written as `-->`, as `---` when it has no arrowhead, or as `<-->` when both ends have arrowheads. The label is kept. |
+| Connector between two written shapes | Written as `-->`, as `---` when it has no arrowhead, or as `<-->` when both ends have arrowheads. A dot is written as a circle (`--o`) and a cross as a cross (`--x`); any other end is written as an arrow. The label is kept. |
 | Fill colour | Written as a colour class only when the fill is one of the six board colours and is not the default for that shape. |
 | Direction of the diagram | Guessed from the way the connectors run. It is `TB` when there is no clear direction. |
 | Text shapes | Left out. Counted in the copy message as text shapes. |
@@ -757,7 +971,7 @@ Board out to Mermaid:
 | Position, size, rotation | Lost without a message. |
 | Connector sides, route and colour | Lost without a message. |
 | Fills that are not one of the six colours, including `none` | Lost without a message. |
-| Line style | Written. A dashed connector is written `-.->` and a thick one `==>`. |
+| Line style | Written as near as Mermaid has it. A dashed or dotted connector is written `-.->`, and a thick or extra thick one `==>`. |
 | Contents of a mind map | Written as plain boxes and connectors. The mind map direction, the sides, branch colours that equal the shape default, and the folded state are not written. Folded branches are copied like any other branch. |
 
 ## Session boards
@@ -941,7 +1155,7 @@ The `Mind map` button, `New mind map`, `Paste as mind map` and the five grow com
 
 ## Board history
 
-Board history lets you look at the board as it was earlier, play the changes back like a short film, put the whole board back to an earlier state, or take a few shapes out of an earlier state and add them to the board as it is now. A moment is a saved snapshot of the board at one point in time. The history is the list of moments, oldest first.
+Board history shows the board as it was earlier. You can go through its versions on a timeline, give the ones that matter a name, see on the board what was added, moved, changed or removed, play the changes back like a short film, put the whole board back to an earlier version, or put back only the items you pick. On screen a saved snapshot is called a version; in the code and in the rules below it is a moment.
 
 ### How moments are recorded
 
@@ -969,55 +1183,90 @@ Thinned moments do not come back. If the history is full even after thinning, ne
 
 The history is stored beside the board and shared with the same members, so everyone who can open the board sees the same moments.
 
+A version with a name is never thinned: it is kept in a room of its own (see Naming a version). A board keeps at most 60 named versions.
+
 ### Opening history
 
-Select the history icon in the toolbar, labelled `Board history`. It sits to the right of the `Command menu` button and the `Present frames as slides` button. You can also open the command menu and run `Board history` (it is not offered while presenting). There is no keyboard shortcut for it. The toolbar button is disabled until the board has opened.
+Choose `Board history` in the toolbar's `More` menu (behind `More…`), or run it from the command menu (it is not offered while presenting). `Save this version of the board…` in the command menu opens it with the field for a name ready to type in. There is no keyboard shortcut. It is not available until the board has opened.
 
-History takes over the board area. It shows the moment you are looking at drawn as the board looked then, a header, and a playback bar at the bottom. The board underneath is not editable while history is open, and the editing commands in the command menu are unavailable.
+History takes over the board area: a header, the board as it looked at the version on show, a panel beside it, and a playback bar at the bottom. The board underneath is not editable while history is open, and the editing commands in the command menu are unavailable. It opens where you were looking on the board, then draws back to the whole version when that reaches past the view.
 
-The header shows `Board history`, then a line such as `Moment 3 of 12 · Dec 10, 2026, 2:15 PM · Asha and Ben · 2 added, 1 changed`. The line gives the position, the time, who changed the board before this moment (two names are joined with `and`; with three or more it reads `Asha and 2 others`; a moment recorded before a restore also says `before a restore`), and what changed since the moment before. The change counts are `added`, `changed` and `removed`, or `No changes`. The first moment states its shape count instead, for example `14 shapes`. On the canvas, the shapes that were added or changed since the previous moment are outlined the way a teammate's selection is outlined, with the name `Changed`.
+The header says `Version 3 of 12 · “Before the review” · Dec 10, 2026, 2:15 PM · Asha and Ben · 2 added, 1 moved`: the position, the name when it has one, the time, who changed the board before this version (with three or more people `Asha and 2 others`; a version recorded before a restore also says `before a restore`), and what changed since the version before. The first version states its shape count instead, for example `14 shapes`.
 
-You can drag the canvas to pan and scroll to pan. Hold `Mod` (Cmd on Mac, Ctrl elsewhere) while scrolling to zoom. `Fit` frames everything in the moment. The view starts where you were looking on the board.
+You can drag the canvas or scroll to pan. Hold `Mod` (Cmd on Mac, Ctrl elsewhere) while scrolling to zoom. `Zoom to fit`, in the corner of the board, frames everything in the version. The button with the list, in the header, hides and shows the panel. On a pane up to 760 pixels wide the panel stands under the board.
 
-If the history has no moments yet, the view says `No history yet. Mini records the board every so often while people change it.` While it opens it says `Opening this board's history…`.
+If there are no versions yet, the view says `No history yet`, and you can save the first one yourself. While it opens it says `Opening this board's history…`.
 
 Close history with `Close history` (the x button in the header) or Escape.
 
+### The list of versions
+
+`Versions` in the panel lists every version, newest first, by day. A row has a small picture of the board, the time, who was at it, and what it changed in small figures (added, moved, changed, removed). Press a row, or use the arrow keys, to show that version. On top stands `On the board now`, with what has changed since the last version.
+
+#### Naming a version
+
+- `Save`, on `On the board now`, gives the board as it is this minute a name, such as `Before the client review`, and records it as a version if it is not one yet.
+- The bookmark on any other row names that version. A named version shows its name and a filled dot, and has a mark over the slider. Its row then has `Rename` and a button that takes the name off; a notice offers `Undo` for ten seconds.
+- `Named only`, there once a version has a name, leaves only those in the list.
+- A named version is kept whole for as long as it has its name, also when the history lets go of the moment it was made from. Taking the name off such a version removes it.
+- A name is up to 80 characters on one line, and everyone on the board sees it. People who can only view the board see the names and cannot change them.
+- When the names cannot be loaded, the versions are all there without them, and a line offers `Try again`.
+
+### What changed
+
+What is different is marked on the board: a green outline and a plus for added, a purple one and an arrow for moved (with a dashed box where it was and a line to where it is), an amber one and a pencil for changed, a red one and a minus for removed. Something that is not on the version shown is drawn as a faint copy with a dashed outline. The figures at the foot of the board say how many there are of each; press one to hide or show its marks. A shape that only follows its frame is not marked: the frame is.
+
+`Changes` in the panel lists the same, item by item, with what is different about it (`“Old plan” became “New plan”`, `Colour, size`). Point at a row to light its item, press it to go there. `Compared with` picks what the version is held against:
+
+- `The one before`: what this version changed.
+- `The board now`: what has happened since. This is where you pick what to put back.
+
 ### Playback
 
-The bar at the bottom has `Earlier moment`, `Play` (it becomes `Pause`), `Later moment`, a slider labelled `Moment`, and a count such as `3 / 12`. Dragging the slider or using the arrow buttons jumps to that moment and stops playback.
+The bar at the bottom has `Earlier version`, `Play` (it becomes `Pause`), `Later version`, a slider labelled `Version`, and a count such as `3 / 12`. Dragging the slider or using the arrow buttons jumps to that moment and stops playback.
 
 Playing steps forward one moment every 0.9 seconds and stops by itself at the newest moment. There is one speed and no control to change it. If you press `Play` while the newest moment is showing, playback starts again from the oldest. Playback needs at least two moments. The keys are listed under Keyboard shortcuts, History.
 
-### Restoring a moment
+### Putting back only some items
 
-Press `Restore this moment`. A dialog asks `Restore this moment?` (with the time of the moment under the title) and says: `The board goes back to how it was then, for everyone on it. The board as it is now is kept in the history first, and Undo takes the restore back.` Choose `Restore` to go ahead or `Cancel` to stay in history.
+In `Changes`, choose `The board now` and tick what you want as it was, or press the items on the board; `Tick all` takes a whole group. Then press `Put back 3 items`.
+
+- An item removed since comes back in its own place, a frame with what it held. If the frame it was in is gone, it stands on the board where it was seen.
+- An item moved or changed since is as it was in this version.
+- An item added since is taken off the board.
+- Everything you did not tick stays as it is now. A line whose shape is not there any more keeps its end where it was drawn.
+
+The board as it is now is recorded first, as for a whole restore, and all of it is one step of `Undo`. History closes with the items selected and a notice, `Put back 3 items`, with `Undo`.
+
+### Restoring a whole version
+
+Press `Restore this version`. A dialog asks `Restore this version?` (with its name and time under the title) and says what will change, for example `The board goes back to how it was then, for everyone on it: 2 added, 1 removed. The board as it is now is kept in the history first, and Undo takes the restore back.` Choose `Restore` to go ahead or `Cancel` to stay in history.
 
 What happens:
 
 - The board as it is now is recorded as a moment first, labelled `before a restore`. If that cannot be recorded, nothing is restored and a message says `Nothing was restored: the board as it is now could not be kept first`, followed by the reason.
 - The board then becomes the moment, in one step. Shapes made since are deleted, shapes deleted since come back under their own ids, and changed shapes are set back.
-- History closes, the selection is cleared and the board announces `Board restored. Undo takes it back.`
+- History closes, the selection is cleared and a notice says `Board restored`, with the version it is as in and `Undo`.
 
 Everyone on the board sees it as an ordinary edit: their board changes to match, with no extra notice. Work that teammates did after the moment is removed from the board for everyone, but it stays recoverable from the `before a restore` moment.
 
 To undo a restore, use Undo (the `Undo` button or `Mod+Z`) in the Canvas of the person who restored. It takes back the whole restore at once. Undo history is per person, so other people's Undo does not take it back.
 
-`Restore this moment` is disabled when the board already looks exactly like the moment (its tooltip says `The board is already as it was at this moment.`).
+`Restore this version` is disabled when the board already looks exactly like it (its tooltip says `The board is already as it was in this version.`).
 
-### Copying shapes out of a moment
+### Copying shapes out of a version
 
-To bring back a few shapes without restoring everything, click shapes in the history view to pick them. Shift+click adds a shape to the picks or removes it, and clicking empty space clears the picks. Then press `Copy to board`; once shapes are picked the button reads `Copy 3 to board`. With nothing picked it is disabled and its tooltip says `Click shapes to pick what to copy.`
+To add copies beside what is on the board now, click shapes in the history view to pick them (with `Versions` open, or `Changes` against the one before). Shift+click adds a shape to the picks or removes it, and clicking empty space clears the picks. `Copy 3 to board` appears in the header once something is picked.
 
 The copies are added to the live board as new shapes. They land at the position they had in that moment, in front of everything else, and they are selected when history closes. Picking a frame also brings the shapes inside it. A connector comes along when both of its ends are on shapes that are copied, or when it was picked itself; a connector that would be left attached to a shape that stays behind is not copied. The board announces `1 shape copied to the board.` or `3 shapes copied to the board.` If the board has no room, a message says `This board holds 1999 shapes and connectors: there is no room for N more.`
 
 ### View-only members
 
-People with view-only access (guests and viewers) can open history, scrub and play it back, pick shapes and pan. They cannot restore or copy: both buttons are disabled with the tooltip `You can view this board but not change it.` View-only members do not record moments. For them the history is opened only while they look at it.
+People with view-only access (guests and viewers) can open history, scrub and play it back, pick shapes and pan. They see names and what changed, and cannot name, put back, restore or copy: `Restore this version` is disabled with the tooltip `You can view this board but not change it.`, and the rest is not offered. View-only members do not record moments. For them the history is opened only while they look at it.
 
 ### Duplicated boards
 
-History does not travel with a duplicated board. When a pane is copied to a new board (a board on this device whose name starts `canvas.copy.`), the copy gets the shapes only. It has its own history room, which starts empty, and none of the original's moments are copied.
+History does not travel with a duplicated board. When a pane is copied to a new board (a board on this device whose name starts `canvas.copy.`), the copy gets the shapes only. It has its own history and its own named versions, which start empty, and none of the original's are copied.
 
 ## Describe a diagram
 
@@ -1516,6 +1765,9 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | Keys | Action |
 | --- | --- |
 | `V` | Select tool. |
+| `B` | Pen. |
+| `M` | Highlighter. |
+| `X` | Eraser. |
 | `R` | Rectangle tool. |
 | `O` | Ellipse tool. |
 | `T` | Text tool. |
@@ -1525,6 +1777,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `H` | Hexagon tool. |
 | `Y` | Cylinder tool. |
 | `S` | Sticky note tool. |
+| `G` | Table tool. |
 | `L` | Connector tool. |
 | `C` | With the Labs setting `Labs: Comments to the Agent` on, edit access and exactly one shape selected, opens the comment box for that shape. Otherwise it does nothing: `C` is not a tool key. |
 | `Mod+Z` | Undo. |
@@ -1537,12 +1790,14 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+V` | Paste shapes or words under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
 | `Mod+D` | Duplicate the selection. Pressed again after the copy was moved, or after an `Alt`-drag, it repeats that step. Does nothing on a view-only canvas. |
 | `Mod+G` | Put a new frame round the selection and type its name. |
+| `Shift+A` | Make the selection a [stack](#stacks). |
+| `Arrow`, on an item in a stack | Move it a place along the stack, or a line up or down. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
 | `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
 | `Shift+Arrow` | Move the selection by 10 canvas units. |
 | `Arrow` or `Shift+Arrow` with nothing selected | Move the view, further with `Shift`. Works on a view-only canvas. |
 | `Mod+Shift+Arrow` | With exactly one shape selected (not a connector): make it wider or narrower (`Right`, `Left`), taller or shorter (`Down`, `Up`) by 8 canvas units. Its top-left corner stays where it is. |
-| `Enter` | With one shape selected, type in it: its words, a connector's label or a frame's name. |
+| `Enter` | With one shape selected, type in it: its words, a connector's label or a frame's name. In a table, step into its cells: see [Tables](#tables) for the keys there. |
 | `Enter` with a drawing tool picked | Put that shape, at its default size, in the middle of the view. With the Connector tool, join the two selected shapes. |
 | `Delete` or `Backspace` | Delete the selection. |
 | `]` | Bring the selection to the front. |
@@ -1699,12 +1954,13 @@ While Board history is open, the history view listens for keys before the board 
 
 | Keys | Action | Notes |
 |---|---|---|
-| `Escape` | Close history | Works when a button or the slider has focus. In the `Restore this moment?` dialog, Escape closes the dialog instead (and not while the restore is running). |
+| `Escape` | Close history | Works when a button or the slider has focus. In the `Restore this version?` dialog, Escape closes the dialog instead (and not while the restore is running), and in the field for a name it closes the field. |
 | `Space` | Play or pause | Needs at least two moments. From the newest moment, it starts again at the oldest. When a button, the slider, a link or a select has focus, Space does that control's own job instead (for a button, pressing it). |
 | `Left` | Previous moment | Pauses playback. Does nothing on the oldest moment. |
 | `Right` | Next moment | Pauses playback. Does nothing on the newest moment. |
 | `Home` | Oldest moment | Pauses playback. |
 | `End` | Newest moment | Pauses playback. |
+| `Up`, `Down` | Later or earlier version | While the keys are in the list of versions. `Left`, `Right`, `Home` and `End` move there too: `Home` is the top of the list, the newest. |
 | `Mod+J`, `/` | Open or close the command menu | On purpose: the menu works in history. While history is open it lists no command that edits the board (no tools, `Undo`, `Redo`, delete, duplicate, reorder, new mind map, Mermaid import or diagram commands); what it lists moves the view, opens a panel, copies, starts presenting or closes history. `/` does nothing while a text field has focus. |
 | Any other `Mod` or `Alt` chord (for example `Mod+Z`, `Mod+A`, `Mod+D`) | Nothing | Swallowed so it cannot edit the board underneath. The browser's own action is also blocked unless a button, field, select or link has focus. |
 | Any other key (tool letters, `Delete`, arrows with a field focused, and so on) | Nothing | Swallowed: it does not reach the board's shortcuts. |
@@ -1823,7 +2079,7 @@ The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box 
 
 These things are not built on this branch.
 
-- A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
+- A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A shape the format does not have, such as a diamond, a cylinder or a star, is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
 - Rotating by a handle with Labs › Turn by a corner off. Without it, a shape is rotated only from the `Rotation` field in Inspect.
 - Moving a shape into or out of a frame from the keyboard with Labs › Frame hop off. Without it, the arrow keys never change a shape's frame, so this needs a drag.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
@@ -1835,14 +2091,22 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 - Canvas 0.2.0 as released has no connectors and no board history. It does not show any connector, styled or plain, and leaves them where they are.
 - Canvas 0.3.0 keeps a connector field it does not know, so a field added by a later version does not hide the connector. It shows the connector without that property, and moving, editing, duplicating or undoing it keeps the field.
 - Board history in 0.3.0 leaves alone a moment it cannot read. That moment, and the moments built on it, are not listed; they are never thinned, rewritten or deleted by this version, however old. They still take up room: they count toward how much the history can hold, so a board with a lot of unread history records fewer new moments until everyone updates. The history panel says `Part of this board's history was recorded by a newer version of Canvas. It is kept, but not shown here. Update Canvas to see it.`
+- The styles of lines and shapes added after that (curves, marks at the ends, widths, dots, corners, see-through fills, shadows) are optional fields too, stored only where they are not plain. Each stands beside the nearest thing an older version knows: there a curved line is an elbow, any mark is an arrow, a dotted line is dashed and an extra thick one is thick, and a shape has a thin solid outline and square corners. The older version keeps the fields, and a head it takes off or a line it straightens is off or straight here too. A line that carries any of these is not shown by a build that shows no dashed line either.
+- Text style is stored in four optional fields (see [Text style](#text-style)). A version without them keeps them through moves, edits, duplication and undo and draws plain words, with a list as it was typed. Words changed there keep their marks on a newer version.
+- Names of versions (0.42) are in a room of their own, `canvas-saved`, which an older Canvas never opens. It shows the same history without the names, and nothing it does can thin or misread a named version.
 - Clipping is stored on the frame as one optional field, only on a frame that clips. A version without clipping (0.2.0 as released, and 0.3.0 builds from before it was added) keeps the field through moves, edits, duplication and undo, and draws the frame's contents whole; shapes it hides on a newer version can be clicked there. Nothing is lost either way.
 - A pre-release build of this branch from before these two fixes (it also reported 0.2.0) hid a dashed or thick connector and could delete history moments built on one once they were 24 hours old. It was never released. Do not share a board between such a build and 0.3.0.
+- The shapes, stickers and icons of the library are kinds of their own, and are kept in the same way.
+- A table is a kind of its own. A Canvas from before tables shows a plain box in its place, keeps it as it is, and shows the table again once it is updated.
 
 ## Where this lives in the code
 
 | Feature | Files |
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `groupResize.ts`, `layerFlags.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
+| The shape and sticker library | `apps/canvas/src/LibraryPanel.tsx`, `library.ts` (what is in it, search), `moreShapes.ts` (one outline for each shape), `stickers.ts` (the drawings), `art.ts`, `segs.ts` (paths) |
+| Line and shape style | `apps/canvas/src/drawStyle.ts` (what is stored and what it means), `styling.ts` (what a pick writes, the style of the next line), `StylePicker.tsx`, `curve.ts`, `marks.ts` |
+| Tables | `apps/canvas/src/table.ts` (stored form, reading, every change), `tableDraw.ts`, `tablePaste.ts`, `useTables.tsx`, `table.css`, `edits.ts` (`besideOthers`) |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
@@ -1853,12 +2117,14 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Save to Files | `apps/canvas/src/useSaveToFiles.tsx`, `SaveToFiles.tsx`, `saveFiles.ts`, `apps/files/src/made/` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
+| Layouts to start from | `apps/canvas/src/starterSet.ts` (what each is made of; add one there), `starters.ts` (finding them, putting one on the board), `LayoutGallery.tsx`, `LayoutPicture.tsx`, `recentLayouts.ts`; a team's own: `teamLayouts.ts`, `KeptLayouts.tsx` |
+| Text style | `apps/canvas/src/wordStyle.ts` (the fields), `wordLayout.ts` (where each word goes, lists), `wordOps.ts` (the choices), `WordsBar.tsx`, `WordsField.tsx`, `wordDraft.ts`, `wordCommands.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |
 | Frame names | `apps/canvas/src/frameLabel.ts`, `usePointerInput.ts` (`shapeAt`), `BoardView.tsx` |
 | Clipping frames | `apps/canvas/src/clip.ts`, `spatial.ts` (`Layout.clipOf`, `visible`), `render.ts`, `exportSvg.ts`, `exportScope.ts` |
 | Export | `apps/canvas/src/ExportMenu.tsx`, `exportScope.ts`, `render.ts` |
 | Command menu, slides, links | `apps/canvas/src/navigation.tsx`, `CommandMenu.tsx`, `PresentMode.tsx`, `slides.ts`, `links.ts` |
 | Mermaid and mind maps | `apps/canvas/src/mermaid.tsx`, `MermaidImport.tsx`, `mindmap.tsx`, `mindOps.ts`, `graph/` |
-| Board history | `apps/canvas/src/useBoardHistory.tsx`, `HistoryMode.tsx`, `history.ts` |
+| Board history | `apps/canvas/src/useBoardHistory.tsx`, `HistoryMode.tsx`, `history.ts`; names in `savedVersions.ts`, what changed in `versionDiff.ts` and `changeDraw.ts`, the panel in `VersionList.tsx` and `ChangeList.tsx`, putting items back in `putBack.ts` |
 | Describe a diagram | `apps/canvas/src/DiagramPanel.tsx`, `diagram.tsx`, `diagramRefine.ts`, `diagramAsk.ts` |
 | Opening a link from the shell | `ui/shell/src/state/openLink.ts`, `ui/shell/src/frame/Palette.tsx` |

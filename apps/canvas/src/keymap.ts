@@ -6,11 +6,12 @@ import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
 import { isLocked, selectable, type LayerFlag } from "./layerFlags";
-import { isKnown, type ShapeId } from "./model";
+import { holdsWords, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import type { OrderSide } from "./stacking";
 import { SIZE_KEYS } from "./textSize";
+import { wordKeyOf, type WordChange } from "./wordOps";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
 import type { Input, Mode, Tool } from "./tools";
 
@@ -29,10 +30,16 @@ export interface KeyActs {
   setComposeFor(id: ShapeId | null): void;
   quickAdd(dir: Dir): void;
   duplicateSelection(): void;
+  /** Mod+Alt+K makes a part of the selection (parts.ts). */
+  makePart?(): void;
   /** Mod+G puts a new frame round the selection. */
   frame?(): void;
+  /** Shift+A makes the selection a stack; false when it can't be one. */
+  stack?(): boolean;
   /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
   textStep?(by: 1 | -1): boolean;
+  /** Mod+B, I and U, Mod+Shift+X, 7 and 8 change how the words of the selection look; false when nothing selected has words of its own. */
+  words?(change: WordChange): boolean;
   /** Copy the selection's look or paste the copied one. */
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
@@ -118,7 +125,9 @@ export interface KeyHost {
  */
 export function keepBoardKeys(e: MouseEvent, canvas: HTMLElement | null): void {
   const button = (e.target as Element | null)?.closest?.("button"), doc = button?.ownerDocument;
-  if (doc && (doc.activeElement === canvas || doc.activeElement === doc.body)) e.preventDefault();
+  // In a table (useTables.tsx) the field over the cell in hand has it; one that is being typed in is finished as it loses it.
+  const inCell = !!doc?.activeElement?.matches?.(".table-field:not([data-typing])");
+  if (doc && (doc.activeElement === canvas || doc.activeElement === doc.body || inCell)) e.preventDefault();
 }
 
 /** Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus. */
@@ -167,6 +176,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (e.key === "." && !mod && !e.altKey && !e.isComposing && a.voteKey?.(e.repeat)) { e.preventDefault(); return; }
       // Larger or smaller words, before the mind map's keys, which would type the sign into the node.
       if ((e.key === SIZE_KEYS.larger || e.key === SIZE_KEYS.smaller) && !mod && !e.altKey && !e.isComposing && selRef.current.length && !roomRef.current?.readOnly && a.textStep?.(e.key === SIZE_KEYS.larger ? 1 : -1)) { e.preventDefault(); return; }
+      const look = selRef.current.length && !roomRef.current?.readOnly ? wordKeyOf(e) : null;
+      if (look && a.words?.(look)) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(selectable(store.current)); return; }
@@ -185,7 +196,9 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       // Not with Shift: ⇧⌘D is no key of the board, and the shell may keep it here (Zoom out to the desk, a lab).
       if (mod && k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      if (mod && e.altKey && !e.shiftKey && (e.code ? e.code === "KeyK" : k === "k")) { e.preventDefault(); if (writes && selRef.current.length) a.makePart?.(); return; }
       if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
+      if (k === "a" && e.shiftKey && !mod && !e.altKey && onStage && writes && selRef.current.length && a.stack?.()) { e.preventDefault(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
@@ -198,7 +211,7 @@ export function useBoardKeys(host: KeyHost): void {
       // frame's name, a session board card's fields.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
         const id = selRef.current[0], s = store.current.doc.get(id);
-        if (s && (isKnown(s) || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
+        if (s && (holdsWords(s) || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };

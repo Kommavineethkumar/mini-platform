@@ -8,13 +8,17 @@ import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAc
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, nothingChanged, undoAnswer } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, oddTiles, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, withOddTiles, toTop, type OddTiles } from "./core/doc";
+import type { Part } from "./core/dayparts";
+import { moveInStack, pinInStack, setStackWhen, stackOf, stackTogether, tidyStacks, unstackAll, unstackOne, wholeOrder } from "./core/stacks";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
 import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
 import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
+import { MAIN, pageKey } from "./core/pages";
 import { DayParts } from "./dayPartsState";
+import { Pages, emptyDoc } from "./pagesState";
 import { ProjectTiles } from "./projectTilesState";
 import { Captures } from "./capturesState";
 import { Pins } from "./pinState";
@@ -32,7 +36,7 @@ import { GOALS_HIDDEN_KEY } from "./core/goals";
 import { TEAM_HIDDEN_KEY } from "./core/teamToday";
 import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
-export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]> }
+export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]>; compareExchange?(key: string, expected: unknown, replacement: unknown, expectedWorkspace?: string): Promise<boolean | undefined> }
 type TileReview = { id: string; label: string; body: string; ref: ActionTile; workspace: string; epoch: number };
 export interface WState<T = unknown> {
   status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean;
@@ -101,6 +105,10 @@ export class Store {
     const day = this.dayParts.aside.value, project = this.projectTiles.aside.value;
     return !project.size ? day : !day.size ? project : new Set([...day.keys(), ...project]);
   });
+  /** The dashboards of this workspace, and which one is in front. */
+  readonly pages: Pages;
+  /** The dashboard that `doc` is: it changes in the same step. */
+  readonly page = signal(MAIN);
   /** Pin to Dashboard: what other apps send here. */
   readonly pins: Pins;
   /** What was written down in the box today. */
@@ -143,7 +151,9 @@ export class Store {
   private loadedWorkspace = "";
   /** The workspace `doc` was read for. `load` clears `doc` in the same step it moves this on, so a doc on hand is always this workspace's. */
   get docWorkspace(): string { return this.loadedWorkspace; }
+  /** Changes that wait to be written, by workspace and dashboard (`slot`). */
   private pending = new Map<string, Doc>();
+  private slot(ws = this.loadedWorkspace, page = this.page.peek()): string { return `${ws}\u0000${page}`; }
   private dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
   private lastResumeAt = -Infinity;
   private static readonly DEDUPE_TTL_MS = 2500;
@@ -194,6 +204,7 @@ export class Store {
     this.scheduler = new Scheduler({ clock: o.clock });
     this.dayParts = new DayParts(this, () => this.now());
     this.projectTiles = new ProjectTiles(this);
+    this.pages = new Pages(this);
     this.pins = new Pins(this);
     this.captures = new Captures(this, () => this.now());
     // A tile set aside stops refreshing, and one that comes back reads at once.
@@ -205,10 +216,11 @@ export class Store {
   async load(): Promise<void> {
     const epoch = ++this.epoch;
     const workspace = this.workspace();
-    if (workspace !== this.loadedWorkspace && this.pending.has(this.loadedWorkspace)) {
+    if (workspace !== this.loadedWorkspace && [...this.pending.keys()].some((k) => k.startsWith(this.slot(this.loadedWorkspace, "")))) {
       this.say("Your previous dashboard has unsaved changes. Return to that workspace to retry saving them.", "info");
     }
     if (workspace !== this.loadedWorkspace) this.history.value = NO_HISTORY;
+    this.left.clear(); this.dropped = false; this.turn++;
     this.loadedWorkspace = workspace;
     this.confirming.value = null;
     this.teamHidden.value = null; this.datesHidden.value = null; this.goalsHidden.value = null;
@@ -216,14 +228,17 @@ export class Store {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
     for (const id of [...this.registered.keys()]) this.scheduler.remove(id);
-    this.registered.clear(); this.states.clear(); this.dedupeCache.clear(); this.forgetAgain();
+    this.registered.clear(); this.states.clear(); this.parked.clear(); this.readAt.clear(); this.dedupeCache.clear(); this.forgetAgain();
     this.lastResumeAt = -Infinity;
     this.loadError.value = undefined;
     type DocRead = { ok: true; value: unknown } | { ok: false; error: unknown };
     type InboxRead = { ok: true; keys: string[]; legacy: unknown } | { ok: false };
     let docPromise: Promise<unknown>;
+    const frontRead = this.pages.read(workspace);
     try { docPromise = this.kv.get(DOC_KEY, workspace); } catch (error) { docPromise = Promise.reject(error); }
-    const docRead: Promise<DocRead> = docPromise
+    // Nearly always the first one, which is on its way already.
+    const docRead: Promise<DocRead> = Promise.all([docPromise, frontRead])
+      .then(([value, front]) => (front === MAIN ? value : this.kv.get(pageKey(front), workspace)))
       .then((value): DocRead => ({ ok: true, value }), (error): DocRead => ({ ok: false, error }));
     const inboxRead: Promise<InboxRead> = Promise.all([
       this.kv.list ? this.kv.list(INBOX_PREFIX, workspace) : Promise.resolve([]),
@@ -240,32 +255,118 @@ export class Store {
     ]);
     if (epoch !== this.epoch) return;
     if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
-    let stored: Doc | null = sanitizeDoc(docRes.value);
-    this.odd = oddTiles(docRes.value);
-    // Something is stored and it is no dashboard here: cut short, or made by a newer Mini. It is not written over by the usual one.
-    this.unread = !stored && docRes.value !== undefined && docRes.value !== null ? workspace : null;
-    if (this.unread !== null) this.say(UNREAD, "warn");
-    stored = this.pending.get(workspace) ?? stored;
-    this.stored = stored;
-    const chosen = chooseDoc(stored, this.team, this.decls.value);
-    this.fixed.value = chosen.fixed;
-    this.fromTeam = chosen.fromTeam;
-    if (chosen.fixed) this.editing.value = false;
-    let doc: Doc;
-    if (chosen.fromTeam && chosen.doc) { doc = chosen.doc; this.doc.value = doc; }
-    else {
-      doc = stored ? reconcilePristine(stored, this.decls.value) : defaultDoc(this.decls.value);
-      if (!stored || doc !== stored) { this.doc.value = doc; this.saveSoon(); }
-    }
-    this.doc.value = doc;
+    // Where the organisation sets the dashboard there is one, and it is that.
+    let front = this.pages.front.peek(), raw = docRes.value;
+    if (front !== MAIN && chooseDoc(null, this.team, this.decls.value).fixed) { front = this.pages.front.value = MAIN; raw = null; }
+    let doc = this.put(front, raw);
     const inbox = await this.pullInbox(doc, prefetchedInbox.ok ? { keys: prefetchedInbox.keys, legacy: prefetchedInbox.legacy } : undefined);
     if (epoch !== this.epoch) return;
     doc = this.doc.value ?? doc;
     batch(() => { this.doc.value = doc; });
-    if (inbox || this.pending.has(workspace)) this.saveSoon();
+    if (inbox || this.pending.has(this.slot())) this.saveSoon();
     this.sync();
     if (!this.hidden) this.scheduler.resume();
     this.pins.loaded();
+    if (this.pages.several.peek()) void this.pages.readOthers();
+  }
+
+  /** What was read for a dashboard becomes the one on screen: what is kept of it, or what stands there when nothing is. */
+  private put(page: string, raw: unknown): Doc {
+    let stored: Doc | null = sanitizeDoc(raw);
+    this.page.value = page;
+    this.odd = oddTiles(raw);
+    // Something is stored and it is no dashboard here: cut short, or made by a newer Mini. It is not written over by the usual one.
+    this.unread = !stored && raw !== undefined && raw !== null ? this.slot() : null;
+    if (this.unread !== null) this.say(UNREAD, "warn");
+    stored = this.pending.get(this.slot()) ?? stored;
+    this.stored = stored;
+    // The team's layout is for the first one; the others are the person's own.
+    const chosen = page === MAIN ? chooseDoc(stored, this.team, this.decls.value) : { doc: stored, fixed: false, fromTeam: false };
+    this.fixed.value = chosen.fixed;
+    this.fromTeam = chosen.fromTeam;
+    if (chosen.fixed) this.editing.value = false;
+    if (chosen.fromTeam && chosen.doc) { this.doc.value = chosen.doc; return chosen.doc; }
+    const doc = stored ? reconcilePristine(stored, this.decls.value) : page === MAIN ? defaultDoc(this.decls.value) : emptyDoc();
+    this.doc.value = doc;
+    if (page === MAIN && doc !== stored) this.saveSoon();
+    return doc;
+  }
+
+  // ---------------------------------------------------------------- several dashboards (pagesState.ts)
+  /** What could be undone on the dashboards that were on screen before, and what each tile of theirs was last asked for. */
+  private left = new Map<string, { history: History; doc: Doc }>();
+  private parked = new Map<string, { sig: string; at: number }>();
+  private readAt = new Map<string, number>();
+  private turn = 0;
+  /** The dashboard on screen is no longer kept where it was, so nothing more of it is written. */
+  dropped = false;
+  drop(page: string): void {
+    this.pending.delete(this.slot(undefined, page));
+    this.left.delete(page);
+    if (page !== this.page.peek()) return;
+    if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.dropped = true;
+  }
+  /** The person came back before the one they were going to was read: that one does not come any more. */
+  stay(): void { this.turn++; }
+  /** What was changed here is in storage, if storage took it. */
+  async saved(): Promise<void> { if (this.pending.has(this.slot())) await this.flush(); else await this.saving; }
+  /**
+   * Put another dashboard on screen. The one before stays until this one was read, so nothing blinks; its tiles stop refreshing and
+   * keep what they showed for when it comes back. False when it could not be read, or the person had gone on by then.
+   */
+  async showPage(page: string, name: string): Promise<boolean> {
+    const turn = ++this.turn, { epoch } = this, ws = this.loadedWorkspace;
+    if (!this.doc.peek()) return false;
+    if (!this.dropped) await this.saved();
+    let raw: unknown;
+    try { raw = await this.kv.get(pageKey(page), ws); }
+    catch (e) { if (turn === this.turn) this.say(`Couldn't open ${name}: ${asDashError(e).message}`, "warn"); return false; }
+    const was = this.doc.peek();
+    if (turn !== this.turn || epoch !== this.epoch || ws !== this.workspace() || !was) return false;
+    batch(() => {
+      if (!this.dropped) {
+        if (this.pending.has(this.slot())) void this.flush();
+        if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+        this.pages.note(this.page.peek(), was);
+        this.left.set(this.page.peek(), { history: this.history.peek(), doc: was });
+      }
+      for (const [id, sig] of this.registered) { this.scheduler.remove(id); this.parked.set(id, { sig, at: this.readAt.get(id) ?? 0 }); }
+      this.registered.clear();
+      this.dropped = false; this.confirming.value = null; this.focusId = null; this.showId = null; this.toastAdded.value = undefined;
+      if (this.toastOffer.peek()) this.toastText.value = undefined;
+      const now = this.put(page, raw), before = this.left.get(page);
+      this.history.value = before ? carry(before.history, before.doc, now) ?? NO_HISTORY : NO_HISTORY;
+    });
+    this.sync();
+    void this.pullInbox();
+    return true;
+  }
+  /**
+   * Take a tile to another dashboard, or put a copy of it there, at the end. `whole`: with all that share its spot, still in one spot.
+   * It is written there first, so nothing is ever on neither. Undo takes it back from there.
+   */
+  async send(id: string, to: string, copy = false, whole = false): Promise<boolean> {
+    const d = this.doc.peek(), inst = d?.items.find((i) => i.id === id), from = this.page.peek(), page = this.pages.list.peek().find((p) => p.id === to);
+    if (!d || !inst || !page || to === from) return false;
+    if (this.fixed.peek()) { this.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); return false; }
+    const stack = whole ? stackOf(d.items, id) : null, group = stack ?? [inst], spot = stack ? uid("st") : undefined, ids = new Set(group.map((i) => i.id));
+    const tiles = group.map((i) => {
+      const { stack: _s, stackPin, stackWhen, ...own } = i, custom = i.ref.t === "custom" ? d.customs[i.ref.id] : undefined;
+      const item: Instance = { ...own, ...(spot ? { stack: spot, ...(stackPin ? { stackPin } : {}), ...(stackWhen ? { stackWhen } : {}) } : {}), ...(copy || i.id.startsWith("team_") ? { id: uid() } : {}) };
+      return { item, index: d.items.indexOf(i), ...(custom ? { custom } : {}) };
+    });
+    const there = tiles.map((t) => t.item.id), many = group.length > 1, called = many ? `${group.length} widgets` : this.titleOf(inst);
+    const done = await this.pages.give(to, tiles);
+    if (!done.ok) { this.say(done.why, "warn"); return false; }
+    if (copy) {
+      this.say(`${called} ${many ? "are" : "is"} on ${page.name} too.`, "check", undefined, () => { void this.pages.takeBack(to, there).then((r) => this.say(r.ok ? `The copy on ${page.name} is gone.` : r.why, r.ok ? "check" : "warn")); });
+      return true;
+    }
+    if (this.page.peek() !== from || group.some((i) => !this.doc.peek()?.items.some((x) => x.id === i.id))) { void this.pages.takeBack(to, there); return false; }
+    this.edit((x) => dropUnusedCustoms({ ...x, items: tidyStacks(x.items.filter((i) => !ids.has(i.id))), edited: true }), { said: many ? "They are back." : `${called} is back.`, tile: id, sent: { page: to, tiles } });
+    this.did(`${called} ${many ? "are" : "is"} on ${page.name} now.`);
+    return true;
   }
 
   /** When the apps' widgets were last asked for: coming back to the window re-asks, but at most every 20 seconds. */
@@ -324,6 +425,8 @@ export class Store {
     // Unchanged: the scheduler's stale-only catch-up on show is enough; the pulse still refreshes.
     if (onlyIfChanged && !changed) { void this.loadPulse(); return; }
     const doc = this.doc.value;
+    // Only the first one follows the organisation; when it sets that, it is the only one.
+    if (this.page.peek() !== MAIN) { if (chooseDoc(null, this.team, this.decls.value).fixed) { await this.saved(); await this.load(); return; } this.dedupeCache.clear(); this.refreshAll(); void this.loadPulse(); return; }
     const chosen = chooseDoc(this.fromTeam ? this.stored : doc, this.team, this.decls.value);
     if (chosen.fromTeam || this.fromTeam) {
       if (!this.fromTeam && chosen.fromTeam) this.stored = doc;
@@ -359,12 +462,16 @@ export class Store {
             this.kv.get(INBOX_KEY, workspace),
           ]);
       const entries = keys.length ? await Promise.all(keys.map((key) => this.kv.get(key, workspace))) : [];
-      if (epoch !== this.epoch || this.workspace() !== workspace || !this.doc.value) return null;
+      if (epoch !== this.epoch || this.workspace() !== workspace || !this.doc.value || this.dropped) return null;
+      const page = this.page.peek(), slot = this.slot();
       // Rebase after the reads: the user may have edited while they were in flight.
       const seen = new Set(this.doc.value.inboxSeen ?? []);
       const validId = (entry: any): entry is { id: string } => entry && typeof entry.id === "string" && /^[\w-]{1,100}$/.test(entry.id);
       const old = (Array.isArray(legacy) ? legacy : []).filter((entry) => validId(entry) && !seen.has(entry.id));
-      const queued = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
+      const all = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
+      // What was asked for another dashboard goes there; the rest, and what names one that is gone, comes here.
+      const pageOf = (entry: unknown) => this.pages.place((entry as { page?: unknown }).page);
+      const queued = all.filter(({ entry }) => pageOf(entry) === page), away = all.filter(({ entry }) => pageOf(entry) !== page);
       // In the order they were asked for: the keys end in random letters.
       const at = (entry: unknown) => { const n = (entry as { at?: unknown }).at; return typeof n === "number" ? n : 0; };
       const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id)).sort((a, b) => at(a.entry) - at(b.entry));
@@ -386,15 +493,27 @@ export class Store {
       }
       if (changed || consumedKeys.length) {
         await this.flush();
-        if (epoch !== this.epoch || this.workspace() !== workspace || this.pending.has(workspace)) return doc;
+        if (epoch !== this.epoch || this.workspace() !== workspace || this.pending.has(slot)) return doc;
         if (this.kv.delete) for (const key of consumedKeys) await this.kv.delete(key, workspace);
       }
       // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
       if (result.said) this.say(`${result.said}.`, "check", "undo");
       else if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
+      await this.pullAway(away as { entry: { id: string }; key: string }[], pageOf, workspace, at);
       return added.length ? doc : null;
     } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`, "warn"); return null; }
     finally { this.pulling.delete(epoch); }
+  }
+
+  /** What was asked for dashboards that are not on screen: each is changed where it is kept, then its requests go. */
+  private async pullAway(away: { entry: { id: string }; key: string }[], pageOf: (entry: unknown) => string, ws: string, at: (entry: unknown) => number): Promise<void> {
+    for (const page of new Set(away.map(({ entry }) => pageOf(entry)))) {
+      const mine = away.filter(({ entry }) => pageOf(entry) === page).sort((a, b) => at(a.entry) - at(b.entry));
+      const { consumed, said, undo } = await this.pages.applyQueued(page, mine.map(({ entry }) => entry));
+      if (this.workspace() !== ws) return;
+      if (this.kv.delete) for (const { entry, key } of mine) if (consumed.has(entry.id)) await this.kv.delete(key, ws);
+      if (said) this.say(said, "check", undefined, undo);
+    }
   }
 
   // ---------------------------------------------------------------- saving
@@ -402,7 +521,7 @@ export class Store {
     const doc = this.doc.value;
     // The first change of the person's makes a team's dashboard their own: reading the organization again must not take it off screen.
     if (doc?.edited && !this.fixed.value) this.fromTeam = false;
-    if (doc && !this.fixed.value && !this.fromTeam) this.pending.set(this.loadedWorkspace, doc);
+    if (doc && !this.fixed.value && !this.fromTeam && !this.dropped) this.pending.set(this.slot(), doc);
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.flush(); }, this.saveDelay);
   }
@@ -415,10 +534,10 @@ export class Store {
    */
   async adopt(): Promise<void> {
     this.docOwed = false;
-    const ws = this.loadedWorkspace, epoch = this.epoch, mine = this.doc.peek();
-    const busy = () => this.fixed.peek() || this.workspace() !== ws || this.epoch !== epoch || this.pending.has(ws) || this.saveTimer !== null || this.doc.peek() !== mine;
+    const ws = this.loadedWorkspace, epoch = this.epoch, mine = this.doc.peek(), page = this.page.peek(), slot = this.slot();
+    const busy = () => this.fixed.peek() || this.dropped || this.workspace() !== ws || this.epoch !== epoch || this.page.peek() !== page || this.pending.has(slot) || this.saveTimer !== null || this.doc.peek() !== mine;
     if (!mine || busy()) return;
-    const raw = await this.kv.get(DOC_KEY, ws).catch(() => null), there = sanitizeDoc(raw);
+    const raw = await this.kv.get(pageKey(page), ws).catch(() => null), there = sanitizeDoc(raw);
     if (!there || busy()) return;
     this.odd = oddTiles(raw);
     if (this.fromTeam) { await this.load(); return; } // made their own in the other view
@@ -432,7 +551,7 @@ export class Store {
     this.sync();
     if (kept.length) this.saveSoon();
   }
-  /** The workspace whose stored dashboard could not be read: nothing is saved there until the person resets it. */
+  /** The dashboard (`slot`) whose stored copy could not be read: nothing is saved there until the person resets it. */
   private unread: string | null = null;
   private toldUnread = false;
   /** The tiles of the stored dashboard that this version cannot show. Each save stores them again. */
@@ -444,15 +563,15 @@ export class Store {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     const doc = this.doc.value;
     // The team's dashboard is not the person's own until they change something; a fixed one never is.
-    if (!doc || this.fixed.value || (this.fromTeam && !doc.edited)) return this.saving;
-    if (this.unread === this.loadedWorkspace) { if (doc.edited && !this.toldUnread) { this.toldUnread = true; this.say(UNREAD, "warn"); } return this.saving; }
-    const workspace = this.loadedWorkspace, { odd } = this;
-    this.pending.set(workspace, doc);
+    if (!doc || this.dropped || this.fixed.value || (this.fromTeam && !doc.edited)) return this.saving;
+    if (this.unread === this.slot()) { if (doc.edited && !this.toldUnread) { this.toldUnread = true; this.say(UNREAD, "warn"); } return this.saving; }
+    const workspace = this.loadedWorkspace, { odd } = this, slot = this.slot(), key = pageKey(this.page.peek());
+    this.pending.set(slot, doc);
     this.saving = this.saving.then(async () => {
-      if (this.workspace() !== workspace || this.pending.get(workspace) !== doc) return;
+      if (this.workspace() !== workspace || this.pending.get(slot) !== doc) return;
       try {
-        await this.kv.set(DOC_KEY, odd ? withOddTiles(doc, odd) : doc, workspace);
-        if (this.pending.get(workspace) === doc) this.pending.delete(workspace);
+        await this.kv.set(key, odd ? withOddTiles(doc, odd) : doc, workspace);
+        if (this.pending.get(slot) === doc) this.pending.delete(slot);
       } catch (e) { this.say(`Couldn't save your dashboard: ${asDashError(e).message}`, "warn"); }
     });
     return this.saving;
@@ -512,6 +631,9 @@ export class Store {
     this.showId = r.step.tile ?? null;
     this.doc.value = r.doc;
     this.sync(); this.saveSoon();
+    // A tile that had gone to another dashboard leaves it as it comes back here, and goes there again.
+    const { sent } = r.step;
+    if (sent) void (way === "undo" ? this.pages.takeBack(sent.page, sent.tiles.map((t) => t.item.id)) : this.pages.give(sent.page, sent.tiles)).then((d) => { if (!d.ok) this.say(d.why, "warn"); });
     this.say(way === "undo" ? r.step.said : "Done again.", "check", way === "undo" ? "redo" : "undo");
     return true;
   }
@@ -573,7 +695,9 @@ export class Store {
   /** `moved`: the tile the person took hold of. */
   reorder(order: string[], moved?: string): void {
     // A tile that is set aside keeps its place among the others.
-    const left = [...order], ids = (this.doc.value?.items ?? []).map((i) => (order.includes(i.id) ? left.shift() ?? i.id : i.id));
+    // Where the tile in front of a stack goes, the tiles behind it go too.
+    const all = this.doc.value?.items ?? [], whole = wholeOrder(all, order);
+    const left = [...whole], ids = all.map((i) => (whole.includes(i.id) ? left.shift() ?? i.id : i.id));
     this.edit((d) => setOrder(d, ids), moved ? { said: `${this.name(moved)} is back where it was.`, tile: moved } : { said: "Back to the order from before." });
   }
   /** Bring a tile to the top in one step, show where it went, and offer Undo. */
@@ -584,6 +708,19 @@ export class Store {
     this.reorder(ids, id);
     this.did(`${called} is at the top.`);
   }
+  // ---- widget stacks (core/stacks.ts): several tiles in one spot. Each is one change with its own Undo.
+  /** `id` moves onto `onto`'s spot. False when it can't (a full stack, a dashboard that is set). */
+  stackWith(id: string, onto: string): boolean {
+    const before = this.doc.value;
+    this.edit((d) => stackTogether(d, id, onto), { said: `${this.name(id)} has its own spot again.`, tile: onto });
+    return this.doc.value !== before;
+  }
+  unstack(id: string): void { this.edit((d) => unstackOne(d, id), { said: `${this.name(id)} is back in its stack.`, tile: id }); }
+  unstackAll(id: string): void { this.edit((d) => unstackAll(d, id), { said: "The widgets share one spot again.", tile: id }); }
+  pinInStack(id: string, on: boolean): void { this.edit((d) => pinInStack(d, id, on), { said: on ? `${this.name(id)} is not pinned any more.` : `${this.name(id)} is pinned in front again.`, tile: id }); }
+  stackWhen(id: string, part: Part | null): void { this.edit((d) => setStackWhen(d, id, part), { said: `${this.name(id)} comes forward as before.`, tile: id }); }
+  moveInStack(id: string, delta: 1 | -1): void { this.edit((d) => moveInStack(d, id, delta), { said: "The stack has its old order again.", tile: id }); }
+
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size), { said: `${this.name(id)} is its old size again.`, tile: id }); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input), { said: `${this.name(id)} has its old settings again.`, tile: id }); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) }), { said: `${this.name(id)} has its old name again.`, tile: id }); }
@@ -659,7 +796,7 @@ export class Store {
     if (this.fixed.value) return;
     this.unread = null; // the person's own word to begin again
     // With a team layout, "default" is the team's; the person's own saved dashboard goes away so it stays that way after a reload.
-    const t = chooseDoc(null, this.team, this.decls.value);
+    const t = this.page.peek() === MAIN ? chooseDoc(null, this.team, this.decls.value) : { doc: null, fixed: false, fromTeam: false };
     const before = this.doc.value;
     const step = before ? this.keep(before, { said: "Back to your old layout." }) : null;
     const stays = () => { if (step) this.history.value = forget(this.history.value, step); };
@@ -673,7 +810,7 @@ export class Store {
         try {
           await (this.kv.delete ? this.kv.delete(DOC_KEY, workspace) : this.kv.set(DOC_KEY, t.doc!, workspace));
           if (this.workspace() !== workspace || this.doc.value !== before) return;
-          this.pending.delete(workspace);
+          this.pending.delete(this.slot(workspace));
           this.doc.value = t.doc; this.fromTeam = true; this.stored = null; this.sync();
         } catch (e) { stays(); this.say(`Couldn't reset your dashboard: ${asDashError(e).message}`, "warn"); }
       });
@@ -748,7 +885,10 @@ export class Store {
       if (inst.ref.t === "action") { this.state(inst.id).value = { status: "ok" }; continue; }
       // What it can touch: a tile whose area was taken back is not scheduled, so nothing asks for it; what it showed stays.
       if (taken) { this.scheduler.remove(inst.id); const st = this.state(inst.id); if (st.value.busy) st.value = { ...st.value, busy: false }; continue; }
-      this.scheduler.add(inst.id, this.refreshSecOf(inst), () => this.load1(inst.id), inst.ref.t === "app" && !!this.host.widgetRead);
+      // Back on screen soon after it was read: it shows that, and its next read comes when it would have.
+      const was = this.parked.get(inst.id), since = was?.sig === sig && this.states.get(inst.id)?.peek().status === "ok" ? was.at : 0;
+      this.parked.delete(inst.id);
+      this.scheduler.add(inst.id, this.refreshSecOf(inst), () => this.load1(inst.id), inst.ref.t === "app" && !!this.host.widgetRead, since);
     }
     this.watchHost();
   }
@@ -812,6 +952,7 @@ export class Store {
       // An answer to a read sent before the word never undoes the word.
       if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }
       const host = this.lastHost.get(id);
+      this.readAt.set(id, this.now());
       st.value = { status: "ok", data, at: host?.updatedAt ?? this.now(), ...(host && (host.status === "stale" || host.status === "paused" || host.status === "error") ? { host: { status: host.status, reason: host.reason, updatedAt: host.updatedAt } } : {}) };
     } catch (e) {
       if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }

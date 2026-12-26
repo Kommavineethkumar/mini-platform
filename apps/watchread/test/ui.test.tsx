@@ -9,11 +9,12 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
-const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> } }));
+const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), send: vi.fn(async (_: unknown) => ({ ok: true })), view: { params: {} as Record<string, unknown> } }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.watchread" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, typed: () => ({ call }), call,
+    app: { id: "dev.mini.watchread" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, intents: { send: (i: unknown) => shell.send(i) }, typed: () => ({ call }), call,
+    onViewParams: (fn: Listener) => { fn(shell.view.params); const set = shell.listeners.get("params") ?? new Set(); shell.listeners.set("params", set.add(fn)); return () => set.delete(fn); },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
@@ -49,8 +50,12 @@ const key = async (el: Element | null, k: string) => { await act(async () => { e
 const BOX = "What do you want to watch or read";
 const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
 const section = (heading: string) => [...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === heading);
-const rows = (heading: string) => [...(section(heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector(".mini-lr-title")?.textContent ?? ""));
-const line = (name: string) => [...root.querySelectorAll("li")].find((li) => li.querySelector(".mini-lr-title")?.textContent === name)?.querySelector(".mini-lr-sub")?.textContent?.replace(/\u00a0/g, " ").replaceAll(" · , ", " · ");
+const rows = (heading: string) => [...(section(heading)?.querySelectorAll("li") ?? [])].map((li) => (li.querySelector(".mini-lr-title, .wr-now-name")?.textContent ?? ""));
+/** What stands beside a title: under it in a row, and as a cover's own words once it is under way. */
+const line = (name: string) => {
+  const li = [...root.querySelectorAll("li")].find((x) => x.querySelector(".mini-lr-title, .wr-now-name")?.textContent === name), cover = li?.querySelector(".wr-now-open");
+  return cover ? cover.getAttribute("aria-label")?.slice(name.length + 2) : li?.querySelector(".mini-lr-sub")?.textContent?.replace(/\u00a0/g, " ").replaceAll(" · , ", " · ");
+};
 async function mount(params = {}) { shell.view.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 const seed = (lines: string) => run("watchread.add.v1", { text: lines });
 const idOf = async (name: string) => (await run<{ titles: { id: string; name: string }[] }>("watchread.list.v1", { limit: 5000 })).titles.find((t) => t.name === name)?.id ?? "";
@@ -146,8 +151,8 @@ describe("from one list to the next", () => {
     await seed("Dune book"); await run("watchread.move.v1", { name: "dune", to: "underway" }); await mount();
     await press("Dune"); expect(field("Chapter").value).toBe("1");
     await choose("Page"); await type("Last page", "412"); await key(await type("Page", "143"), "Enter");
-    expect(line("Dune")).toBe("Page 143 of 412"); expect(top()?.textContent).toContain("Page 143 of 412");
-    await act(async () => { button("Increase", top() ?? document).click(); }); await press("Close"); expect(line("Dune")).toBe("Page 144 of 412");
+    expect(line("Dune")).toBe("Page 143 of 412, 269 pages left"); expect(top()?.textContent).toContain("Page 143 of 412");
+    await act(async () => { button("Increase", top() ?? document).click(); }); await press("Close"); expect(line("Dune")).toBe("Page 144 of 412, 268 pages left");
     await press("Set the page of Dune"); await type("Notes", "Slow start"); await press("Close"); expect(host.kv.get(`u:${await idOf("Dune")}`)).toMatchObject({ notes: "Slow start", page: 144 });
   });
   it("stops halfway and starts again without a word about it", async () => {
@@ -321,4 +326,137 @@ describe("finding it again and passing it on", () => {
     expect(copied).toEqual(["Dune, book, by Frank Herbert, 1965"]); expect(text()).toContain("Copied: Dune, book, by Frank Herbert, 1965");
     vi.unstubAllGlobals();
   });
+});
+
+describe("going on and looking back", () => {
+  const finish = (name: string, on: string, verdict = "") => run("watchread.move.v1", { name, to: "finished", on, verdict });
+  it("shows how far a book is, offers to finish on the last page, and keeps the list near when much is under way", async () => {
+    await seed(["Dune book", ...["A", "B", "C", "D", "E"].map((x) => `Show ${x} series`), "Heat film"].join("\n"));
+    for (const name of ["dune", ...["a", "b", "c", "d", "e"].map((x) => `show ${x}`)]) await run("watchread.move.v1", { name, to: "underway" });
+    await run("watchread.update.v1", { id: await idOf("Dune"), page: 412, pages: 412 }); await mount();
+    expect(rows("Under way")).toHaveLength(4); await press("Show 2 more"); expect(rows("Under way")).toHaveLength(6);
+    expect(line("Dune")).toBe("Page 412 of 412, Last page"); await press("Dune is finished"); expect(rows("Under way")).not.toContain("Dune");
+  });
+  it("keeps the last episode that is typed, and forgets it with another season", async () => {
+    await seed("The Bear series"); await run("watchread.move.v1", { name: "bear", to: "underway" }); await mount(); await press("The Bear");
+    await key(await type("Last episode", "8"), "Enter"); expect(line("The Bear")).toBe("Season 1, episode 1 of 8, 8 episodes left"); expect(top()?.querySelector(".wr-bar")).not.toBeNull();
+    await key(await type("Season", "2"), "Enter"); expect(line("The Bear")).toBe("Season 2, episode 1");
+  });
+  it("sets a goal from the year, counts what is finished for it, and takes it back", async () => {
+    await seed("Dune book\nEmma book"); await finish("dune", "2026-03-20"); await mount(); await press("Your year");
+    expect(text()).toContain("How many books or films would you like to finish in 2026?"); await press("Set a goal");
+    await type("Goal for books", "2"); await press("Save goals"); expect(top()).toBeNull(); expect(root.querySelector(".wr-goal")?.textContent).toContain("1 of 2 books"); expect(buttons().filter((b) => /goal/i.test(nameOf(b)))).toHaveLength(0);
+    await press("Your list"); await press("Start Emma"); await run("watchread.goal.set.v1", { film: 3 }); await press("Emma"); await press("Finished", top() ?? undefined); expect(text()).toContain("Finished: Emma. Goal reached, 2 books");
+  });
+  it("says in the dialog what cannot be a goal, and saving nothing new says nothing", async () => {
+    await seed("Dune book"); await mount(); await press("More"); await press("Set a goal for the year");
+    await type("Goal for books", "2000"); await press("Save goals"); expect(top()?.textContent).toContain("whole number up to 999"); await type("Goal for books", ""); await press("Save goals"); expect(top()).toBeNull(); expect(text()).not.toContain("Saved your goals");
+  });
+  it("opens a month to what was finished in it, moves between months with the arrows, and goes back a year", async () => {
+    await seed("Dune book\nHeat film\nEmma book"); await finish("dune", "2026-03-20", "loved"); await finish("heat", "2026-05-02"); await finish("emma", "2025-11-01"); await mount({ tab: "year" });
+    expect(root.querySelector(".wr-sum")?.textContent).toBe("2 finished in 2026"); expect([...root.querySelectorAll(".wr-month:not(:disabled)")].map(nameOf)).toEqual(["March: 1 book", "May: 1 film"]);
+    await press("March: 1 book"); expect([...root.querySelectorAll(".wr-month-list .mini-lr-title")].map((e) => e.textContent)).toEqual(["Dune"]);
+    await key(document.activeElement, "ArrowRight"); expect(nameOf(document.activeElement as Element)).toBe("May: 1 film"); await press("March: 1 book"); expect(root.querySelector(".wr-month-list")).toBeNull();
+    await press("Dune, book"); expect(top()?.textContent).toContain("Finished"); await press("Close");
+    await press("Go back to 2025"); expect(root.querySelector(".wr-sum")?.textContent).toBe("1 finished in 2025"); expect(text()).not.toContain("Set a goal"); expect(button("No year before this one").hasAttribute("disabled")).toBe(true);
+    const copied: string[] = []; vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { copied.push(t); } } }); await press("Copy as text"); expect(copied).toEqual(["2025: 1 book\n\nNovember\n- Emma (book)"]);
+  });
+});
+
+describe("what is not out yet", () => {
+  it("is understood from a line, stands by itself with the next one first, and is never picked", async () => {
+    await seed("Heat film\nTampopo film\nDune Three film, out 18 Dec 2027\nHamnet film out 9 Jan"); await mount();
+    expect(rows("Not out yet")).toEqual(["Hamnet", "Dune Three"]); expect(line("Hamnet")).toBe("Film · out 9 Jan 2027"); expect(rows("To watch or read")).toEqual(["Heat", "Tampopo"]);
+    expect(buttons().some((b) => nameOf(b) === "Start Hamnet")).toBe(false); expect(root.querySelector(".wr-sum")?.textContent).toBe("2 to watch or read");
+    expect(section("To watch or read")?.textContent).toContain("Pick one for me"); await press("Pick one for me"); await press("Another"); expect(["Heat", "Tampopo"]).toContain(root.querySelector(".wr-picked .wr-state")?.textContent);
+    await press("Hamnet"); expect(top()?.textContent).toContain("Comes out in 16 days"); await press("Add to Schedule");
+    expect(shell.send).toHaveBeenLastCalledWith({ intent: "create.event", data: { title: "Hamnet comes out", start: "2027-01-09", back: { view: "main", params: { title: await idOf("Hamnet") } } } });
+  });
+  it("takes a day in the form, and moves up to the list with a word once it is out", async () => {
+    await seed("Heat film\nHamnet film"); await mount(); await press("Hamnet"); await press("More for Hamnet"); await press("Edit"); await type("Comes out on", "2026-12-25"); await press("Save changes"); await press("Close");
+    expect(rows("Not out yet")).toEqual(["Hamnet"]); host.clock.advance(5 * 3_600_000); await act(async () => { for (const t of shell.ticks) t(); }); await settle();
+    expect(rows("To watch or read")).toEqual(["Hamnet", "Heat"]); expect(line("Hamnet")).toBe("Film · out today"); expect(section("Not out yet")).toBeUndefined();
+  });
+});
+
+describe("lists of their own", () => {
+  it("puts a title on a new list, shows only that list with how much is finished, and what is added then goes on it", async () => {
+    await seed("Dune book\nHeat film\nEmma book"); await mount(); expect(root.querySelector(".wr-filters")).toBeNull();
+    await press("Dune"); await press("New list"); expect(document.activeElement).toBe(field("Name of the new list")); await key(await type("Name of the new list", "Book club"), "Enter");
+    expect(button("Book club", top() ?? undefined).getAttribute("aria-pressed")).toBe("true"); expect(document.activeElement?.textContent).toBe("New list"); await press("Close");
+    await press("Emma"); await press("Book club", top() ?? undefined); await press("Close");
+    await type("Your lists", "Book club"); expect(rows("To watch or read")).toEqual(["Dune", "Emma"]); expect(root.querySelector(".wr-list")?.textContent).toContain("2 titles, 0 finished");
+    await press("Add title"); await key(await type(BOX, "Circe book"), "Enter"); expect(rows("To watch or read")).toEqual(["Circe", "Dune", "Emma"]);
+    await run("watchread.move.v1", { name: "circe", to: "finished" }); await send("storage.changed", { appId: "dev.mini.watchread", workspace: "local:ws_1", key: "w:x" }); expect(root.querySelector(".wr-list")?.textContent).toContain("3 titles, 1 finished");
+    await press("Show every list"); expect(rows("To watch or read")).toHaveLength(3);
+  });
+  it("renames a list, copies it, and takes it away and brings it back", async () => {
+    const copied: string[] = []; vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { copied.push(t); } } });
+    await seed("Dune book #bookclub\nHeat film\nEmma book, from Ravi #bookclub"); await mount(); await type("Your lists", "Bookclub");
+    await press("More for Bookclub"); await press("Rename"); await type("Name", ""); await press("Rename", top() ?? undefined); expect(top()?.textContent).toContain("Give the list a name"); await type("Name", "Book club"); await press("Rename", top() ?? undefined);
+    expect(root.querySelector(".wr-list h2")?.textContent).toBe("Book club"); expect(rows("To watch or read")).toEqual(["Dune", "Emma"]);
+    await press("More for Book club"); await press("Copy as text"); expect(copied).toEqual(["Book club\n- Dune, book\n- Emma, book"]);
+    await press("More for Book club"); await press("Remove the list"); expect(rows("To watch or read")).toHaveLength(3); expect(text()).toContain("Removed the list: Book club"); expect(root.querySelector(".wr-list")).toBeNull();
+    await press("Undo"); await type("Your lists", "Book club"); expect(rows("To watch or read")).toEqual(["Dune", "Emma"]);
+  });
+});
+
+describe("thoughts and lines", () => {
+  const changed = () => send("storage.changed", { appId: "dev.mini.watchread", workspace: "local:ws_1", key: "said:x" });
+  const kept = () => [...(top()?.querySelectorAll(".wr-thoughts > li") ?? [])].map((li) => [li.querySelector(".wr-thought")?.textContent, li.querySelector(".wr-thought-foot .muted")?.textContent]);
+  it("keeps one with where they are now, changes it, and brings a deleted one back", async () => {
+    await seed("Dune book"); await mount(); await press("Dune"); expect(top()?.textContent).not.toContain("Thoughts and lines"); await press("Start", top() ?? undefined); await run("watchread.update.v1", { id: await idOf("Dune"), page: 143 }); await send("storage.changed", { appId: "dev.mini.watchread", workspace: "local:ws_1", key: "u:x" });
+    await press("Keep one"); expect(document.activeElement).toBe(field("What do you want to keep")); expect(field("Where in it (optional)").value).toBe("Page 143"); await press("Keep it"); expect(top()?.textContent).toContain("Write down what you want to keep first.");
+    await type("What do you want to keep", "Fear is the mind-killer."); await act(async () => { field("These are its own words").click(); }); await press("Keep it");
+    expect(kept()).toEqual([["“Fear is the mind-killer.”", "Page 143 · today"]]); await settle(30); expect(document.activeElement?.textContent).toBe("Keep one");
+    await press("Change: Fear is"); await type("Where in it (optional)", "Page 12"); await press("Save changes"); expect(kept()[0]?.[1]).toBe("Page 12 · today"); await press("Undo"); await changed(); expect(kept()[0]?.[1]).toBe("Page 143 · today");
+    await press("Delete: Fear is"); expect(kept()).toEqual([]); await press("Undo"); await changed(); expect(kept()).toHaveLength(1);
+  });
+  it("puts Escape on an empty box back to its button, and shows the last few of many", async () => {
+    await seed("Dune book"); const id = await idOf("Dune"); await run("watchread.move.v1", { id, to: "underway" }); for (let i = 1; i <= 8; i++) await run("watchread.thoughts.add.v1", { id, text: `Thought ${i}` });
+    await mount(); await press("Dune"); expect(kept().map((k) => k[0])).toEqual(["Thought 8", "Thought 7", "Thought 6", "Thought 5"]); await press("Show 4 more"); expect(kept()).toHaveLength(8);
+    await press("Keep one"); await key(field("What do you want to keep"), "Escape"); await settle(30); expect(top()?.textContent).toContain("Thoughts and lines"); expect(document.activeElement?.textContent).toBe("Keep one");
+    // What was typed is not lost by Escape, nor when the page is closed over it.
+    await press("Keep one"); await key(await type("What do you want to keep", "Half a thou"), "Escape"); expect(field("What do you want to keep").value).toBe("Half a thou"); await press("Close"); await press("Dune"); await press("Keep one"); expect(field("What do you want to keep").value).toBe("Half a thou"); await press("Cancel");
+    await press("New list"); await key(await type("Name of the new list", "Boo"), "Escape"); expect(document.activeElement?.textContent).toBe("New list");
+  });
+});
+
+describe("sent from another app", () => {
+  const page = { intent: "share.url", data: { url: "https://www.imdb.com/title/tt1/", title: "Heat (1995) - IMDb" } };
+  it("opens the form with what the page says, and adds nothing before Add", async () => {
+    await seed("Dune book"); await mount(page);
+    expect(field("Title").value).toBe("Heat"); expect(field("Year").value).toBe("1995"); expect(field("Notes").value).toBe(page.data.url); expect(rows("To watch or read")).not.toContain("Heat");
+    await press("Add title", top() as HTMLElement); expect(text()).toContain("Added: Heat"); expect(await idOf("Heat")).not.toBe("");
+  });
+  it("comes on the empty page too, with one form", async () => {
+    await mount(page); expect(document.querySelectorAll(".wr-box")).toHaveLength(1); await press("Add title", top() as HTMLElement); expect(await idOf("Heat")).not.toBe("");
+  });
+  it("waits for what is being written, and reads marked words as a list", async () => {
+    await seed("Dune book"); await mount(); await press("Add title"); await type(BOX, "Alien film"); await send("params", { intent: "share.text", data: { text: "Heat film\nEmma book" } });
+    expect(field(BOX).value).toBe("Alien film"); expect(text()).toContain("What you sent comes next"); await press("Add title", top() as HTMLElement); await settle(20);
+    expect(field(BOX).value).toBe("Heat film\nEmma book"); await press("Add 2 titles"); expect(await idOf("Emma")).not.toBe("");
+  });
+});
+
+describe("a last day", () => {
+  it("puts what is not there for long first, and what is finished stays until it was given back", async () => {
+    await seed("Dune book, library, due 9 Jan\nHeat film, Netflix, until 31 Dec\nAlien film\nEmma book"); await mount();
+    // Nine January is more than two weeks away.
+    expect(rows("Not for long")).toEqual(["Heat"]); expect(line("Heat")).toContain("until 31 Dec"); expect(line("Dune")).toContain("due back 9 Jan"); expect(rows("To watch or read")).not.toContain("Heat");
+    const id = await idOf("Dune"); await run("watchread.move.v1", { id, to: "finished" }); await run("watchread.move.v1", { id: await idOf("Heat"), to: "finished" }); await send("events.change", {}); await act(async () => { render(null, root); }); await mount();
+    expect(rows("To give back")).toEqual(["Dune"]); await press("Dune was given back"); await settle(20); expect(section("To give back")).toBeUndefined(); expect(text()).toContain("Given back: Dune");
+    await press("Undo"); await settle(20); expect(rows("To give back")).toEqual(["Dune"]);
+    await act(async () => { root.querySelector<HTMLElement>(`li[data-id="${id}"] button`)?.click(); }); await settle(); expect(text()).toContain("Due back 9 Jan"); await press("Given back", top() ?? document); await settle(20); expect(section("To give back")).toBeUndefined();
+  });
+  it("is asked for in the form, and read out of a line", async () => {
+    await seed("Emma book"); await mount(); await press("Add title"); await type(BOX, "Persuasion book from the library until 9 Jan"); expect(field("You have it until").value).toBe("2027-01-09"); await press("Add title", top() as HTMLElement); expect(line("Persuasion")).toContain("due back 9 Jan");
+  });
+});
+
+it("puts titles up next from their page, in the person's order", async () => {
+  await seed("Dune book\nHeat film, Netflix, until 31 Dec\nAlien film"); await mount();
+  const next = async (name: string, item: string) => { await act(async () => { root.querySelector<HTMLElement>(`li[data-id="${await idOf(name)}"] button`)?.click(); }); await settle(); await press(`More for ${name}`); await press(item); await settle(20); await act(async () => { [...(top()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => nameOf(b) === "Close")?.click(); }); await settle(); };
+  await next("Heat", "Put up next"); await next("Dune", "Put up next"); expect(rows("Up next")).toEqual(["Heat", "Dune"]); expect(section("Not for long")).toBeUndefined(); expect(rows("To watch or read")).toEqual(["Alien"]);
+  await next("Dune", "Put first in “Up next”"); expect(rows("Up next")).toEqual(["Dune", "Heat"]); await next("Heat", "Take out of “Up next”"); expect(rows("Up next")).toEqual(["Dune"]); expect(rows("Not for long")).toEqual(["Heat"]);
 });

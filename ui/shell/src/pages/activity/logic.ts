@@ -9,8 +9,11 @@ import { summaryShown } from "../../state/summaryShown";
 import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
+import { dayOf, dayStart, stepDay } from "./day";
+import { plainCall } from "./plainCalls";
+import { resultMatches, type ResultFilter } from "./views";
 
-export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number> }
+export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number>; /** The days are this computer's own (a host that can also tell of one day). */ local?: boolean }
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 /** Monday = 0 ... Sunday = 6, for an ISO date (YYYY-MM-DD) read as a calendar day. */
@@ -68,6 +71,9 @@ export function summarize(stats: Stats | undefined, events: readonly ActivityEve
 export function isLookUp(e: ActivityEvent): boolean {
   return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
 }
+
+/** Something that happened without the person: done by an agent, an app or Mini, after `from`. Housekeeping is not news either. */
+export const isNews = (e: ActivityEvent, from: number): boolean => e.at > from && e.actor.kind !== "user" && !isLookUp(e) && e.kind !== "retention.sweep";
 
 /** How far apart two of the same may be and still be one line: longer than that, they are two occasions. */
 export const SAME_WITHIN_MS = 10 * 60_000;
@@ -135,6 +141,7 @@ export function whoOptions(agents: readonly { id: string; name: string }[]): { v
   ];
 }
 
+
 /** A route's `who` param, when it is one this filter knows. */
 export function readWho(v: unknown): ActorFilter | undefined {
   if (typeof v !== "string") return undefined;
@@ -148,14 +155,25 @@ export function actorMatches(actor: ActivityEvent["actor"], f: ActorFilter): boo
   if (f.startsWith("ext:")) return actor.kind === "external" && actor.agentId === f.slice(4);
   return actorGroup(actor) === f;
 }
-export type RangeKey = "today" | "7d" | "30d" | "90d";
+/** `day:2026-12-24` is that one day, midnight to midnight on this computer's clock. */
+export type RangeKey = "today" | "7d" | "30d" | "90d" | `day:${string}`;
 
 export function sinceFor(range: RangeKey, now = Date.now()): number {
+  const day = dayOf(range);
+  if (day) return dayStart(day);
   if (range === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
   return now - (range === "7d" ? 7 : range === "30d" ? 30 : 90) * 86_400_000;
 }
 
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey }
+/** `hours`: with one day picked, only from the first hour until the second (`[9, 11]`: 9:00 until 11:00). */
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; hours?: readonly [number, number]; /** Apps whose events are left out. */ without?: readonly string[]; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
+
+/** From when until when (left out) a filter looks; `until` is not set where the present is the end. */
+export function boundsOf(f: Pick<Filter, "range" | "hours" | "after">, now = Date.now()): { since: number; until?: number } {
+  const day = dayOf(f.range);
+  if (!day) return { since: Math.max(sinceFor(f.range, now), f.after === undefined ? 0 : f.after + 1) };
+  return f.hours ? { since: dayStart(day, f.hours[0]), until: dayStart(day, f.hours[1]) } : { since: dayStart(day), until: dayStart(stepDay(day, 1)) };
+}
 
 /**
  * Round two hundred and ninety-two: the words the search reads for an event, worked out once per event and kept beside it (an event
@@ -168,20 +186,27 @@ function wordsOf(e: ActivityEvent): string {
   let hay = searchWords.get(e);
   if (hay === undefined) {
     // The log as written first, so a person typing a number's full digits still finds its row (shown masked); then the line and
-    // the Detail as shown, so words copied from the screen ("•••• 4242") find it too (round two hundred and sixty-six).
-    hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {})), eventSummaryShown(e), eventDetailShown(e)].join(" ").toLowerCase();
+    // the Detail as shown, so words copied from the screen ("•••• 4242") find it too (round two hundred and sixty-six). The
+    // plain line too: "Read a file" or "Reminder: Tea" is not in the log as written.
+    hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {})), eventSummaryShown(e), eventLine(e, {}), eventDetailShown(e)].join(" ").toLowerCase();
     searchWords.set(e, hay);
   }
   return hay;
 }
 
+/** Whether a search for these words finds the event. */
+export const finds = (e: ActivityEvent, words: string): boolean => wordsOf(e).includes(words.trim().toLowerCase());
+
 export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
-  const since = sinceFor(f.range, now);
+  const { since, until } = boundsOf(f, now);
   const q = f.q.trim().toLowerCase();
   return events.filter((e) => {
-    if (e.at < since) return false;
+    if (e.at < since || (until !== undefined && e.at >= until)) return false;
+    if (f.after !== undefined && !isNews(e, f.after)) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
+    if (f.without?.length && f.without.some((app) => e.appId === app || (e.actor.kind === "app" && e.actor.appId === app))) return false;
+    if (f.result && !resultMatches(e, f.result)) return false;
     if (q && !wordsOf(e).includes(q)) return false;
     return true;
   });
@@ -332,7 +357,7 @@ export const callLineShown = (line: string): string => numbersMasked(line);
  * ("dev.mini.browser: Read Dashboard widgets" by Browser reads "Read Dashboard widgets"); where an app was installed is said by
  * the workspace's name. Only for what is shown: the search and Export JSON keep the log's own line.
  */
-export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> & { action?: string | null }, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
+export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> & { action?: string | null; appId?: string | null; result?: string }, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
   if (e.kind === "retention.sweep") return "Cleared old records";
   // "Scheduled run of Tea (Every 6 minutes) finished": the host keeps a reminder as a schedule, and how long it waits is not how often it comes.
   const reminded = e.kind === "schedule.run" && e.action === REMINDER_FIRE ? /^(?:Scheduled run|Run now|Run) of (.+) \([^()]*\) finished$/.exec(e.summary)?.[1] : undefined;
@@ -340,6 +365,12 @@ export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> &
   // "Check-ins sent create.task to Board (Add to the team board)": the Who column names the sender, and the intent's name is for apps.
   const sent = e.kind === "intent.delivered" ? / sent ([a-z0-9][a-z0-9._-]*) to (.+?)(?: \([^()]*\))?$/i.exec(e.summary) : null;
   if (sent?.[1] && sent[2]) return `Sent ${intentOne(sent[1])} to ${summaryShown(sent[2])}`;
+  // "Tester used storage.kv.getMany": said in words, and as an attempt when it did not work.
+  const call = e.kind === "capability.call" && / used [a-z.]+\.[A-Za-z]+$/.test(e.summary) ? plainCall(e.action, e.appId ? apps[e.appId] ?? appWords(e.appId) : undefined, e.result !== "error" && e.result !== "denied") : undefined;
+  if (call) return call;
+  // "Notes worker logged 2 lines": the lines themselves are in the sheet's Technical details.
+  const logged = e.kind === "worker.log" ? /^(.+) worker logged (\d+ lines?)$/.exec(e.summary) : null;
+  if (logged) return `${summaryShown(logged[1] ?? "")} wrote ${logged[2]} to its log`;
   let s = eventWhatShown(e);
   s = s.replace(/ \((user|workspace:([^\s)]+))\)$/, (_m, scope: string, ws: string | undefined) => (scope === "user" ? "" : ` for ${(ws && workspaceName(ws)) || "one workspace"}`));
   return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? (isMiniAppId(id) || (e.actor.kind === "app" && e.actor.appId === id) ? appWords(id) : id));
@@ -355,12 +386,16 @@ export function kindLabel(kind: string): string {
   return m[kind] ?? kind.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
-/** JSON file name and body for the Export button. */
-export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Date.now()): { name: string; body: string } {
-  const body = JSON.stringify(events.map((e) => ({ ...e, detail: redactSecrets(e.detail), actorLabel: actorLabel(e.actor, apps) })), null, 2);
+const fileDay = (now: number): string => {
   const d = new Date(now);
   const p = (n: number) => String(n).padStart(2, "0");
-  return { name: `mini-activity-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`, body };
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+};
+
+/** JSON file name and body for the Export menu. */
+export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Date.now()): { name: string; body: string } {
+  const body = JSON.stringify(events.map((e) => ({ ...e, detail: redactSecrets(e.detail), actorLabel: actorLabel(e.actor, apps) })), null, 2);
+  return { name: `mini-activity-${fileDay(now)}.json`, body };
 }
 
 /** Rule suggestion for "Make a rule..." from an event. */

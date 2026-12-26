@@ -179,7 +179,7 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
   // A capture (an intent with a source) keeps where it came from as a citation footer.
   const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
-  const asked = optionalKind(input?.kind);
+  const asked = optionalKind(input?.kind), asLook = lookPatch(input?.look);
   const now = Date.now();
   // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
   // "Save to Notes": a capture the person saved from Notes' own sheet passes the Browser tab on (capture/relay.ts).
@@ -196,6 +196,9 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   const there = id === undefined && madeBy && !forkedFrom ? await madeAlready(ctx, text, kind, madeBy, now) : undefined;
   if (there) return { id: there.id, note: view(there), already: true, undo: null };
   const note = withKind<Note>({ id: id ?? newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
+  // A copy looks like the note it is a copy of.
+  const look = asLook ? patched({}, asLook) : lookOf(original);
+  if (look.icon || look.cover) note.look = look;
   // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
   if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
   if (id === undefined) await kv.set(ctx, note, input.expectedWorkspace);

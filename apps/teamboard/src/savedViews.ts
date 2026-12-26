@@ -6,8 +6,10 @@
 // person's own project and what a link brought are theirs alone, and stay out of a view.
 // Pure: useSavedViews.ts keeps them, SavedViewsControl.tsx draws them.
 import { fieldChoices, type FieldDef, type Filter, type Milestone, type Person, type Task } from "./core";
+import { isPlainLook, lookKey, lookWords, parseLook, type CardLook } from "./cardLook";
 import type { KindFilter } from "./decisions";
-import { VIEW_ORDER, type ViewMode } from "./table";
+import { VIEW_ORDER, type Sort, type ViewMode } from "./table";
+import { readSetup, tidy, type TableSetup } from "./tableSetup";
 import { QUICK_FILTERS, type Quick } from "./triage";
 
 export const VIEWS_ROOM = "board.views";
@@ -19,7 +21,9 @@ const line = (t: string, most: number): string => t.replace(/\s+/g, " ").trim().
 export const cleanName = (t: string): string => line(t, NAME_MAX);
 
 /** What the board shows now, or would show: ids only, as the board holds them. */
-export interface Showing { who: Filter; kind: KindFilter; quick: readonly Quick[]; words: string; field: { id: string; value: string } | null; milestone: string; group: string; as: ViewMode }
+export interface Showing { who: Filter; kind: KindFilter; quick: readonly Quick[]; words: string; field: { id: string; value: string } | null; milestone: string; group: string; as: ViewMode; /** How the cards look. Left out: as each person has them. */ look?: CardLook | undefined; /** How the table is set up, while it is what shows. Undefined: as whoever opens it has it. */ table?: TableShowing | undefined; /** The calendar shows a week, not a month. */ calendar?: "week" | undefined }
+/** The table's sorts, the first one first, and the rest of its setup but what is folded, which is each person's own. */
+export interface TableShowing { sorts: Sort[]; setup: Omit<TableSetup, "also" | "folded"> }
 
 /** What a view keeps. The names are for saying what it was once the thing itself is gone. */
 export interface Shows {
@@ -27,7 +31,12 @@ export interface Shows {
   field?: { id: string; name: string; value: string; label: string };
   milestone?: { id: string; name: string };
   group?: { id: string; name: string };
+  /** How the cards look, with the name of what colours them. */
+  look?: CardLook & { colorName?: string };
   as: ViewMode;
+  table?: TableShowing;
+  /** The calendar shows a week. Left out: a month. */
+  calendar?: "week";
 }
 export interface ViewBy { id: string; name: string }
 /** `at`: when what it shows was last saved (ms), so a name alone does not change it. */
@@ -35,13 +44,24 @@ export interface ViewEntry { v: 1; name: string; by: ViewBy; at: number; shows: 
 export interface SavedView extends ViewEntry { id: string }
 
 /** What of the board a view is read against. `milestonesRead` is false while they could not be read, so none is called gone. */
-export interface BoardFacts { filterDefs: readonly FieldDef[]; groupDefs: readonly FieldDef[]; milestones: readonly Pick<Milestone, "id" | "title">[]; milestonesRead: boolean; tasks: Task[]; people: Person[] }
+export interface BoardFacts { filterDefs: readonly FieldDef[]; groupDefs: readonly Pick<FieldDef, "id" | "name">[]; milestones: readonly Pick<Milestone, "id" | "title">[]; milestonesRead: boolean; tasks: Task[]; people: Person[] }
 
-/** Nothing is left out and nothing is grouped: there is no view to save. */
-export const isPlain = (s: Showing): boolean => s.who === "everyone" && s.kind === "all" && !s.quick.length && !s.words.trim() && !s.field && !s.milestone && !s.group;
+/** What a view keeps of the table as this person has it; undefined while it is the usual one. */
+export function tableShowing(sort: Sort | null, setup: TableSetup | undefined): TableShowing | undefined {
+  const { also = [], folded: _, ...rest } = setup ?? {}, sorts = sort ? [sort, ...also] : also;
+  return sorts.length || Object.keys(rest).length ? { sorts: [...sorts], setup: rest } : undefined;
+}
+const readTable = (raw: unknown): TableShowing | undefined => {
+  if (!isRec(raw)) return undefined;
+  const all = Array.isArray(raw.sorts) ? raw.sorts : [], first = readSetup({ also: all.slice(0, 1) })?.also?.[0] ?? null;
+  return tableShowing(first, tidy({ ...readSetup(raw.setup), also: first ? readSetup({ also: all.slice(1) })?.also ?? [] : [] }));
+};
+
+/** Nothing is left out, there are no rows and the cards look as they always do: there is no view to save. */
+export const isPlain = (s: Showing): boolean => s.who === "everyone" && s.kind === "all" && !s.quick.length && !s.words.trim() && !s.field && !s.milestone && !s.group && (!s.look || isPlainLook(s.look)) && !(s.as === "table" && s.table);
 const inOrder = (quick: readonly Quick[]): Quick[] => QUICK_FILTERS.flatMap((q) => (quick.includes(q.id) ? [q.id] : []));
 /** The same text for two boards that show the same. */
-export const showingKey = (s: Showing): string => JSON.stringify([s.who, s.kind, inOrder(s.quick), line(s.words, WORDS_MAX), s.field ? [s.field.id, s.field.value] : null, s.milestone, s.group, s.as]);
+export const showingKey = (s: Showing): string => JSON.stringify([s.who, s.kind, inOrder(s.quick), line(s.words, WORDS_MAX), s.field ? [s.field.id, s.field.value] : null, s.milestone, s.group, s.as, ...(s.look && !isPlainLook(s.look) ? [lookKey(s.look)] : []), ...(s.as === "table" && s.table ? [s.table.sorts, Object.entries(s.table.setup).sort(([a], [b]) => (a < b ? -1 : 1))] : []), ...(s.as === "calendar" && s.calendar ? [s.calendar] : [])]);
 
 const choiceLabel = (def: FieldDef, value: string, b: BoardFacts): string | undefined => fieldChoices(def, b.tasks, b.people).find((c) => c.value === value)?.label;
 const labelOf = (text: string | undefined, or: string): string => line(text ?? "", LABEL_MAX) || or;
@@ -54,7 +74,9 @@ export function takeView(s: Showing, b: BoardFacts): Shows {
     ...(def && s.field ? { field: { id: def.id, name: labelOf(def.name, "a field"), value: s.field.value, label: labelOf(choiceLabel(def, s.field.value, b), "a choice") } } : {}),
     ...(s.milestone ? { milestone: { id: s.milestone, name: s.milestone === "none" ? "No milestone" : labelOf(b.milestones.find((m) => m.id === s.milestone)?.title, "a milestone") } } : {}),
     ...(group ? { group: { id: group.id, name: labelOf(group.name, "a field") } } : {}),
+    ...(s.look && !isPlainLook(s.look) ? { look: { ...s.look, hide: [...s.look.hide], ...(s.look.color ? { colorName: labelOf(b.groupDefs.find((f) => f.id === s.look?.color)?.name, "a field") } : {}) } } : {}),
     as: s.as,
+    ...(s.as === "table" && s.table ? { table: s.table } : {}), ...(s.as === "calendar" && s.calendar ? { calendar: s.calendar } : {}),
   };
 }
 
@@ -71,7 +93,9 @@ export function readView(v: Shows, b: BoardFacts): { showing: Showing; gone: str
   if (m && !here) gone.push(`the milestone “${m.name}”`);
   const grouped = !g || b.groupDefs.some((d) => d.id === g.id);
   if (g && !grouped) gone.push(`grouping by “${g.name}”`);
-  return { showing: { who: v.who ?? "everyone", kind: v.kind ?? "all", quick: v.quick ?? [], words: v.words ?? "", field, milestone: m && here ? m.id : "", group: g && grouped ? g.id : "", as: v.as }, gone };
+  let look = parseLook(v.look);
+  if (look?.color && !b.groupDefs.some((d) => d.id === look?.color)) { gone.push(`colours by “${v.look?.colorName ?? "a field"}”`); look = { ...look, color: "" }; }
+  return { showing: { who: v.who ?? "everyone", kind: v.kind ?? "all", quick: v.quick ?? [], words: v.words ?? "", field, milestone: m && here ? m.id : "", group: g && grouped ? g.id : "", as: v.as, ...(look ? { look } : {}), ...(v.as === "table" && v.table ? { table: readTable(v.table) } : {}), ...(v.as === "calendar" && v.calendar === "week" ? { calendar: v.calendar } : {}) }, gone };
 }
 
 const join = (parts: readonly string[]): string => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
@@ -88,8 +112,9 @@ export function viewWords(v: Shows, team: boolean, b?: BoardFacts): string {
     v.field ? `${def?.name ?? v.field.name}: ${(def && b && choiceLabel(def, v.field.value, b)) ?? v.field.label}` : "",
     v.milestone ? (v.milestone.id === "none" ? "No milestone" : b?.milestones.find((m) => m.id === v.milestone?.id)?.title ?? v.milestone.name) : "",
     v.words ? `Search “${v.words}”` : "",
-    v.group ? `Grouped by ${b?.groupDefs.find((d) => d.id === v.group?.id)?.name ?? v.group.name}` : "",
-    v.as === "table" ? "As a table" : v.as === "timeline" ? "As a timeline" : "",
+    v.group ? `Rows by ${b?.groupDefs.find((d) => d.id === v.group?.id)?.name ?? v.group.name}` : "",
+    v.look ? lookWords(v.look, b?.groupDefs.find((d) => d.id === v.look?.color)?.name ?? v.look.colorName) : "",
+    v.as === "table" ? (v.table ? "As a table, with its columns and sorting" : "As a table") : v.as === "timeline" ? "As a timeline" : v.as === "calendar" ? (v.calendar ? "As a calendar, by week" : "As a calendar") : "",
   ].filter(Boolean);
   return parts.join(" · ") || "Every task";
 }
@@ -99,7 +124,7 @@ const str = (v: unknown, most: number): v is string => typeof v === "string" && 
 const named = (v: unknown): boolean => isRec(v) && str(v.id, ID_MAX) && str(v.name, LABEL_MAX);
 function showsProblem(v: unknown): string | null {
   if (!isRec(v)) return "shows is an object";
-  if (!VIEW_ORDER.includes(v.as as ViewMode)) return "as is board, table or timeline";
+  if (!VIEW_ORDER.includes(v.as as ViewMode)) return "as is board, table, timeline or calendar";
   if (v.who !== undefined && v.who !== "me" && v.who !== "agents") return "who is me or agents";
   if (v.kind !== undefined && v.kind !== "tasks" && v.kind !== "decisions") return "kind is tasks or decisions";
   if (v.quick !== undefined && !(Array.isArray(v.quick) && v.quick.length > 0 && v.quick.length <= QUICK_FILTERS.length && v.quick.every((q) => QUICK_FILTERS.some((x) => x.id === q)))) return "quick is a list of quick filters";
@@ -107,7 +132,10 @@ function showsProblem(v: unknown): string | null {
   if (v.field !== undefined && !(isRec(v.field) && named(v.field) && str(v.field.value, ID_MAX) && str(v.field.label, LABEL_MAX))) return "field is {id, name, value, label}";
   if (v.milestone !== undefined && !named(v.milestone)) return "milestone is {id, name}";
   if (v.group !== undefined && !named(v.group)) return "group is {id, name}";
-  return v.who || v.kind || v.quick || v.words || v.field || v.milestone || v.group ? null : "a view filters or groups something";
+  if (v.table !== undefined && !(isRec(v.table) && v.as === "table" && JSON.stringify(v.table).length <= 8_000)) return "table is {sorts, setup}, for a view shown as a table";
+  if (v.look !== undefined && !parseLook(v.look)) return "look is how the cards look";
+  if (v.calendar !== undefined && !(v.calendar === "week" && v.as === "calendar")) return "calendar is week, for a view shown as a calendar";
+  return v.table || v.who || v.kind || v.quick || v.words || v.field || v.milestone || v.group || v.look ? null : "a view filters or groups something, or says how the cards look";
 }
 /** Why this is not an entry of the room, or null. Asked of what is written and of what is read. */
 export function viewProblem(id: string, value: unknown): string | null {

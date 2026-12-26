@@ -21,8 +21,15 @@ export const diskWhy = (text: string): string => text
   .replace(/(?:\b(?:file|folder|path): )?(?:No space left on device|There is not enough space on the disk)\.?(?: \(os error \d+\))?\.?/g, "There is no space left on the disk.")
   .replace(/(?:\b(?:file|folder|path): )?(?:Read-only file system(?: \(os error \d+\))?|permission denied by the operating system)\.?/g, "This folder can’t be changed.");
 
-/** The same sentence without an action's id in it, or a question about a view. */
-export const plainWhy = (text: string): string => text
+/** An app names a field as its action does: '"id" must be a note id like "n_abc123"', '"dueDate" must be a date like 2026-12-01.'. */
+const BAD_ID = /(^|[.:] )"(?:id|\w+Id)" must be [^.]*\b(note|task|event|card|board|recipe|routine|list|file)(?:['’]s)? id\b.*$/s;
+const FIELD = /(^|[.:] )"([a-z][A-Za-z]*)" (?=must be |is required|is too long|needs )/g;
+const fieldWhy = (text: string): string => text
+  .replace(BAD_ID, (_, before: string, thing: string) => `${before}Mini can’t find the ${thing} this step was given. Choose it again.`)
+  .replace(FIELD, (_, before: string, name: string) => `${before}The ${name.replace(/([A-Z])/g, " $1").toLowerCase()} `);
+
+/** The same sentence without an action's id in it, a field's name, or a question about a view. */
+export const plainWhy = (text: string): string => fieldWhy(text)
   .replace(NOBODY, (_, action: string) => `${notHere(action)}.`)
   .replace(NOT_OPEN, (_, app: string) => `${app} was not open, so it could not do this.`);
 

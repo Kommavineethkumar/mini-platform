@@ -19,6 +19,9 @@ import { BillList, type Held } from "./BillList";
 import { BillPage, type MenuAt } from "./BillPage";
 import { copyText } from "@mini/kit/src/copyText";
 import type { BillInput } from "./core";
+import { dayTitle } from "./calendar";
+import { DayPanel } from "./CalendarDay";
+import { CalendarView, focusDay } from "./CalendarView";
 import { CostsView } from "./CostsView";
 import { CurrencyDialog } from "./CurrencyDialog";
 import { ImportBills } from "./ImportBills";
@@ -27,7 +30,11 @@ import { localDay } from "./days";
 import { sameKeeper } from "./keeper";
 import { useBeside, useShown } from "./motion";
 import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type PriceChange, type Say, toComeText } from "./outlook";
+import type { PaymentOut } from "./payments";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
+import { PaydayDialog } from "./PaydayDialog";
+import { PaydayPart } from "./PaydayPart";
+import type { PaydayInput } from "./payday";
 import { PAGE_INTENT, type PageBill, readPageBill } from "./fromPage";
 import { clock } from "./remind";
 import { RemindDialog, useReminder } from "./RemindDialog";
@@ -36,13 +43,14 @@ import { TeamDialog } from "./TeamDialog";
 import { sayPrice, sayYear } from "./Price";
 import { LimitDialog } from "./LimitDialog";
 import { type Limit, maySetLimit } from "./limit";
-import { teamText } from "./teamFile";
+import { teamCsv, teamText } from "./teamFile";
 import { TeamHead, TeamList } from "./TeamList";
 import { TeamPage } from "./TeamPage";
 import { isLong, needsMe, type Row, subKey, type Told, yearly } from "./teamSubs";
 import { asksMe, type WishRow } from "./wishes";
 import { WishPage } from "./WishPage";
 import { bills, explain, useBills } from "./useBills";
+import { useCalendar, useRoomy } from "./useCalendar";
 import { usePrices } from "./usePrices";
 import { useSpending } from "./useSpending";
 import { type Back, useTeamSubs } from "./useTeamSubs";
@@ -55,18 +63,19 @@ const TOAST_MS = 8000;
 /** From this many bills on, what comes next is worth a place in sight. */
 const A_FEW = 3;
 
-type Tab = "list" | "months" | "costs" | "team";
-type Open = { kind: "add"; page?: PageBill } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "limit" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "stepBack"; rows: Row[] } | { kind: "wish"; row: WishRow; start?: boolean };
+type Tab = "list" | "calendar" | "months" | "costs" | "team";
+type Open = { kind: "add"; page?: PageBill; /** The day its next payment is on. */ day?: string } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "payday" } | { kind: "limit" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "stepBack"; rows: Row[] } | { kind: "wish"; row: WishRow; start?: boolean };
 /** `of`: the bill it is about. `holds`: that bill keeps its place in the list while the message shows. */
 type Message = StackToast & { of?: string; holds?: boolean };
 
 /** A subscription of the team's, from the launcher or the widget. */
 const sharedOf = (params: unknown): string | null => { const key = (params as { shared?: unknown } | null | undefined)?.shared; return typeof key === "string" && key ? key : null; };
 const billIn = (params: unknown): string | null => { const id = (params as { bill?: unknown } | null | undefined)?.bill; return typeof id === "string" ? id : null; };
-const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
+/** A bill can stand on several days of the calendar: the row the keyboard is back on already is the one it was opened from. */
+const focusRow = (id: string) => { const row = `li[data-id="${CSS.escape(id)}"]`; if (!document.activeElement?.closest(row)) document.querySelector<HTMLElement>(`${row} button`)?.focus(); };
 
 export function App() {
-  const { list, version, error, reload } = useBills();
+  const { list, payday, version, error, reload } = useBills();
   const wide = useWide();
   const [reminder, setReminder] = useReminder();
   const spending = useSpending(list?.currency.code), watches = usePrices(list, reload);
@@ -198,6 +207,17 @@ export function App() {
       } catch (e) { hold(b.id); throw e; }
     });
   }
+  /** One payment of the calendar: marked, or its mark taken away. Which one is said by its day, so the others stay as they are. */
+  const markDay = (p: PaymentOut) => {
+    const b = list?.bills.find((x) => x.id === p.id), marked = p.state === "paid";
+    if (!b) return;
+    if (!marked && b.changesEachTime) { setDialog({ kind: "payment", bill: b, payment: { date: p.date, amount: p.amount, estimated: p.estimated, paid: false }, paying: true }); return; }
+    void attempt(async () => {
+      const r = await bills.call("bills.paid.v1", { id: b.id, date: p.date, ...(marked ? { paid: false } : {}) });
+      await reload();
+      if (marked) say(`Marked as not paid: ${b.name}`, { sub: r.spending ?? next(r.bill), undo: r.undo, of: b.id }); else sayPaid(b, r);
+    });
+  };
   const keep = (d: Decision) => attempt(async () => {
     const r = await bills.call("bills.keep.v1", { id: d.id });
     await reload();
@@ -261,6 +281,11 @@ export function App() {
     if (!(await copyText(teamText(team ?? "the team", subs.rows, today, sayPrice, sayYear, subs.limit?.limit)))) throw new Error("The list could not be copied from this window.");
     say("Copied as text");
   });
+  const exportTeam = () => attempt(async () => {
+    const name = `subscriptions-${today}.csv`;
+    if (!saveCsv(name, teamCsv(subs.rows))) throw new Error("The file could not be saved from this window.");
+    say(`Exported ${name}`);
+  });
   const exportAs = (format: "csv" | "ics") => attempt(async () => {
     const f = await bills.call("bills.export.v1", { format });
     if (format === "ics" && !f.count) throw new Error("No bill has a payment to come, so there is nothing for a calendar.");
@@ -292,6 +317,13 @@ export function App() {
     setDialog(null);
     await reload();
     say(`Amounts are now in ${r.currency.name}`, was ? { undo: { action: "bills.currency.set.v1", input: { currency: was }, title: "" } } : {});
+  }
+
+  async function savePayday(next: PaydayInput | null) {
+    const r = await bills.call("bills.payday.set.v1", next ?? { remove: true });
+    setDialog(null);
+    await reload();
+    if (r.undo) say(next ? "Saved when you are paid" : "Removed when you are paid", { sub: next ? r.message : undefined, undo: r.undo, of: "payday" });
   }
 
   // The bills with the switch on have their payments written once a day, and again after a change to one of them.
@@ -362,7 +394,10 @@ export function App() {
   // For "Linked items" alone: nobody else hears of the person's own bill.
   const linkable = open ? { key: mineKey(open.id), title: open.name } : shownSub;
   useEffect(() => { mini.shared?.linkable?.(linkable ?? null); }, [linkable?.key, linkable?.title]);
-  const close = () => { const id = onTeam ? openSubKey : openId; if (onTeam) setSubOpen(null); else setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
+  const close = () => {
+    if (dayBeside && cal.day) { const day = cal.day; cal.open(null); requestAnimationFrame(() => focusDay(day)); return; }
+    const id = onTeam ? openSubKey : openId; if (onTeam) setSubOpen(null); else setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id));
+  };
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
   const openMore = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); };
   const add = () => setDialog({ kind: "add" });
@@ -372,20 +407,25 @@ export function App() {
   const main = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), beside = useRef<HTMLDivElement>(null);
   // The page opens after the whole list, so a bill opened with the keyboard takes it along; Escape brings it back.
   const aside = useRef<HTMLElement>(null), along = useRef(false);
-  useEffect(() => { if (along.current) aside.current?.focus(); along.current = false; }, [openId]);
   const way: Tab = onTeam ? "team" : running && tab !== "team" ? tab : "list";
+  // A day of the calendar opens in the same place, where the grid keeps room for its names. A bill opened from it takes the place, and gives it back.
+  const roomy = useRoomy(), cal = useCalendar(way === "calendar", today, version), dayBeside = way === "calendar" && roomy && !open && !!cal.day;
+  useEffect(() => { if (along.current) aside.current?.focus(); along.current = false; }, [openId, dayBeside && cal.day]);
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
-  useBesidePlace(whole, ".bi-main", wide ? open?.id ?? shownSub?.key : null);
-  useBeside(main, beside, wide ? (open?.id ?? shownSub?.key ?? "") : "");
+  const besideId = open?.id ?? shownSub?.key ?? (dayBeside && cal.day ? cal.day : undefined);
+  useBesidePlace(whole, ".bi-main", wide ? besideId : null);
+  useBeside(main, beside, wide ? (besideId ?? "") : "");
   const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMine={(b) => void payItMyself(b)} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })}
     watches={watches} change={list.priceChanges.find((c) => c.id === open.id)} onUse={(c) => void takePrice(c)} onStays={(c) => void priceStays(c)} onCancel={(id) => void cancel(id)} onChoose={(b, key) => void choosePrice(b, key)} onOpenPage={(url) => void openPage(url)} onUnlink={(b) => void unlinkPage(b)} />;
   const own = openSub && all.find((b) => subKey(b.id) === openSub.key);
   const subPage = openSub && <TeamPage key={openSub.key} row={openSub} today={today} subs={subs} {...onSub} {...onSubPage} {...(own ? { onOwn: () => { setTab("list"); setOpenId(own.id); } } : {})} />;
   const wishPage = openWish && <WishPage key={openWish.key} row={openWish} today={today} subs={subs} {...onWish} onUse={onSub.onUse} />;
-  const shown = page || subPage || wishPage, shownName = open?.name ?? shownSub?.title ?? "";
+  const onCalendar = { onOpen: setOpenId, onMark: markDay, onAdd: (day: string) => setDialog({ kind: "add", day }), onPayday: () => setDialog({ kind: "payday" }) };
+  const dayPage = dayBeside && <DayPanel cal={cal} bills={all} {...onCalendar} />;
+  const shown = page || subPage || wishPage || dayPage, shownName = open?.name ?? shownSub?.title ?? (dayBeside && cal.day ? dayTitle(cal.day, today) : "");
   const teamTab = { value: "team" as const, label: <span class="bi-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> };
-  const tabs = (team || running) && <Tabs label="Ways to look at your bills" value={way} onChange={setTab} items={[...(running ? [{ value: "list" as const, label: "Coming up" }, { value: "months" as const, label: "By month" }, { value: "costs" as const, label: "Costs" }] : [{ value: "list" as const, label: "My bills" }]), ...(team ? [teamTab] : [])]} />;
+  const tabs = (team || running) && <Tabs label="Ways to look at your bills" value={way} onChange={setTab} items={[...(running ? [{ value: "list" as const, label: "Coming up" }, { value: "calendar" as const, label: "Calendar" }, { value: "months" as const, label: "By month" }, { value: "costs" as const, label: "Costs" }] : [{ value: "list" as const, label: "My bills" }]), ...(team ? [teamTab] : [])]} />;
 
   return (
     <AmountsProvider value={money}>
@@ -418,9 +458,10 @@ export function App() {
             {lined && <BillLine today={list.today} asked={1} bills={all} onAdd={addLine} onClose={() => setLined(false)} />}
             {tabs}
             <div ref={panel}>
-            {way === "months" ? <MonthsView today={list.today} version={version} onOpen={setOpenId} />
+            {way === "calendar" ? <CalendarView cal={cal} bills={all} beside={roomy} {...onCalendar} />
+              : way === "months" ? <MonthsView today={list.today} version={version} onOpen={setOpenId} />
               : way === "costs" ? <CostsView data={list} onOpen={setOpenId} />
-              : <BillList data={list} held={held} openId={wide ? openId : null} onOpen={setOpenId} onPaid={paid} onKeep={(d) => void keep(d)} onCancel={(id) => void cancel(id)} onUse={(c) => void takePrice(c)} />}
+              : <>{payday && running && <PaydayPart data={payday} bills={all} onOpen={setOpenId} onMark={markDay} onChange={onCalendar.onPayday} />}<BillList data={list} held={held} openId={wide ? openId : null} onOpen={setOpenId} onPaid={paid} onKeep={(d) => void keep(d)} onCancel={(id) => void cancel(id)} onUse={(c) => void takePrice(c)} /></>}
             </div>
           </>}
         </div>}
@@ -431,7 +472,7 @@ export function App() {
           {shown}</div>
         </aside>
       )}
-      <p class="sr-only" role="status">{wide && shown ? `${shownName} is open beside the list` : ""}</p>
+      <p class="sr-only" role="status">{wide && shown ? `${shownName} is open beside the ${way === "calendar" ? "calendar" : "list"}` : ""}</p>
       {!wide && shown && <Sheet title={shownName} width={420} scrim onClose={close}>{shown}</Sheet>}
       {menu && <Popover x={menu.x} y={menu.y} width={team ? 250 : 210} label={`More for ${menu.bill.name}`} onClose={() => setMenu(null)}>
         {team && (theirs(menu.bill) ? <MenuItem icon="users" onClick={pick(() => openTeams(subKey(menu.bill.id)))}>{`Open it on ${team}'s list`}</MenuItem>
@@ -443,10 +484,12 @@ export function App() {
         {subs.rows.some((r) => r.where !== "over") && <MenuItem icon="copy" onClick={pick(copyTeam)}>Copy as text</MenuItem>}
         {subs.can && maySetLimit(me) && <MenuItem icon="flag" sub={subs.limit && sayPrice(subs.limit.limit.amount, subs.limit.limit.currency)} onClick={pick(() => setDialog({ kind: "limit" }))}>Limit for a year</MenuItem>}
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
+        {subs.rows.length > 0 && <><MenuSep /><MenuItem icon="download" onClick={pick(exportTeam)}>Export as CSV</MenuItem></>}
       </Popover>}
       {more && list && !onTeam && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
         {running && <MenuItem icon="copy" onClick={pick(copy)}>Copy as text</MenuItem>}
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
+        {(running || payday) && <MenuItem icon="flag" sub={payday?.howOften} onClick={pick(onCalendar.onPayday)}>When you are paid</MenuItem>}
         <MenuItem icon="globe" sub={list.currency.code} onClick={pick(() => setDialog({ kind: "currency" }))}>Currency</MenuItem>
         <MenuSep />
         <MenuItem icon="image" onClick={pick(() => pickReceipt((ask) => mini.intents.send(ask), (m) => failed(new Error(m))))}>Add from a receipt</MenuItem>
@@ -454,12 +497,13 @@ export function App() {
         <MenuItem icon="download" onClick={pick(() => exportAs("csv"))}>Export as CSV</MenuItem>
         {running && <MenuItem icon="cal" onClick={pick(() => exportAs("ics"))}>Export to a calendar</MenuItem>}
       </Popover>}
-      {dialog?.kind === "add" && <BillForm page={dialog.page} bills={all} onOpen={(b) => { setDialog(null); setOpenId(b.id); }} spending={spending} watches={watches} onSave={(v) => saveBill(v)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "add" && <BillForm page={dialog.page} day={dialog.day} bills={all} onOpen={(b) => { setDialog(null); setOpenId(b.id); }} spending={spending} watches={watches} onSave={(v) => saveBill(v)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <BillForm bill={dialog.bill} spending={spending} watches={watches} onSave={(v) => saveBill(v, dialog.bill)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "payment" && <PaymentDialog bill={dialog.bill} payment={dialog.payment} paying={dialog.paying} today={list?.today ?? ""} spending={spending} onSave={(v) => savePayment(dialog.bill, v, dialog.paying)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "currency" && list && <CurrencyDialog code={list.currency.code} hasBills={all.length > 0} onSave={saveCurrency} onClose={() => setDialog(null)} />}
       {dialog?.kind === "import" && <ImportBills brought={dialog.brought} onDone={async (message, undo) => { await reload(); say(message, { undo, of: "import" }); }} onFail={failed} onClose={() => setDialog(null)} />}
       {dialog?.kind === "remind" && <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (r) => { await setReminder(r); setDialog(null); say(r.on ? `Reminder on, at ${clock(r.at)}` : "Reminder off"); }} />}
+      {dialog?.kind === "payday" && <PaydayDialog was={payday?.paid} today={today} onSave={savePayday} onRemove={() => savePayday(null)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "tell" && list && team && <TeamDialog team={team} bill={dialog.bill} currency={list.currency.code} today={today} onSave={(t, asks) => (asks ? askFor(t) : shareSub(t, dialog.bill))} onClose={() => setDialog(null)} />}
       {dialog?.kind === "wish" && list && team && <TeamDialog team={team} wish={dialog.row.wish} start={dialog.start} currency={list.currency.code} today={today} onSave={(t) => saveWish(t, dialog.row, dialog.start)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "limit" && list && team && <LimitDialog team={team} limit={subs.limit?.limit} sums={yearly(subs.rows)} currency={list.currency.code} onSave={setLimit} onClose={() => setDialog(null)} />}

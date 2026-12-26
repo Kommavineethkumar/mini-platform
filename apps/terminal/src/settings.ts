@@ -1,7 +1,7 @@
 // Terminal settings: defaults per platform, validation of what the host stored, and the font stack.
 // Pure but for the page's text size, so it is unit-tested; `mini.settings` feeds `readSettings`.
 import { textScaleNow } from "@mini/kit/src/textScale";
-import { SCHEME_IDS, type SchemeId } from "./theme";
+import { KNOWN_IDS, SAME, YOURS } from "./themes/registry";
 
 export type OsKind = "mac" | "win" | "linux";
 export type CursorStyle = "block" | "bar" | "underline";
@@ -23,12 +23,16 @@ export interface TermSettings {
   /** WCAG contrast ratio xterm enforces for text colours (1 = off). */
   minContrast: number;
   renderer: RendererPref;
-  /** Colour scheme of terminals whose profile does not pick one. */
-  scheme: SchemeId;
+  /** Theme of terminals whose profile does not pick one (themes/registry.ts): one Mini has, or "yours" for one the person made. */
+  scheme: string;
+  /** The same while Mini is in dark mode; "same" goes along with `scheme`. */
+  schemeDark: string;
   /** Keep command history across restarts (in this app's own storage; secret-looking lines are never kept). */
   persistHistory: boolean;
   /** Make `path:line` references in output clickable (opens the file). */
   fileLinks: boolean;
+  /** Show the pictures that programs print (pictures/). */
+  pictures: boolean;
   /** Mark each command's prompt (OSC 133) so you can jump between commands, and flag the ones that failed. */
   commandMarks: boolean;
   /** Labs: Co-pilot terminal. Ghost suggestions from your own history and a built-in list, a plain line of what a command does, and a warning on destructive ones. */
@@ -101,8 +105,10 @@ export const DEFAULTS: TermSettings = {
   minContrast: 4.5,
   renderer: "auto",
   scheme: "mini",
+  schemeDark: SAME,
   persistHistory: false,
   fileLinks: true,
+  pictures: true,
   commandMarks: true,
   labsCopilot: false,
   labsTermDrop: false,
@@ -211,9 +217,11 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     pasteGuard: typeof r.pasteGuard === "boolean" ? r.pasteGuard : DEFAULTS.pasteGuard,
     minContrast: isNum(r.minContrast) ? clamp(r.minContrast, 1, 21) : DEFAULTS.minContrast,
     renderer: pick(r.renderer, ["auto", "webgl", "dom"] as const, DEFAULTS.renderer),
-    scheme: pick(r.scheme, SCHEME_IDS, DEFAULTS.scheme),
+    scheme: pick(r.scheme, [...KNOWN_IDS, YOURS], DEFAULTS.scheme),
+    schemeDark: pick(r.schemeDark, [SAME, ...KNOWN_IDS, YOURS], DEFAULTS.schemeDark),
     persistHistory: typeof r.persistHistory === "boolean" ? r.persistHistory : DEFAULTS.persistHistory,
     fileLinks: typeof r.fileLinks === "boolean" ? r.fileLinks : DEFAULTS.fileLinks,
+    pictures: typeof r.pictures === "boolean" ? r.pictures : DEFAULTS.pictures,
     commandMarks: typeof r.commandMarks === "boolean" ? r.commandMarks : DEFAULTS.commandMarks,
     labsCopilot: typeof r.labsCopilot === "boolean" ? r.labsCopilot : DEFAULTS.labsCopilot,
     labsTermDrop: typeof r.labsTermDrop === "boolean" ? r.labsTermDrop : DEFAULTS.labsTermDrop,

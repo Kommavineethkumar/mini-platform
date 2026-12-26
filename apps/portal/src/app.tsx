@@ -7,6 +7,7 @@ import "./stage.css";
 import { mini, plainText, type PortalError } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { messagesParam } from "./messagesParam";
+import { thanksParam } from "./thanks";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
 import { placeOf } from "./place";
@@ -29,6 +30,7 @@ import { bare, isLocalContext } from "./util";
 import { entryParam } from "./kept";
 import { Count } from "./moves";
 import { WaitingProvider, useWaiting } from "./waiting";
+import { AnnouncementsProvider, useAnnouncements } from "./announcementsApi";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -42,7 +44,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const place = useMemo(() => launcherPlace(initialParams) ?? placeOf(initialParams), [initialParams]);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} initialMessages={messagesParam(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} initialMessages={thanksParam(initialParams) ?? messagesParam(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -121,6 +123,9 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     const place = launcherPlace(at) ?? placeOf(at);
     if (place) { setPendingParams({ ...place.params, at: String(Date.now()) }); setPending(place.section); return; }
     if (at?.section === "approvals" || at?.section === "requests") { setPendingParams(spotParams(at) ?? {}); setPending(at.section); return; }
+    // What somebody was thanked for, from the shell's inbox.
+    const thanks = thanksParam(at);
+    if (thanks) { setPendingParams({ ...thanks, at: String(Date.now()) }); setPending("thanks"); return; }
     const messages = messagesParam(args?.params ?? args);
     if (messages) { setPendingParams(messages); setPending("messages"); return; }
     const entry = entryParam(args?.params ?? args);
@@ -149,7 +154,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><WaitingProvider><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></WaitingProvider></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><WaitingProvider><AnnouncementsProvider><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></AnnouncementsProvider></WaitingProvider></SessionProvider>;
 }
 
 export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
@@ -184,10 +189,10 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
-  const { unread, offers } = useWaiting();
+  const { unread, offers } = useWaiting(), toConfirm = useAnnouncements().waiting;
   // Only what waits for someone: how many people there are is on Members itself, and as a count here it kept Admin open for everyone.
   const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices
-    : id === "messages" ? unread : id === "requests" ? offers.waiting.length : 0) || 0;
+    : id === "announcements" ? toConfirm : id === "messages" ? unread : id === "requests" ? offers.waiting.length : 0) || 0;
   // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
   const nav = useMemo(() => navFrom(allowed), [allowed]);
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
@@ -303,12 +308,14 @@ const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   home: () => import("./sections/Home").then((m) => m.Home),
   messages: () => import("./sections/Messages").then((m) => m.Messages),
   projects: () => import("./sections/Projects").then((m) => m.Projects),
+  announcements: () => import("./sections/Announcements").then((m) => m.Announcements),
   shared: () => import("./sections/Shared").then((m) => m.Shared),
   knowledge: () => import("./sections/Knowledge").then((m) => m.Knowledge),
   releases: () => import("./sections/Releases").then((m) => m.Releases),
   rollouts: () => import("./sections/Rollouts").then((m) => m.Rollouts),
   people: () => import("./sections/People").then((m) => m.People),
   workspaces: () => import("./sections/WorkspacesHome").then((m) => m.WorkspacesHome),
+  thanks: () => import("./sections/Thanks").then((m) => m.Thanks),
   teambots: () => import("./sections/TeamBots").then((m) => m.TeamBots),
   controlroom: () => import("./sections/ControlRoom").then((m) => m.ControlRoom),
   requests: () => import("./sections/MyRequests").then((m) => m.MyRequests),

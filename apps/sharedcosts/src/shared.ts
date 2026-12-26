@@ -1,12 +1,13 @@
 // What the parts of the view share: the calls to the worker, a group's amounts in minor units, and small helpers.
 import { mini } from "@mini/sdk";
 import type { EntryOut, GroupFull, GroupRow } from "./answers";
+import { budgetLine, budgetNews } from "./budgetWords";
 import { type Group, ME } from "./group";
 import { digitsOf } from "./money";
 import type { Made, TeamGroups } from "./teamRooms";
 import type { Spending } from "./useSpending";
 import type { SayIn } from "./viewMoney";
-import { budgetWords, otherWords, type Say } from "./words";
+import { otherWords, type Say } from "./words";
 import worker, { type Actions, type Undo } from "./worker";
 
 let team: TeamGroups | null = null;
@@ -89,9 +90,9 @@ export interface Desk {
 }
 
 /** Hands the person a file to save. False when this window cannot. */
-export function saveFile(name: string, text: string): boolean {
+export function saveFile(name: string, text: string, type = "text/csv;charset=utf-8"): boolean {
   try {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([text], { type }));
     const a = document.createElement("a");
     a.href = url;
     a.download = name;
@@ -106,4 +107,6 @@ export function saveFile(name: string, text: string): boolean {
   }
 }
 /** The budget of a group in words, with the amounts as the view writes them. */
-export const budgetIn = (g: Pick<GroupRow, "currency" | "total" | "budget">, say: Say): string => (g.budget ? budgetWords(minorOf(g.total, g.currency), minorOf(g.budget.amount, g.currency), g.currency, say) : "");
+export const budgetIn = (g: Pick<GroupRow, "currency" | "budget">, say: Say, today: string): string => (g.budget ? budgetLine(g.budget, g.currency, say, today) : "");
+/** What a change did to it, when that is worth a word. */
+export const budgetAfter = (was: Pick<GroupRow, "budget">, now: Pick<GroupRow, "currency" | "budget">, say: Say, today: string): string => budgetNews(was.budget, now.budget, now.currency, say, today);

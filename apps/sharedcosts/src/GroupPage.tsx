@@ -2,7 +2,11 @@
 import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, LinkButton, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle, RollingFigures } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { PayOut } from "./answers";
+import { BudgetBar } from "./BudgetPart";
+import { myPartWords } from "./budgetWords";
+import { monthOf } from "./days";
 import { EntryList } from "./EntryList";
+import { toDecimal } from "./money";
 import { andWords } from "./group";
 import { CameAgain, DidItCome, IsItRight } from "./Questions";
 import { budgetIn, type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
@@ -17,13 +21,13 @@ function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline
 }
 export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop" | "day" | "budget" | "deleted";
 
-export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
+export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onInsights, onWho }: {
   desk: Desk; group: GroupFull;
   /** The team this view is in, if any. */
   sharing: Sharing | null;
   /** The entry just added, marked for a moment. */
   newest: string | null;
-  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void; onQuestion: (e: EntryOut, open: boolean) => void; onRight: (e: EntryOut) => void; /** Add the next of a monthly cost. */ onAgain: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
+  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void; onQuestion: (e: EntryOut, open: boolean) => void; onRight: (e: EntryOut) => void; /** Add the next of a monthly cost. */ onAgain: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void; onInsights: () => void;
   onWho: (person: { id: string } | "new") => void;
 }) {
   const [tab, setTab] = useState<"costs" | "balances">("costs");
@@ -48,6 +52,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
           {!g.shared && sharing && <p class="muted shared"><Icon name="lock" size={13} /><span>Only you can see this group.</span></p>}
         </div>
         <div class="head-acts">
+          {!waiting && g.costs > 0 && <Button class="to-insights" icon="chart" label="Insights" title="See where the money went" onClick={onInsights}><span>Insights</span></Button>}
           {fixed || waiting ? null : g.archived ? <Button onClick={() => onAsk("unarchive")}>Take out of archive</Button>
             : !blank && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAsk("add")}>Add cost</Button>}
           {!waiting && !(fixed && blank && g.archived) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
@@ -124,7 +129,8 @@ function Settle({ desk, group: g, fixed, onPaid, onAsk }: { desk: Desk; group: G
 
 function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: GroupFull; onExplain: (person: string) => void; /** Left out where it cannot be changed. */ onBudget?: () => void }) {
   const me = g.people.find((p) => p.me)?.name, say = (n: number): string => desk.say(n, g.currency);
-  const mine = g.entries.reduce((n, e) => n + (e.shares ?? []).reduce((m, s) => m + (s.person === me ? minorOf(s.part, g.currency) : 0), 0), 0);
+  const b = g.budget, its = b?.month ? g.entries.filter((e) => monthOf(e.date) === b.month) : g.entries;
+  const mine = its.reduce((n, e) => n + (e.shares ?? []).reduce((m, s) => m + (s.person === me ? minorOf(s.part, g.currency) : 0), 0), 0);
   const most = Math.max(1, ...g.people.map((p) => Math.abs(p.balance)));
   return (
     <section class="part" aria-labelledby="balances">
@@ -142,9 +148,9 @@ function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: 
           </li>
         ))}
       </ul>
-      {g.budget && g.costs > 0 && <span class="budget" aria-hidden="true"><span style={{ "--part": Math.min(1, g.total / g.budget.amount) }} data-over={g.budget.left < 0 ? "" : undefined} /></span>}
-      {g.costs > 0 && <p class="all muted"><RollingFigures text={`${g.budget ? budgetIn(g, desk.say) : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
-      {g.budget && g.costs > 0 && onBudget && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Change the budget</LinkButton></p>}
+      {b && g.costs > 0 && <BudgetBar spent={b.spent} amount={b.amount} over={b.left < 0} />}
+      {g.costs > 0 && <p class="all muted"><RollingFigures text={`${b ? budgetIn(g, desk.say, desk.today) : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` ${b ? myPartWords(toDecimal(mine, g.currency), b.each, g.currency, desk.say) : `Your share is ${say(mine)}`}.` : ""}`} /></p>}
+      {b && g.costs > 0 && onBudget && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Change the budget</LinkButton></p>}
     </section>
   );
 }

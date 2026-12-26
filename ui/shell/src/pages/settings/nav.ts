@@ -4,7 +4,7 @@
 
 import { onLinux } from "../../state/desktopWords";
 
-export type Section = "appearance" | "general" | "tabs" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
+export type Section = "appearance" | "general" | "tabs" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "changes" | "apps" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
 
 export interface NavTab {
   section: Section;
@@ -31,6 +31,7 @@ export const SETTINGS_NAV: readonly NavItem[] = [
     { section: "tabs", label: "Tabs", keywords: ["tab layout", "sleep", "tidy", "tab groups", "memory"] },
     // Its own side-list item until round 2; a tab here keeps the list within ten, and its id and address are unchanged.
     { section: "shortcuts", label: "Shortcuts", keywords: ["keyboard", "keys", "hotkeys", "hyper key"] },
+    { section: "changes", label: "Changes", keywords: ["settings history", "what changed", "undo a setting", "reset settings"] },
   ] },
   { id: "appearance", label: "Appearance", icon: "eye", tabs: [
     { section: "appearance", label: "Look", keywords: ["theme", "dark", "light", "sidebar", "accent", "text size", "font", "contrast", "motion", "density", "accessibility"] },
@@ -51,6 +52,7 @@ export const SETTINGS_NAV: readonly NavItem[] = [
   ] },
   { id: "privacy", label: "Privacy and security", icon: "lock", tabs: [
     { section: "privacy", label: "Privacy and data", keywords: ["encryption", "lock", "passphrase", "backup", "back up", "automatic backup", "restore", "import", "export", "history", "clipboard", "retention"] },
+    { section: "apps", label: "Apps", keywords: ["app permissions", "app access", "app storage", "space", "disk space used by apps", "revoke"] },
     { section: "vault", label: "Vault", keywords: ["passwords", "secrets", "keys", "logins"] },
   ] },
   { id: "accounts", label: "Accounts", icon: "org", tabs: [

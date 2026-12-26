@@ -3,7 +3,7 @@
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
 import { searchTerms, unquoted } from "./accents";
-import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type UndoHint, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
@@ -24,6 +24,9 @@ import { isPageLinksActor } from "@mini/sdk/page-links";
 import { notePageLinks, teamCopyOf, teamNote } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
+import { dayStore, type DayStoreParts } from "./today/store";
+import { addToDay, journalWidget, listDays, widgetDays } from "./today/serve";
+import { dayBook, dayNotes } from "./today/model";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
 import { rewordIn, undoReword, wordsWithDay } from "./todos/move";
 import { unread } from "./unread";
@@ -37,8 +40,10 @@ import { teamMeetingId } from "./meeting/team";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
 import { NOTE_GONE, ONLY_READ, addedLines, linesHint, takeOut, undoAppend } from "./appendUndo";
+import { lookBack, lookOf, lookPatch, patched, sameLook, stillLooks, withLook, type LookPatch } from "./look/model";
 import { markOf } from "./mark";
 import { copiedText, copyAsk } from "./copyNote";
+import { noteCalled, showParams, wayOf } from "./show/model";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
 import { addBeside, findBeside, undoBeside, type BesideStore } from "./beside/serve";
@@ -489,6 +494,21 @@ function askedAccess(raw: unknown, ctx: WorkerCtx): AgentAccess | undefined {
   return raw;
 }
 
+/** Keeps another look on what is stored now, so that words saved from another window at this moment are never written over. */
+async function relooked(ctx: WorkerCtx, from: Note, look: LookPatch, expectedWorkspace: string | undefined): Promise<Note> {
+  for (let cur: Note | null = from, attempt = 1; cur && !isTrashed(cur); cur = await kv.get(ctx, from.id, expectedWorkspace), attempt++) {
+    const next = withLook(cur, patched(lookOf(cur), look));
+    if (await swapNote(ctx, cur, next, expectedWorkspace)) return next;
+    if (attempt === 4) break;
+  }
+  throw changedSince();
+}
+
+/** What takes back another icon or cover (`lookBack`), while the note still has the one the change gave it. */
+function undoCover(before: Note, after: Note): UndoHint {
+  return { action: "notes.update.v1", input: { id: after.id, ...lookBack(lookOf(before), lookOf(after)) }, title: `Put the look of “${titleOf(after.text)}” back` };
+}
+
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
 
@@ -618,7 +638,7 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
   // A capture (an intent with a source) keeps where it came from as a citation footer.
   const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
-  const asked = optionalKind(input?.kind);
+  const asked = optionalKind(input?.kind), asLook = lookPatch(input?.look);
   const now = Date.now();
   // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
   // "Save to Notes": a capture the person saved from Notes' own sheet passes the Browser tab on (capture/relay.ts).
@@ -635,6 +655,9 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   const there = id === undefined && madeBy && !forkedFrom ? await madeAlready(ctx, text, kind, madeBy, now) : undefined;
   if (there) return { id: there.id, note: view(there), already: true, undo: null };
   const note = withKind<Note>({ id: id ?? newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
+  // A copy looks like the note it is a copy of.
+  const look = asLook ? patched({}, asLook) : lookOf(original);
+  if (look.icon || look.cover) note.look = look;
   // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
   if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
   if (id === undefined) await kv.set(ctx, note, input.expectedWorkspace);
@@ -650,6 +673,12 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } }, ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
 }
 // endregion
+
+/** What the days' notes need from here (today/store.ts): Notes' own actions, with their rules and their Undo. */
+const days = (ctx: WorkerCtx, expectedWorkspace?: string) => dayStore(ctx, expectedWorkspace, {
+  read: manyReader(ctx), all: () => listNotes(ctx, "recent", LISTED_MOST), together: (key) => idTogether(ctx, key), create: (text, id) => createNote({ text, expectedWorkspace }, ctx, id),
+  append: (id, text) => worker["notes.append.v1"]({ id, text, ...(expectedWorkspace === undefined ? {} : { expectedWorkspace }) }, ctx),
+} satisfies DayStoreParts);
 
 /** The open to-dos of the notes edited last, newest note first, and whether there was more than a widget may read. */
 async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo[]; more: boolean }> {
@@ -877,8 +906,18 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const cur = await kv.get(ctx, requireId(input?.id), input.expectedWorkspace);
     if (!cur) throw noNote(input.id);
     if (isTrashed(cur)) throw inTrash("That note is in Trash, so it can't be copied. Restore it first.");
-    const made = await worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+    const made = await worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), look: lookOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
     return { id: made.id, note: made.note, ...(made.undo ? { undo: made.undo } : {}) };
+  },
+  async "notes.show.v1"(input, ctx) {
+    const way = wayOf(input?.as), title = typeof input?.title === "string" ? input.title.trim() : "";
+    const id = input?.id === undefined && title ? noteCalled(title, (await worker["notes.search.v1"]({ query: title, limit: 100 }, ctx)).notes).id : requireId(input?.id);
+    const cur = await kv.get(ctx, id);
+    if (!cur) throw noNote(id);
+    if (isTrashed(cur)) throw inTrash("That note is in Trash. Restore it first, then show it.");
+    if ((way === "slides" || way === "aloud") && !cur.text.trim()) throw Object.assign(new Error("That note has no words yet."), { code: "invalid_input" });
+    await ctx.cap("shell.views", "open", { viewId: "main", params: showParams(id, way, Date.now()) });
+    return { shown: true, id, title: titleOf(cur.text), as: way };
   },
   /** The notes nobody has changed for a while, the longest first (unchanged.ts). The whole library, a window at a time; read only. */
   async "notes.unchanged.v1"(input, ctx) {
@@ -891,13 +930,15 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id);
     const kind = optionalKind(input?.kind);
-    const access = askedAccess(input?.agentAccess, ctx);
+    const access = askedAccess(input?.agentAccess, ctx), look = lookPatch(input?.look);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw noNote(id);
     mayChange(cur, ctx);
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
     // A guarded write (Stain's swap in a note, its undo): leave the note alone if anyone changed it after it was read.
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
+    const asWas = lookPatch(input.expectedLook);
+    if (asWas && !stillLooks(lookOf(cur), asWas)) throw changedSince();
     let next: Note = { ...cur };
     if (input.text !== undefined) next.text = requireText(input.text);
     if (input.pinned !== undefined) next.pinned = input.pinned === true;
@@ -907,7 +948,11 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     // Marking is not an edit: a call that does nothing else keeps the time the note was last changed, and its place in the list.
     const remark = access !== undefined && (access === "read") !== agentsOnlyRead(cur);
     if (remark) next = withAgentAccess(next, access);
-    if (remark && next.text === cur.text && next.pinned === cur.pinned && !rekind) {
+    // So is another icon or cover.
+    const relook = look !== undefined && !sameLook(lookOf(cur), patched(lookOf(cur), look));
+    if (relook) next = withLook(next, patched(lookOf(cur), look));
+    if (relook && !remark && next.text === cur.text && next.pinned === cur.pinned && !rekind) { const now = await relooked(ctx, cur, look, input.expectedWorkspace); return { note: view(now), undo: undoCover(cur, now) }; }
+    if ((remark || relook) && next.text === cur.text && next.pinned === cur.pinned && !rekind) {
       await kv.set(ctx, next, input.expectedWorkspace);
       return { note: view(next) };
     }
@@ -977,6 +1022,16 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const one = await chosenNote(ctx, input?.note);
     const choices = oneNoteChoices(one && !notes.some((n) => n.id === one.id) ? [one, ...notes.slice(0, 99)] : notes);
     return { choices, ...(total > notes.length ? { more: true as const } : {}), ...(choices.length ? {} : { none: "Write a note in Notes, and you can keep it in view here." }) };
+  },
+
+  // The days' notes (today/serve.ts): write on a day, read the days back, and the Journal widget.
+  "notes.day.add.v1": (input, ctx) => addToDay(input, days(ctx, input?.expectedWorkspace)),
+  "notes.days.list.v1": (input, ctx) => listDays(input, days(ctx, input?.expectedWorkspace)),
+  async "notes.widget.journal.v1"(_input, ctx) {
+    const store = days(ctx), today = dayOf(new Date()), kept = dayBook(await store.book());
+    // Day notes that came from elsewhere are known by their titles until one is opened here.
+    const book = Object.keys(kept.notes).length ? kept : { ...kept, notes: Object.fromEntries(dayNotes(kept, await store.all(), () => true).map((d) => [d.day, d.id])) };
+    return journalWidget(book, await store.read(widgetDays(book, today).map((d) => book.notes[d] ?? "")), today);
   },
 
   /** Add a line at the end of one note, written as the line it follows (a to-do after to-dos). Saved by the append, which answers with the way back. */
@@ -1253,7 +1308,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
         if (dup) { report.skipped.push(dup); continue; }
       }
       // Each file its own moment in the id, so two notes of one import can never share an id and write over each other.
-      const note: Note = { id: newId(now + at), text: r.text, pinned: false, createdAt: now, updatedAt: now };
+      const note: Note = { id: newId(now + at), text: r.text, pinned: false, createdAt: now, updatedAt: now, ...(r.look ? { look: r.look } : {}) };
       try {
         await kv.set(ctx, note, input.expectedWorkspace);
       } catch (e) {

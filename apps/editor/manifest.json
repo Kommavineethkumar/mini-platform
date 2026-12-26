@@ -1276,10 +1276,38 @@
       "default": false
     },
     {
+      "key": "markdownBar",
+      "type": "boolean",
+      "title": "Formatting bar in Markdown files",
+      "description": "Headings, lists, tables, pictures and links above the text while you edit a Markdown file. Its keys work either way.",
+      "default": true
+    },
+    {
       "key": "codingOffer",
       "type": "boolean",
       "title": "Offer the coding extras",
       "description": "In a folder that is a code project, one line says that Mini has extras for coding. It goes once you answer it, and while one of them is on.",
+      "default": true
+    },
+    {
+      "key": "stickyLines",
+      "type": "boolean",
+      "title": "Keep the function you are in at the top",
+      "description": "As you scroll, the first lines of the function, class or section you are reading stay in sight at the top of the text. Press one to go back to it.",
+      "default": true
+    },
+    {
+      "key": "overview",
+      "type": "boolean",
+      "title": "Overview beside the scrollbar",
+      "description": "A small picture of the whole file, with your changes, problems, found words and bookmarks on it. It shows only for files longer than the window.",
+      "default": true
+    },
+    {
+      "key": "codeColours",
+      "type": "boolean",
+      "title": "Colours in code",
+      "description": "A small square of the colour stands before each colour in style sheets, pages and scripts. Press one to pick another colour.",
       "default": true
     },
     {

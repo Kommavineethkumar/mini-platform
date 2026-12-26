@@ -11,6 +11,8 @@ type Obj = Record<string, unknown>;
 type Step = [action: string, input: Obj];
 interface Case { made: Step[]; agent: Step; person: Step; /** Where the person sees it, when the usual look over the apps does not show it. */ see?: Step }
 
+/** Creative lets the Agent in only once the person allows it (`agentSessions`). */
+const ALLOWED = { settings: { creative: { agentSessions: true } } };
 /** What the person writes, looked for at the end. */
 const MINE = "Mine to keep";
 /** The id of the first thing made. */
@@ -33,10 +35,13 @@ const CASES: Record<string, Case> = Object.fromEntries<Case>([
   ...both("Board", [["teamboard.task.create.v1", { title: "Van" }]], "teamboard.task.update.v1", id, { title: "The van" }, { notes: MINE }, { title: MINE }),
   ...both("Capital, an hour", [HOUR], "capital.hour.update.v1", id, { startTime: "10:00" }, { intention: MINE }, { startTime: "11:00", intention: MINE }),
   ...both("Capital, the backlog", [["capital.backlog.add.v1", { title: "Blog", category: "Learning", energy: "Low", minutes: 30 }]], "capital.backlog.update.v1", id, { minutes: 60 }, { title: MINE }, { minutes: 90, title: MINE }),
+  ...both("Capital, a project", [["capital.project.add.v1", { name: "Book" }]], "capital.project.update.v1", { project: "Book" }, { goal: "Printed" }, { name: MINE }, { goal: MINE }),
   ...both("Chores", [["chores.add.v1", { name: "Sweep", rhythm: "every week" }]], "chores.update.v1", id, { name: "Sweep it" }, { notes: MINE }, { name: MINE }),
   ["Chores, done", { made: [["chores.add.v1", { name: "Sweep", rhythm: "every week" }]], agent: ["chores.done.v1", id], person: ["chores.update.v1", { ...id, notes: MINE }] }],
   ...both("Cookbook", [["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: ["2 carrots"] }]], "cookbook.dish.update.v1", id, { name: "Big stew" }, { notes: MINE }, { name: MINE }),
   ...both("Countdowns", [["countdowns.add.v1", { name: "Goa", date: "2026-04-10" }]], "countdowns.update.v1", id, { name: "Goa trip" }, { note: MINE }, { name: MINE }),
+  ["Creative", { made: [["creative.session.start.v1", { title: "Trip ideas" }]], agent: ["creative.cards.add.v1", { session: ID, cards: [{ text: "Oslo", lane: "Decided" }] }], person: ["creative.cards.add.v1", { session: ID, cards: [{ text: MINE, lane: "Decided" }] }] }],
+  ["Creative, a session it started", { made: [], agent: ["creative.session.start.v1", { title: "Trip ideas" }], person: ["creative.cards.add.v1", { session: "Trip ideas", cards: [{ text: MINE, lane: "Decided" }] }] }],
   ["Files", { made: [["files.write.v1", { path: "a.md", content: "1" }]], agent: ["files.write.v1", { path: "a.md", content: "2" }], person: ["files.write.v1", { path: "a.md", content: MINE }] }],
   ["Files, a new file", { made: [], agent: ["files.write.v1", { path: "a.md", content: "2" }], person: ["files.write.v1", { path: "a.md", content: MINE }] }],
   ...both("Flashcards", [CARDS, ["flashcards.cards.search.v1", { deck: "Verbs" }]], "flashcards.cards.update.v1", { deck: "Verbs", card: "$1.cards.0.id" }, { front: "A" }, { back: MINE }, { front: MINE }, ["flashcards.cards.search.v1", { deck: "Verbs" }]),
@@ -86,7 +91,7 @@ function idIn(v: unknown): string | undefined {
 
 describe("what the person changed after the agent stays when the agent's change is taken back", () => {
   it.each(Object.entries(CASES))("in %s", async (_name, c) => {
-    const w = new WholeMini({}), close = await w.open();
+    const w = new WholeMini(ALLOWED), close = await w.open();
     try {
       const answers: unknown[] = [], put = ([action, input]: Step): Step => [action, filled(input, answers) as Obj];
       const shows = async () => (c.see ? JSON.stringify(await w.see(...put(c.see))) : [...(await lookOver(w)).values()].join("\n")).includes(MINE);

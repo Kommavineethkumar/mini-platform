@@ -1,0 +1,84 @@
+/* The start page (StartPage.tsx), beside the list while no note is open. */
+.notes .center:has(> .start) { padding: 0; overflow: hidden; }
+.notes .start { container: start / inline-size; flex: 1; align-self: stretch; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.notes .start-in { box-sizing: border-box; width: min(100%, 720px); margin: auto; padding: var(--sp-6) var(--sp-6) var(--sp-8); display: flex; flex-direction: column; gap: var(--sp-6); text-align: start; animation: mini-fade var(--dur-enter) var(--ease); }
+.notes .start-in > * { flex: none; min-width: 0; }
+.notes .start button { font: inherit; color: inherit; text-align: start; }
+.notes .start-day { margin: 0 0 calc(-1 * var(--sp-3)); font-family: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: -0.018em; line-height: var(--lh-tight); color: var(--ink); }
+.notes .start h3 { margin: 0 0 var(--sp-2); font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--muted); }
+.notes .start h4 { margin: var(--sp-3) 0 var(--sp-05); font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.notes .start ul { list-style: none; margin: 0; padding: 0; }
+.notes .start :is(button, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- the place to write */
+.notes .start-write { display: flex; align-items: center; gap: var(--sp-2); }
+.notes .start-write > .btn { flex: none; }
+.notes .start-write > .start-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); min-height: calc(46px * var(--text-scale)); padding: 0 var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--muted); font-size: var(--fs-lead); cursor: text; transition: box-shadow var(--dur-base) var(--ease); }
+.notes .start-write > .start-field:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
+.notes .start-field > svg { flex: none; }
+.notes .start-ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- the notes */
+.notes .start-mark { flex: none; display: inline-grid; place-items: center; width: calc(20px * var(--text-scale)); color: var(--muted); font-size: var(--fs-lg); line-height: 1.2; }
+.notes .start-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .start-when { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.notes .start-when[data-late] { color: var(--danger-ink); }
+.notes .start-meta { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
+.notes .start-meta > span { white-space: nowrap; }
+.notes .start-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; color: var(--ink2); line-height: var(--lh); }
+
+.notes .start-lead { display: flex; width: 100%; padding: 0; border: 0; overflow: hidden; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-body); cursor: pointer; transition: box-shadow var(--dur-base) var(--ease); }
+.notes .start-lead:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
+.notes .start-lead-cover { flex: 0 0 34%; max-width: 220px; min-height: 100%; }
+.notes .start-lead-cover > .look-cover { height: 100%; }
+.notes .start-lead-in { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4); }
+.notes .start-lead-title { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; color: var(--ink); font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -0.012em; line-height: var(--lh-tight); }
+.notes .start-lead-title > span:last-child { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+.notes .start ul.start-rows { margin-top: var(--sp-2); }
+.notes .start-rows button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: calc(34px * var(--text-scale)); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: none; font-size: var(--fs-body); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.notes .start-rows .start-title { flex: 1; }
+.notes .start-rows button:hover, .notes .start-before button:hover { background: var(--hover); }
+
+.notes .start-pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(170px * var(--text-scale)), 1fr)); gap: var(--sp-3); }
+.notes .start-pins > li { display: flex; min-width: 0; }
+.notes .start-pin { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 0; border: 0; overflow: hidden; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: pointer; transition: box-shadow var(--dur-base) var(--ease); }
+.notes .start-pin:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
+.notes .start-pin-cover { flex: 1; min-height: 52px; }
+.notes .start-pin-cover > .look-cover { height: 100%; min-height: 52px; }
+.notes .start-pin-in { flex: none; display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: calc(40px * var(--text-scale)); box-sizing: border-box; padding: var(--sp-2) var(--sp-3); }
+
+/* ---------------------------------------------------------------- what is due, and today */
+.notes .start-two { display: grid; gap: var(--sp-6); align-items: start; }
+.notes .start-two > section { min-width: 0; }
+.notes .start-two:empty { display: none; }
+.notes .start-due > li { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair-0); font-size: var(--fs-body); }
+.notes .start-due > li:last-child { border-bottom: 0; }
+.notes .start-due > li > .mini-check { flex: none; line-height: var(--lh); padding-top: round(calc(.5lh - var(--sp-1)), 1px); }
+.notes .start-due > li > button { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; line-height: var(--lh); cursor: pointer; }
+.notes .start-todo { overflow-wrap: anywhere; }
+.notes .start-due > li > button:hover .start-todo { text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 2px; }
+.notes .start-due > li[data-done] .start-todo { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hair3); }
+.notes .start-from { display: flex; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.notes .start-due .start-when { line-height: calc(var(--fs-body) * 1.5); }
+.notes .start-all { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
+.notes .start-none, .notes .start-why { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.notes .start-why { color: var(--danger-ink); }
+
+.notes .start-today { display: flex; align-items: flex-start; gap: var(--sp-25); width: 100%; padding: var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-body); cursor: pointer; transition: box-shadow var(--dur-base) var(--ease); }
+.notes .start-today:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
+.notes .start-mood { flex: none; display: flex; }
+.notes .start-ask { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--ink); font-size: var(--fs-lead); line-height: var(--lh-tight); }
+.notes .start-before button { display: flex; flex-direction: column; gap: 1px; width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; font-size: var(--fs-body); cursor: pointer; }
+.notes .start-before .start-words { -webkit-line-clamp: 2; }
+
+@container start (min-width: 600px) { .notes .start-two:has(> section + section) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@container start (max-width: 459.9px) {
+  .notes .start-in { padding-inline: var(--sp-4); gap: var(--sp-5); }
+  .notes .start-write { flex-wrap: wrap; }
+  .notes .start-write > .start-field { flex-basis: 100%; }
+  .notes .start-lead { flex-direction: column; }
+  .notes .start-lead-cover { flex: none; max-width: none; height: 76px; min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .notes .start-in { animation: none; } }
+@media (forced-colors: active) { .notes :is(.start-field, .start-lead, .start-pin, .start-today) { border: 1px solid CanvasText; } }

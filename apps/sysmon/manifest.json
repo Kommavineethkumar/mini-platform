@@ -54,6 +54,72 @@
       "handler": "worker"
     },
     {
+      "id": "sysmon.history.v1",
+      "title": "Look back at how Mini ran",
+      "description": "What Mini itself used over the last days: what is usual, when it used the most and which part of it, when it used much more than usual, and when nothing was recorded. Use this when someone asks why Mini was slow earlier or yesterday. For right now use sysmon.snapshot.v1.",
+      "input": { "type": "object", "properties": { "days": { "type": "number", "description": "How many days back, 1 to 7. Default 7." } } },
+      "output": { "type": "object", "properties": {
+        "text": { "type": "string" },
+        "recording": { "type": "boolean", "description": "Mini goes on recording" },
+        "since": { "type": ["number", "null"], "description": "when the record begins, unix ms" },
+        "usual": { "type": ["object", "null"] },
+        "highest": { "type": ["object", "null"] },
+        "unusual": { "type": "array", "items": { "type": "object" } },
+        "notRecorded": { "type": "array", "items": { "type": "object" } }
+      }, "required": ["text", "recording"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.limits.v1",
+      "title": "See Mini's limits and past alerts",
+      "description": "The limits the person set for Mini's own memory, processor and disk use, whether one is passed right now, which part of Mini is behind it, what helps, and the alerts of the last seven days. Use this when someone asks what an alert from System Monitor was about. For how Mini ran in general use sysmon.history.v1.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": {
+        "text": { "type": "string" },
+        "on": { "type": "boolean" },
+        "memoryGb": { "type": ["number", "null"] },
+        "processorPercent": { "type": ["number", "null"], "description": "percent of one processor core" },
+        "diskGb": { "type": ["number", "null"] },
+        "quietUntil": { "type": ["number", "null"], "description": "no notices until then, unix ms" },
+        "alerts": { "type": "array", "items": { "type": "object" } }
+      }, "required": ["text", "on", "alerts"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.limits.set.v1",
+      "title": "Set limits for Mini",
+      "description": "Turns notices about Mini's own memory, processor and disk use on or off, changes a limit, or keeps them quiet for a while. Use this when someone says \"tell me when Mini uses more than 3 GB\". What is left out stays as it is; turned on for the first time without a limit, it starts from values above what is usual. Only for Mini, never for free memory or disk space of the computer.",
+      "input": { "type": "object", "properties": {
+        "on": { "type": "boolean", "description": "false turns all limits off and keeps their values" },
+        "memoryGb": { "type": ["number", "null"], "description": "Most memory for Mini, in GB, 0.25 or more. null: no limit" },
+        "processorPercent": { "type": ["number", "null"], "description": "Most processor use, in percent of one core: 100 is one core fully busy. 20 or more. null: no limit" },
+        "diskGb": { "type": ["number", "null"], "description": "Most disk space for Mini's own folders, in GB, 1 or more. null: no limit" },
+        "quietMinutes": { "type": "number", "description": "No notices for so many minutes, at most 10080 (a week). 0 ends it" }
+      } },
+      "output": { "type": "object", "properties": {
+        "text": { "type": "string" },
+        "on": { "type": "boolean" },
+        "memoryGb": { "type": ["number", "null"] },
+        "processorPercent": { "type": ["number", "null"] },
+        "diskGb": { "type": ["number", "null"] },
+        "quietUntil": { "type": ["number", "null"] },
+        "alerts": { "type": "array", "items": { "type": "object" } }
+      }, "required": ["text", "on", "alerts"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.record.v1",
+      "title": "Note how much Mini uses",
+      "description": "System Monitor runs this by itself every five minutes while recording is on, to keep its record of how Mini runs and to go by the person's limits. To look back use sysmon.history.v1, for limits sysmon.limits.v1.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "recorded": { "type": "boolean" }, "nothingToDo": { "type": "boolean" } }, "required": ["recorded"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "sysmon.cache.open.v1",
       "title": "Open Mini's cache folder",
       "description": "Shows the folder that holds Mini's caches in your file manager.",
@@ -66,7 +132,7 @@
       "id": "sysmon.cache.clear.v1",
       "title": "Clear Mini's caches",
       "description": "Deletes the browser caches Mini can download or build again. Sign-ins, history, settings and anything you made are not touched. Caches of an engine that is running are left alone.",
-      "input": { "type": "object", "properties": {} },
+      "input": { "type": "object", "properties": { "kinds": { "type": "array", "items": { "type": "string", "enum": ["pages", "scripts", "graphics"] }, "description": "Clear only these: copies of pages, prepared page code, prepared graphics. Leave out to clear all of them." } } },
       "output": { "type": "object", "properties": { "freedBytes": { "type": "number" }, "folders": { "type": "number" }, "skippedRunning": { "type": "array", "items": { "type": "string" } } }, "required": ["freedBytes"] },
       "sideEffect": "destructive",
       "handler": "worker"
@@ -99,10 +165,13 @@
       "preview": { "kind": "list", "title": "Memory use", "value": "612", "unit": "MB in use", "items": [{ "title": "Agent", "subtitle": "3% processor", "badge": "210 MB", "icon": "cpu" }, { "title": "Browser", "subtitle": "1% processor", "badge": "180 MB", "icon": "cpu" }, { "title": "Mini", "subtitle": "0% processor", "badge": "95 MB", "icon": "cpu" }] } }
   ],
   "surfaces": [
-    { "id": "diagnostics", "type": "settings-page", "title": "Diagnostics", "description": "Live charts, disk use and the support report, in Settings.", "view": "diagnostics", "section": "diagnostics", "defaultOn": true, "privacy": "public", "needs": ["host.metrics:manage"] }
+    { "id": "diagnostics", "type": "settings-page", "title": "Diagnostics", "description": "Live charts, disk use and the support report, in Settings.", "view": "diagnostics", "section": "diagnostics", "defaultOn": true, "privacy": "public", "needs": ["host.metrics:manage", "storage.kv", "schedule", "notify"] }
   ],
   "capabilities": [
-    { "id": "host.metrics", "manage": true, "reason": "Read how much memory, processor and disk space Mini uses, and open or clear the caches Mini can rebuild" }
+    { "id": "host.metrics", "manage": true, "reason": "Read how much memory, processor and disk space Mini uses, and open or clear the caches Mini can rebuild" },
+    { "id": "storage.kv", "reason": "Keep a week of how much Mini used, on this computer" },
+    { "id": "schedule", "reason": "Note how much Mini uses every five minutes, also while System Monitor is closed" },
+    { "id": "notify", "reason": "Tell you when Mini goes over a limit you set, and when it is back to normal" }
   ],
   "settings": [
     { "key": "refresh", "type": "enum", "title": "Refresh every", "description": "How often the open view looks again. This controls open views; widgets refresh separately.", "options": ["2 seconds", "5 seconds", "10 seconds"], "default": "2 seconds" },

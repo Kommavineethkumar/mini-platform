@@ -3,8 +3,10 @@
 import type { WidgetData } from "@mini/types";
 import { collabScopeKey } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { addCards, cameOut, changeCard, findSessions, letIn, readOne, startSession, takeBack } from "./agentSessions";
 import { addIdea, type Idea, roomPrefix, takeIdeaBack } from "./box";
 import { KEPT_PREFIX } from "./keptPrefix";
+import { NO_SHELF, readShelf, SHELF_ROOM } from "./shelf";
 import { type Entry, type Item, itemProblem, roomOf, type SessionInfo, SESSIONS_ROOM } from "./model";
 import { ideaGoesTo, rowsOf, sessionsWidget } from "./widget";
 
@@ -12,6 +14,13 @@ export type CreativeActions = {
   "creative.widget.sessions.v1": { input: Record<string, never> | undefined; output: WidgetData };
   "creative.idea.add.v1": { input: { text: string; session?: string }; output: Idea & { undo: { action: string; input: Idea; title: string } } };
   "creative.idea.undo.v1": { input: Idea; output: { removed: boolean } };
+  "creative.sessions.find.v1": { input: unknown; output: Awaited<ReturnType<typeof findSessions>> };
+  "creative.session.read.v1": { input: unknown; output: Awaited<ReturnType<typeof readOne>> };
+  "creative.outcomes.list.v1": { input: unknown; output: Awaited<ReturnType<typeof cameOut>> };
+  "creative.session.start.v1": { input: unknown; output: Awaited<ReturnType<typeof startSession>> };
+  "creative.cards.add.v1": { input: unknown; output: Awaited<ReturnType<typeof addCards>> };
+  "creative.card.change.v1": { input: unknown; output: Awaited<ReturnType<typeof changeCard>> };
+  "creative.cards.undo.v1": { input: unknown; output: Awaited<ReturnType<typeof takeBack>> };
 };
 
 /** Sessions of the list, and entries of one session, that one look reads. A larger session says nothing of what it came to. */
@@ -19,7 +28,8 @@ const SESSIONS_MAX = 300, ENTRIES_MAX = 150;
 /** Rows whose cards are read. */
 const READ = 3;
 
-/** Sessions are the person's: an agent, a run or another app hears of none and writes nothing. */
+/** The widget and its box are the person's alone: an agent, a run or another app hears of no session here and writes nothing. What
+ *  Mini's Agent may do once the person allows it is in agentSessions.ts. */
 const isPerson = ({ actor: a, task }: WorkerCtx): boolean => !task && (a.kind === "user" || a.kind === "system" || (a.kind === "app" && a.appId === "dev.mini.creative"));
 const personOnly = (ctx: WorkerCtx): void => { if (!isPerson(ctx)) throw Object.assign(new Error("Only you can put an idea in your sessions from here."), { code: "forbidden" }); };
 
@@ -50,13 +60,15 @@ async function look(ctx: WorkerCtx, now: number): Promise<WidgetData> {
   if (!isPerson(ctx)) return sessionsWidget({ rows: [], count: 0, cards: new Map(), own: false, idea: null, now });
   const scope = own ? collabScopeKey("personal", { workspaceId: workspace }) : collabScopeKey(project ? "project" : "workspace", { account, orgId: org, workspaceId: workspace, projectId: project });
   const at = (room: string): string => (own ? roomPrefix(room) : `collab/v1/t/${scope}/${room}`);
-  const [listed, looked] = await Promise.all([entriesAt<SessionInfo>(ctx, at(SESSIONS_ROOM), SESSIONS_MAX), lookedAt(ctx, scope).catch(() => new Map<string, number>())]);
-  const { rows, count } = rowsOf(listed, looked, now), cards = new Map<string, Entry<Item>[]>();
+  const [listed, shelf, looked] = await Promise.all([entriesAt<SessionInfo>(ctx, at(SESSIONS_ROOM), SESSIONS_MAX), entriesAt(ctx, at(SHELF_ROOM), SESSIONS_MAX).then(readShelf).catch(() => NO_SHELF), lookedAt(ctx, scope).catch(() => new Map<string, number>())]);
+  // What was archived is off this list too, unless it is planned again.
+  const shown = listed.filter((e) => !shelf.archived.has(e.id) || (e.value.ends ?? 0) > now);
+  const { rows, count } = rowsOf(shown, looked, now), cards = new Map<string, Entry<Item>[]>();
   await Promise.all(rows.slice(0, READ).map(async ({ listed: l }) => {
     const all = await entriesAt<Item>(ctx, at(roomOf(l.session)), ENTRIES_MAX).catch(() => null);
     if (all && all.length < ENTRIES_MAX) cards.set(l.session, all.filter((e) => itemProblem(e.value) === null));
   }));
-  return sessionsWidget({ rows, count, cards, own, idea: own ? ideaGoesTo(listed, looked, now) : null, now });
+  return sessionsWidget({ rows, count, cards, own, idea: own ? ideaGoesTo(shown, looked, now) : null, now });
 }
 
 export default defineWorker<CreativeActions>({
@@ -68,4 +80,11 @@ export default defineWorker<CreativeActions>({
     return { ...idea, undo: { action: "creative.idea.undo.v1", input: idea, title: "Take the idea off again" } };
   },
   async "creative.idea.undo.v1"(input, ctx) { personOnly(ctx); return takeIdeaBack(ctx, input, Date.now()); },
+  async "creative.sessions.find.v1"(input, ctx) { letIn(ctx, ctx.task); return findSessions(ctx, input, Date.now()); },
+  async "creative.session.read.v1"(input, ctx) { letIn(ctx, ctx.task); return readOne(ctx, input, Date.now()); },
+  async "creative.outcomes.list.v1"(input, ctx) { letIn(ctx, ctx.task); return cameOut(ctx, input, Date.now()); },
+  async "creative.session.start.v1"(input, ctx) { letIn(ctx, ctx.task); return startSession(ctx, input, Date.now(), Math.random); },
+  async "creative.cards.add.v1"(input, ctx) { letIn(ctx, ctx.task); return addCards(ctx, input, Date.now(), Math.random); },
+  async "creative.card.change.v1"(input, ctx) { letIn(ctx, ctx.task); return changeCard(ctx, input, Date.now()); },
+  async "creative.cards.undo.v1"(input, ctx) { letIn(ctx, ctx.task); return takeBack(ctx, input, Date.now()); },
 });

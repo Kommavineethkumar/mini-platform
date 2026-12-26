@@ -57,6 +57,14 @@ export function nextYearly(date: string, from: string): string {
   return day >= from ? day : dayInYear(date, year + 1);
 }
 
+/** The first day on or after `from` of a date that comes every week or month. A month without the day has its last one instead. */
+export function nextEvery(date: string, every: "week" | "month", from: string): string {
+  if (date >= from) return date;
+  if (every === "week") return addDays(date, Math.ceil(daysBetween(date, from) / 7) * 7);
+  const [y1, m1] = parts(date), [y2, m2] = parts(from), n = (y2 - y1) * 12 + (m2 - m1), day = addMonths(date, n);
+  return day >= from ? day : addMonths(date, n + 1);
+}
+
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** "1 year, 2 months, 3 days" between two days, by the calendar. Empty for the same day. */
 export function spanText(a: string, b: string): string {
@@ -74,6 +82,8 @@ export function dateText(day: string, today: string): string {
   const [y, m, d] = parts(day);
   return sayDate(d, MONTHS[m - 1] ?? "", y === parts(today)[0] ? undefined : y, WEEKDAYS[weekdayOf(day)]);
 }
+/** "14 Mar", with its year when that is not this one. */
+export const shortText = (day: string, today: string): string => { const [y, m, d] = parts(day); return sayDate(d, (MONTHS[m - 1] ?? "").slice(0, 3), y === parts(today)[0] ? undefined : y); };
 /** "5 pm", "5:30 pm". */
 export function timeText(time: string): string {
   const h = Number(time.slice(0, 2)), m = time.slice(3);

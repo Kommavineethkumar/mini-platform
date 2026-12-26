@@ -19,8 +19,15 @@ export interface CalcResult {
   copy: string;
   /** Second line: the expression as Mini read it. */
   detail: string;
-  /** For a time somewhere: where that is. */
+  /** For a time somewhere: where that is, and where it was said for. */
   to?: Zone;
+  from?: Zone;
+  /** For a conversion: what was converted, in its unit, and the unit it is in now. */
+  unit?: { n: number; from: string; to: string };
+  /** For a day, or a count of days: the first and the last (UTC midnights; the same twice for one day). */
+  days?: [number, number];
+  /** For a tip, a split or a discount: the same question with the numbers people try next. */
+  near?: string[];
 }
 
 // ---------------------------------------------------------------- math
@@ -151,7 +158,7 @@ export function formatNumber(v: number, group = true): string {
 
 // ---------------------------------------------------------------- units
 
-type Dim = "length" | "mass" | "data" | "time" | "temp";
+type Dim = "length" | "mass" | "data" | "time" | "temp" | "volume" | "speed" | "area" | "energy";
 interface Unit { dim: Dim; f: number; label: string }
 
 const U: Record<string, Unit> = {};
@@ -183,14 +190,39 @@ def("time", 1, "s", "sec", "secs", "second", "seconds");
 def("time", 60, "min", "mins", "minute", "minutes");
 def("time", 3600, "h", "hr", "hrs", "hour", "hours");
 def("time", 86400, "d", "day", "days");
+def("time", 604800, "wk", "week", "weeks");
+def("volume", 0.001, "ml", "millilitre", "millilitres", "milliliter", "milliliters");
+def("volume", 1, "L", "l", "litre", "litres", "liter", "liters");
+def("volume", 0.00492892159375, "tsp", "teaspoon", "teaspoons");
+def("volume", 0.01478676478125, "tbsp", "tablespoon", "tablespoons");
+def("volume", 0.0295735295625, "fl oz", "floz");
+def("volume", 0.2365882365, "cup", "cups");
+def("volume", 0.473176473, "pint", "pints");
+def("volume", 3.785411784, "gal", "gallon", "gallons");
+def("speed", 1 / 3.6, "km/h", "kmh", "kph", "kmph");
+def("speed", 0.44704, "mph");
+def("speed", 1, "m/s", "mps");
+def("speed", 1852 / 3600, "knots", "knot");
+def("area", 1, "m²", "sqm", "m2");
+def("area", 0.09290304, "ft²", "sqft", "ft2");
+def("area", 10000, "ha", "hectare", "hectares");
+def("area", 4046.8564224, "acre", "acres");
+def("area", 1e6, "km²", "sqkm", "km2");
+def("area", 2589988.110336, "mi²", "sqmi", "mi2");
+def("energy", 1000, "kJ", "kilojoule", "kilojoules");
+def("energy", 4184, "kcal", "calorie", "calories");
+def("energy", 3.6e6, "kWh");
 def("temp", 0, "°C", "c", "celsius", "°c", "degc");
 def("temp", 0, "°F", "f", "fahrenheit", "°f", "degf");
 def("temp", 0, "K", "k", "kelvin");
 
 /** The usual counterpart when no target is typed ("5 km"). */
-const DEFAULT_TO: Record<string, string> = { km: "mi", mi: "km", m: "ft", ft: "m", cm: "in", in: "cm", kg: "lb", lb: "kg", g: "oz", oz: "g", "°C": "°F", "°F": "°C", K: "°C", MB: "MiB", GB: "GiB", GiB: "GB", MiB: "MB", ms: "s", s: "ms", min: "h", h: "min" };
+const DEFAULT_TO: Record<string, string> = { km: "mi", mi: "km", m: "ft", ft: "m", cm: "in", in: "cm", kg: "lb", lb: "kg", g: "oz", oz: "g", "°C": "°F", "°F": "°C", K: "°C", cup: "ml", tbsp: "ml", tsp: "ml", gal: "L", pint: "ml", mph: "km/h", "km/h": "mph", acre: "ha", "ft²": "m²", "m²": "ft²", kcal: "kJ", MB: "MiB", GB: "GiB", GiB: "GB", MiB: "MB", ms: "s", s: "ms", min: "h", h: "min" };
 
 export const unitOf = (name: string): Unit | undefined => U[name.toLowerCase()];
+/** The other units of what `label` measures, in the order they are written above. */
+export const unitsLike = (label: string): string[] => { const u = unitOf(label); return u ? [...new Set(Object.values(U).filter((x) => x.dim === u.dim && x.label !== u.label).map((x) => x.label))] : []; };
+export const isMetric = (label: string): boolean => /^(?:mm|cm|m|km|mg|g|kg|ml|L|km\/h|m\/s|m²|km²|ha|kJ|kWh|°C|K)$/.test(label);
 
 function toCelsius(v: number, u: string) { return u === "°F" ? (v - 32) * 5 / 9 : u === "K" ? v - 273.15 : v; }
 function fromCelsius(c: number, u: string) { return u === "°F" ? c * 9 / 5 + 32 : u === "K" ? c + 273.15 : c; }
@@ -203,16 +235,19 @@ export function convert(v: number, from: string, to: string): number | null {
   return (v * a.f) / b.f;
 }
 
-const UNIT_RE = /^(.*?)\s*([a-zµ°]+)(?:\s+(?:to|in|as|into|->|=)\s+([a-zµ°]+))?\s*$/i;
+const UNIT_WORD = "(?:sq(?:uare)?\\s+(?:m|ft|km|mi|met(?:re|er)s?|feet|foot|miles?|kilomet(?:re|er)s?)|fl\\s+oz|km\\/h|m\\/s|(?:m|ft|km|mi)[2²]|[a-zµ°]+)";
+const UNIT_RE = new RegExp(`^(.*?)\\s*(${UNIT_WORD})(?:\\s+(?:to|in|as|into|->|=)\\s+(${UNIT_WORD}))?\\s*$`, "i");
+/** "square feet", "sq m" and "fl oz" by the one word each is known by. */
+const oneUnit = (t: string): string => t.toLowerCase().replace(/^sq(?:uare)?\s+/, "sq").replace(/^sq(?:f(?:ee|oo)t)$/, "sqft").replace(/^sqkilomet(?:re|er)s?$/, "sqkm").replace(/^sqmet(?:re|er)s?$/, "sqm").replace(/^sqmiles?$/, "sqmi").replace(/^fl\s+oz$/, "fl oz");
 
 function parseConversion(q: string): CalcResult | null {
   const m = UNIT_RE.exec(q.trim());
   if (!m) return null;
   const [, numPart = "", fromRaw = "", toRaw] = m;
   if (!numPart.trim()) return null;
-  const from = unitOf(fromRaw);
+  const from = unitOf(oneUnit(fromRaw));
   if (!from) return null;
-  const toLabel = toRaw ? unitOf(toRaw)?.label : DEFAULT_TO[from.label];
+  const toLabel = toRaw ? unitOf(oneUnit(toRaw))?.label : DEFAULT_TO[from.label];
   if (!toLabel) return null;
   const n = evaluate(numPart);
   if (n === null) return null;
@@ -224,6 +259,7 @@ function parseConversion(q: string): CalcResult | null {
     display: `${formatNumber(out)}${sp(toLabel)}`,
     copy: `${formatNumber(out, false)}${sp(toLabel)}`,
     detail: `${formatNumber(n)}${sp(from.label)} in ${toLabel}`,
+    unit: { n, from: from.label, to: toLabel },
   };
 }
 
@@ -262,15 +298,15 @@ function parseBase(s: string): CalcResult | null {
 
 // ---------------------------------------------------------------- time zones (Intl only, no tables of offsets)
 
-interface Wall { y: number; mo: number; d: number; h: number; mi: number; s: number }
-function wallIn(date: Date, zone: string): Wall {
+export interface Wall { y: number; mo: number; d: number; h: number; mi: number; s: number }
+export function wallIn(date: Date, zone: string): Wall {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(date);
   const n = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
   return { y: n("year"), mo: n("month"), d: n("day"), h: n("hour") % 24, mi: n("minute"), s: n("second") };
 }
 const offsetMs = (zone: string, date: Date) => { const w = wallIn(date, zone); return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi, w.s) - Math.floor(date.getTime() / 1000) * 1000; };
-const clock = (w: Wall) => `${w.h % 12 || 12}:${String(w.mi).padStart(2, "0")} ${w.h < 12 ? "AM" : "PM"}`;
-const localZone = () => { try { return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
+export const clock = (w: Pick<Wall, "h" | "mi">) => `${w.h % 12 || 12}:${String(w.mi).padStart(2, "0")} ${w.h < 12 ? "AM" : "PM"}`;
+export const localZone = () => { try { return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 
 const TZ_RE = /^(now|noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(.*?)\s+(?:to|in|into|->)\s+(.+)$/i;
 
@@ -302,7 +338,7 @@ function parseTz(s: string, now: Date, local: string): CalcResult | null {
   const a = wallIn(at, from.zone), b = wallIn(at, to.zone);
   const days = Math.round((Date.UTC(b.y, b.mo - 1, b.d) - Date.UTC(a.y, a.mo - 1, a.d)) / 86_400_000);
   const display = `${clock(b)} ${to.label}${days > 0 ? ", next day" : days < 0 ? ", previous day" : ""}`;
-  return { kind: "tz", value: utc, display, copy: display, detail: `${clock(a)} ${from.label} in ${to.label}`, to };
+  return { kind: "tz", value: utc, display, copy: display, detail: `${clock(a)} ${from.label} in ${to.label}`, to, from };
 }
 
 // ---------------------------------------------------------------- dates
@@ -436,7 +472,7 @@ function daysSaid(n: number, unit: string | undefined): string {
 
 function parseDate(s: string, today: Date, locale?: string): CalcResult | null {
   const apart = (d: Date) => Math.round((d.getTime() - today.getTime()) / DAY_MS);
-  const dayRow = (d: Date): CalcResult => ({ kind: "date", value: d.getTime(), display: formatDay(d, locale), copy: isoDay(d), detail: `${isoDay(d)} · ${relative(apart(d))}` });
+  const dayRow = (d: Date): CalcResult => ({ kind: "date", value: d.getTime(), display: formatDay(d, locale), copy: isoDay(d), detail: `${isoDay(d)} · ${relative(apart(d))}`, days: [d.getTime(), d.getTime()] });
   const math = /^(today|tomorrow|yesterday)\s*((?:[+\-−]\s*\d{1,6}\s*[a-z]+\s*)+)$/i.exec(s);
   if (math) {
     let d: Date | null = parseDay(math[1], today, false);
@@ -450,7 +486,7 @@ function parseDate(s: string, today: Date, locale?: string): CalcResult | null {
       : awayDay(said, today, locale) ?? parseDay(said, today, what[1]?.toLowerCase() === "was", locale);
     if (!d) return null;
     const long = formatDay(d, locale, true);
-    return { kind: "date", value: d.getTime(), display: long, copy: long, detail: relative(apart(d)) };
+    return { kind: "date", value: d.getTime(), display: long, copy: long, detail: relative(apart(d)), days: [d.getTime(), d.getTime()] };
   }
   const away = awayDay(s, today, locale);
   if (away) return dayRow(away);
@@ -459,7 +495,7 @@ function parseDate(s: string, today: Date, locale?: string): CalcResult | null {
     const two = twoDays(between[2] ?? between[3], between[4], today, locale);
     if (!two) return null;
     const n = Math.abs(Math.round((two[1].getTime() - two[0].getTime()) / DAY_MS)), display = daysSaid(n, between[1]);
-    return { kind: "date", value: n, display, copy: display.includes("week") ? display : String(n), detail: `${formatDay(two[0], locale)} to ${formatDay(two[1], locale)}` };
+    return { kind: "date", value: n, display, copy: display.includes("week") ? display : String(n), detail: `${formatDay(two[0], locale)} to ${formatDay(two[1], locale)}`, days: [Math.min(two[0].getTime(), two[1].getTime()), Math.max(two[0].getTime(), two[1].getTime())] };
   }
   const span = SPAN_RE.exec(s);
   if (span) {
@@ -468,7 +504,7 @@ function parseDate(s: string, today: Date, locale?: string): CalcResult | null {
     if (!target) return null;
     const n = back ? -apart(target) : apart(target), said = daysSaid(n, span[1]);
     const display = n >= 0 ? said : back ? `${said} from now` : `${said} ago`;
-    return { kind: "date", value: n, display, copy: said.includes("week") ? said : String(n), detail: `${back ? "since" : "until"} ${formatDay(target, locale)}` };
+    return { kind: "date", value: n, display, copy: said.includes("week") ? said : String(n), detail: `${back ? "since" : "until"} ${formatDay(target, locale)}`, days: [Math.min(today.getTime(), target.getTime()), Math.max(today.getTime(), target.getTime())] };
   }
   return null;
 }
@@ -516,20 +552,27 @@ function parseShare(s: string): CalcResult | null {
     const sum = cents(one * n);
     return row(one, coin, `${of} split ${n} ways${sum === cents(total) ? "" : `, ${n} times ${amount(one, coin)} is ${amount(sum, coin)}`}`, " each");
   };
+  const near = (c: CalcResult | null, ...qs: string[]): CalcResult | null => c && { ...c, near: qs };
   const tip = TIP_RE.exec(s) ?? TIP_ON_RE.exec(s), withTip = tip ? null : WITH_TIP_RE.exec(s);
   if (tip || withTip) {
     const [p, coin, raw, ways] = tip ? [tip[1], tip[2], tip[3], tip[4]] : [withTip![3], withTip![1], withTip![2], withTip![4]];
     const bill = toNumber(raw), extra = cents(bill * Number(p) / 100), total = bill + extra;
-    if (ways) return each(total, coin, ways, `${amount(total, coin)} with the tip,`);
-    return tip ? row(extra, coin, `${p}% tip on ${amount(bill, coin)}, ${amount(total, coin)} in all`) : row(total, coin, `${amount(bill, coin)} and a tip of ${amount(extra, coin)}`);
+    const n = ways ? FEW[ways.toLowerCase()] ?? Number(ways) : 2, whole = `${coin}${raw} with ${p}% tip`;
+    if (ways) return near(each(total, coin, ways, `${amount(total, coin)} with the tip,`), ...[n - 1, n + 1, n + 2].filter((w) => w > 1).map((w) => `${whole} split ${w} ways`), whole);
+    const others = [10, 15, 18, 20, 25].filter((x) => x !== Number(p));
+    return tip ? near(row(extra, coin, `${p}% tip on ${amount(bill, coin)}, ${amount(total, coin)} in all`), whole, ...others.map((x) => `${x}% tip on ${coin}${raw}`), `${whole} split 2 ways`)
+      : near(row(total, coin, `${amount(bill, coin)} and a tip of ${amount(extra, coin)}`), ...[2, 3, 4].map((w) => `${whole} split ${w} ways`), ...others.map((x) => `${coin}${raw} with ${x}% tip`));
   }
   const split = SPLIT_RE.exec(s) ?? SPLIT_FIRST_RE.exec(s);
-  if (split) return each(toNumber(split[2]), split[1], split[3], amount(toNumber(split[2]), split[1]));
+  if (split) {
+    const n = FEW[split[3].toLowerCase()] ?? Number(split[3]);
+    return near(each(toNumber(split[2]), split[1], split[3], amount(toNumber(split[2]), split[1])), ...[n - 1, n + 1, n + 2, n + 3].filter((w) => w > 1).map((w) => `${split[1]}${split[2]} split ${w} ways`));
+  }
   const off = OFF_RE.exec(s), withOff = off ? null : WITH_OFF_RE.exec(s);
   if (off || withOff) {
     const [p, coin, raw] = off ? [off[1], off[2], off[3]] : [withOff![3], withOff![1], withOff![2]];
     const full = toNumber(raw), saved = full * Number(p) / 100;
-    return Number(p) > 100 ? null : row(full - saved, coin, `${p}% off ${amount(full, coin)} saves ${amount(saved, coin)}`);
+    return Number(p) > 100 ? null : near(row(full - saved, coin, `${p}% off ${amount(full, coin)} saves ${amount(saved, coin)}`), ...[10, 20, 25, 30, 50].filter((x) => x !== Number(p)).map((x) => `${x}% off ${coin}${raw}`));
   }
   const ofWhole = PART_OF_RE.exec(s), part = ofWhole ? [ofWhole[0], ofWhole[3], ofWhole[4], ofWhole[1], ofWhole[2]] : PART_RES.map((re) => re.exec(s)).find(Boolean);
   if (!part) return null;
@@ -558,7 +601,7 @@ function secondsIn(text: string): number {
 }
 const sumOf = (terms: string): number => [...terms.matchAll(new RegExp(`(\\+|-|−|plus|minus)\\s*(${LONG})`, "gi"))].reduce((n, m) => n + (/^(?:\+|plus)$/i.test(m[1]) ? 1 : -1) * secondsIn(m[2]), 0);
 /** "4h 15m", "45m", "1h 0m 20s" without the empty parts. */
-function longSaid(seconds: number): string {
+export function longSaid(seconds: number): string {
   const t = Math.abs(Math.round(seconds)), parts = [[Math.floor(t / 3600), "h"], [Math.floor(t / 60) % 60, "m"], [t % 60, "s"]].filter(([n]) => n).map(([n, u]) => `${n}${u}`);
   return `${seconds < 0 && t ? "-" : ""}${parts.join(" ") || "0m"}`;
 }
@@ -611,6 +654,8 @@ export interface CalcOptions {
   now?: Date;
   /** The person's own time zone (IANA); the device's when left out. */
   zone?: string;
+  /** The answer before this one, which "ans" and a sum that starts with its sign go on from. */
+  before?: number;
   /** Whose date format to read and write (a locale tag); the device's when left out. */
   locale?: string;
 }
@@ -627,9 +672,17 @@ function plainAsk(s: string): string {
   return t.replace(/(\d)\s*per\s?cent(?=\s+\S)/gi, "$1%").replace(/^(?:what(?:['’]?s|\s+is)|how\s+much\s+is|calculate|convert)\s+/i, "");
 }
 
+/** "ans * 2", or "* 2" and "+ 18%" alone, go on from the answer before. "-5" is a number of its own, and "/" is a folder. */
+function goesOn(s: string, before: number | undefined): string {
+  if (before === undefined || s.length > 120) return s;
+  const n = before < 0 ? `(${formatNumber(before, false)})` : formatNumber(before, false);
+  if (/^[+*×÷^]\s*[\d(.]/.test(s)) return `${n} ${s}`;
+  return /\bans\b/i.test(s) && /[-+*/×÷^%−]|\b(?:in|to|sqrt|of)\b/i.test(s) ? s.replace(/\bans\b/gi, n) : s;
+}
+
 /** The palette's calculator row for `q`, or null when `q` is not a calculation, a conversion, a time or a date. */
 export function calculate(q: string, opts: CalcOptions = {}): CalcResult | null {
-  const s = plainAsk(q.trim().replace(/^=\s*/, ""));
+  const s = plainAsk(goesOn(q.trim().replace(/^=\s*/, ""), opts.before));
   if (!s || s.length > 200) return null;
   const base = parseBase(s);
   if (base) return base;

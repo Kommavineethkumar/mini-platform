@@ -226,9 +226,13 @@
         },
         "budget": {
          "type": "object",
-         "description": "What the group wants to spend in all. Only there when they set one",
+         "description": "What the group wants to spend, in all or each month. Only there when they set one",
          "properties": {
           "amount": {
+           "type": "number",
+           "description": "For everyone together"
+          },
+          "spent": {
            "type": "number"
           },
           "left": {
@@ -237,11 +241,40 @@
           },
           "text": {
            "type": "string",
-           "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+           "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+          },
+          "each": {
+           "type": "number",
+           "description": "The amount for each person, when it was set like that"
+          },
+          "month": {
+           "type": "string",
+           "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+          },
+          "from": {
+           "type": "string",
+           "description": "Its first day, or the first of the month"
+          },
+          "to": {
+           "type": "string",
+           "description": "Its last day"
+          },
+          "days": {
+           "type": "integer",
+           "description": "How many days there are"
+          },
+          "daysLeft": {
+           "type": "integer",
+           "description": "How many are left, with today"
+          },
+          "perDay": {
+           "type": "number",
+           "description": "About what is left for each of those days"
           }
          },
          "required": [
           "amount",
+          "spent",
           "left",
           "text"
          ]
@@ -442,9 +475,13 @@
      },
      "budget": {
       "type": "object",
-      "description": "What the group wants to spend in all. Only there when they set one",
+      "description": "What the group wants to spend, in all or each month. Only there when they set one",
       "properties": {
        "amount": {
+        "type": "number",
+        "description": "For everyone together"
+       },
+       "spent": {
         "type": "number"
        },
        "left": {
@@ -453,11 +490,40 @@
        },
        "text": {
         "type": "string",
-        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+       },
+       "each": {
+        "type": "number",
+        "description": "The amount for each person, when it was set like that"
+       },
+       "month": {
+        "type": "string",
+        "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+       },
+       "from": {
+        "type": "string",
+        "description": "Its first day, or the first of the month"
+       },
+       "to": {
+        "type": "string",
+        "description": "Its last day"
+       },
+       "days": {
+        "type": "integer",
+        "description": "How many days there are"
+       },
+       "daysLeft": {
+        "type": "integer",
+        "description": "How many are left, with today"
+       },
+       "perDay": {
+        "type": "number",
+        "description": "About what is left for each of those days"
        }
       },
       "required": [
        "amount",
+       "spent",
        "left",
        "text"
       ]
@@ -941,6 +1007,10 @@
         "note": {
          "type": "string"
         },
+        "category": {
+         "type": "string",
+         "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+        },
         "inSpending": {
          "type": "boolean",
          "description": "True when the person's share was written into the Spending app"
@@ -1032,9 +1102,13 @@
      },
      "budget": {
       "type": "object",
-      "description": "What the group wants to spend in all. Only there when they set one",
+      "description": "What the group wants to spend, in all or each month. Only there when they set one",
       "properties": {
        "amount": {
+        "type": "number",
+        "description": "For everyone together"
+       },
+       "spent": {
         "type": "number"
        },
        "left": {
@@ -1043,11 +1117,40 @@
        },
        "text": {
         "type": "string",
-        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+       },
+       "each": {
+        "type": "number",
+        "description": "The amount for each person, when it was set like that"
+       },
+       "month": {
+        "type": "string",
+        "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+       },
+       "from": {
+        "type": "string",
+        "description": "Its first day, or the first of the month"
+       },
+       "to": {
+        "type": "string",
+        "description": "Its last day"
+       },
+       "days": {
+        "type": "integer",
+        "description": "How many days there are"
+       },
+       "daysLeft": {
+        "type": "integer",
+        "description": "How many are left, with today"
+       },
+       "perDay": {
+        "type": "number",
+        "description": "About what is left for each of those days"
        }
       },
       "required": [
        "amount",
+       "spent",
        "left",
        "text"
       ]
@@ -1097,9 +1200,457 @@
    "handler": "worker"
   },
   {
+   "id": "sharedcosts.insights.v1",
+   "title": "See where a group's money went",
+   "description": "What a group spent in all or in a period: by month, week or day, by kind, what each person paid and their share of it, what each balance is made of, and how the budget stands. Use this when the person asks what a trip or a flat cost, who paid most, or whether they are within their budget. For one balance line by line use sharedcosts.explain.v1; for all groups together sharedcosts.mine.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     },
+     "period": {
+      "type": "string",
+      "enum": [
+       "all",
+       "this-month",
+       "last-month",
+       "this-year"
+      ],
+      "description": "Which time. Without it, or from and to: all of it."
+     },
+     "from": {
+      "type": "string",
+      "description": "Instead of period, the first day, like 2026-12-01. Give to as well."
+     },
+     "to": {
+      "type": "string",
+      "description": "The last day, included."
+     },
+     "costs": {
+      "type": "boolean",
+      "description": "Also the ids of the costs behind each figure, as sharedcosts.costs.list.v1 has them."
+     },
+     "weekStart": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 7,
+      "description": "The day a week starts on, 1 for Monday to 7 for Sunday. Without it, Monday."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 code. Everything here is in it"
+     },
+     "from": {
+      "type": "string",
+      "description": "First day of the period"
+     },
+     "to": {
+      "type": "string",
+      "description": "Last day of the period"
+     },
+     "label": {
+      "type": "string",
+      "description": "The period in words"
+     },
+     "text": {
+      "type": "string",
+      "description": "The main figures in a sentence"
+     },
+     "total": {
+      "type": "number",
+      "description": "All costs together"
+     },
+     "costs": {
+      "type": "integer",
+      "description": "How many"
+     },
+     "myPart": {
+      "type": "number",
+      "description": "The person's own share. Not there in a shared group where they have not said who they are"
+     },
+     "usual": {
+      "type": "object",
+      "description": "What an ordinary month or day came to. Not there when there is too little to say",
+      "properties": {
+       "unit": {
+        "type": "string",
+        "description": "month: the middle one of the months that are over. day: the average, for a short time like a trip"
+       },
+       "amount": {
+        "type": "number"
+       },
+       "of": {
+        "type": "integer",
+        "description": "How many months or days"
+       }
+      },
+      "required": [
+       "unit",
+       "amount",
+       "of"
+      ]
+     },
+     "before": {
+      "type": "object",
+      "description": "The same length of time before it. Only there where the two can be compared fairly",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "called": {
+        "type": "string"
+       },
+       "total": {
+        "type": "number"
+       },
+       "change": {
+        "type": "number",
+        "description": "Above 0: more was spent in this period"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "called",
+       "total",
+       "change"
+      ]
+     },
+     "by": {
+      "type": "string",
+      "description": "What one row of over is: day, week or month"
+     },
+     "over": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "from": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "costs": {
+         "type": "integer"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        },
+        "open": {
+         "type": "boolean",
+         "description": "It is not over yet"
+        }
+       },
+       "required": [
+        "from",
+        "to",
+        "label",
+        "total",
+        "costs"
+       ]
+      },
+      "description": "Spending over time, oldest first"
+     },
+     "kinds": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "description": "food, groceries, stay, transport, home, fun, other"
+        },
+        "name": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "costs": {
+         "type": "integer"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        },
+        "percent": {
+         "type": "integer",
+         "description": "Of all costs in the period"
+        }
+       },
+       "required": [
+        "kind",
+        "name",
+        "total",
+        "costs",
+        "percent"
+       ]
+      },
+      "description": "By kind: what the person chose, else what the name of the cost says"
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "me": {
+         "type": "boolean",
+         "description": "The person using Mini here"
+        },
+        "paid": {
+         "type": "number",
+         "description": "What they paid for costs in the period"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their share of those costs"
+        },
+        "difference": {
+         "type": "number",
+         "description": "paid less part"
+        },
+        "costs": {
+         "type": "integer",
+         "description": "Costs they are in"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "me",
+        "paid",
+        "part",
+        "difference",
+        "costs"
+       ]
+      }
+     },
+     "balances": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "me": {
+         "type": "boolean"
+        },
+        "paid": {
+         "type": "number",
+         "description": "Costs they paid"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their part of all costs"
+        },
+        "gave": {
+         "type": "number",
+         "description": "Payments they made"
+        },
+        "got": {
+         "type": "number",
+         "description": "Payments they received"
+        },
+        "balance": {
+         "type": "number",
+         "description": "paid - part + gave - got. Above 0 gets money back, below 0 owes"
+        },
+        "state": {
+         "type": "string",
+         "description": "The same in words"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "me",
+        "paid",
+        "part",
+        "gave",
+        "got",
+        "balance",
+        "state"
+       ]
+      },
+      "description": "What each balance is made of, from the first day on, whichever period was asked for"
+     },
+     "payments": {
+      "type": "object",
+      "description": "Payments between people in the period. They settle costs and are not in the total",
+      "properties": {
+       "total": {
+        "type": "number"
+       },
+       "costs": {
+        "type": "integer",
+        "description": "How many payments"
+       },
+       "ids": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Only with costs: the ids of the payments"
+       }
+      },
+      "required": [
+       "total",
+       "costs"
+      ]
+     },
+     "budget": {
+      "type": "object",
+      "description": "How the budget stands, for all costs or for a month, whatever period was asked for. Only there when the group has one",
+      "properties": {
+       "amount": {
+        "type": "number",
+        "description": "For everyone together"
+       },
+       "spent": {
+        "type": "number"
+       },
+       "left": {
+        "type": "number",
+        "description": "Below 0 when they are over it"
+       },
+       "text": {
+        "type": "string",
+        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+       },
+       "each": {
+        "type": "number",
+        "description": "The amount for each person, when it was set like that"
+       },
+       "month": {
+        "type": "string",
+        "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+       },
+       "from": {
+        "type": "string",
+        "description": "Its first day, or the first of the month"
+       },
+       "to": {
+        "type": "string",
+        "description": "Its last day"
+       },
+       "days": {
+        "type": "integer",
+        "description": "How many days there are"
+       },
+       "daysLeft": {
+        "type": "integer",
+        "description": "How many are left, with today"
+       },
+       "perDay": {
+        "type": "number",
+        "description": "About what is left for each of those days"
+       },
+       "day": {
+        "type": "integer",
+        "description": "Which of the days today is, 0 before the first"
+       },
+       "pace": {
+        "type": "string",
+        "description": "before, early (too soon to say), within, about, above, or over (the last day has passed)"
+       },
+       "expected": {
+        "type": "number",
+        "description": "What it comes to in the end if it goes on like this. Large single costs, and ones paid outside the days, are counted once"
+       },
+       "once": {
+        "type": "number",
+        "description": "How much was counted once"
+       },
+       "myPart": {
+        "type": "number",
+        "description": "With an amount for each person: the person's own share so far"
+       },
+       "today": {
+        "type": "string",
+        "description": "The day these figures are of"
+       }
+      },
+      "required": [
+       "amount",
+       "spent",
+       "left",
+       "text",
+       "today"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "currency",
+     "from",
+     "to",
+     "label",
+     "text",
+     "total",
+     "costs",
+     "by",
+     "over",
+     "kinds",
+     "people",
+     "balances",
+     "payments"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.explain.v1",
    "title": "Explain a balance",
-   "description": "How one person's balance came about: every cost and payment that changed it, oldest first. The changes add up to the balance. Use this when someone doubts a balance.",
+   "description": "How one person's balance came about, from zero: every cost and payment that changed it, oldest first, with the balance after each. Use this when someone doubts a balance. For everyone's totals at once use sharedcosts.insights.v1.",
    "input": {
     "type": "object",
     "properties": {
@@ -1131,6 +1682,34 @@
      "state": {
       "type": "string"
      },
+     "made": {
+      "type": "object",
+      "description": "All of it together: paid - part + gave - got is the balance",
+      "properties": {
+       "paid": {
+        "type": "number",
+        "description": "Costs they paid"
+       },
+       "part": {
+        "type": "number",
+        "description": "Their part of all costs"
+       },
+       "gave": {
+        "type": "number",
+        "description": "Payments they made"
+       },
+       "got": {
+        "type": "number",
+        "description": "Payments they received"
+       }
+      },
+      "required": [
+       "paid",
+       "part",
+       "gave",
+       "got"
+      ]
+     },
      "lines": {
       "type": "array",
       "items": {
@@ -1159,6 +1738,10 @@
         "change": {
          "type": "number",
          "description": "paid less part"
+        },
+        "balance": {
+         "type": "number",
+         "description": "Their balance after this one"
         }
        },
        "required": [
@@ -1168,7 +1751,8 @@
         "what",
         "paid",
         "part",
-        "change"
+        "change",
+        "balance"
        ]
       }
      }
@@ -1179,7 +1763,8 @@
      "currency",
      "balance",
      "state",
-     "lines"
+     "lines",
+     "made"
     ]
    },
    "sideEffect": "none",
@@ -1188,7 +1773,7 @@
   {
    "id": "sharedcosts.summary.v1",
    "title": "Write a summary to share",
-   "description": "Plain text that says who pays whom, for the person to paste into a chat. Nothing is sent.",
+   "description": "Plain text that says who pays whom, for the person to paste into a chat. With totals also what was spent, by kind and by person, in all or in a period. Nothing is sent.",
    "input": {
     "type": "object",
     "properties": {
@@ -1204,6 +1789,28 @@
       "type": "string",
       "maxLength": 40,
       "description": "The name the person goes by in the text."
+     },
+     "totals": {
+      "type": "boolean",
+      "description": "Also what was spent, by kind, what each person paid and their share, and how the budget stands."
+     },
+     "period": {
+      "type": "string",
+      "enum": [
+       "all",
+       "this-month",
+       "last-month",
+       "this-year"
+      ],
+      "description": "With totals: which time. Without it, or from and to: all of it."
+     },
+     "from": {
+      "type": "string",
+      "description": "Instead of period, the first day, like 2026-12-01. Give to as well."
+     },
+     "to": {
+      "type": "string",
+      "description": "The last day, included."
      }
     }
    },
@@ -1398,6 +2005,19 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then."
+     },
      "monthly": {
       "type": "boolean",
       "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
@@ -1534,6 +2154,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -1659,9 +2283,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -1670,11 +2298,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -1911,6 +2568,20 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "",
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then. An empty one goes back to that."
+     },
      "monthly": {
       "type": [
        "boolean",
@@ -1921,8 +2592,8 @@
       "maximum": 31
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -2055,6 +2726,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -2180,9 +2855,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -2191,11 +2870,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -2433,6 +3141,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -2558,9 +3270,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -2569,11 +3285,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -2819,6 +3564,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -2944,9 +3693,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -2955,11 +3708,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -3201,6 +3983,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -3326,9 +4112,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -3337,11 +4127,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -3607,6 +4426,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -3732,9 +4555,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -3743,11 +4570,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -3878,8 +4734,8 @@
       "maxLength": 500
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -4012,6 +4868,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -4137,9 +4997,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -4148,11 +5012,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -4394,6 +5287,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -4519,9 +5416,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -4530,11 +5431,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -4771,6 +5701,19 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then."
+     },
      "monthly": {
       "type": "boolean",
       "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
@@ -4991,6 +5934,20 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "",
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then. An empty one goes back to that."
+     },
      "monthly": {
       "type": [
        "boolean",
@@ -5001,8 +5958,8 @@
       "maximum": 31
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -5333,6 +6290,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -5458,9 +6419,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -5469,11 +6434,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -5715,6 +6709,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -5840,9 +6838,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -5851,11 +6853,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -6047,9 +7078,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -6058,11 +7093,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -6159,7 +7223,7 @@
   {
    "id": "sharedcosts.group.update.v1",
    "title": "Change a group",
-   "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by or a budget for all costs together, or changes its currency while it has no costs.",
+   "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by or a budget, or changes its currency while it has no costs. A budget is for all costs, perhaps with a first and last day, or for each month, and for everyone together or for each person. Use this when the person names something about the group itself to change or to set.",
    "input": {
     "type": "object",
     "properties": {
@@ -6199,11 +7263,31 @@
        "string",
        "number"
       ],
-      "description": "What the group wants to spend in all, in its currency. 0 takes it away."
+      "description": "What the group wants to spend, in its currency: in all, unless budgetMonthly. 0 takes it away."
+     },
+     "budgetEach": {
+      "type": "boolean",
+      "description": "True: budget is the amount for each person, counted for everyone in the group. False: for everyone together. Without it, as it was."
+     },
+     "budgetMonthly": {
+      "type": "boolean",
+      "description": "True: budget is for each month, from this one on; months before have none. False: for all costs. Without it, as it was."
+     },
+     "budgetFrom": {
+      "type": "string",
+      "description": "With a budget for all costs, the first day of the trip or event, YYYY-MM-DD. Give budgetTo as well. Costs before it count too. Empty for no days."
+     },
+     "budgetTo": {
+      "type": "string",
+      "description": "The last day, included. Empty for no days."
+     },
+     "budgetSince": {
+      "type": "string",
+      "description": "For an undo: the month, YYYY-MM, that a monthly budget counted from"
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -6272,9 +7356,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -6283,11 +7371,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -6459,9 +7576,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -6470,11 +7591,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -6646,9 +7796,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -6657,11 +7811,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -6784,8 +7967,8 @@
       "description": "True only when the person said that this is someone else who has their own name."
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -6855,9 +8038,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -6866,11 +8053,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]
@@ -7047,9 +8263,13 @@
        },
        "budget": {
         "type": "object",
-        "description": "What the group wants to spend in all. Only there when they set one",
+        "description": "What the group wants to spend, in all or each month. Only there when they set one",
         "properties": {
          "amount": {
+          "type": "number",
+          "description": "For everyone together"
+         },
+         "spent": {
           "type": "number"
          },
          "left": {
@@ -7058,11 +8278,40 @@
          },
          "text": {
           "type": "string",
-          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left, about ₹4,500 a day for the 4 days left”"
+         },
+         "each": {
+          "type": "number",
+          "description": "The amount for each person, when it was set like that"
+         },
+         "month": {
+          "type": "string",
+          "description": "For a budget for each month: the month these figures are of, YYYY-MM"
+         },
+         "from": {
+          "type": "string",
+          "description": "Its first day, or the first of the month"
+         },
+         "to": {
+          "type": "string",
+          "description": "Its last day"
+         },
+         "days": {
+          "type": "integer",
+          "description": "How many days there are"
+         },
+         "daysLeft": {
+          "type": "integer",
+          "description": "How many are left, with today"
+         },
+         "perDay": {
+          "type": "number",
+          "description": "About what is left for each of those days"
          }
         },
         "required": [
          "amount",
+         "spent",
          "left",
          "text"
         ]

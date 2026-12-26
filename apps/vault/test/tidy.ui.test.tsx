@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// More, "Tidy up…": what it lists, what each press does, and that it asks Mini for nothing new.
+// The list in Password health, with a Mini that cannot rate passwords yet: what it lists, and what each press does. health.ui.test.tsx has the score.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -25,9 +25,10 @@ const flush = () => act(async () => { for (let i = 0; i < 20; i++) await Promise
 const find = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button,[role=menuitem]")].find(b => b.getAttribute("aria-label") === name || b.textContent?.trim() === name);
 const press = async (name: string) => { await act(async () => must(find(name), name).click()); await flush(); };
 const card = () => host.querySelector<HTMLElement>(".tidy-card");
-const groups = () => [...host.querySelectorAll(".tidy-group")].map(g => [g.querySelector("h3")?.textContent, ...[...g.querySelectorAll(".tidy-row strong")].map(s => s.textContent)]);
-const count = () => card()?.querySelector('[role="status"]')?.textContent;
-const start = async () => { await act(async () => render(<App />, host)); await flush(); await press("More"); await press("Tidy up…"); };
+const groups = () => [...host.querySelectorAll(".tidy-group")].map(g => [g.querySelector("h3 > span")?.textContent, ...[...g.querySelectorAll(".tidy-row strong")].map(s => s.textContent)]);
+const count = () => card()?.querySelector(':scope > [role="status"]')?.textContent;
+const start = async () => { await act(async () => render(<App />, host)); await flush(); await openHealth(); };
+const openHealth = async () => { await act(async () => must(host.querySelector<HTMLElement>(".health-strip"), "the line on the page").click()); await flush(); };
 const pressEscape = async (at: Element) => { await act(async () => { at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await flush(); };
 
 beforeEach(() => {
@@ -46,14 +47,13 @@ afterEach(() => { render(null, host); vi.useRealTimers(); });
 
 it("lists what is worth a look and asks Mini for nothing to do it", async () => {
   await act(async () => render(<App />, host)); await flush();
-  await press("More");
-  expect(find("Tidy up…")?.textContent).toBe("Tidy up…"); // no number on the way in
   const before = [...mock.calls];
-  await press("Tidy up…");
+  await openHealth();
   expect(mock.calls).toEqual(before);
   expect(count()).toBe("4 things are worth a look.");
-  expect(groups()).toEqual([["Same site and username", "Bank and Old bank"], ["No site or no username", "Forum"], ["Sites saved with http", "Shop"], ["Not changed in over a year", "Old bank"]]);
-  expect(card()?.textContent).not.toMatch(/weak|risk|danger|score|warning/i);
+  expect(groups()).toEqual([["Not changed in over a year", "Old bank"], ["Same site and username", "Bank and Old bank"], ["No site or no username", "Forum"], ["Sites saved with http", "Shop"]]);
+  expect(card()?.textContent).toContain("The passwords could not be checked");
+  expect(card()?.textContent).not.toMatch(/weak|risk|danger|of 100/i); // nothing is said that is not known
 });
 
 it("compares two logins and deletes one, with the question and the ten seconds of Undo", async () => {
@@ -82,9 +82,9 @@ it("compares two logins and deletes one, with the question and the ten seconds o
 it("leaves a thing as it is for as long as Vault is open, and can show it again", async () => {
   await start();
   for (const what of ["Bank and Old bank", "Forum", "Shop", "Old bank"]) await press(`Leave it as it is: ${what}`);
-  expect(count()).toBe("Nothing is left to tidy up.");
-  await press("Close tidy up"); await press("More"); await press("Tidy up…");
-  expect(count()).toBe("Nothing is left to tidy up.");
+  expect(count()).toBe("Nothing is left to look at.");
+  await press("Close password health"); await openHealth();
+  expect(count()).toBe("Nothing is left to look at.");
   expect(JSON.stringify({ ...localStorage })).not.toMatch(/v[1-5]|Bank/);
   await press("Show it again");
   expect(count()).toBe("4 things are worth a look.");
@@ -93,7 +93,8 @@ it("leaves a thing as it is for as long as Vault is open, and can show it again"
 it("says in one line that there is nothing", async () => {
   mock.items = mock.items.filter(i => i.id === "v1" || i.id === "v5");
   await start();
-  expect(card()?.textContent).toBe("Tidy upThere is nothing to tidy up.");
+  expect(count()).toBe("Nothing here needs a look.");
+  expect(card()?.querySelector(".tidy-row")).toBeNull();
 });
 
 it("opens Change password and comes back to the list after it", async () => {
@@ -105,16 +106,18 @@ it("opens Change password and comes back to the list after it", async () => {
   await pressEscape(must(host.querySelector(".change-card")));
   expect(count()).toBe("4 things are worth a look.");
   // Opened from the list itself, a login closes to the list.
-  await press("Close tidy up");
+  await press("Close password health");
   await act(async () => must(host.querySelector<HTMLElement>(".item")).click()); await flush();
   await press("Close item details");
   expect(card()).toBeNull();
 });
 
-it("opens Settings to edit a site, and is still there on the way back", async () => {
+it("edits a site in place, and is still there on the way back", async () => {
   await start();
-  await press("Edit in Settings: Shop");
-  expect(mock.open).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
+  await press("Edit: Shop");
+  expect(host.querySelector<HTMLInputElement>('[data-field="site"] input')?.value).toBe("http://shop.example");
+  await press("Cancel");
+  expect(count()).toBe("4 things are worth a look.");
   await act(async () => mock.handlers.visibility?.(false)); await flush();
   expect(host.textContent).not.toContain("Shop");
   mock.items = mock.items.map(i => i.id === "v3" ? { ...i, site: "https://shop.example" } : i);
@@ -132,7 +135,7 @@ it("leads to a login with an unfinished password change, and leaving it also ans
   await press("Close item details");
   expect(count()).toBe("1 thing is worth a look.");
   await press("Leave it as it is: Bank");
-  await press("Close tidy up");
+  await press("Close password health");
   expect(host.textContent).not.toContain("Vault kept a copy.");
 });
 
@@ -145,8 +148,8 @@ it("names logins found to share a password while Vault is open", async () => {
     for (const [i, value] of [`${name.toLowerCase()}.example`, "ava", "blue kettle 9", name].entries()) await act(async () => { const f = must(fields[i]); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { must(host.querySelector("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush();
   }
-  await press("More"); await press("Tidy up…");
-  expect(groups()).toEqual([["Same password used twice", "Mail", "Notes"]]);
+  await openHealth();
+  expect(groups()).toEqual([["Used more than once", "Mail", "Notes"]]);
   expect(card()?.textContent).toContain("Uses the same password as Notes.");
   expect(document.documentElement.innerHTML).not.toContain("blue kettle");
 });
@@ -166,7 +169,7 @@ it("keeps the keyboard in the card as rows go, and gives it back on Escape", asy
   const leave = must(find("Leave it as it is: Forum"));
   leave.focus();
   await press("Leave it as it is: Forum");
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit in Settings: Shop");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit: Shop");
   await pressEscape(must(card()));
   expect(card()).toBeNull();
   await act(async () => { await new Promise(done => setTimeout(done, 5)); });

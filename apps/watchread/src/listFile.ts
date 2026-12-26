@@ -4,7 +4,7 @@
 // The column names of Goodreads and Letterboxd are written from what is known of their exports, not checked against a fresh one.
 import { readDay } from "./days";
 import { LENGTH_WORD, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
-import { fold, type Kind, KINDS, LENGTHS, LINE_MAX, NAME_MAX, NOTES_MAX, Shelf, type State, STATES, type Title, TITLES_MAX, VERDICTS } from "./title";
+import { fold, type Kind, KINDS, LENGTHS, LINE_MAX, listNames, NAME_MAX, NOTES_MAX, Shelf, type State, STATES, type Title, TITLES_MAX, VERDICTS } from "./title";
 
 /** A title from a file, ready for the worker. */
 export type Given = Partial<Omit<Title, "v" | "id" | "in" | "kind" | "name">> & { name: string; kind: Kind };
@@ -49,7 +49,7 @@ const toCsv = (rows: readonly (readonly (string | number | undefined)[])[]): str
 
 const COLUMNS: [string, (r: Row) => string | number | undefined][] = [
   ["Title", (r) => r.name], ["Kind", (r) => r.kind], ["List", (r) => STATE_WORD[r.state]], ["By", (r) => r.by], ["Told by", (r) => r.from], ["Where", (r) => r.where], ["Year", (r) => r.year],
-  ["Length", (r) => r.length && LENGTH_WORD[r.length]], ["Season", (r) => r.season], ["Episode", (r) => r.episode], ["Chapter", (r) => r.chapter], ["Page", (r) => r.page], ["Pages", (r) => r.pages],
+  ["Comes out", (r) => r.out], ["Until", (r) => r.until], ["Lists", (r) => r.lists?.join("; ")],  ["Length", (r) => r.length && LENGTH_WORD[r.length]], ["Season", (r) => r.season], ["Episode", (r) => r.episode], ["Episodes", (r) => r.episodes], ["Chapter", (r) => r.chapter], ["Chapters", (r) => r.chapters], ["Page", (r) => r.page], ["Pages", (r) => r.pages],
   ["Added", (r) => r.added], ["Started", (r) => r.began], ["Finished on", (r) => r.ended], ["Stopped halfway", (r) => r.stopped && "yes"], ["How it was", (r) => r.verdict && VERDICT_WORD[r.verdict]],
   ["Finished before", (r) => r.before?.join(" ")], ["Notes", (r) => r.notes],
 ];
@@ -57,14 +57,14 @@ export const listCsv = (rows: readonly Row[]): string => toCsv([COLUMNS.map(([na
 
 // ---------------------------------------------------------------- in
 
-type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "chapter" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes";
+type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes" | "out" | "until" | "lists";
 /** The names a column can have, the best first, as `keyOf` makes them. */
 const NAMES: Record<Column, string[]> = {
   name: ["title", "name", "film", "movie", "book", "booktitle", "originaltitle"], kind: ["kind", "type", "titletype", "mediatype", "category"], state: ["list", "exclusiveshelf", "status", "state", "shelf"],
   by: ["by", "author", "authors", "director", "directors", "creator"], from: ["toldby", "recommendedby", "from"], where: ["where", "service", "platform"], year: ["originalpublicationyear", "year", "releaseyear", "yearpublished"],
-  length: ["length"], season: ["season"], episode: ["episode"], chapter: ["chapter"], page: ["page"], pages: ["pages", "numberofpages", "pagecount"], added: ["added", "dateadded", "date"], began: ["started", "datestarted", "startdate"],
+  length: ["length"], season: ["season"], episode: ["episode"], episodes: ["episodes", "numberofepisodes", "episodecount"], chapter: ["chapter"], chapters: ["chapters", "numberofchapters"], page: ["page"], pages: ["pages", "numberofpages", "pagecount"], added: ["added", "dateadded", "date"], began: ["started", "datestarted", "startdate"],
   ended: ["finishedon", "watcheddate", "dateread", "datewatched", "datefinished", "finished", "enddate"], stopped: ["stoppedhalfway"], rating: ["myrating", "yourrating", "rating", "stars"], verdict: ["howitwas"],
-  before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"],
+  lists: ["lists", "bookshelves", "tags"], out: ["comesout", "releasedate"], until: ["until", "duedate", "dueback", "due"], before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"],
 };
 const keyOf = (s: string): string => fold(s).replace(/[^\p{L}\p{N}]+/gu, "");
 
@@ -126,8 +126,17 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     const whole = (c: Column, max: number): number | undefined => { const n = Number(cell(c) || Number.NaN); return Number.isInteger(n) && n >= 1 && n <= max ? n : undefined; };
     const year = whole("year", Number(today.slice(0, 4)) + 10);
     if (year) g.year = year;
-    for (const c of ["season", "episode", "chapter", "page", "pages"] as const) { const n = whole(c, 9999); if (n) g[c] = n; }
+    for (const c of ["season", "episode", "episodes", "chapter", "chapters", "page", "pages"] as const) { const n = whole(c, 9999); if (n) g[c] = n; }
     if (g.page && g.pages && g.page > g.pages) delete g.pages;
+    if (g.episode && g.episodes && g.episode > g.episodes) delete g.episodes;
+    if (g.chapter && g.chapters && g.chapter > g.chapters) delete g.chapters;
+    // Goodreads names its own three shelves among the person's, and writes theirs with hyphens.
+    const lists = listNames(cell("lists").split(own ? ";" : /[;,]/).map((l) => (own ? l : l.trim().replace(/[-_]+/g, " "))).filter((l) => !STATE_CELL[keyOf(l)]).map((l) => l.trim()).map((l) => `${l.charAt(0).toUpperCase()}${l.slice(1)}`));
+    if (lists.length) g.lists = lists;
+    const last = readDay(cell("until"));
+    if (last && last !== "unclear" && Number(last.slice(0, 4)) <= Number(today.slice(0, 4)) + 10) g.until = last;
+    const comes = readDay(cell("out"));
+    if (comes && comes !== "unclear" && Number(comes.slice(0, 4)) <= Number(today.slice(0, 4)) + 10) g.out = comes;
     const length = LENGTHS.find((l) => keyOf(LENGTH_WORD[l]) === keyOf(cell("length")));
     if (length) g.length = length;
 

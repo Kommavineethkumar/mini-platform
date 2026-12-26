@@ -235,7 +235,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-host { position: absolute; inset: 0; }
 .ed .cm-host.off { display: none; }
 .ed .cm-editor { height: 100%; }
-.ed .cm-editor .cm-scroller { font-family: var(--mono); }
+.ed .cm-editor .cm-scroller { font-family: var(--code-font, var(--mono)); }
 /* Gravity (labs): the line a pinned file's place goes back to, lit for a moment (placeLight.ts, placeLitField.ts). */
 .ed .cm-editor .cm-line.cm-place-lit { background: var(--warn-wash); box-shadow: inset 2px 0 0 var(--warn); /* style-ok: a 2px edge mark on the lit line, as Notes draws its lit box */ }
 .ed .cm-editor .cm-line.cm-place-lit-out { background: transparent; box-shadow: none; }
@@ -583,6 +583,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* A picture is named, not loaded: a small picture sign says that is what the words stand for. */
 .mini-root .md .md-pic::before { --pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Ccircle cx='9' cy='9' r='1.5'/%3E%3Cpath d='m21 15-4-4L6 21'/%3E%3C/svg%3E"); content: ""; display: inline-block; width: 1em; height: 1em; margin-right: var(--sp-1); vertical-align: -0.15em; background: currentColor; -webkit-mask: var(--pic) center / contain no-repeat; mask: var(--pic) center / contain no-repeat; }
 .mini-root .md span.md-pic { color: var(--muted); }
+/* A picture of the workspace (writing/PagePicture.tsx). */
+.mini-root .md .md-img { display: inline-block; max-width: 100%; vertical-align: middle; border-radius: var(--r-sm); max-height: min(70vh, 560px); width: auto; }
+.mini-root .md .md-pic-why { color: var(--faint); }
 .mini-root .md a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 /* Stain (labs, round seventy-nine; stainMarks.ts): a value the Agent wrote here from a web page, as Notes marks it. */
 .mini-root .md .md-stain { background: none; color: inherit; text-decoration: underline dotted var(--warn); text-decoration-thickness: var(--bw-md); text-underline-offset: var(--sp-05); cursor: help; }
@@ -818,3 +821,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @container (max-width: 42em) { .ed .status:has(.ed-branch, .ed-lastrun, .ed-run[data-phase]) :is(.sb.pick, .sb.unsaved .kbd) { display: none; } }
 @container (max-width: 36em) { .ed .status:has(.ed-branch):has(.ed-lastrun, .ed-run[data-phase]) > .sb.num { display: none; } }
 @container (max-width: 30em) { .ed .status:has(.ed-branch):has(.ed-lastrun, .ed-run[data-phase]) > .sb.saved { display: none; } }
+
+/* Focus reading (codelook/): what is around the part steps back, and comes nearer under the pointer. */
+.ed .cm-away { opacity: .3; }
+.ed .cm-content:hover .cm-away:hover { opacity: .75; }
+.ed.reading .cm-over { visibility: hidden; }
+.ed.reading .cm-editor:has(> .cm-over:not([hidden])) .cm-scroller { margin-right: 0; }
+.ed.reading .cm-host:has(.cm-over) ~ .sel-actions { margin-right: 0; bottom: calc(var(--sp-6) * 2); }
+.ed .reading-pill { position: absolute; right: var(--sp-4); bottom: var(--sp-4); z-index: 14; /* style-ok: over the text, under what comes up for a selection */ display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--sh-pop); }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .ed.reading .cm-line { transition: opacity var(--dur-base) var(--ease); } }
+@media (forced-colors: active) { .ed .cm-away { opacity: 1; color: GrayText; } }

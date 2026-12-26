@@ -132,6 +132,11 @@ impl LiveEntries {
         victim.is_some_and(|k| self.items.remove(&k).is_some())
     }
 
+    /// Whether this entry is up and running. An app that updates one from a worker learns by it that Mini was started anew meanwhile.
+    pub fn is_up(&self, app: &str, id: &str, now: i64) -> bool {
+        self.items.get(&(app.to_string(), id.to_string())).is_some_and(|e| e.ended_at.is_none() && !e.over(now))
+    }
+
     /// The app was stopped, switched off or removed: nothing of it stays.
     pub fn drop_app(&mut self, app: &str) {
         self.items.retain(|k, _| k.0 != app);

@@ -171,7 +171,7 @@ describe("the rows", () => {
     const words: Doc = new Map([[A, rect({ kind: "sticky", text: "One" })], [F, rect({ kind: "sticky", text: "Two" })]] as [ShapeId, Shape][]);
     const team = { doc: words, order: [A, F], selection: [A], readOnly: false, task: row("Make a task"), time: row("Plan time…") };
     const menu = selectionRows(team, { ...acts, addToTask: vi.fn() });
-    expect(behind(menu)).toEqual(["Put in a new frame", "Change shape…", "Text size…", "Lock in place", "Hide", "Select alike…", "Copy link to selection", "Add to a task…", "Plan time…", "Less used…"]);
+    expect(behind(menu)).toEqual(["Put in a new frame", "Change shape…", "Text style…", "Lock in place", "Hide", "Select alike…", "Copy link to selection", "Add to a task…", "Plan time…", "Less used…"]);
     expect(menu.more.at(-1)?.choices?.map((r) => r.label)).toEqual(["Bring forward", "Send backward", "Zoom to selection"]);
     // The fullest one: a frame of a timeline on a team's board.
     const full = selectionRows({ ...team, doc: new Map([...doc, [L, rect({ kind: "frame", fill: "ok" })]]) as Doc, order: [F, L], selection: [F], loose: 2, stand: row("Where it stands…"), dates: [row("Change the dates…")] }, { ...acts, addToTask: vi.fn() });
@@ -316,7 +316,7 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     for (const label of ["More…", "Change shape…"]) await act(async () => { menuRows("Selected shapes").find((b) => rowLabel(b) === label)?.click(); });
-    expect(labels("Selected shapes")).toEqual(["Back", "Rectangle", "Ellipse", "Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note"]);
+    expect(labels("Selected shapes").filter((l) => l !== "More shapes…")).toEqual(["Back", "Rectangle", "Ellipse", "Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note"]);
     expect(menuRows("Selected shapes").filter((b) => b.getAttribute("aria-current") === "true").map(rowLabel)).toEqual(["Rectangle"]);
     expect(document.activeElement).toBe(menuRows("Selected shapes")[0]);
     await choose("Selected shapes", "Diamond");
@@ -329,6 +329,12 @@ describe("a right-click on the board", () => {
     await key("a", { ctrlKey: true });
     await rightClick(250, 50);
     await choose("Selected shapes", "More…");
+    await choose("Selected shapes", "Text style…");
+    expect(labels("Selected shapes")).toEqual(["Back", "Bold", "Italic", "Underline", "Strikethrough", "Bulleted list", "Numbered list", "Text size…", "Place…", "Font…", "Text colour…"]);
+    await choose("Selected shapes", "Text size…");
+    // Back goes one step, to the row that opened these.
+    await choose("Selected shapes", "Back");
+    expect(rowLabel(document.activeElement as HTMLButtonElement)).toBe("Text size…");
     await choose("Selected shapes", "Text size…");
     expect(menuRows("Selected shapes").filter((b) => b.getAttribute("aria-current") === "true").map(rowLabel)).toEqual(["Normal"]);
     await choose("Selected shapes", "Large");
@@ -366,7 +372,7 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     await choose("Selected shapes", "More…");
-    expect(labels("Selected shapes")).toEqual(["Back", "Bring forward", "Put in a new frame", "Change shape…", "Text size…", "Copy look", "Lock in place", "Hide", "Select alike…", "Add to a task…", "Less used…"]);
+    expect(labels("Selected shapes")).toEqual(["Back", "Bring forward", "Put in a new frame", "Change shape…", "Text style…", "Copy look", "Lock in place", "Hide", "Select alike…", "Add to a task…", "Less used…"]);
     expect([...(openMenu("Selected shapes")?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))).toEqual(["Arrange", "Change", "Find", "Share and plan"]);
     const rows = menuRows("Selected shapes");
     expect(document.activeElement).toBe(rows[0]);

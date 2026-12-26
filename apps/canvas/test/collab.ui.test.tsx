@@ -1183,6 +1183,66 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(beforeDelete + 1);
   });
 
+  it("recovers a list typed in the field that shows each look, when a teammate removes the shape", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const asha = await teammate(), id = "asha1:1";
+    await asha.update(id, rect({ text: "- one\n- two" }));
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const editor = () => host.querySelector<HTMLElement>(".words-field");
+    const field = must(editor());
+    field.focus();
+    await act(async () => {
+      field.dispatchEvent(Object.assign(new Event("beforeinput", { bubbles: true, cancelable: true }), { inputType: "insertText", data: " more" }));
+      await asha.remove(id);
+    });
+    await waitFor(() => expect(editor()).toBeNull());
+    // Typed where the press fell, with nothing that was there replaced.
+    const kept = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]')?.value ?? "";
+    expect([kept.includes(" more"), kept.replace(" more", "")]).toEqual([true, "- one\n- two"]);
+  });
+
+  it("keeps the words being typed on a shape to be copied when their writer may only view from then on", async () => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    await asha.update(id, rect({ text: "Shared label" }));
+    const c = await mount(teamScope("member"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const draft = "  My unfinished words\nexactly  ";
+    await act(() => { const el = must(editor()); el.value = draft; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { c.setScope(teamScope("viewer")); });
+    await tick(40);
+    expect(editor()?.value).toBe(draft);
+    await act(async () => { must(editor()).blur(); });
+    await waitFor(() => expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]')?.value).toBe(draft));
+    expect(asha.get(id)?.value).toMatchObject({ text: "Shared label" });
+  });
+
+  it("keeps what was typed on a card to be copied when its writer may only view, and saves it if they may write again", async () => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    await asha.update(id, rect({ card: { as: "part", id: "load", kind: "limit", title: "Load", value: "At most 60%" } }));
+    const c = await mount(teamScope("member"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    await tick(40);
+    const form = () => host.querySelector("form.card-edit");
+    const value = () => form()?.querySelector<HTMLInputElement>('[data-field="value"]');
+    await act(() => { const el = must(value()); el.value = "At most 95%"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { c.setScope(teamScope("viewer")); });
+    await tick(40);
+    expect(value()?.value).toBe("At most 95%");
+    expect(form()?.textContent).toContain("You can only view this board now, so the change was not kept. Copy what you need, then press Cancel.");
+    const keep = () => [...form()?.querySelectorAll("button") ?? []].find((b) => b.textContent === "Keep");
+    expect(keep()?.disabled).toBe(true);
+    await act(async () => { c.setScope(teamScope("member")); });
+    await tick(40);
+    expect(keep()?.disabled).toBe(false);
+    await act(async () => { form()?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ card: { value: "At most 95%" } }));
+  });
+
   it.each(["rect", "text"] as const)("keeps submitted Canvas %s text after a teammate refuses the in-flight write", async (kind) => {
     const asha = await teammate();
     const id = "asha1:1";

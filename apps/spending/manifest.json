@@ -142,6 +142,14 @@
               "addedBy": {
                 "type": "string",
                 "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
               }
             },
             "required": [
@@ -180,6 +188,10 @@
           "already": {
             "type": "boolean",
             "description": "True when an entry with this key was here, so nothing was added."
+          },
+          "budget": {
+            "type": "string",
+            "description": "Only when this entry took a budget into being nearly used, used up or over: that, in words. It is in message too."
           }
         },
         "required": [
@@ -197,7 +209,7 @@
     {
       "id": "spending.month.v1",
       "title": "See a month's spending",
-      "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent. With bills and shared costs counted too, use spending.overview.v1.",
+      "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the budget, and its entries, newest first. Use this when the person asks how much they spent. With bills and shared costs counted too, use spending.overview.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -267,10 +279,7 @@
             ]
           },
           "compared": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "properties": {
               "now": {
                 "type": "number"
@@ -299,7 +308,27 @@
                   "type": [
                     "number",
                     "null"
-                  ]
+                  ],
+                  "description": "Its budget for the month, or null."
+                },
+                "carried": {
+                  "type": "number",
+                  "description": "What moved in from the month before, when something did."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "planned",
+                    "unspent",
+                    "pace",
+                    "within",
+                    "ahead",
+                    "nearly",
+                    "used",
+                    "over",
+                    "kept"
+                  ],
+                  "description": "How its budget stands, as in spending.budgets.v1."
                 }
               },
               "required": [
@@ -345,6 +374,14 @@
                 "addedBy": {
                   "type": "string",
                   "description": "The app that wrote it for the person, like Bills."
+                },
+                "partOf": {
+                  "type": "number",
+                  "description": "For one part of an entry that was split: the amount of the whole."
+                },
+                "allParts": {
+                  "type": "boolean",
+                  "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
                 }
               },
               "required": [
@@ -386,6 +423,268 @@
       "handler": "worker"
     },
     {
+      "id": "spending.budgets.v1",
+      "title": "See how the budgets stand",
+      "description": "Returns each category's budget for a month: spent, left, whether it is on pace, and what was carried over from the month before; and the budget for the whole month. Use this when the person asks how a budget is going or what to set one to (usual is their average). To set one, use spending.limit.set.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "Like 2026-12. Without it, this month. A month that is over has the budgets it had then."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string",
+            "enum": [
+              "past",
+              "now",
+              "future"
+            ]
+          },
+          "currency": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "symbol",
+              "decimals"
+            ]
+          },
+          "whole": {
+            "type": ["object", "null"],
+            "description": "The budget for the whole month, or null without one.",
+            "properties": {
+              "limit": {
+                "type": "number",
+                "description": "The budget for one month."
+              },
+              "carried": {
+                "type": "number",
+                "description": "What moved in from the month before; below 0 when that went over."
+              },
+              "spent": {
+                "type": "number"
+              },
+              "left": {
+                "type": "number",
+                "description": "The budget and what moved in, less what is spent. Below 0 when it is over."
+              },
+              "count": {
+                "type": "integer",
+                "description": "How many entries."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "planned",
+                  "unspent",
+                  "pace",
+                  "within",
+                  "ahead",
+                  "nearly",
+                  "used",
+                  "over",
+                  "kept"
+                ],
+                "description": "planned: the month is still to come. unspent: nothing yet. pace: it will last. within: too few payments to speak of a pace. ahead: at this rate it will not last. nearly: a tenth or less is left. used, over. kept: the month is over with something left."
+              },
+              "projected": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "What the month comes to at this rate, or null when there is too little to go by."
+              },
+              "note": {
+                "type": "string",
+                "description": "How it stands, in words."
+              }
+            },
+            "required": [
+              "limit",
+              "carried",
+              "spent",
+              "left",
+              "count",
+              "state",
+              "projected",
+              "note"
+            ]
+          },
+          "budgets": {
+            "type": "array",
+            "description": "The categories with a budget, the fullest first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "number",
+                  "description": "The budget for one month."
+                },
+                "carried": {
+                  "type": "number",
+                  "description": "What moved in from the month before; below 0 when that went over."
+                },
+                "spent": {
+                  "type": "number"
+                },
+                "left": {
+                  "type": "number",
+                  "description": "The budget and what moved in, less what is spent. Below 0 when it is over."
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "How many entries."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "planned",
+                    "unspent",
+                    "pace",
+                    "within",
+                    "ahead",
+                    "nearly",
+                    "used",
+                    "over",
+                    "kept"
+                  ],
+                  "description": "planned: the month is still to come. unspent: nothing yet. pace: it will last. within: too few payments to speak of a pace. ahead: at this rate it will not last. nearly: a tenth or less is left. used, over. kept: the month is over with something left."
+                },
+                "projected": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "What the month comes to at this rate, or null when there is too little to go by."
+                },
+                "note": {
+                  "type": "string",
+                  "description": "How it stands, in words."
+                },
+                "carryOver": {
+                  "type": "boolean",
+                  "description": "What is left at the end of a month moves into the next one."
+                },
+                "carriesSince": {
+                  "type": "string",
+                  "description": "The month from which it does, like 2026-11."
+                },
+                "basis": {
+                  "type": "string",
+                  "description": "What the budget is made of, in words."
+                },
+                "usual": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "What the person spent on it in a usual month, rounded."
+                }
+              },
+              "required": [
+                "category",
+                "limit",
+                "carried",
+                "spent",
+                "left",
+                "count",
+                "state",
+                "projected",
+                "note",
+                "carryOver",
+                "basis",
+                "usual"
+              ]
+            }
+          },
+          "without": {
+            "type": "array",
+            "description": "Categories without a budget that have spending in this month or in a usual one.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "spent": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "usual": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "category",
+                "spent",
+                "count",
+                "usual"
+              ]
+            }
+          },
+          "usualFrom": {
+            "type": "integer",
+            "description": "How many full months the usual amounts are the average of (up to 3)."
+          },
+          "usual": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "What a usual month comes to in all, rounded."
+          },
+          "text": {
+            "type": "string",
+            "description": "All of it in words."
+          }
+        },
+        "required": [
+          "month",
+          "when",
+          "currency",
+          "whole",
+          "budgets",
+          "without",
+          "usualFrom",
+          "usual",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "spending.overview.v1",
       "title": "See what is left, with bills and shared costs",
       "description": "Answers money questions that need more than one app: what is left this month or of a budget, whether something still fits in it, what was spent in all, what is still to pay, and who owes what. Joins Spending, Bills and Shared costs, counts a payment that stands in two of them once, takes only the person's own part of a shared cost, and keeps each currency apart. The sums are worked out here: give them as they are with their parts from “text”, never add or convert yourself, and say what is in “notIncluded” and “maybeSame”. It only reads. It gives no advice about saving or investing.",
@@ -409,14 +708,14 @@
               "number",
               "null"
             ],
-            "description": "The monthly limit set in Spending"
+            "description": "The monthly budget set in Spending"
           },
           "left": {
             "type": [
               "number",
               "null"
             ],
-            "description": "limit - spent - billsToCome. Null without a limit"
+            "description": "limit - spent - billsToCome. Null without a budget"
           },
           "currency": {
             "type": "string",
@@ -895,16 +1194,690 @@
       "handler": "worker"
     },
     {
+      "id": "spending.insights.v1",
+      "title": "See how spending changes over months",
+      "description": "Returns what several months say together: the total and how it compares with the same length of time before, each month, each category with its change, the shops where most went, the largest entries, and what stands out, like a charge made twice or a monthly price that rose. With compare, two months side by side by category instead. Use this when the person asks how their spending changes, where it goes over a longer time, or whether anything is unusual. For one month use spending.month.v1; for the entries behind a figure use spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "How far back. The months include the one it is. Without it, 6 months, or what there is.",
+            "enum": [
+              "3-months",
+              "6-months",
+              "12-months",
+              "this-year",
+              "last-year"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "description": "Only this category, by its name."
+          },
+          "compare": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "string"
+            },
+            "description": "Two months to put side by side, like [\"2026-11\", \"2026-12\"]. Nothing else is answered then."
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "Also what the person marked as not unusual."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "symbol",
+              "decimals"
+            ]
+          },
+          "periods": {
+            "type": "array",
+            "description": "The periods that have entries.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "3-months",
+                    "6-months",
+                    "12-months",
+                    "this-year",
+                    "last-year"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            }
+          },
+          "period": {
+            "type": ["object", "null"],
+            "description": "Null with compare, and when nothing was written down in the last two years.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "3-months",
+                  "6-months",
+                  "12-months",
+                  "this-year",
+                  "last-year"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "total": {
+                "type": "number"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "average": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "A month's, of the months that are over."
+              },
+              "compared": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "This period and the one before it. A month that is not over counts up to the same day in both. Null when there is not enough from before.",
+                "properties": {
+                  "now": {
+                    "type": "number"
+                  },
+                  "before": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "now",
+                  "before"
+                ]
+              },
+              "comparison": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "months": {
+                "type": "array",
+                "description": "The oldest first.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "month": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "running": {
+                      "type": "boolean",
+                      "description": "It is not over."
+                    }
+                  },
+                  "required": [
+                    "month",
+                    "total",
+                    "count",
+                    "running"
+                  ]
+                }
+              },
+              "byCategory": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "share": {
+                      "type": "integer",
+                      "description": "Of all, in percent."
+                    },
+                    "months": {
+                      "type": "array",
+                      "description": "The total in each of the months above.",
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "compared": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "As above, for this category.",
+                      "properties": {
+                        "now": {
+                          "type": "number"
+                        },
+                        "before": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "now",
+                        "before"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "total",
+                    "count",
+                    "share",
+                    "months",
+                    "compared"
+                  ]
+                }
+              },
+              "shops": {
+                "type": "array",
+                "description": "Entries with the same name together, whatever its case, spacing or branch number.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "average": {
+                      "type": "number",
+                      "description": "What one entry comes to."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "category",
+                    "total",
+                    "count",
+                    "average"
+                  ]
+                }
+              },
+              "moreShops": {
+                "type": "integer",
+                "description": "Shops left out."
+              },
+              "biggest": {
+                "type": "array",
+                "description": "The largest entries.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day, like 2026-12-03."
+                    },
+                    "amount": {
+                      "type": "number",
+                      "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "ISO 4217 code."
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "moneyBack": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "The app that wrote it for the person, like Bills."
+                    },
+                    "partOf": {
+                      "type": "number",
+                      "description": "For one part of an entry that was split: the amount of the whole."
+                    },
+                    "allParts": {
+                      "type": "boolean",
+                      "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "date",
+                    "amount",
+                    "currency",
+                    "what",
+                    "category",
+                    "moneyBack"
+                  ]
+                }
+              },
+              "unusual": {
+                "type": "array",
+                "description": "What stands out, at most five. Empty with too little to go by.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "description": "For spending.insights.settle.v1."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "twice",
+                        "price",
+                        "far",
+                        "new",
+                        "month"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string",
+                      "description": "Why it is said."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "usual": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "times": {
+                      "type": "integer"
+                    },
+                    "find": {
+                      "type": "object",
+                      "description": "Its entries: give this to spending.search.v1.",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": "string"
+                        },
+                        "shop": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ]
+                    },
+                    "settled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "kind",
+                    "title",
+                    "why",
+                    "name",
+                    "category",
+                    "date",
+                    "amount",
+                    "usual",
+                    "times",
+                    "find"
+                  ]
+                }
+              },
+              "settled": {
+                "type": "integer",
+                "description": "How many the person marked as not unusual."
+              }
+            },
+            "required": [
+              "id",
+              "from",
+              "to",
+              "total",
+              "count",
+              "average",
+              "compared",
+              "comparison",
+              "months",
+              "byCategory",
+              "shops",
+              "moreShops",
+              "biggest",
+              "unusual",
+              "settled"
+            ]
+          },
+          "compared": {
+            "type": ["object", "null"],
+            "description": "With compare: the two months, the earlier one as a.",
+            "properties": {
+              "until": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The day both count up to, when one is not over."
+              },
+              "a": {
+                "type": "object",
+                "properties": {
+                  "month": {
+                    "type": "string",
+                    "description": "Like 2026-12."
+                  },
+                  "total": {
+                    "type": "number"
+                  },
+                  "count": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "month",
+                  "total",
+                  "count"
+                ]
+              },
+              "b": {
+                "type": "object",
+                "properties": {
+                  "month": {
+                    "type": "string",
+                    "description": "Like 2026-12."
+                  },
+                  "total": {
+                    "type": "number"
+                  },
+                  "count": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "month",
+                  "total",
+                  "count"
+                ]
+              },
+              "byCategory": {
+                "type": "array",
+                "description": "The largest difference first.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "a": {
+                      "type": "number"
+                    },
+                    "b": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "until",
+              "a",
+              "b",
+              "byCategory"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "All of it in words."
+          }
+        },
+        "required": [
+          "currency",
+          "periods",
+          "period",
+          "compared",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.days.v1",
+      "title": "See each day of a year",
+      "description": "Returns what was spent on each day of a year that has entries. Use this when the person asks which days cost the most. For whole months use spending.insights.v1; for a day's entries use spending.search.v1 with from and to.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "minimum": 1970,
+            "maximum": 2199,
+            "description": "Like 2026. Without it, this year."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer"
+          },
+          "years": {
+            "type": "array",
+            "description": "The years with entries, and this one.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "number",
+                  "description": "Less money back."
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "total",
+                "count"
+              ]
+            }
+          }
+        },
+        "required": [
+          "year",
+          "years",
+          "currency",
+          "days"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.insights.settle.v1",
+      "title": "Mark what stands out as not unusual",
+      "description": "Remembers that one thing spending.insights.v1 found is not unusual, so it is not shown again. It changes no entry. Use this when the person says that one is fine. To delete an entry that was charged twice use spending.delete.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key of the finding, from spending.insights.v1."
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "false shows it again."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Marks something as not unusual in Spending"
+      }
+    },
+    {
       "id": "spending.search.v1",
       "title": "Search spending",
-      "description": "Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. Use this to find an entry's id, or when the person asks what they spent on something.",
+      "description": "Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. It can keep to some days, one category or one shop. Use this to find an entry's id, or when the person asks what they spent on something.",
       "input": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "Words of the entry, its note or category, or an amount. Not needed with one of the fields below."
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day, like 2026-12-01."
+          },
+          "to": {
+            "type": "string",
+            "description": "The last day, like 2026-12-31."
+          },
+          "category": {
+            "type": "string",
+            "description": "Only this category, by its name."
+          },
+          "shop": {
+            "type": "string",
+            "description": "Only entries with this name, whatever its case, spacing or branch number."
           },
           "limit": {
             "type": "integer",
@@ -912,10 +1885,7 @@
             "maximum": 2500,
             "description": "Most entries to return (50 without it)."
           }
-        },
-        "required": [
-          "query"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -955,6 +1925,14 @@
                 "addedBy": {
                   "type": "string",
                   "description": "The app that wrote it for the person, like Bills."
+                },
+                "partOf": {
+                  "type": "number",
+                  "description": "For one part of an entry that was split: the amount of the whole."
+                },
+                "allParts": {
+                  "type": "boolean",
+                  "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
                 }
               },
               "required": [
@@ -1073,6 +2051,14 @@
               "addedBy": {
                 "type": "string",
                 "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
               }
             },
             "required": [
@@ -1125,14 +2111,14 @@
     {
       "id": "spending.categories.set.v1",
       "title": "Put entries in other categories",
-      "description": "Moves several entries at once, each to the category given. Use this when the person wants all entries of a shop in one category, after a bank statement for example. Find the ids with spending.search.v1.",
+      "description": "Moves several entries at once, each to the category given. Use this when the person wants all entries of a shop in one category, after a bank statement for example. Find the ids with spending.search.v1. For one payment over several categories, use spending.split.v1.",
       "input": {
         "type": "object",
         "properties": {
           "entries": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 500,
+            "maxItems": 2500,
             "items": {
               "type": "object",
               "properties": {
@@ -1149,6 +2135,10 @@
                 "category"
               ]
             }
+          },
+          "onlyFrom": {
+            "type": "string",
+            "description": "Only entries that are in this category now, by its name. Others stay as they are."
           }
         },
         "required": [
@@ -1196,6 +2186,266 @@
       "preview": {
         "kind": "text",
         "template": "Moves those entries to another category; Undo puts them back"
+      }
+    },
+    {
+      "id": "spending.split.v1",
+      "title": "Split an entry over categories",
+      "description": "Puts one payment in several categories: it becomes separate entries of the same day that know they belong together. Use this when the person says a payment was for more than one thing, like groceries and a gift on one bill. The amounts must add up to the entry's own. Find the id with spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The entry to split."
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "This part, above 0. Together they are exactly the entry's amount."
+                },
+                "category": {
+                  "type": "string",
+                  "description": "A category by its name, like Food."
+                },
+                "what": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "description": "What this part was for. Without it, the entry's own words."
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "description": "A note on this part."
+                }
+              },
+              "required": [
+                "amount",
+                "category"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "parts"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "description": "The parts, in the order given. The first keeps the entry's id.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, like 2026-12-03."
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "ISO 4217 code."
+                },
+                "what": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "moneyBack": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The app that wrote it for the person, like Bills."
+                },
+                "partOf": {
+                  "type": "number",
+                  "description": "For one part of an entry that was split: the amount of the whole."
+                },
+                "allParts": {
+                  "type": "boolean",
+                  "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "amount",
+                "currency",
+                "what",
+                "category",
+                "moneyBack"
+              ]
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entries",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Splits one entry into parts; Undo puts it back together"
+      }
+    },
+    {
+      "id": "spending.split.undo.v1",
+      "title": "Put a split entry back together",
+      "description": "Makes the parts of a split entry one again, as it was before. Use this when the person wants a split undone. It needs all the parts, on one day and still adding up: allParts in spending.search.v1 says so.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Any one of the parts."
+          },
+          "expected": {
+            "type": "object",
+            "description": "Only for an undo: what the parts were left as. Nothing changes when they were changed since."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "moneyBack": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what",
+              "category",
+              "moneyBack"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Puts the parts of one entry back together; Undo splits it again"
       }
     },
     {
@@ -1249,6 +2499,14 @@
               "addedBy": {
                 "type": "string",
                 "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
               }
             },
             "required": [
@@ -1299,19 +2557,96 @@
       }
     },
     {
+      "id": "spending.delete.many.v1",
+      "title": "Delete several entries",
+      "description": "Deletes several entries at once. Use this when the person names a group of entries to delete, like all of one shop. Find the ids with spending.search.v1. spending.restore.v1 brings them back together for 7 days. For one entry, use spending.delete.v1; for a whole import, spending.import.undo.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2500,
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the entries."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "description": "How many were deleted. Those not here any more are not counted."
+          },
+          "total": {
+            "type": "number",
+            "description": "What they came to, with money back taken off."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "deleted",
+          "total",
+          "currency",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes those entries; Undo brings them back for 7 days"
+      }
+    },
+    {
       "id": "spending.restore.v1",
-      "title": "Bring back a deleted entry",
-      "description": "Brings back an entry deleted in the last 7 days, as it was.",
+      "title": "Bring back deleted entries",
+      "description": "Brings back an entry deleted in the last 7 days, as it was, or all that were deleted together. Use this when the person wants a delete undone. Give id for one, or together from the undo of spending.delete.many.v1.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "The entry's id."
+          },
+          "together": {
+            "type": "string",
+            "description": "For several deleted at once: what the undo of that delete holds."
           }
-        },
-        "required": [
-          "id"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -1349,6 +2684,14 @@
               "addedBy": {
                 "type": "string",
                 "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
               }
             },
             "required": [
@@ -1359,7 +2702,8 @@
               "what",
               "category",
               "moneyBack"
-            ]
+            ],
+            "description": "The entry, or the first of several."
           },
           "message": {
             "type": "string"
@@ -1383,6 +2727,10 @@
               "title"
             ],
             "description": "How to take this back: run this action with this input"
+          },
+          "restored": {
+            "type": "integer",
+            "description": "How many came back, where several were deleted together."
           }
         },
         "required": [
@@ -1394,7 +2742,7 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Brings back the entry that was deleted"
+        "template": "Brings back what was deleted"
       }
     },
     {
@@ -1528,8 +2876,8 @@
     },
     {
       "id": "spending.setup.v1",
-      "title": "See categories, limits and currency",
-      "description": "Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. Use this before setting a limit or a category.",
+      "title": "See categories, budgets and currency",
+      "description": "Returns the currency, the monthly budgets, the categories (hidden ones too) and which months have entries. Use this before setting a budget or a category.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1573,7 +2921,8 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "description": "The budget for the whole month, or null."
           },
           "categories": {
             "type": "array",
@@ -1594,6 +2943,10 @@
                     "number",
                     "null"
                   ]
+                },
+                "carryOver": {
+                  "type": "boolean",
+                  "description": "True when what is left of its budget moves into the next month."
                 }
               },
               "required": [
@@ -1621,10 +2974,7 @@
             "description": "Words of recent entries and the id of the category chosen for them."
           },
           "lastImport": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "properties": {
               "id": {
                 "type": "string"
@@ -1655,8 +3005,8 @@
     },
     {
       "id": "spending.limit.set.v1",
-      "title": "Set a monthly limit",
-      "description": "Sets how much the person wants to spend in a month at most, for everything or for one category. null takes the limit away. A limit only shows what is left; it never stops an entry.",
+      "title": "Set a monthly budget",
+      "description": "Sets the budget (monthly limit) for everything, or for one category, from this month on; months that are over keep theirs. Use this when the person says how much they want to spend at most. null takes it away. A budget only shows what is left; it never stops an entry. spending.budgets.v1 says how they stand.",
       "input": {
         "type": "object",
         "properties": {
@@ -1665,20 +3015,21 @@
               "number",
               "null"
             ],
-            "description": "Above 0, in the app's currency, or null for no limit."
+            "description": "Above 0, in the app's currency, or null for no budget. May be left out to change only carryOver."
           },
           "category": {
             "type": "string",
-            "description": "A category by its name. Without it, the limit is for everything."
+            "description": "A category by its name. Without it, the budget is for everything."
+          },
+          "carryOver": {
+            "type": "boolean",
+            "description": "For a category: true moves what is left (or went over) at the end of a month into the next one, counted from this month. Without it, that stays as it is."
           },
           "expected": {
             "type": "object",
             "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
-        },
-        "required": [
-          "limit"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -1714,6 +3065,9 @@
           },
           "message": {
             "type": "string"
+          },
+          "carryOver": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1725,7 +3079,7 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Sets the monthly limit to {limit}"
+        "template": "Sets the monthly budget to {limit}; Undo puts back what it was"
       }
     },
     {
@@ -1856,6 +3210,10 @@
                   "number",
                   "null"
                 ]
+              },
+              "carryOver": {
+                "type": "boolean",
+                "description": "True when what is left of its budget moves into the next month."
               }
             },
             "required": [
@@ -1880,13 +3238,22 @@
     {
       "id": "spending.export.v1",
       "title": "Export spending as CSV",
-      "description": "Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note.",
+      "description": "Returns a month, some entries, or everything, as the text of a CSV file with date, description, category, amount, currency and note.",
       "input": {
         "type": "object",
         "properties": {
           "month": {
             "type": "string",
             "description": "Like 2026-12. Without it, everything."
+          },
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2500,
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these entries, by the ids spending.search.v1 gives."
           }
         }
       },
@@ -2066,6 +3433,14 @@
                 "addedBy": {
                   "type": "string",
                   "description": "The app that wrote it for the person, like Bills."
+                },
+                "partOf": {
+                  "type": "number",
+                  "description": "For one part of an entry that was split: the amount of the whole."
+                },
+                "allParts": {
+                  "type": "boolean",
+                  "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
                 }
               },
               "required": [
@@ -2083,10 +3458,7 @@
             "type": "boolean"
           },
           "dayExample": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "properties": {
               "text": {
                 "type": "string"
@@ -2533,7 +3905,7 @@
     {
       "id": "spending.widget.month.v1",
       "title": "This month's spending widget",
-      "description": "This month's total, what is left of the limit and the largest categories, as a Dashboard widget.",
+      "description": "This month's total, what is left of the budget and the largest categories, as a Dashboard widget.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2692,6 +4064,24 @@
         ],
         "mode": "screen",
         "action": "spending.launcher.month.v1"
+      },
+      {
+        "id": "insights",
+        "title": "Spending insights",
+        "subtitle": "How it changes over months, and what is worth a look",
+        "icon": "chart",
+        "keywords": [
+          "trends",
+          "compare",
+          "unusual",
+          "categories",
+          "year"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "place": "insights"
+        }
       }
     ]
   },
@@ -2699,7 +4089,7 @@
     {
       "id": "month",
       "title": "Spent this month",
-      "description": "The month's total, what is left of your limit and the largest categories",
+      "description": "The month's total, what is left of your budget and the largest categories",
       "action": "spending.widget.month.v1",
       "sizes": [
         "s",
