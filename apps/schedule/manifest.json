@@ -3139,6 +3139,13 @@
       "default": false
     },
     {
+      "key": "labsPlansMove",
+      "type": "boolean",
+      "title": "Labs: Plans that move with the day",
+      "description": "In your last working hour, one line above the Week and Day views says which blocks of time you set aside today did not happen while their tasks are still open, and offers to move them to the next working day. One press moves them and one press undoes it; a single block can take another open time, or you can leave it, and it is not brought up again. Only your own blocks for tasks and to-dos move: never a meeting or another event, never by themselves, and nobody is told. The Board and Notes are only read. To move the rest of today while it is still going, turn on “Move the rest of the day”. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAppDates",
       "type": "boolean",
       "title": "Labs: Dates from your apps",

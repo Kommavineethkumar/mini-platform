@@ -9,7 +9,7 @@ import { mini } from "@mini/sdk";
 import type { Person, Task } from "./core";
 import { EVENTS, eventsAsk, inTheWay, nextThatDay, readPlan, takenSaid, takenTimes, type LinePlan } from "./lineTime";
 import { NOT_ADDED, WAITS, ask, place } from "./PlanTime";
-import { dueSaid, readTaskLine, timeSaid, type Left, type Part, type TaskLine } from "./lineRead";
+import { dueSaid, readTaskLine, timeSaid, type Left, type Part, type PriorityField, type TaskLine } from "./lineRead";
 import { ADD_EVENT, LENGTH_KEY, OFFERED, OPEN_TIME, UNDO_EVENT, addInput, canPlan, openForm, planTask, readLength, readTimes, type Length, type Slot } from "./taskTime";
 import { dayWord, startClock } from "@mini/kit/src/planTimeModel";
 import { UNDO_DELETE_MS, type UndoAdded, type UndoStep } from "./undo";
@@ -21,9 +21,9 @@ export const TIME_PAUSE_MS = 350;
 const KEEP_DAY = "No due date, keep the words in the title";
 
 /** Who a line is read for. Absent while the switch is off. */
-export interface LineOf { people: Person[]; meId: string; today: string }
+export interface LineOf { people: Person[]; meId: string; today: string; /** The board's labels and its Priority field, for "#label" and "!high". */ labels?: readonly string[]; priority?: PriorityField | null }
 /** What goes with the title and the due date when the task is added. */
-export interface LineSaid { who: string | null; time: Slot | null }
+export interface LineSaid { who: string | null; time: Slot | null; /** Left out when the line named none. */ labels?: string[]; fields?: Record<string, string> }
 export interface LineAdd { title: string; due?: string; /** Left out when only a title was read. */ said?: LineSaid }
 interface Able { here: boolean; actions: ReadonlySet<string>; minutes: number }
 const NOT_HERE: Able = { here: false, actions: new Set(), minutes: 60 };
@@ -64,10 +64,10 @@ export function useTaskLine(of: LineOf | undefined, text: string, focusBox: () =
   const [taken, setTaken] = useState<{ start: number; end: number; said: string; next: Slot | null }>();
   const read = (line: string, a: Able | undefined): TaskLine | null => {
     if (!of) return null;
-    const got = readTaskLine(line, { now: Date.now(), people: of.people, meId: of.meId, minutes: a?.minutes ?? 60, times: a?.here !== false, left });
+    const got = readTaskLine(line, { now: Date.now(), people: of.people, meId: of.meId, minutes: a?.minutes ?? 60, times: a?.here !== false, left, ...(of.labels ? { labels: of.labels } : {}), ...(of.priority ? { priority: of.priority } : {}) });
     return got.time && instead?.words === got.time.words ? { ...got, time: { ...got.time, ...instead.slot } } : got;
   };
-  const full = useMemo(() => read(text, able), [of?.people, of?.meId, of?.today, text, able, left, instead]);
+  const full = useMemo(() => read(text, able), [of?.people, of?.meId, of?.today, of?.labels, of?.priority, text, able, left, instead]);
   const known = () => (asking.current ??= whatIsHere().catch(() => NOT_HERE).then((a) => { setAble(a); return a; }));
   const wantsTime = !!full?.time;
   useEffect(() => { if (wantsTime) void known(); }, [wantsTime]);
@@ -92,7 +92,7 @@ export function useTaskLine(of: LineOf | undefined, text: string, focusBox: () =
   useEffect(() => { if (!text.trim()) { setLeft([]); setInstead(undefined); } }, [!text.trim()]);
 
   const saidOf = (l: TaskLine | null, typed: string): LineAdd =>
-    (l && (l.who || l.due || l.time) ? { title: l.title, ...(l.due ? { due: l.due.day } : {}), said: { who: l.who?.id ?? null, time: l.time } } : { title: typed });
+    (l && (l.who || l.due || l.time || l.labels || l.priority) ? { title: l.title, ...(l.due ? { due: l.due.day } : {}), said: { who: l.who?.id ?? null, time: l.time, ...(l.labels ? { labels: l.labels.map((x) => x.label) } : {}), ...(l.priority ? { fields: { [l.priority.field]: l.priority.option } } : {}) } } : { title: typed });
   const use = {
     title: line?.title ?? text,
     settle: (typed: string) => {
@@ -103,17 +103,19 @@ export function useTaskLine(of: LineOf | undefined, text: string, focusBox: () =
   };
   if (!of || !line) return { ...use, view: null };
 
-  const today = of.today, chips: { part: Part; icon: "cal" | "users" | "clock"; words: string; text: string }[] = [];
+  const today = of.today, chips: { part: Part; icon: "cal" | "users" | "clock" | "tag" | "flag"; words: string; text: string }[] = [];
   if (time) chips.push({ part: "time", icon: "clock", words: time.words, text: timeSaid(time, today) });
   if (line.due) chips.push({ part: "due", icon: "cal", words: line.due.words, text: dueSaid(line.due.day, today) });
   if (line.who) chips.push({ part: "who", icon: "users", words: line.who.words, text: line.who.name });
+  for (const l of line.labels ?? []) chips.push({ part: "label", icon: "tag", words: l.words, text: l.fresh ? `${l.label} (new label)` : l.label });
+  if (line.priority) chips.push({ part: "priority", icon: "flag", words: line.priority.words, text: `${line.priority.name}: ${line.priority.label}` });
   const clash = time && taken?.start === time.start && taken.end === time.end ? taken : undefined, next = clash?.next;
   const nextWords = next && time && (next.day === time.day ? startClock(next) : `${dayWord(next.day, today).replace(/^To(?=day|morrow)/, "to").replace(/,$/, "")} at ${startClock(next)}`);
   return { ...use, view: <>
     <span class="tb-sr" role="status">{chips.length ? `${chips.map((c) => c.text).join(". ")}. ${clash?.said ?? ""}`.trim() : ""}</span>
     {chips.length > 0 && <div class="line-read">
       <ul class="line-chips" aria-label="Added with the task">
-        {chips.map((c) => <li key={c.part}><Chip icon={c.icon} tone={c.part === "time" && clash ? "warn" : "neutral"} removeLabel={c.words ? `Keep “${c.words.replace(/^[\s,;–—-]+/, "")}” in the title` : KEEP_DAY} onRemove={() => off(c.part, c.words)}>{c.text}</Chip></li>)}
+        {chips.map((c) => <li key={`${c.part}:${c.words}`}><Chip icon={c.icon} tone={c.part === "time" && clash ? "warn" : "neutral"} removeLabel={c.words ? `Keep “${c.words.replace(/^[\s,;–—-]+/, "")}” in the title` : KEEP_DAY} onRemove={() => off(c.part, c.words)}>{c.text}</Chip></li>)}
       </ul>
       {clash && <div class="line-taken">
         <span>{clash.said}</span>

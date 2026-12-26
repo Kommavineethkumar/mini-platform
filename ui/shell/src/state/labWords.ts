@@ -333,6 +333,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   planactual: ["How the plan went", "Plan against actual", "How long each step took", "Steps added along the way"],
   plandayhours: ["Plan the day in one go", "Same as yesterday", "Fill my free hours"],
   plannednext: ["Start what you planned", "Focus on what is planned now", "Start a time block", "What is next today"],
+  plansmove: ["Plans that move with the day", "Did not happen today", "Move to tomorrow", "Blocks that did not happen", "End of the day"],
   plansteps: ["Steps made for each build", "Planned steps", "Build steps", "Print out the steps"],
   plantoday: ["Plan today", "What to do today", "Overdue tasks"],
   play: ["Playful sessions", "Wave at everyone", "Wave back", "Wave hello", "Reaction chorus"],

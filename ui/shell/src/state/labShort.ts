@@ -298,6 +298,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   planactual: "Shows how long each planned step took and what was added on the way.",
   plandayhours: "Tick what today is for and get it laid into your free hours, ready to plan at once.",
   plannednext: "Starts a focus block from what you planned for now or next, with its length.",
+  plansmove: "At the end of the day, moves time you set aside that did not happen to the next working day.",
   plansteps: "Each build shows its own steps, named for what is being made.",
   plantoday: "Pick today's tasks, see if they fit, and move the ones that slipped in one press.",
   play: "Reactions in a live session rise from the card people are looking at.",
