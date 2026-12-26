@@ -36,7 +36,7 @@ button.wh-line:hover { background: var(--hover); }
 .wh-pick > div { flex: 1 1 12em; min-width: 0; }
 .wh-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding-block-start: var(--sp-3); border-block-start: 1px solid var(--line); font-size: var(--fs-sm); }
 .wh-foot p { flex: 1 1 20em; }
-@container watch-history (max-width: 520px) {
+@container watch-history (max-width: 40em) {
   .wh-days section { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
   .wh-changes li { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }

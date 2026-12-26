@@ -33,6 +33,7 @@ import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
 import { YOU_LEAD } from "./turns";
 import { useTextScale } from "./textScale";
 
+/** An hour, unless the person chose another size (viewOptions.ts). */
 export const HOUR_PX = 56;
 const STEP = 15;
 /** The arrow keys on an event, for its tooltip, assistive tech and the line that shows while the keyboard is on one. */
@@ -55,6 +56,8 @@ interface Cell extends Span { occ?: Occurrence; item?: OverlayItem; mark?: TimeM
 export interface WeekGridProps {
   /** Start of each day shown, in order. */
   days: number[];
+  /** How tall an hour is. */
+  hourPx?: number;
   entries: Occurrence[];
   /** Other apps' dates: drawn beside the events, never dragged or edited. */
   overlays: OverlayItem[];
@@ -127,7 +130,6 @@ const dayLabel = (ts: number) => dayLabelFmt.format(ts);
 const titleLines = (height: number, scale: number, timeOnly: boolean, alone = false): number => Math.max(1, Math.floor((height / scale - (alone ? 8 : timeOnly ? 24 : 40)) / 16));
 /** What a block of this height has room for, at the text size in use: the title alone, with its time, or with who it is with too. */
 const sizeOf = (height: number, scale: number): "xs" | "sm" | "md" => (height < 40 * scale ? "xs" : height < 72 * scale ? "sm" : "md");
-const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
 /** How much of a day's working hours is booked: a bar and a few words, said in full to a screen reader. */
 function Load({ of: load }: { of: DayLoad | undefined }) {
@@ -141,7 +143,8 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+  const px = (minutes: number) => (minutes / 60) * hourPx;
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -162,6 +165,16 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
   useLayoutEffect(() => {
     if (live.current?.kind === "draw") clearGesture();
   }, [readOnly, draftAudience]);
+
+  // With taller or shorter hours the pane still begins at the same time of the day.
+  const drawnAt = useRef(hourPx);
+  useLayoutEffect(() => {
+    const el = scroller.current, was = drawnAt.current;
+    drawnAt.current = hourPx;
+    if (!el || was === hourPx) return;
+    if (live.current) clearGesture();
+    el.scrollTop *= hourPx / was;
+  }, [hourPx]);
 
   // Open on the working day: an hour above now when today is showing, otherwise the morning.
   const firstDay = days[0];
@@ -196,7 +209,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     const box = cached ?? columns.current?.getBoundingClientRect();
     if (!box || box.width <= 0) return null;
     const index = Math.min(days.length - 1, Math.max(0, Math.floor(((x - box.left) / box.width) * days.length)));
-    const minute = Math.min(DAY_MINUTES, Math.max(0, ((y - box.top) / HOUR_PX) * 60));
+    const minute = Math.min(DAY_MINUTES, Math.max(0, ((y - box.top) / hourPx) * 60));
     const day = days[index];
     if (day === undefined) return null;
     return { day, minute };
@@ -650,10 +663,10 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
       )}
       {/* It scrolls: with nothing in it to stop at, no key could reach the hours out of sight. */}
       <div class="grid-scroll" ref={scroller} {...(cells.length ? {} : { tabIndex: 0, role: "group", "aria-label": "Hours, nothing planned" })}>
-        <div class="grid-body" style={{ height: px(DAY_MINUTES) }}>
+        <div class="grid-body" style={{ height: px(DAY_MINUTES), "--hour": `${hourPx}px` }}>
           <div class="gutter" aria-hidden="true">
             {HOURS.map((h) => h > 0 && <span key={h} class="hour" style={{ top: px(h * 60) }}>{clock(atMinute(today, h * 60), hour12)}</span>)}
-            {plan && <ZoneHours labels={plan.gutter} hourPx={HOUR_PX} />}
+            {plan && <ZoneHours labels={plan.gutter} hourPx={hourPx} />}
           </div>
           <div class={`cols${gesture?.live ? " busy" : ""}`} ref={columns} style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
             {days.map((d, i) => (
@@ -674,7 +687,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
                 }}
               >
                 {hours && restOf(hours, new Date(d).getDay()).map((r) => <div key={`rest/${r.from}`} class="rest" style={{ top: px(r.from), height: px(r.to - r.from) }} aria-hidden="true" />)}
-                {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={HOUR_PX} />}
+                {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={hourPx} />}
                 {moving && [...moving].map(([id, was]) => {
                   // Where it is now, under the dashed one: only a trace, which what is really there covers.
                   const part = spanInDay(was, d);

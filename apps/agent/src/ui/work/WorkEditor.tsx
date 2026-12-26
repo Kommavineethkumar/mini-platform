@@ -7,7 +7,11 @@ import { OWN } from "../../core/harness/indicators";
 import { specOf } from "../../core/harness/builtin";
 import { SPEC_LIMITS, slug } from "../../core/harness/spec";
 import { RULE_IDS, type Fill, type FillRole, type Indicator, type SetupWork, type WorkSpec } from "../../core/harness/types";
+import { readControl, readStage } from "@mini/types/agentSetup";
+import { stagesOf } from "../../core/harness/work";
+import { NewControl } from "./deck/Rail";
 import "./work.css";
+import "./deck/deck.css";
 
 const EMPTY: WorkSpec = {
   v: 1, about: "", fits: [], method: "", fill: [], improves: true,
@@ -94,6 +98,8 @@ export function WorkEditor({ work, onChange, disabled }: { work?: SetupWork; onC
         <Field label="What it is for" value={spec.about} onInput={(about) => set({ about: about.slice(0, SPEC_LIMITS.about) })} placeholder="Answer support mail kindly and with the right facts" />
         <TextArea label="How the Agent should work" rows={5} value={spec.method} onInput={(method) => set({ method: method.slice(0, SPEC_LIMITS.method) })} placeholder={"Look the order up first.\nAnswer the question in the first sentence."} />
         <Boxes spec={spec} set={set} />
+        <Way spec={spec} set={set} />
+        <Turned spec={spec} set={set} />
         <details class="ag-fold">
           <summary>What to watch, and when it is offered</summary>
           <div class="wp-part">
@@ -105,6 +111,30 @@ export function WorkEditor({ work, onChange, disabled }: { work?: SetupWork; onC
         <div><LinkButton tone="muted" onClick={() => onChange(undefined)}>Take out how to work</LinkButton></div>
       </fieldset>
     </details>
+  );
+}
+
+/** The stations of the canvas (deck/), a line each. */
+function Way({ spec, set }: { spec: WorkSpec; set: (p: Partial<WorkSpec>) => void }) {
+  const [text, setText] = useState(stagesOf(spec).map((s) => (s.about ? `${s.label}: ${s.about}` : s.label)).join("\n"));
+  const take = (t: string) => {
+    setText(t);
+    const used = new Set<string>(), was = stagesOf(spec), stages = t.split("\n").slice(0, SPEC_LIMITS.stages).flatMap((l) => { const [label = "", ...rest] = l.split(":"), old = was.find((s) => s.label === label.trim()); return readStage({ ...(old ? { id: old.id } : {}), label, about: rest.join(":") }, used) ?? []; });
+    if (stages.length > 1) set({ stages });
+  };
+  return <TextArea label="The parts of the work" rows={5} value={text} onInput={take} hint="One part to a line. They are the stations on the Canvas, and you can stop the Agent before each." placeholder={"Look: gather the facts\nWrite\nCheck: read it as the customer"} />;
+}
+
+/** What the person can turn on the canvas. */
+function Turned({ spec, set }: { spec: WorkSpec; set: (p: Partial<WorkSpec>) => void }) {
+  const [adding, setAdding] = useState(false), own = spec.controls ?? [];
+  const add = async (x: unknown) => { const made = own.length < SPEC_LIMITS.controls ? readControl(x, new Set(own.map((k) => k.id))) : undefined; if (made) set({ controls: [...own, made] }); return !!made; };
+  return (
+    <div class="wp-part">
+      <span class="lbl">What you can turn while it works</span>
+      {own.map((k) => <div key={k.id} class="wp-row wp-ask"><span class="wp-grow">{k.label}<span class="muted wp-small wp-block">{k.shape === "steps" ? k.options.join(", ") : k.shape === "number" ? `${k.min} to ${k.max}${k.unit ? ` ${k.unit}` : ""}` : "On or off"}</span></span><IconButton icon="x" size={12} label={`Take out ${k.label}`} onClick={() => set({ controls: own.filter((o) => o.id !== k.id) })} /></div>)}
+      {adding ? <NewControl onAdd={add} onClose={() => setAdding(false)} /> : <div><Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add a control</Button></div>}
+    </div>
   );
 }
 

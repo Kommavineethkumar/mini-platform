@@ -468,12 +468,20 @@ export type NewVaultItemInput =
 export interface TotpCodeResult { code: string; digits: number; period: number; secondsRemaining: number }
 export interface GeneratePasswordOptions { passphrase?: boolean; words?: number; length?: number; uppercase?: boolean; lowercase?: boolean; digits?: boolean; symbols?: boolean }
 export interface PasswordStrengthResult { entropyBits: number; score: number; label: string; suggestions: string[] }
+/** How good each saved login's password is (0 to 4, as `checkPassword` scores it), a word for why a weak one is weak, and which logins share one. */
+export interface PasswordHealthResult {
+  locked: boolean;
+  logins: { id: string; score: number; why?: "common" | "own" | "pattern" | "digits" | "few_words" | "short" }[];
+  reused: string[][];
+}
 export const makeVault = (c: CapCaller) => ({
   /** Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). */
   status: () => c.cap<{ locked: boolean; count: number }>("vault", "status", {}),
   /** Metadata only — secrets never reach apps. */
   list: (opts: { site?: string; kind?: string } = {}) => c.cap<VaultItemMeta[] | { items: VaultItemMeta[] }>("vault", "list", opts).then((r) => (Array.isArray(r) ? r : r?.items ?? [])),
   listStatus: (opts?: { site?: string; kind?: string }) => c.cap<{ items: VaultItemMeta[]; locked: boolean }>("vault", "list", opts ?? {}),
+  /** How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). */
+  health: () => c.cap<PasswordHealthResult>("vault", "health", {}),
   create: (item: NewVaultItemInput) => c.cap<VaultItemMeta>("vault", "create", item),
   delete: (id: string) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id }),
   totpCode: (id: string) => c.cap<TotpCodeResult>("vault", "totpCode", { id }),

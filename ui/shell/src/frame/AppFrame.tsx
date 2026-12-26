@@ -7,6 +7,7 @@ import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
 import type { Home } from "@mini/types/homeBoot";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
 import type { AppMessage } from "../state/bridgeMsg";
@@ -109,6 +110,13 @@ const enc = encodeURIComponent;
  */
 export const frameSandbox = (app: { firstParty?: boolean }) =>
   `allow-scripts allow-forms ${app.firstParty === false ? "" : "allow-popups "}allow-modals allow-downloads`;
+
+/**
+ * What an app's page may ask the browser for. Filling the whole screen hides Mini's own bars, so only an app that came with Mini may:
+ * another one could draw a window that is not Mini's (frameSandbox, above). Escape leaves it whatever the page does.
+ */
+export const frameAllow = (app: { firstParty?: boolean }) =>
+  `clipboard-read; clipboard-write; microphone${app.firstParty === false ? "" : "; fullscreen"}`;
 
 export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
@@ -840,6 +848,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "toast": {
           // Either button's press goes back to the app the same way, `toast.action` with the label pressed.
           const pressed = (action: string) => () => post(reg.ctx, { type: "command", name: "toast.action", args: { action } });
+          const words = msg.copy;
+          if (words) {
+            toast(msg.text, { from: a.manifest.name, icon: "warn", private: true, ttl: 20_000, action: "Copy the words",
+              onAction: () => void copyText(words).then((ok) => { if (ok) toast("Copied.", { icon: "copy" }); else toast("Mini could not copy that.", { icon: "warn" }); }) });
+            break;
+          }
           toast(msg.text, {
             from: a.manifest.name, action: msg.action, icon: msg.tone === "error" ? "warn" : undefined,
             onAction: msg.action ? pressed(msg.action) : undefined,
@@ -1202,7 +1216,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         key={`${src}:${attempt}`} ref={ref} src={viaGrant ? initialGrantedSrc : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
-        sandbox={frameSandbox(app)} allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
+        sandbox={frameSandbox(app)} allow={frameAllow(app)} referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote key={attempt} app={app} onRetry={() => setAttempt((n) => n + 1)} />
