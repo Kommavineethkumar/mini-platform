@@ -107,12 +107,14 @@ try {
     });
     await pg.waitForSelector('.fl-host:not([data-hidden])');
     await pg.evaluate(() => window.__lab.store.setMode(2));
-    await pg.locator('.slot-empty .apps').getByRole('button', { name: 'Browser' }).click();
+    await pg.locator('.slot-empty').getByRole('button', { name: 'Browser' }).click();
     assert.deepEqual(await pg.evaluate(() => window.__lab.store.layout.value.items.find(item => item.id !== 'a')?.params), { fresh: true });
     const grip = pg.locator('.grip.v');
     await pg.waitForFunction(() => document.querySelectorAll('.fl-host:not([data-hidden])').length === 2);
+    // A let-go grip glides on to its resting place, so each drag starts from where it has come to rest.
+    const rested = async () => { let was = await grip.boundingBox(); for (;;) { await pg.waitForTimeout(120); const now = await grip.boundingBox(); if (now.x === was.x) return now; was = now; } };
     for (const side of [-1, 1]) {
-      const r = await grip.boundingBox();
+      const r = await rested();
       const x = r.x + r.width / 2 + side * 5, y = r.y + r.height / 2;
       await pg.mouse.move(x, y);
       await pg.mouse.down();
