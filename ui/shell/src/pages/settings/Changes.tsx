@@ -80,7 +80,7 @@ export function Changes({ navigate, toast }: PageProps) {
         {(list.length > 0 || resets.length > 0) && (
           <div class="chs-bar">
             <div class="chs-find"><Field ariaLabel="Find a change" placeholder="Find a change" icon="search" value={words} onInput={(v) => { setWords(v); setShown(PAGE); }} width="100%" /></div>
-            <Select ariaLabel="Show changes in" width={230} value={options.some((o) => o.value === scope) ? scope : EVERYTHING} onChange={(v) => { setScope(v); setShown(PAGE); }} options={options} />
+            <Select ariaLabel="Show changes in" width={220} value={options.some((o) => o.value === scope) ? scope : EVERYTHING} onChange={(v) => { setScope(v); setShown(PAGE); }} options={options} />
           </div>
         )}
         <div ref={box}>
