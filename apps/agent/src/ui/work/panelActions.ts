@@ -1,0 +1,159 @@
+// The work panel in the view (core/harness/): what the person fills in, their time, a changed choice, and their word at the end.
+// The record of a chat is written by the run too, so every change goes through compare-and-swap (`changeWork`), never through
+// `editConv`, which waits for the run. A chat that does not exist yet keeps its panel here, and it goes with the first message.
+import { addLesson, changeKept, lessonRefused, openKept, putAway, takeFeedback, takeSuggestion, dropSuggestion, undoChange, markUndone, readKept, type Clock } from "../../core/harness/kept";
+import { specOf } from "../../core/harness/builtin";
+import { withoutSuggestion, withSuggestion } from "../../core/harness/spec";
+import type { HarnessStart, Kept, Met, WorkSpec, WorkState } from "../../core/harness/types";
+import { addIndicator, changeNote, changeWork, fillIn, newWork, openWork, setMinutes } from "../../core/harness/work";
+import type { Setup } from "../../core/setups";
+import type { KvStore } from "../../core/types";
+import type { UiState } from "../uiState";
+
+/** The panel on screen: whose it is, and what is known. */
+export interface PanelShown { chat?: string; setup: string; w: WorkState; kept: Kept }
+
+export interface PanelHost {
+  readonly kv: KvStore;
+  getState(): UiState;
+  set(patch: Partial<UiState>): void;
+  isDisposed(): boolean;
+  /** Writes a suggestion the person took into the setup itself (controllerSetups.ts). */
+  improve(id: string, change: (spec: WorkSpec) => WorkSpec | undefined): Promise<boolean>;
+  now(): number;
+  newId(prefix: string): string;
+}
+
+const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export class PanelActions {
+  constructor(private readonly host: PanelHost) {}
+
+  private get shown(): PanelShown | undefined { return this.host.getState().workPanel; }
+  private get clock(): Clock { return { now: this.host.now(), newId: (p) => this.host.newId(p) }; }
+  private is(at: PanelShown): boolean { const s = this.shown; return !this.host.isDisposed() && s?.setup === at.setup && s.chat === at.chat; }
+
+  /** The panel for the chat on screen, or none. A new chat that became this chat keeps what is on screen until its record is read. */
+  async show(chat: string | undefined, setup: Setup | undefined): Promise<void> {
+    const was = this.shown;
+    if (!setup?.work) { if (was) this.host.set({ workPanel: undefined }); return; }
+    if (was?.setup === setup.id && was.chat === chat) return;
+    const same = was?.setup === setup.id && !was.chat;
+    const at: PanelShown = { ...(chat ? { chat } : {}), setup: setup.id, w: same ? was.w : newWork(setup.id, this.host.now()), kept: was?.setup === setup.id ? was.kept : readKept(undefined) };
+    this.host.set({ workPanel: at });
+    const [w, kept] = await Promise.all([chat ? openWork(this.host.kv, chat).catch(() => undefined) : undefined, openKept(this.host.kv, setup.id).catch(() => at.kept)]);
+    if (this.is(at)) this.host.set({ workPanel: { ...this.shown!, kept, ...(w?.setup === setup.id ? { w } : {}) } });
+  }
+
+  /** The run wrote into a chat's record. */
+  take(chat: string, w: WorkState): void {
+    const at = this.shown;
+    if (at?.chat !== chat || at.setup !== w.setup) return;
+    this.host.set({ workPanel: { ...at, w } });
+  }
+
+  /** A run is over: what it learned is read again. */
+  async settled(chat: string): Promise<void> {
+    const at = this.shown;
+    if (at?.chat !== chat) return;
+    const [w, kept] = await Promise.all([openWork(this.host.kv, chat).catch(() => undefined), openKept(this.host.kv, at.setup).catch(() => at.kept)]);
+    if (this.is(at)) this.host.set({ workPanel: { ...this.shown!, kept, ...(w?.setup === at.setup ? { w } : {}) } });
+  }
+
+  /** What was filled in before the chat existed, for its first run. */
+  start(): HarnessStart | undefined {
+    const at = this.shown;
+    if (!at || at.chat) return undefined;
+    const { fill, minutes, added, picked } = at.w;
+    const s: HarnessStart = { ...(Object.keys(fill).length ? { fill } : {}), ...(minutes === undefined ? {} : { minutes }), ...(added.length ? { added } : {}), ...(picked ? { picked } : {}) };
+    return Object.keys(s).length ? s : undefined;
+  }
+
+  private async change(f: (w: WorkState) => WorkState): Promise<void> {
+    const at = this.shown;
+    if (!at) return;
+    this.host.set({ workPanel: { ...at, w: f(at.w) } }); // at once; the stored record follows
+    if (!at.chat) return;
+    try {
+      const w = await changeWork(this.host.kv, at.chat, at.setup, this.host.now(), f);
+      if (this.is(at)) this.host.set({ workPanel: { ...this.shown!, w } });
+    } catch (e) {
+      this.host.set({ error: `Could not save this: ${said(e)}` });
+    }
+  }
+
+  /** `at`: whose lessons. Picking a setup again, as a change of it does, takes the panel off the screen for a moment. */
+  private async keep(f: (k: Kept) => Kept, at = this.shown): Promise<void> {
+    if (!at) return;
+    try {
+      const kept = await changeKept(this.host.kv, at.setup, f);
+      if (this.shown?.setup === at.setup && !this.host.isDisposed()) this.host.set({ workPanel: { ...this.shown, kept } });
+    } catch (e) {
+      this.host.set({ error: `Could not save this: ${said(e)}` });
+    }
+  }
+
+  fill(spec: Pick<WorkSpec, "fill">, id: string, text: string): Promise<void> {
+    return (this.shown?.w.fill[id] ?? "") === text ? Promise.resolve() : this.change((w) => fillIn(w, spec, id, text));
+  }
+  minutes(m: number | null | undefined): Promise<void> { return this.change((w) => setMinutes(w, m)); }
+  picked(why: string | undefined): Promise<void> { return this.change(({ picked: _p, ...w }) => ({ ...w, ...(why ? { picked: why } : {}) })); }
+  /** Another option of a choice, or what is so instead of a guess. The Agent reads it at its next step. */
+  instead(note: string, to: string): Promise<void> { return this.change((w) => changeNote(w, note, to, this.host.now())); }
+  /** Something else to watch. False when it needs two values, or there is no more room. */
+  async watch(spec: Pick<WorkSpec, "indicators">, label: string, values: string[]): Promise<boolean> {
+    const at = this.shown;
+    if (!at || !addIndicator(at.w, spec, { label, values })) return false;
+    await this.change((w) => addIndicator(w, spec, { label, values })?.work ?? w);
+    return true;
+  }
+
+  /** "Was this what you needed?" Their words are a lesson for the next task of this kind; why not, when they cannot be. */
+  async feedback(value: Met, text?: string): Promise<string | undefined> {
+    const at = this.shown, o = at?.w.outcome;
+    if (!at || !o) return undefined;
+    const words = text?.trim(), refused = words ? lessonRefused(words, "you") : undefined;
+    if (refused) return refused;
+    const again = !!at.w.feedback;
+    await this.change((w) => ({ ...w, feedback: { value, ...(words ? { text: words } : {}), at: this.host.now(), run: o.run } }));
+    // The word itself counts once for a task; words added afterwards are a lesson and nothing more.
+    await this.keep((k) => (again ? (words ? addLesson(k, { text: words, from: "you", why: "You said so after a task." }, this.clock) : k) : takeFeedback(k, { value, ...(words ? { text: words } : {}) }, o.used ?? [], this.clock)));
+    return undefined;
+  }
+
+  /** A line the person teaches it. Why not, when it cannot be kept. */
+  async teach(text: string): Promise<string | undefined> {
+    const refused = lessonRefused(text, "you");
+    if (!refused) await this.keep((k) => addLesson(k, { text, from: "you" }, this.clock));
+    return refused;
+  }
+  forget(lesson: string): Promise<void> { return this.keep((k) => putAway(k, lesson, "You put it away.", "you", this.clock)); }
+  no(suggestion: string): Promise<void> { return this.keep((k) => dropSuggestion(k, suggestion)); }
+
+  async yes(suggestion: string): Promise<void> {
+    const at = this.shown, s = at?.kept.suggestions.find((x) => x.id === suggestion);
+    if (!at || !s) return;
+    try {
+      if (s.part !== "lesson" && !(await this.host.improve(at.setup, (spec) => withSuggestion(spec, s)))) return void this.host.set({ info: "There is no room for this in the setup. Take something out first." });
+      await this.keep((k) => takeSuggestion(k, suggestion, this.clock), at);
+    } catch (e) {
+      this.host.set({ error: `Could not change the setup: ${said(e)}` });
+    }
+  }
+
+  async undo(change: string): Promise<void> {
+    const at = this.shown, ch = at?.kept.changes.find((x) => x.id === change);
+    if (!at || !ch || ch.undone) return;
+    const { took } = ch;
+    if (!took) return this.keep((k) => undoChange(k, change));
+    try {
+      await this.host.improve(at.setup, (spec) => withoutSuggestion(spec, took));
+      await this.keep((k) => markUndone(k, change), at);
+    } catch (e) {
+      this.host.set({ error: `Could not change the setup: ${said(e)}` });
+    }
+  }
+}
+
+/** The way of working of a setup, as it is now. */
+export const workSpec = (setup: Pick<Setup, "work"> | undefined): WorkSpec | undefined => (setup?.work ? specOf(setup.work) : undefined);

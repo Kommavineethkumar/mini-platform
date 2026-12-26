@@ -218,13 +218,13 @@ describe("what a setup learns", () => {
     expect(k.lessons.filter((l) => l.from === "you" && !l.off)).toHaveLength(2);
   });
 
-  it("takes the person's word at once: their line is a lesson, their yes and no count double", () => {
+  it("takes the person's word at once: their line is a lesson, their yes counts double, and a no once", () => {
     let k = addLesson(none(), { text: "Cache the icon list", from: "agent" }, clock);
     const id = k.lessons[0]!.id;
     k = takeFeedback(k, { value: "yes", text: "Test on the old phone first" }, [id], clock);
     expect(k.lessons.find((l) => l.id === id)).toMatchObject({ up: 2 });
     expect(inUse(k)[0]).toMatchObject({ from: "you", text: "Test on the old phone first" });
-    k = takeFeedback(takeFeedback(k, { value: "no" }, [id], clock), { value: "no" }, [id], clock);
+    for (let i = 0; i < 3; i++) k = takeFeedback(k, { value: "no" }, [id], clock);
     expect(inUse(k).some((l) => l.id === id)).toBe(false);
   });
 

@@ -32,7 +32,8 @@ function readSuggestion(x: unknown): Suggestion | undefined {
 function readChange(x: unknown): Change | undefined {
   if (!isRecord(x) || typeof x.id !== "string") return undefined;
   const text = line(x.text, 400), why = line(x.why, KEPT_LIMITS.why), l = isRecord(x.lesson) && typeof x.lesson.id === "string" ? { id: x.lesson.id, before: readLesson(x.lesson.before) } : undefined;
-  return text ? { id: x.id, at: when(x.at), by: x.by === "you" || x.by === "mini" ? x.by : "agent", text, ...(why ? { why } : {}), ...(l ? { lesson: { id: l.id, ...(l.before ? { before: l.before } : {}) } } : {}), ...(x.undone === true ? { undone: true as const } : {}) } : undefined;
+  const part = isRecord(x.took) ? PARTS.find((p) => p === (x.took as Record<string, unknown>).part) : undefined, took = part && line((x.took as Record<string, unknown>).text, KEPT_LIMITS.text);
+  return text ? { id: x.id, at: when(x.at), by: x.by === "you" || x.by === "mini" ? x.by : "agent", text, ...(why ? { why } : {}), ...(l ? { lesson: { id: l.id, ...(l.before ? { before: l.before } : {}) } } : {}), ...(part && took ? { took: { part, text: took } } : {}), ...(x.undone === true ? { undone: true as const } : {}) } : undefined;
 }
 export function readKept(x: unknown): Kept {
   const r = isRecord(x) ? x : {}, list = <T>(v: unknown, f: (y: unknown) => T | undefined, max: number): T[] => (Array.isArray(v) ? v.flatMap((y) => f(y) ?? []).slice(-max) : []);
@@ -91,10 +92,9 @@ export function putAway(k: Kept, id: string, why: string, by: Change["by"], c: C
   return noted({ ...k, lessons: k.lessons.map((x) => (x === l ? { ...x, off: why } : x)) }, c, { by, text: `Put away: ${l.text}`, why, lesson: { id, before: l } });
 }
 
-/** What a task said of the lessons it used. The person's word counts as two of the Agent's. */
+/** What a task said of the lessons it used. "It helped" from the person counts twice; a task that went wrong is only a hint about its lessons. */
 export function countLessons(k: Kept, says: readonly { id: string; helped: boolean }[], by: "you" | "agent", c: Clock): Kept {
-  const n = by === "you" ? 2 : 1;
-  let next: Kept = { ...k, lessons: k.lessons.map((l) => { const s = says.find((x) => x.id === l.id); return !s || l.off ? l : s.helped ? { ...l, up: l.up + n } : { ...l, down: l.down + n }; }) };
+  let next: Kept = { ...k, lessons: k.lessons.map((l) => { const s = says.find((x) => x.id === l.id); return !s || l.off ? l : s.helped ? { ...l, up: l.up + (by === "you" ? 2 : 1) } : { ...l, down: l.down + 1 }; }) };
   // What the person said themselves goes only when they put it away.
   for (const l of next.lessons) if (!l.off && l.from === "agent" && l.down >= PUT_AWAY_AT && l.down > l.up) next = putAway(next, l.id, `It got in the way ${l.down} times and helped ${l.up}.`, "mini", c);
   return next;
@@ -118,6 +118,16 @@ export function addSuggestion(k: Kept, x: { part: SuggestionPart; text: string; 
   return { ...k, suggestions: [...k.suggestions, s].slice(-KEPT_LIMITS.suggestions) };
 }
 export const dropSuggestion = (k: Kept, id: string): Kept => ({ ...k, suggestions: k.suggestions.filter((s) => s.id !== id) });
+
+/** The person said yes to a suggestion. A lesson joins the lessons; the rest is written into the setup by whoever holds it (ui/work/panelActions.ts). */
+export function takeSuggestion(k: Kept, id: string, c: Clock): Kept {
+  const s = k.suggestions.find((x) => x.id === id);
+  if (!s) return k;
+  const without = dropSuggestion(k, id);
+  if (s.part === "lesson") return addLesson(without, { text: s.text, from: "agent", why: s.why }, c);
+  return noted(without, c, { by: "you", text: `Added to how it works: ${s.text}`, ...(s.why ? { why: s.why } : {}), took: { part: s.part, text: s.text } });
+}
+export const markUndone = (k: Kept, changeId: string): Kept => ({ ...k, changes: k.changes.map((x) => (x.id === changeId ? { ...x, undone: true as const } : x)) });
 
 /** What the person's answer to "Was this what you needed?" does. Their words are a lesson at once. */
 export function takeFeedback(k: Kept, f: { value: Met; text?: string }, used: readonly string[], c: Clock): Kept {

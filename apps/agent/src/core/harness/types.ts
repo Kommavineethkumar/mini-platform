@@ -136,6 +136,8 @@ export interface Outcome {
   tell?: string;
   at: number;
   run: string;
+  /** Ids of the lessons that it says helped: a good word of the person counts for these. */
+  used?: string[];
   /** Mini wrote it from the record, since the Agent gave none. */
   byMini?: true;
 }
@@ -169,7 +171,7 @@ export interface WorkState {
 }
 
 /** The panel of a chat that does not exist yet: it goes with the first message. */
-export interface HarnessStart { fill?: Record<string, string>; minutes?: number | null; picked?: string }
+export interface HarnessStart { fill?: Record<string, string>; minutes?: number | null; added?: Indicator[]; picked?: string }
 
 // ---------------------------------------------------------------- what a setup learned
 
@@ -206,6 +208,8 @@ export interface Change {
   why?: string;
   /** The lesson it is about, and how it was before: absent when it was not there. */
   lesson?: { id: string; before?: Lesson };
+  /** A suggestion the person took into the setup itself. */
+  took?: { part: SuggestionPart; text: string };
   undone?: true;
 }
 export interface Kept {

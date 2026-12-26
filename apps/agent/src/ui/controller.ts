@@ -122,6 +122,7 @@ import { ideaUntouched } from "@mini/types";
 import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
+import { PanelActions } from "./work/panelActions";
 import { HookActions } from "./controllerHooks";
 import { RuleActions } from "./controllerRules";
 import type { ModelCheckActions } from "./controllerModelCheck";
@@ -578,6 +579,8 @@ export class Controller {
   readonly ideas: IdeaActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** The work panel of a setup that says how to work (core/harness/): what is filled in, the time given, choices, lessons. */
+  readonly workPanel: PanelActions;
   /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
   readonly hooks: HookActions;
   /** The rules the person wrote in their own words (core/person-rules.ts). */
@@ -864,6 +867,10 @@ export class Controller {
       defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
     });
+    this.workPanel = new PanelActions({
+      kv: platform.store, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      improve: (id, change) => this.setups.improve(id, change), now: () => Date.now(), newId: (prefix) => partId(prefix),
+    });
     this.hooks = new HookActions({
       kv: platform.store, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
       setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
@@ -962,7 +969,7 @@ export class Controller {
       interactionMode: picked.interactionMode,
       ...backup,
       // The setup picked for a new chat; its first run keeps it on the chat, and every later run reads it there.
-      ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup } : {}),
+      ...(!conversationId && !this.state.conv && this.state.setup ? { setup: this.state.setup, ...(this.state.setup.work ? { harness: this.workPanel.start() } : {}) } : {}),
       ...(full?.permissionRules?.length ? { permissionRules: full.permissionRules } : {}),
       ...(full?.pinnedContext?.length ? { pinnedContext: full.pinnedContext } : {}),
       ...(plan ? { activePlan: plan } : {}),
@@ -11157,6 +11164,9 @@ export class Controller {
         this.tasksChanged();
         break;
       }
+      case "work":
+        this.workPanel.take(ev.conversationId, ev.work);
+        break;
       case "canvas": {
         const moved = <T extends { id: string; canvas?: boolean }>(x: T): T => (x.id === ev.conversationId ? { ...x, canvas: true } : x);
         this.set({ convs: this.state.convs.map(moved), ...(this.state.conv ? { conv: moved(this.state.conv) } : {}) });
@@ -11171,6 +11181,7 @@ export class Controller {
       }
       case "settled":
         // Everything after the run (memory, delivery, a bot's health and dead letters) is saved now.
+        void this.workPanel.settled(ev.conversationId);
         this.tasksChanged();
         if (this.state.studioOpen && (!this.state.studioBotId || this.state.studioBotId === ev.conversationId)) this.botsQuiet((b) => b.loadDeadLetters(this.state.studioBotId));
         if (ev.skillOffer) void this.showSkillOffer(ev.conversationId, ev.skillOffer);

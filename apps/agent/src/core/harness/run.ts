@@ -118,7 +118,7 @@ export class HarnessRun {
       const next = w.outcome && w.outcome.run !== p.run.id ? rest : w, s = p.start;
       if (!s || next.asked || next.notes.length || Object.keys(next.fill).length) return next;
       const filled = Object.entries(s.fill ?? {}).reduce((x, [id, text]) => fillIn(x, h.spec, id, text), next);
-      return { ...(s.minutes === undefined ? filled : setMinutes(filled, s.minutes)), ...(s.picked ? { picked: s.picked } : {}) };
+      return { ...(s.minutes === undefined ? filled : setMinutes(filled, s.minutes)), ...(s.added?.length ? { added: s.added } : {}), ...(s.picked ? { picked: s.picked } : {}) };
     });
     await h.signs({ ...(p.request ? { request: p.request } : {}) });
     h.started = p.run.steps.some((s) => s.kind === "tool");
@@ -325,9 +325,10 @@ export class HarnessRun {
       return [{ what, state, ...(typeof s === "string" ? {} : { step: s.step }), ...(note ? { note } : {}) }];
     });
     const tell = line(d.tell), left = list(d.left).flatMap((x) => line(x, 200) || []).slice(0, 8);
-    const outcome: Outcome = { text: text || "Finished.", met, left, ...(tell ? { tell } : {}), at: p.now(), run: p.run.id };
-    await this.change((w) => ({ ...w, outcome }));
     const known = new Set(this.lessons.map((l) => l.id)), says = list(d.lessons).flatMap((x) => (isRecord(x) && typeof x.id === "string" && known.has(x.id) && typeof x.helped === "boolean" ? [{ id: x.id, helped: x.helped }] : []));
+    const used = says.flatMap((x) => (x.helped ? [x.id] : []));
+    const outcome: Outcome = { text: text || "Finished.", met, left, ...(tell ? { tell } : {}), at: p.now(), run: p.run.id, ...(used.length ? { used } : {}) };
+    await this.change((w) => ({ ...w, outcome }));
     if (says.length && !p.dry && !p.sealed()) await changeKept(p.kv, p.setup.id, (k) => countLessons(k, says, "agent", { now: p.now(), newId: p.newId }));
     return doubts.length ? `Your account is kept. Shown without proof, since no tool of this run was named for it: ${doubts.slice(0, 3).join("; ")}.` : "Your account is kept. Now give your final answer.";
   }

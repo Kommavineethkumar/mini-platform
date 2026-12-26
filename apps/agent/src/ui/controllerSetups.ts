@@ -2,6 +2,8 @@
 // A setup belongs to the chat it was picked in. Opening another chat, or a new one, brings back the choices from before, so a
 // model or a looser mode picked for one kind of work never follows the person into the next chat.
 import { SETUPS_KEY, SETUP_LIMITS, readSetups, setupName, type Setup } from "../core/setups";
+import { isOwnId, specOf, withOwn } from "../core/harness/builtin";
+import type { SetupWork, WorkSpec } from "../core/harness/types";
 import { leftOut } from "../core/stored";
 import type { Conversation, InteractionMode, Mode } from "../core/types";
 import { stricterMode } from "../core/guard";
@@ -55,6 +57,9 @@ export class SetupActions {
     this.host.set({ setupsSheet: { ...this.host.getState().setupsSheet, ...p } });
   }
 
+  /** The person's setups and Mini's own. */
+  all(): Setup[] { return withOwn(this.host.getState().setups); }
+
   /** What the message box has now, as a setup's fields. */
   private now(): Pick<Setup, "model" | "effort" | "interactionMode" | "mode" | "research"> {
     const s = this.host.getState();
@@ -63,11 +68,12 @@ export class SetupActions {
 
   /** The editor on a new setup, filled in from the message box. Nothing is saved until Save. */
   startNew(): void {
-    this.patch({ edit: { id: "", name: "", ...this.now() }, isNew: true, error: undefined, notice: undefined });
+    const { setup } = this.host.getState();
+    this.patch({ edit: { id: "", name: "", ...this.now(), ...(setup?.work ? { work: setup.work } : {}) }, isNew: true, error: undefined, notice: undefined });
   }
 
   edit(id: string): void {
-    const setup = this.host.getState().setups.find((x) => x.id === id);
+    const setup = this.all().find((x) => x.id === id);
     if (setup) this.patch({ edit: setup, isNew: false, error: undefined, notice: undefined });
   }
 
@@ -94,7 +100,7 @@ export class SetupActions {
   }
 
   /** Save the editor. A new setup is also used in this chat, unless a task is running in it. */
-  async save(typed: { name: string; maxSteps?: number; costBudgetUsd?: number; apps: readonly string[] }): Promise<void> {
+  async save(typed: { name: string; maxSteps?: number; costBudgetUsd?: number; apps: readonly string[]; work?: SetupWork | null }): Promise<void> {
     const { edit, isNew, saving } = this.host.getState().setupsSheet;
     if (!edit || saving) return;
     const name = setupName(typed.name);
@@ -104,15 +110,16 @@ export class SetupActions {
       ...kept, id: edit.id || this.host.newId(), name,
       ...(typed.maxSteps !== undefined ? { maxSteps: typed.maxSteps } : {}),
       ...(typed.costBudgetUsd !== undefined ? { costBudgetUsd: typed.costBudgetUsd } : {}),
-      ...(typed.apps.length ? { apps: [...typed.apps] } : {}),
+      ...(typed.apps.length ? { apps: [...typed.apps] } : {}), ...(typed.work ? { work: typed.work } : {}),
     };
+    if (typed.work === null) delete setup.work;
     const clash = (list: Setup[]) => list.some((x) => x.id !== setup.id && x.name.toLowerCase() === name.toLowerCase());
     this.patch({ saving: true, error: undefined });
     try {
       let refused = "";
       await this.write((list) => {
         if (clash(list)) refused = `You already have a setup called ${name}. Choose another name.`;
-        else if (isNew && list.length >= SETUP_LIMITS.count) refused = `You can keep ${SETUP_LIMITS.count} setups. Delete one first.`;
+        else if (!list.some((x) => x.id === setup.id) && list.length >= SETUP_LIMITS.count) refused = `You can keep ${SETUP_LIMITS.count} setups. Delete one first.`;
         return refused ? list : list.some((x) => x.id === setup.id) ? list.map((x) => (x.id === setup.id ? setup : x)) : [...list, setup];
       });
       if (this.host.isDisposed()) return;
@@ -132,6 +139,25 @@ export class SetupActions {
     if (!found) throw new Error("That setup no longer exists.");
   }
 
+  /**
+   * One change of how a setup works, after the person said yes to it. A change to one of Mini's own makes it theirs. False when there was
+   * nothing to change. A chat that uses it goes by the new words from its next task on.
+   */
+  async improve(id: string, change: (spec: WorkSpec) => WorkSpec | undefined): Promise<boolean> {
+    await this.load();
+    let made = false;
+    await this.write((list) => {
+      const was = withOwn(list).find((x) => x.id === id), spec = was?.work && change(specOf(was.work));
+      if (!was?.work || !spec) return list;
+      const { own: _own, ...work } = was.work, next: Setup = { ...was, work: { ...work, spec } };
+      made = true;
+      return list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? next : x)) : [...list, next];
+    });
+    const s = this.host.getState();
+    if (made && s.setup?.id === id && !s.session.running) await this.choose(id);
+    return made;
+  }
+
   /** Delete it from the list. A chat that uses it keeps its limits until another choice is made there. */
   async remove(id: string): Promise<void> {
     const setup = this.host.getState().setups.find((x) => x.id === id);
@@ -139,7 +165,7 @@ export class SetupActions {
     this.patch({ saving: true, error: undefined });
     try {
       await this.write((list) => list.filter((x) => x.id !== id));
-      this.patch({ saving: false, edit: undefined, isNew: undefined, notice: `${setup.name} deleted. Chats that use it keep its limits.` });
+      this.patch({ saving: false, edit: undefined, isNew: undefined, notice: isOwnId(id) ? `${setup.name} is as it came with Mini again.` : `${setup.name} deleted. Chats that use it keep its limits.` });
     } catch (e) {
       this.patch({ saving: false, error: `Could not delete this setup: ${e instanceof Error ? e.message : String(e)}` });
     }
@@ -148,7 +174,7 @@ export class SetupActions {
   /** Use a setup in the open chat (or the new one), or none. The chat keeps it, so it holds when the chat is opened again. */
   async choose(id: string | undefined): Promise<boolean> {
     const s = this.host.getState();
-    const setup = id === undefined ? undefined : s.setups.find((x) => x.id === id);
+    const setup = id === undefined ? undefined : this.all().find((x) => x.id === id);
     if ((id !== undefined && !setup) || s.conv?.bot) return false;
     if (s.session.running) { this.host.set({ info: RUNNING }); return false; }
     const conv = s.conv?.id;

@@ -6,12 +6,15 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useActedSettle } from "./motion";
 import { CHAT_MODE_INFO, chatModeOf } from "../core/chat-mode";
 import { SETUP_LIMITS, readLimit, type Setup } from "../core/setups";
+import { isOwnId, specOf } from "../core/harness/builtin";
+import type { SetupWork } from "../core/harness/types";
 import { modelKey } from "../core/tools";
 import { availableBotScopes } from "./bot";
 import { ScopePicker } from "./bots/ScopePicker";
 import { IMODE_INFO, MODE_INFO, displayModelName, modelLabel } from "./Composer";
 import type { Controller, UiState } from "./controller";
 import { EFFORT_INFO } from "./effort";
+import { WorkEditor } from "./work/WorkEditor";
 
 /** A setup in one line: only what it sets, in the words the message box uses. */
 export function setupWords(x: Setup, s: Pick<UiState, "models" | "actions">): string {
@@ -20,6 +23,7 @@ export function setupWords(x: Setup, s: Pick<UiState, "models" | "actions">): st
   // Chat, Work or Vibe where the two settings add up to one, as the Mode button says it.
   const preset = x.mode && chatModeOf(x.interactionMode, x.mode);
   return [
+    x.work ? specOf(x.work).about.replace(/\.$/, "") : "",
     x.model ? (model ? modelLabel(model) : `${displayModelName(x.model.split("::").pop() ?? x.model)} (not available now)`) : "",
     x.effort ? `${EFFORT_INFO[x.effort].label} effort` : "",
     preset ? CHAT_MODE_INFO[preset].label : x.interactionMode ? IMODE_INFO[x.interactionMode].label : "",
@@ -38,9 +42,11 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
   const cost = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const [apps, setApps] = useState<string[]>(edit.apps ?? []);
+  const [work, setWork] = useState<SetupWork | undefined>(edit.work);
+  const own = isOwnId(edit.id), changed = own && !edit.work?.own;
   const [asking, setAsking] = useState(false);
   /** A limit that cannot be read: the words, and the box they are about. */
-  const [refused, setRefused] = useState<{ box: "steps" | "cost"; text: string }>();
+  const [refused, setRefused] = useState<{ box: "steps" | "cost" | "work"; text: string }>();
   const { saving, error } = s.setupsSheet;
   const limited = !!(edit.maxSteps || edit.costBudgetUsd || edit.apps?.length);
   useEffect(() => { name.current?.focus(); }, []);
@@ -49,8 +55,10 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
     const most = readLimit("steps", steps.current?.value ?? ""), spend = readLimit("cost", cost.current?.value ?? "");
     if (!most.ok) { setRefused({ box: "steps", text: most.message }); steps.current?.focus(); return; }
     if (!spend.ok) { setRefused({ box: "cost", text: spend.message }); cost.current?.focus(); return; }
+    // A way of working without its two first words is nothing the Agent could go by.
+    if (work && !(specOf(work).about.trim() && specOf(work).method.trim())) { setRefused({ box: "work", text: "Say what it is for and how to work, or take the way of working out." }); return; }
     setRefused(undefined);
-    void c.setups.save({ name: name.current?.value ?? "", maxSteps: most.value, costBudgetUsd: spend.value, apps });
+    void c.setups.save({ name: name.current?.value ?? "", maxSteps: most.value, costBudgetUsd: spend.value, apps, ...(work ? { work } : edit.work ? { work: null } : {}) });
   };
   const small = { fontSize: "var(--fs-sm)" };
   const wrong = (box: "steps" | "cost") => (refused?.box === box ? { "aria-invalid": true, "aria-describedby": `${id}-wrong` } : {});
@@ -64,9 +72,10 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
       </div>
       <div style={small}>
         <div class="muted">Uses</div>
-        <div>{setupWords({ ...edit, maxSteps: undefined, costBudgetUsd: undefined, apps: undefined }, s) || "What the chat already has"}</div>
+        <div>{setupWords({ ...edit, work: undefined, maxSteps: undefined, costBudgetUsd: undefined, apps: undefined }, s) || "What the chat already has"}</div>
         {!isNew && <div style={{ margin: "var(--sp-1) 0 0 calc(var(--sp-2) * -1)" }}><Button size="sm" kind="ghost" disabled={saving} onClick={() => c.setups.takeNow()}>Use this chat's choices instead</Button></div>}
       </div>
+      <WorkEditor work={work} onChange={setWork} disabled={!!saving} />
       <details class="ag-fold" open={limited || undefined}>
         <summary>Limits and apps</summary>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
@@ -86,9 +95,9 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
       </details>
       {(refused || error) && <ErrorNote id={`${id}-wrong`} error={refused?.text || error} />}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-        {!isNew && (asking
-          ? <><span style={small}>Delete {edit.name}?</span><Button size="sm" disabled={saving} onClick={() => setAsking(false)}>Keep it</Button><Button size="sm" kind="danger" disabled={saving} onClick={() => void c.setups.remove(edit.id)}>Delete</Button></>
-          : <Button size="sm" kind="ghost" disabled={saving} onClick={() => setAsking(true)}>Delete…</Button>)}
+        {!isNew && (!own || changed) && (asking
+          ? <><span style={small}>{own ? `Go back to Mini's ${edit.name}? Your changes to it go.` : `Delete ${edit.name}?`}</span><Button size="sm" disabled={saving} onClick={() => setAsking(false)}>Keep it</Button><Button size="sm" kind="danger" disabled={saving} onClick={() => void c.setups.remove(edit.id)}>{own ? "Go back" : "Delete"}</Button></>
+          : <Button size="sm" kind="ghost" disabled={saving} onClick={() => setAsking(true)}>{own ? "Go back to Mini's…" : "Delete…"}</Button>)}
         <span style={{ flex: 1 }} />
         <Button size="sm" disabled={saving} onClick={() => c.setups.cancelEdit()}>Cancel</Button>
         <Button size="sm" kind="primary" type="submit" disabled={saving}>{saving ? "Saving…" : isNew ? "Save and use" : "Save"}</Button>
@@ -102,7 +111,8 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
   const running = !!s.session.running;
   // A chat can still hold a setup that was deleted from the list: it is named here, so its limits are never a mystery.
   const used = s.setup;
-  const orphan = used && !s.setups.some((x) => x.id === used.id) ? used : undefined;
+  const orphan = used && !s.setups.some((x) => x.id === used.id) && !isOwnId(used.id) ? used : undefined;
+  const mine = s.setups, minis = (c.setups.all?.() ?? []).filter((x) => !mine.includes(x));
   // The kit keeps the handler it was first given, so it reads the live state: Escape leaves the editor first.
   const close = () => { if (c.state.setupsSheet.edit) c.setups.cancelEdit(); else c.setups.close(); };
   // The list and the editor take turns in the sheet: back from the editor, the list settles in as the editor did.
@@ -127,17 +137,20 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
     );
   };
   return (
-    <Sheet title="Setups" sub="Saved choices for one kind of work. A setup stays with the chat you use it in." width={520} onClose={close} label="Setups"
+    <Sheet title="Setups" sub="How the Agent works on one kind of task. A setup stays with the chat you use it in." width={520} onClose={close} label="Setups"
       footer={sheet.edit ? undefined : <Button size="sm" kind={s.setups.length ? undefined : "primary"} onClick={() => c.setups.startNew()}>Save this chat's choices…</Button>}>
       {sheet.edit
         ? <SetupEditor key={sheet.edit.id || "new"} c={c} s={s} edit={sheet.edit} isNew={!!sheet.isNew} />
         : <>
           {sheet.notice && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{sheet.notice}</div>}
           {sheet.error && <ErrorNote error={sheet.error} />}
-          {running && s.setups.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>You can change this when the task finishes.</div>}
-          {s.setups.length || orphan
-            ? <ul ref={body} class="setup-list">{orphan && row(orphan, true)}{s.setups.map((x) => row(x))}</ul>
-            : <Empty icon="gear" title="No setups yet" sub="Choose a model, effort and mode in the message box, then save them here to use them again in one press." />}
+          {running && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>You can change this when the task finishes.</div>}
+          {(mine.length > 0 || orphan) && <ul ref={body} class="setup-list">{orphan && row(orphan, true)}{mine.map((x) => row(x))}</ul>}
+          {minis.length > 0 && <>
+            {(mine.length > 0 || orphan) && <h3 class="setup-group">From Mini</h3>}
+            <ul class="setup-list">{minis.map((x) => row(x))}</ul>
+          </>}
+          {!mine.length && !orphan && !minis.length && <Empty icon="gear" title="No setups yet" sub="Choose a model, effort and mode in the message box, then save them here to use them again in one press." />}
         </>}
     </Sheet>
   );

@@ -128,3 +128,7 @@ export const OWN_SETUPS: readonly Setup[] = Object.entries(BUILT_IN).map(([own, 
 
 /** How a setup works now: one of Mini's own that was not changed takes the words of the Mini that runs. */
 export const specOf = (w: SetupWork): WorkSpec => (w.own && Object.hasOwn(BUILT_IN, w.own) ? BUILT_IN[w.own]!.spec : w.spec);
+
+/** The person's setups, and after them Mini's own. One the person changed is stored under the same id and stands in its place. */
+export const withOwn = (stored: readonly Setup[]): Setup[] => [...stored, ...OWN_SETUPS.filter((o) => !stored.some((s) => s.id === o.id || s.name.toLowerCase() === o.name.toLowerCase()))];
+export const isOwnId = (id: string): boolean => OWN_SETUPS.some((o) => o.id === id);

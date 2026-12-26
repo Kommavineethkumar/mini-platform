@@ -18,6 +18,7 @@ import type { BotJob } from "../core/bot-jobs";
 import type { BotUpdate } from "../core/bot-updates";
 import type { Diagnosis, DiagnoseSends, InstructionPatch } from "../core/diagnose";
 import type { BackgroundModelView } from "./backgroundWords";
+import type { PanelShown } from "./work/panelActions";
 import type { Setup } from "../core/setups";
 import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
 import type { BotMatch, BotProposal } from "../core/bot-offer";
@@ -603,6 +604,8 @@ export interface UiState {
   /** The saved setups (core/setups.ts), the one the open chat has, and the sheet that lists them. */
   setups: Setup[];
   setup?: Setup;
+  /** The work panel of the chat on screen (work/panelActions.ts), when its setup says how to work. */
+  workPanel?: PanelShown;
   /** The project folder picked for the new chat on screen; a chat that exists has its own (`Conversation.projectFolder`). */
   projectFolder?: string;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };

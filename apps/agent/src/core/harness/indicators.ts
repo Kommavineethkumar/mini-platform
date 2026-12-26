@@ -20,7 +20,7 @@ export const OWN: Readonly<Record<RuleId, Indicator & { how: string }>> = {
 
 /** An indicator as it is drawn: Mini's own keep Mini's words and values, whatever a setup says about them. */
 export const indicatorOf = (i: Indicator): Indicator & { how?: string } => (i.rule ? { ...OWN[i.rule], id: i.id } : i);
-export const valueOf = (i: Indicator, id: string): IndicatorValue | undefined => indicatorOf(i).values.find((x) => x.id === id);
+export const valueIn = (i: Indicator, id: string): IndicatorValue | undefined => indicatorOf(i).values.find((x) => x.id === id);
 
 export const BASIS_WORDS: Readonly<Record<Basis, string>> = { measured: "Measured", rule: "Checked by a rule", agent: "The Agent's view" };
 
