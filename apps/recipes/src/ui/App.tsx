@@ -859,7 +859,7 @@ function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, re
         const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
         return (
           <Card key={r.id} style={{ padding: 0 }}>
-            <div class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}${made === r.id ? " made" : ""}`}>
+            <div data-row-menu="" class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}${made === r.id ? " made" : ""}`}>
               {/* The row's words are the history toggle. Pause and Run now show on hover or focus; More holds every row action. */}
               <button type="button" class="rc-row-open" aria-label={expanded ? `Hide history of ${r.label}` : `Show history of ${r.label}`} aria-describedby={`routine-${r.id}-when`} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)}>
                 <span class="chev"><Icon name={expanded ? "down" : "right"} size={14} /></span>

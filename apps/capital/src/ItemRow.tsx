@@ -9,5 +9,5 @@ export function ItemRow({ editing, state, children, ...rest }: { editing: boolea
   const box = useRef<HTMLElement>(null);
   useMakesRoom(box, editing ? "form" : "row");
   useRowTurned(box, state);
-  return <article ref={box} {...rest}>{children}</article>;
+  return <article ref={box} data-row-menu="" {...rest}>{children}</article>;
 }

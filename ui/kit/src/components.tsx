@@ -22,6 +22,7 @@ import { groundBack, growGround, type MenuBox } from "./menuSize";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx, textScaleNow } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
+import { startRowMenus, takeMenuSpot } from "./rowMenuPress";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
 import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keepFocusIn, startOnceRead, tabStops, useKeepFocus } from "./focusPlace";
@@ -30,6 +31,9 @@ import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
 import { stacksMarkThemselves } from "./toastsBehind";
 import { useUnsaved } from "./unsaved";
+
+// Every page with the kit: a right-click on a row opens the menu of its "More" button.
+startRowMenus();
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -1434,7 +1438,10 @@ export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width: asked = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+function PopoverBody({ children, x: givenX, y: givenY, width: asked = 260, onClose, label = "Menu", up: givenUp, role = "menu", modal, from, ownPlace }: PopoverProps) {
+  // Asked for by a right-click on its row (rowMenuPress.ts): there, not at the row's button.
+  const [spot] = useState(takeMenuSpot);
+  const x = spot?.x ?? givenX, y = spot?.y ?? givenY, up = spot ? false : givenUp;
   // A menu of rows is as much wider as its words are with larger text, so a row that fits at the usual size still does. A list or a
   // panel keeps the width of the field it belongs to.
   const width = role === "menu" ? Math.round(asked * Math.max(1, textScaleNow())) : asked;

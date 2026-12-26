@@ -85,7 +85,7 @@ export function WeekView({ loaded = true, days, today, open, taken, onOpen, edit
           {hours.map(h => {
             const name = String(h.intention), closed = h.status === "completed", menu = closed ? [] : items(h), missed = !closed && date < today;
             const movable = !closed && typeof h.updatedAt === "string";
-            return <article key={h.id} data-row={h.id} data-flip-key={String(h.id)} class={`week-hour${closed ? " is-done" : ""}${dragged?.id === h.id ? " is-dragged" : ""}`} draggable={movable}
+            return <article key={h.id} data-row-menu="" data-row={h.id} data-flip-key={String(h.id)} class={`week-hour${closed ? " is-done" : ""}${dragged?.id === h.id ? " is-dragged" : ""}`} draggable={movable}
               onDragStart={e => { if (!movable) return; e.dataTransfer?.setData("text/plain", name); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; setDragged(h); }}
               onDragEnd={() => { setDragged(null); setOver(""); }}>
               <button type="button" class="week-open" aria-expanded={open === h.id} onClick={() => onOpen(open === h.id ? "" : h.id)}>
