@@ -175,11 +175,11 @@ it("a long list of reminders is one stop, and taking one off goes on to the next
   vi.spyOn(api, "invoke").mockImplementation(async (r) => { if (r.action.includes(".remove.")) list = list.filter((x) => x.id !== (r.input as { id: string }).id); return { status: "ok", invocation: "i", output: { reminders: list } } as never; });
   apps.value = [{ id: "dev.mini.platform", enabled: true, manifest: { name: "Platform tools", views: [] } }] as never;
   act(() => render(h(RemindersPage, { navigate: () => {}, openApp: () => {}, toast: () => {} } as never), root)); await settle(); await settle();
-  expect(stops(".rem-row")).toEqual(["Change Thing 0", "Take off Thing 0"]);
+  expect(stops(".rem-row")).toEqual(["Mark Thing 0 as done", "Change Thing 0", "Take off Thing 0"]);
   button("Take off Thing 0").focus();
   await key("ArrowDown");
   expect(at()).toBe("Take off Thing 1");
   await press("Take off Thing 1"); await settle();
-  expect(at()).toMatch(/Thing 2$/);
+  expect(at()).toMatch(/Thing 2( as done)?$/);
   apps.value = [];
 });

@@ -13,10 +13,10 @@ import { labRowId, labWords } from "../pages/settings/labsGroups";
 export const LAB_ROWS_MAX = 3;
 
 /** The words each lab is found by: they are the same for every key, so they are read once. */
-let names: { lab: (typeof LABS)[number]; name: string; starts: string[] }[] | null = null;
+let names: { lab: (typeof LABS)[number]; name: string; other: string; starts: string[] }[] | null = null;
 const labNames = () => (names ??= LABS.map((lab) => {
-  const name = lab.name.toLowerCase();
-  return { lab, name, starts: ` ${name} ${labWords(lab.id)}`.split(/[^\p{L}\p{N}]+/u) };
+  const name = lab.name.toLowerCase(), other = labWords(lab.id).toLowerCase();
+  return { lab, name, other, starts: ` ${name} ${other}`.split(/[^\p{L}\p{N}]+/u) };
 }));
 
 /** What the switch for all of Labs is found by; one of `NAMES_LABS` has to be among the words typed, or "all" and "turn on" would find it. */
@@ -33,10 +33,10 @@ export function labPaletteItems(query: string): PaletteItem[] {
   const everything = words.length > 1 && words.every((w) => ALL_WORDS.some((s) => s.startsWith(w))) && words.some((w) => NAMES_LABS.some((s) => w.startsWith(s.slice(0, 3))));
   const all: PaletteItem[] = everything ? [{ id: "lab:all", kind: "setting", title: "Labs · All Labs features", sub: "Turn on every Labs feature at once", keywords: [query.trim()], icon: "wand", data: { route: "settings/labs", row: "labs-all" } }] : [];
   const here = boot.value.state === "ready" || apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
-  const hits = labNames().flatMap(({ lab, name, starts }) => {
+  const hits = labNames().flatMap(({ lab, name, other, starts }) => {
     // Every typed word starts a word of the name or of its other names: a match in the middle of a word is noise in the bar.
     if (!words.every((w) => starts.some((s) => s.startsWith(w))) || labNeeds(lab, here)) return [];
-    return [{ lab, at: name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2 }];
+    return [{ lab, at: name.startsWith(q) ? 0 : name.includes(q) ? 1 : other.includes(q) ? 2 : 3 }];
   });
   const first = [...all, ...sets].slice(0, LAB_ROWS_MAX);
   return [...first, ...hits.sort((a, b) => a.at - b.at).slice(0, LAB_ROWS_MAX - first.length).map(({ lab }): PaletteItem => ({
