@@ -1,4 +1,4 @@
-// Say it, see it (labs.sayit), Undo for 10 minutes (command.html#chips: "Undo for 10 minutes"): after a spoken plan ran, its steps
+// Spoken commands, Undo for 10 minutes (command.html#chips: "Undo for 10 minutes"): after a spoken plan ran, its steps
 // can be taken back for ten minutes, from the bar's Done line, the command bar ("Undo what I said") or by saying "undo that". This is
 // the pure part: what each step Say it ran leaves behind, which of them can be taken back, and whether a reverse may run now. The
 // runtime is state/sayItStore.ts (the record, the press) and frame/sayItRun.ts (running a reverse).
@@ -41,7 +41,7 @@ export type SayUndoOffer = { ok: true; reverses: SayReverse[]; cant: string[] } 
 /** The reverse of a pane Say it opened, or why it has none. `before`/`after`: the desk's view ids around the open. */
 export function reverseOfOpen(appName: string, appId: string, opened: string | null, before: readonly string[], after: readonly string[]): SayReverse | string {
   if (!opened || !after.includes(opened)) return `Mini cannot tell which pane opening ${appName} used`;
-  if (before.includes(opened)) return `${appName} was already on the desk, so there is nothing of Say it's to close`;
+  if (before.includes(opened)) return `${appName} was already on the desk, so there is nothing to close`;
   if (before.some((id) => !after.includes(id))) return `opening ${appName} took another pane's place, and closing it would not bring that one back`;
   return { kind: "pane", appId, appName, pane: opened };
 }

@@ -74,7 +74,8 @@ export function riskOf(a: RiskSource): SayRisk | null {
   if (!asks) return null;
   // An external action is named for what it says it does (share, pay) before the general "send".
   const kind = declared === "send" && said && said !== "other" ? said : declared ?? said ?? "other";
-  return { kind, ...WHY[kind] };
+  const doing = /^(delete|remove|send|share|invite|publish|pay)\b/i.exec(a.title.trim())?.[1]?.toLowerCase();
+  return { kind, why: WHY[kind].why, yes: doing ? `Yes, ${doing}` : WHY[kind].yes };
 }
 
 const WHY: Record<SayRiskKind, { why: string; yes: string }> = {

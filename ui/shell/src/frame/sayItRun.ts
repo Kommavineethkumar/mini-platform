@@ -185,7 +185,7 @@ export function runStep(step: SayStep, asked = false): Promise<readonly SayRan[]
 export async function runReverse(r: SayReverse): Promise<string | null> {
   if (r.kind === "pane") {
     const item = layout.peek().items.find((i) => i.id === r.pane && i.appId === r.appId);
-    if (!item) return `The ${r.appName} pane Say it opened is no longer on the desk.`;
+    if (!item) return `The ${r.appName} pane that command opened is no longer on the desk.`;
     if (isPrivateView(item)) return `The ${r.appName} pane is private now, so Mini left it open.`;
     closeView(item.id);
     return null;

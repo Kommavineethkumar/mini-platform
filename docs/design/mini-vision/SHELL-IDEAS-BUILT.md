@@ -1174,7 +1174,27 @@ sentence and keeps every number one press away.
   (`deskScene`, `deskBreak`, `takeBreak`, `wireDeskHour`, wired in frame/Frame.tsx), frame/DeskHour.tsx, frame/deskHour.css, drawn
   by frame/Home.tsx. Tests: state/deskHour.test.ts, frame/deskHour.ui.test.ts, frame/deskHourObjects.ui.test.ts.
 
-## Say it, see it (`command.html#chips`)
+## Spoken commands (was the lab "Say it, see it"; `command.html#chips`)
+- **Out of Labs, on for everyone with the Voice app.** Settings › General › Spoken commands turns it off; the key is still
+  `labs.sayit`, so whoever had turned the lab off keeps it off. Open it with ⇧⌘. (Ctrl+Shift+.), the microphone in the command bar, or
+  "Say a command". Where the older notes below differ, these come first.
+- **Every app's actions.** An action's fields are read from its input schema (`state/sayItFields.ts`): text, day, clock time, moment,
+  number, yes or no, one of a list, and a thing with an id, which is found by name with the same app's own list action. A part that is
+  missing is asked for; an action whose required input is a list or an object opens the command bar's form. Apps also open by the
+  everyday words of `state/appWords.ts` ("my calendar") or with a letter wrong, and Mini's pages and settings by name.
+- **Sentences** (`state/sayItRead.ts`): up to five steps ("… and then …"), with words Mini did not understand named; two or three close
+  readings are listed to press or pick by "the second one"; "make it Friday" and "change the title to …" change a part; "what can I
+  say" lists examples for the apps installed; the heard words can be edited or typed.
+- **What runs when** (`state/sayItStore.ts`): opening an app or page, or an action that only reads, runs after 1.6 s with Wait, if every
+  word was heard surely. A local change waits for a yes: "do it" in a later turn, Return or the button.
+- **What asks first** (`state/sayItRisk.ts`): anything declared external or destructive, or with a card, `asks` or sealed data that says
+  so, and anything whose id, title, preview or description reads like deleting, sending, sharing, inviting, publishing, paying or
+  approving, whatever it declares; also Mini's own commands that throw away, share or end the session. No spoken yes and no Return runs
+  it. A yes shows a question in the bar with every value the action will be given, who gets it first; only a press on its button goes
+  ahead, half a second after it came up at the earliest, and exactly what it showed runs. Each such step of several asks for itself, and
+  the host's own approval still follows. `state/sayItGate.test.ts` holds this for every action of every app.
+
+### The first version
 - Switch: Settings › Labs › Say it, see it (`labs.sayit`), off by default. Core, because the words land in the command bar; it needs
   the Voice app and builds on it rather than beside it: Voice still holds the microphone and recognises speech exactly as before
   (Web Speech, or a recording sent to the speech provider the person already chose). Nothing new is sent anywhere.

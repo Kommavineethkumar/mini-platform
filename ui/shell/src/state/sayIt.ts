@@ -228,6 +228,10 @@ function appByName(words: readonly string[], apps: readonly SayApp[]): SayApp | 
   return hit;
 }
 
+/** How close two actions must be for the bar to ask which one (sayItRead.ts); further apart, a good first match is what was said. */
+export const CLOSE = 0.04;
+const isSureAction = (list: readonly Scored<SayAction>[]) => !!list[0] && list[0].score >= MATCH_SURE && (!list[1] || list[0].score - list[1].score > CLOSE);
+
 const OPEN_VERBS = new Set(["open", "launch", "show", "bring", "pull", "put", "get"]);
 /** How many words the asking-to-open takes at the start: "open", "go to", "take me to", "switch to". */
 function openWords(w: readonly string[]): number {
@@ -401,7 +405,7 @@ export function planFor(text: string, cat: SayCatalog): SayPlan | null {
   const topCmd = cmds[0] && cmds[0].score >= MATCH_MIN ? cmds[0] : undefined;
   const topAct = acts[0] && acts[0].score >= MATCH_MIN ? acts[0] : undefined;
   if (topCmd && (!topAct || topCmd.score >= topAct.score)) return commandPlan(topCmd.item, cmds.slice(0, 4).map((x) => x.item), isSure(cmds), cat);
-  if (topAct) return actionPlan(topAct.item, acts.slice(0, 4).map((x) => x.item), isSure(acts), text, cat);
+  if (topAct) return actionPlan(topAct.item, acts.slice(0, 4).map((x) => x.item), isSureAction(acts), text, cat);
   const place = pageNamed(words, cat.pages ?? []);
   if (place?.sure) return build("page", { page: pageKey(place.item) }, ["page"], cat);
 

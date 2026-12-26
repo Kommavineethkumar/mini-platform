@@ -2,7 +2,7 @@
 // things about as well (the bar asks which), and it may end in "do it", which never counts as a yes: a yes is said, or pressed, once the
 // plan is on screen. Also the short answers: "the second one", "tomorrow" for the day that is missing, "make it Friday". Pure.
 import { readValue } from "./sayItFields";
-import { actionPlan, actionsFor, build, contentWords, missingOf, normalize, planFor, sentence, withSlot, type SayCatalog, type SayPlan, type SlotKey } from "./sayIt";
+import { CLOSE, actionPlan, actionsFor, build, contentWords, missingOf, normalize, planFor, sentence, withSlot, type SayCatalog, type SayPlan, type SlotKey } from "./sayIt";
 
 /** The most steps one sentence may hold. */
 export const STEPS_MAX = 5;
@@ -54,8 +54,6 @@ export interface SaySaid {
   /** Words that asked for something more that Mini did not understand. */
   lost: string | null;
 }
-/** How close two readings must be to ask which one. */
-const CLOSE = 0.04;
 
 export function readSay(raw: string, cat: SayCatalog): SaySaid {
   const text = withoutYes(raw);

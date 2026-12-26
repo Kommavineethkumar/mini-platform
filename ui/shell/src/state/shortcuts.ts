@@ -5,7 +5,7 @@ import { computed, signal } from "@preact/signals";
 import { platformKind } from "@mini/kit";
 import { api } from "../api/client";
 import { runCommandSoon } from "../frame/commandsLoader";
-import { labHyper, labWidgetGlance } from "./labs";
+import { labHyper, labSayIt, labWidgetGlance } from "./labs";
 import {
   bindings, chordFromEvent, chordHints, dispatchFor, formatChord, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
   bindingOf, canonical, platformKeys, REOPEN_PANE, SAY_COMMAND_KEY, WIDGET_GLANCE, type Binding, type Os, type ShortcutPrefs,

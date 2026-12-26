@@ -82,6 +82,7 @@ import {
   labRemoteHand,
   labRim,
   labRunCard,
+  SPOKEN_COMMANDS_KEY,
   labSayIt,
   labSayLand,
   labSeams,

@@ -1,4 +1,4 @@
-// Labs, group core-5, against the real binary: door, dashwrite, materials, focusdim, lanes, deskhour, sayit, grow, recdo.
+// Labs, group core-5, against the real binary: door, dashwrite, materials, focusdim, lanes, deskhour, spoken commands, grow, recdo.
 // Each lab is checked the way a person meets it: absent while its switch is off, switched on in Settings › Labs, used once,
 // then switched off again and gone. Any console error or uncaught page error that the all-off baseline did not show fails
 // the run.
@@ -8,8 +8,8 @@
 //
 // Two things here are set up rather than lived: the invite's portal is a small local server that answers only the read-only
 // preview, and the Dashboard's "opens on three days" record is written into this profile's local storage, because nobody can
-// live three days inside one run. Speech cannot be driven in headless Chrome, so Say it, see it is checked up to the bar
-// opening and listening for words; the spoken plan itself is covered by the unit tests.
+// live three days inside one run. Speech cannot be driven in headless Chrome, so spoken commands are typed into the
+// bar here; what happens with heard words is covered by the unit tests (ui/shell/src/state/sayItGate.test.ts).
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
@@ -136,9 +136,9 @@ try {
   await wait(1500);
 
   // ------------------------------------------------------------------ everything off
-  await check("all nine are off by default, and nothing of them is on screen", async () => {
+  await check("all eight are off by default, and nothing of them is on screen", async () => {
     await settings("Labs");
-    for (const id of ["door", "dashwrite", "materials", "focusdim", "lanes", "deskhour", "sayit", "grow", "recdo"]) assert.equal(await labIs(id), false, `labs.${id} starts off`);
+    for (const id of ["door", "dashwrite", "materials", "focusdim", "lanes", "deskhour", "grow", "recdo"]) assert.equal(await labIs(id), false, `labs.${id} starts off`);
     // The Dashboard first, so the panes split after it stay empty for the desk.
     const dash = await dashboard();
     assert.equal(await dash.locator('[data-testid="dashwrite"]').count(), 0, "no Written for you row on the Dashboard");
@@ -301,18 +301,47 @@ try {
   });
 
   // ------------------------------------------------------------------ sayit
-  await check("sayit: Say a command opens the spoken bar, which runs nothing by itself; off removes it", async () => {
-    await setLab("sayit", true);
+  // Out of Labs and on for everyone: the setting is Settings › General › Spoken commands (kept as labs.sayit).
+  const spoken = async (on) => {
+    await settings("General");
+    const sw = page.locator('[data-setting="spoken-commands"]').getByRole("switch");
+    await sw.waitFor();
+    if ((await sw.getAttribute("aria-checked")) !== String(on)) await sw.click();
+    await until(`spoken commands ${on ? "on" : "off"}`, async () => (await sw.getAttribute("aria-checked")) === String(on));
+  };
+  await check("spoken commands: on from the start; typed words make a plan, a delete stops at its question, Return does not answer it; off removes it", async () => {
     await run("say a command", "Say a command");
-    const bar = page.locator(".si[role=dialog], .palette.si").first();
+    const bar = page.locator(".palette.si").first();
     await bar.waitFor();
     assert.equal(await count(".si-plan"), 0, "no plan before any words");
-    console.log(`       (the bar says: ${(await page.locator(".si-status, .si-note").first().textContent().catch(() => "")).slice(0, 120)})`);
-    await snap(page, "core5-sayit-bar");
+    const type = async (words) => {
+      await bar.getByRole("button", { name: /^(Edit what was heard|Type it instead)$/ }).click();
+      await bar.getByRole("textbox", { name: "Command" }).fill(words);
+      await page.keyboard.press("Enter");
+    };
+    await type("create a note saying from the spoken bar");
+    await bar.locator(".si-plan[data-final]").waitFor();
+    assert.match(await bar.locator(".si-gate").textContent(), /Nothing runs until/);
+    await snap(page, "core5-spoken-plan");
+    await bar.getByRole("button", { name: "Do it", exact: true }).click();
+    await until("the bar to close", async () => (await count(".si")) === 0);
+    await run("say a command", "Say a command");
+    // A yes in the same breath is no yes, and neither is Return on the question.
+    await type("delete the note from the spoken bar do it");
+    const ask = bar.getByRole("button", { name: "Check it first" });
+    await until("the note to be found by its name", async () => await ask.isEnabled().catch(() => false));
+    await ask.click();
+    await bar.locator(".si-check").waitFor();
+    assert.match(await bar.locator(".si-check").textContent(), /from the spoken bar/, "the question names the note");
+    await page.keyboard.press("Enter");
+    await wait(300);
+    assert.equal(await bar.locator(".si-check").count(), 1, "Return is no answer to the question");
+    await snap(page, "core5-spoken-check");
     await page.keyboard.press("Escape");
     await until("the bar to close", async () => (await count(".si")) === 0);
-    await setLab("sayit", false);
+    await spoken(false);
     assert.equal(await offers("say a command", "Say a command"), false, "the command is gone");
+    await spoken(true);
   });
 
   // ------------------------------------------------------------------ dashwrite

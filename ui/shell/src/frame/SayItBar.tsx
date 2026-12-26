@@ -44,8 +44,9 @@ const SLOT_NAME: Readonly<Record<string, string>> = { app: "App", beside: "Where
 
 function Slot({ s, need }: { s: SaySlot; need?: boolean }) {
   const field = s.field;
-  const name = `${field?.label ?? SLOT_NAME[s.key] ?? "Part"}${need ? ", still needed" : s.heard || (field && !s.value) ? "" : ", Mini's guess"}`;
-  const guess = !s.heard && (!field || s.value) ? "1" : undefined;
+  const name = `${field?.label ?? SLOT_NAME[s.key] ?? "Part"}${need ? ", still needed" : s.heard || !s.value ? "" : ", Mini's guess"}`;
+  // Leaving it where it usually opens is no guess.
+  const guess = !s.heard && s.value ? "1" : undefined;
   if (s.choices.length || field?.kind === "one" || field?.kind === "yesno") {
     return (
       <select class="si-slot" data-guess={guess} data-need={need ? "1" : undefined} aria-label={name} value={s.value} onChange={(e) => changeSlot(s.key, (e.currentTarget as HTMLSelectElement).value)}>

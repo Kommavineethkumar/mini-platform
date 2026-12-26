@@ -274,19 +274,22 @@ function startBeat(): void {
 
 /** Things that have to be looked up by name before the plan can be confirmed (which note, which task). */
 async function lookUp(): Promise<void> {
-  const p = sayPlan.peek(), c = catalog(), mine = turn;
-  const need = p && p.kind === "action" ? p.fields?.find((s) => s.field?.kind === "thing" && !s.choices.length && !found[`${p.args.action}/${s.field.key}`]) : undefined;
-  if (!p?.args.action || !need?.field || !deps.lookUp) return;
-  const id = `${p.args.action}/${need.field.key}`;
-  const list = await deps.lookUp(p.args.action, need.field.key).catch(() => null);
-  if (mine !== turn || !sayOpen.peek() || !list?.length) return;
-  found[id] = list;
-  cat = { ...c, found: { ...found } };
-  const cur = sayPlan.peek();
-  if (!cur || cur.args.action !== p.args.action || sayCheck.peek()) return;
-  const hit = cur.args[need.key] ? null : option(list, cur.args.want ?? "");
-  sayPlans.value = sayPlans.peek().map((x) => (x === cur ? withSlot(x, need.key, hit ?? x.args[need.key] ?? "", cat ?? c) : x));
-  tellPlan();
+  const mine = turn;
+  if (!deps.lookUp) return;
+  for (const p of sayPlans.peek().slice(sayAt.peek())) {
+    const action = p.args.action, need = p.kind === "action" ? p.fields?.find((s) => s.field?.kind === "thing" && !s.choices.length) : undefined;
+    if (!action || !need?.field || found[`${action}/${need.field.key}`]) continue;
+    const list = await deps.lookUp(action, need.field.key).catch(() => null);
+    if (mine !== turn || !sayOpen.peek()) return;
+    if (!list?.length) continue;
+    found[`${action}/${need.field.key}`] = list;
+    const c: SayCatalog = { ...catalog(), found: { ...found } };
+    cat = c;
+    // A question on screen, a running step and what ran already stay as they are.
+    if (sayCheck.peek() || sayBusy.peek()) continue;
+    sayPlans.value = sayPlans.peek().map((x, i) => (i < sayAt.peek() || x.args.action !== action ? x : withSlot(x, need.key, x.args[need.key] || option(list, x.args.want ?? "") || "", c)));
+    if (sayPlan.peek()?.args.action === action) tellPlan();
+  }
 }
 /** Counts what was said, so an answer that comes late is for nothing newer. */
 let turn = 0;
