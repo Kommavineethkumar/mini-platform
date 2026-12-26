@@ -330,9 +330,12 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   };
   // It opens on the board as the person left it. When the version reaches past what that shows, it then draws back to the whole
   // of it: what changed is seldom only where somebody was standing.
-  const settled = useRef(false);
+  // From one version to the next the view stands still, so what moves is only what changed.
+  const settled = useRef(false), sized = useRef(size);
   useEffect(() => {
-    if (settled.current && whole.current) { showWhole(false); return; }
+    const resized = sized.current !== size;
+    sized.current = size;
+    if (settled.current && whole.current && resized) { showWhole(false); return; }
     const el = stage.current, b = moment && !settled.current ? boundsOfAll(layout, doc.keys()) : null;
     if (!el || !b || !el.clientWidth) return;
     settled.current = true;

@@ -208,9 +208,9 @@ describe("Go to where it came from, in the Canvas", () => {
     const history = () => host.querySelector<HTMLElement>('[aria-label="Board history"]');
     const status = () => history()?.querySelector('[role="status"]')?.textContent;
     await vi.waitFor(() => expect(status()).toContain("Version 2 of 2"));
-    await act(() => must(history()?.querySelector<HTMLButtonElement>('button[aria-label="Earlier moment"]')).click());
+    await act(() => must(history()?.querySelector<HTMLButtonElement>('button[aria-label="Earlier version"]')).click());
     await vi.waitFor(() => expect(status()).toContain("Version 1 of 2"));
-    const scrubber = must(history()?.querySelector<HTMLInputElement>('input[aria-label="Moment"]'));
+    const scrubber = must(history()?.querySelector<HTMLInputElement>('input[aria-label="Version"]'));
     scrubber.focus();
     const live = () => must(host.querySelector(".stage > canvas"), "live Canvas");
     const previous = { focus: document.activeElement, historicalStatus: status(), liveLabel: live().getAttribute("aria-label") };

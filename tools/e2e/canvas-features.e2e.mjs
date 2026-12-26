@@ -181,7 +181,8 @@ try {
     await draw("o", 600, 380, 700, 460);
     await waitLabel(/with 2 shapes/);
     await openHistory();
-    await history.getByRole("button", { name: "Fit", exact: true }).click();
+    await history.getByRole("button", { name: "Zoom to fit", exact: true }).click();
+    await page.waitForTimeout(500); // it glides there
     const past = history.locator("canvas").first();
     const b = await past.boundingBox();
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); // the moment's one shape, centred by Fit
@@ -199,7 +200,7 @@ try {
     await ask.getByRole("button", { name: "Restore", exact: true }).click();
     await waitLabel(/^Canvas with 1 shape/);
     if (await history.count()) await closeHistory();
-    await frame.getByRole("button", { name: "Undo", exact: true }).click();
+    await frame.getByRole("button", { name: "Undo", exact: true }).first().click(); // the bar's; the notice has one too
     await waitLabel(/with 3 shapes/);
   });
 
