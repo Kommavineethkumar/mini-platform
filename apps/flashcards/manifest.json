@@ -208,6 +208,14 @@
                     "fresh",
                     "begun"
                   ]
+                },
+                "how": {
+                  "type": "string",
+                  "enum": [
+                    "type",
+                    "pick"
+                  ],
+                  "description": "Set when the answer is typed or picked before it is shown. Left out for cards that are turned over."
                 }
               },
               "required": [
@@ -2232,6 +2240,14 @@
                   "fresh",
                   "begun"
                 ]
+              },
+              "how": {
+                "type": "string",
+                "enum": [
+                  "type",
+                  "pick"
+                ],
+                "description": "Set when the answer is typed or picked before it is shown. Left out for cards that are turned over."
               }
             },
             "required": [
@@ -2538,6 +2554,99 @@
       "preview": {
         "kind": "text",
         "template": "Learn the deck {deck} by {day}"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.deck.how.v1",
+      "title": "Choose how a deck is answered",
+      "description": "Sets how the person answers the cards of a deck in a review: flip shows the answer when asked, type has them write it first, and pick has them choose it from up to four. Use this when they want to practise spelling, be tested harder, or go easier. In a shared deck it changes only their own reviews.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The deck, by its name or its id."
+          },
+          "how": {
+            "type": "string",
+            "enum": [
+              "flip",
+              "type",
+              "pick"
+            ],
+            "description": "flip, type or pick."
+          },
+          "expected": {
+            "type": "string",
+            "enum": [
+              "flip",
+              "type",
+              "pick"
+            ],
+            "description": "For an undo: changes it only while it is still this one."
+          }
+        },
+        "required": [
+          "deck",
+          "how"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "how": {
+            "type": "string",
+            "enum": [
+              "flip",
+              "type",
+              "pick"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deck",
+          "how",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Answer the cards of {deck} this way: {how}"
       },
       "handler": "worker"
     },
@@ -3143,6 +3252,14 @@
                     "back",
                     "plan"
                   ]
+                },
+                "how": {
+                  "type": "string",
+                  "enum": [
+                    "type",
+                    "pick"
+                  ],
+                  "description": "Set when the answer is typed or picked before it is shown. Left out for cards that are turned over."
                 }
               },
               "required": [
@@ -3696,6 +3813,14 @@
                   "fresh",
                   "begun"
                 ]
+              },
+              "how": {
+                "type": "string",
+                "enum": [
+                  "type",
+                  "pick"
+                ],
+                "description": "Set when the answer is typed or picked before it is shown. Left out for cards that are turned over."
               }
             },
             "required": [

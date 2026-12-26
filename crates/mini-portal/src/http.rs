@@ -1060,6 +1060,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(p59_blocked_escalation::routes())
         .merge(p39_external_review::routes())
         .merge(p34_check_digests::routes())
+        .merge(announcements::routes())
         .merge(workspace_access::routes())
         .merge(profiles::routes())
         .merge(project_access_request::routes())
@@ -1219,10 +1220,11 @@ macro_rules! tx_handler_item {
 
 /// Declares thin Axum handlers that extract `State(s)`, `Auth(c)`, and optional extractors,
 /// then run a single `read!`, `write!`, or `private_json_response` store transaction.
-/// `apps=1`: rows about shared apps too. An older Mini does not ask, since it would show them as something else.
+/// `apps=1`: rows about shared apps too; `news=1`: announcements too. An older Mini does not ask, since it would show them as something else.
 #[derive(serde::Deserialize, Default)]
 struct InboxQ {
     apps: Option<String>,
+    news: Option<String>,
 }
 
 macro_rules! tx_handlers {
@@ -2921,7 +2923,7 @@ tx_handlers! {
     write read_task_comments(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReadIn>) |tx, u| tasks::read_comments(tx, u, &id, b);
     write add_task_comment(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::discussion::CommentInput>) |tx, u| tasks::discussion::add(tx, u, &id, b);
     write task_reaction(Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) |tx, u| tasks::discussion::react(tx,u,&id,&comment,b);
-    read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"));
+    read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"),q.news.as_deref() == Some("1"));
     private_read open_assigned_plan_change(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_change(tx, u, &org, &id);
     private_read open_assigned_plan_revision(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_revision(tx, u, &org, &id);
     private_read open_assigned_plan_outcome(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_outcome(tx, u, &org, &id);
@@ -3955,6 +3957,7 @@ tx_handlers! {
     write step_deliverable(Path((id, step)): Path<(String, String)>, JsonIn(b): JsonIn<service::deliverable::StepIn>) |tx, u| service::deliverable::step(tx, u, &id, &step, b);
 }
 
+mod announcements;
 mod knowledge;
 mod message_later;
 mod message_polls;
