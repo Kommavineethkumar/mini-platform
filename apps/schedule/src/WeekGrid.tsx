@@ -22,7 +22,8 @@ import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
 import type { Ghost } from "./weekBlocks";
 import { restOf, usualOf, type WorkHours } from "./workHours";
-import { REPLACED, countedKeys, placeSig } from "./gridMotion";
+import { edgeScroll } from "@mini/sdk/dragging";
+import { REPLACED, countedKeys, goesHome, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { AwayBlock, ClashMark, type OpenAway } from "./AwayEvents";
 import { KeptBand } from "./KeptView";
@@ -151,6 +152,9 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
   const latestEntries = useRef(entries);
   latestEntries.current = entries;
   const today = startOfDay(now);
+  /** The event a drag was given up on, and where it was in the hand. */
+  const gaveUp = useRef<{ key: string; from: DOMRect } | null>(null);
+  const heldAt = (id: string) => columns.current?.querySelector<HTMLElement>(`[data-flip-key="${CSS.escape(`${id}#0`)}"]`) ?? null;
   const clearGesture = () => { live.current = null; boxRef.current = null; setGesture(null); };
 
   useLayoutEffect(() => {
@@ -205,13 +209,22 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
   // then, so its pointerup was never heard (the event did not open and the drag stayed armed).
   useLayoutEffect(() => {
     if (!gesture) return;
+    const el = scroller.current;
+    // The hours go on while what is dragged is held near the top or the bottom of them, and it goes with them.
+    const edge = edgeScroll(() => {});
+    let last: PointerEvent | null = null;
+    // However they were scrolled, by that or by the wheel, another hour is under the pointer now.
+    const scrolled = () => { boxRef.current = null; if (last) move(last); };
     const move = (e: PointerEvent) => {
       const g = live.current;
       if (!g || e.pointerId !== g.pointerId) return;
+      last = e;
       const far = g.live || Math.hypot(e.clientX - g.x, e.clientY - g.y) >= SLOP;
       if (!far) return;
+      boxRef.current ??= columns.current?.getBoundingClientRect() ?? null;
       const at = locate(e.clientX, e.clientY, boxRef.current);
       if (!at) return;
+      if (el && !(g.kind === "move" && isWholeDays(g.base))) edge.over(e.clientX, e.clientY, [{ el, axis: "y" }]);
       let next: Gesture;
       if (g.kind === "move") {
         const start = atMinute(at.day, Math.round(at.minute)) - g.grab;
@@ -237,7 +250,8 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
       setGesture(next);
     };
     const finish = (commit: boolean) => {
-      const g = live.current;
+      const g = live.current, back = !commit && g?.kind === "move" && g.live ? heldAt(g.id)?.getBoundingClientRect() : undefined;
+      if (g?.kind === "move" && back) gaveUp.current = { key: g.id, from: back };
       clearGesture();
       if (!g || !commit) return;
       if (g.kind === "draw") {
@@ -269,8 +283,11 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key);
+    el?.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       boxRef.current = null;
+      edge.stop();
+      el?.removeEventListener("scroll", scrolled);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -278,6 +295,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     };
     // The listeners live for the whole gesture and read it from the ref.
   }, [gesture !== null]);
+  useLayoutEffect(() => { const g = gaveUp.current; gaveUp.current = null; if (g) goesHome(heldAt(g.key), g.from); }, [gesture !== null]);
 
   // What the grid shows: the entries, with the one being dragged at where it would land.
   const shown = useMemo(() => {
