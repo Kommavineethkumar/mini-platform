@@ -348,6 +348,26 @@ Added 2026-12-26. The plus beside Portal's message box adds a task or project, o
 - Whoever asked can close it early, after a question, and so can an org admin in the conversation. Closed, it stays where it is with its result. It is never opened again or edited: people voted on those words. It can be taken back, with its votes.
 - There are none in mail, which stays as it was sent, and none where someone is on another portal or in another organisation. Someone who may only read sees the result and does not vote. A portal from before polls shows only the plus for a task or project.
 
+### Sending later
+
+Added 2026-12-26. The clock beside Send keeps a message at the portal until a time: in an hour, this evening, tomorrow morning, Monday morning, or any other within a year (`apps/portal/src/sections/OwnMessages.tsx`, `ownMessages.ts` and `useOwnMessages.ts`; the portal's side is in `crates/mini-portal/src/service/message_later.rs` and `message_due.rs`, the routes in docs/PORTAL_API.md, "Send later").
+
+- The portal sends it, so it goes with every Mini closed. Nobody but its writer knows that it waits.
+- The box is emptied only once the portal has the message. If it does not take it, the words stay and Portal says why.
+- One line over the message box says what waits in this conversation and when it goes. "See" opens a dialog with everything that waits, in every conversation, where each can be edited, moved to another time, sent now or cancelled, with Undo.
+- Whether it may go is decided at its time. If it may not (they left, the channel is gone, they only read now), it stays in the list with the reason, the line over the box says so, and the inbox has a row "Portal could not send your message to …" that opens the list. It can be tried again, given another time, or removed after a question.
+- It is not what "Words not sent yet" keeps: those are on this computer, for nobody but the box they were written in. It is not the outbox either, which sends as soon as the portal is reached.
+- A portal from before this shows no clock.
+
+### Saved messages
+
+Added 2026-12-26. "Saved" in the "Add to…" form keeps a message in the person's own list, with a reminder when they want one (`crates/mini-portal/src/service/message_saved.rs`, docs/PORTAL_API.md, "Save a message").
+
+- Only the person sees it: a small mark on the message, and the bookmark over the list of conversations, which is there once something is saved or waits. The dialog behind it opens a message in its place, sets, changes or removes its reminder, and takes it out with Undo.
+- A reminder comes to the inbox at its time as a row of its own, "You asked to come back to …", also with Mini closed until then. It opens the message, and can be answered there like any other.
+- The list follows the message: it reads as it does now after a correction, and once it was taken back or can no longer be read, only its place is left, to be taken out.
+- Pinning is for everyone in a conversation, saving for oneself.
+
 ### Words not sent yet
 
 What somebody has written in a conversation and not sent stays with that conversation: the words, the subject, the tasks and
