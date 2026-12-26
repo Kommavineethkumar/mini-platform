@@ -18,5 +18,5 @@
 .lr-none > span { flex: 1; min-width: 12em; }
 .lr-count { display: flex; }
 .lr-rest { margin: var(--sp-2) 0 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink2); }
-@container read-later (max-width: 440px) { .lr { padding: var(--sp-2); } }
+@container read-later (max-width: 33.85em) { .lr { padding: var(--sp-2); } }
 @media (forced-colors: active) { .lr { border: 1px solid CanvasText; } }

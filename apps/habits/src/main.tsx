@@ -4,6 +4,7 @@ import { render } from "preact";
 import { App } from "./App";
 import { REMINDER_ACTION, setReminder } from "./reminderAction";
 import "./styles.css";
+import "./insights.css";
 import { explain } from "./useHabits";
 
 // Registered here, not in App, so it is there when the first ask arrives. It waits for Mini, which has the settings.

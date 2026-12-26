@@ -4,7 +4,7 @@ import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } 
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
-import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
+import { findScreen, FOUND_WORKOUTS, type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { toCsv } from "./csv";
 import { dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
@@ -65,6 +65,7 @@ export type Actions = {
   "workouts.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
   "workouts.import.last.v1": { input: Record<string, never>; output: { last?: LastImport } };
   "workouts.launcher.start.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "workouts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "workouts.widget.week.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -568,6 +569,12 @@ export default defineWorker<Actions>({
     const last = new Map<string, string>();
     for (const w of r.workouts) if (w.name && !last.has(w.name)) last.set(w.name, w.date);
     return startScreen(plansOut(k), underWayTitle(k), today(), last);
+  },
+
+  // Every exercise and plan, and the last workouts: Mini picks the ones that have the words.
+  async "workouts.launcher.find.v1"(_input, ctx) {
+    const [k, r] = await Promise.all([read(ctx), recent(ctx, FOUND_WORKOUTS)]);
+    return findScreen(k.exercises, lastDays(k.used), plansOut(k), r.workouts.map((w) => out(k, w)), today());
   },
 
   async "workouts.widget.week.v1"(_input, ctx) {

@@ -10,12 +10,12 @@ import type { AccessChange } from "@mini/types/accessChange";
 import { libraryTarget, micTakenBanner } from "../accessTaken";
 import { KEEP_MOST, pointOf } from "../core/teamHandoff";
 import { isMessageKey, shortOf } from "../core/teamSay";
-import { leftOut, leftOutNote, taskFor, type Line, type LineGroup, type Project } from "../core/debrief";
+import { countTerm, leftOut, leftOutNote, renamedSaid, taskFor, type Line, type LineGroup, type Project } from "../core/debrief";
 import { dueIn, isAllKept, keepPlan, type KeepApps, type Kept } from "../core/debriefKeep";
 import { dayOf } from "../core/recent";
 import { madeOf, readDebrief, type DebriefWords } from "../core/unfinished";
 import { DebriefSession, teamProject, type DebriefPlatform, type DebriefState } from "../session/debrief";
-import { Group, GrowField } from "./DebriefParts";
+import { AddLine, Group, GrowField } from "./DebriefParts";
 import { HandoffList, HandoffPage, hasOpen, StillOpen } from "./Handoffs";
 import { KeepDebrief } from "./KeepDebrief";
 import { Listening, notesWithNews } from "./Listening";
@@ -23,6 +23,7 @@ import { MoveLine } from "./MoveLine";
 import { MessagePage, MessagesHere } from "./Said";
 import { joined, SpeakBox } from "./SpeakBox";
 import { sendTo } from "./sendTo";
+import { GO_KEY, goTitle, isGo } from "./goKey";
 import { tell } from "./tell";
 import type { Speech } from "./useDictation";
 import { useUnfinished } from "./useUnfinished";
@@ -221,6 +222,8 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
       onInclude={(v) => { if (v && d && leftOut(d, l) && l.from) s.setExcerptRemoved(l.from, false); s.editLine(group, l.id, { included: v }); }} />
   );
 
+  const adding = (group: LineGroup) => <AddLine key={`${d?.id} ${group}`} group={group} onAdd={(text) => s.addLine(group, text)} />;
+
   // A question read aloud is answered where it stands, by speaking. The place in what is read is kept.
   const answer = (key: string, question: string) => { said?.listen.answer(); setLeft(null); setOpen((was) => ({ key, point: was?.key === key ? was.point : pointOf("question", question), answer: { question } })); };
   // Its own recording must not have the voice in it.
@@ -240,6 +243,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
     );
   }
 
+  const toDraft = () => { s.submitTranscript(pasted); setPasted(""); };
   const share = async () => {
     const title = st.preview?.handoff?.title;
     if (await s.publish() && team && title && s.state.published?.handoff) tell(team, "shared a handoff", { key: s.state.published.handoff, title });
@@ -296,17 +300,17 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
           {st.phase === "published" && published && <Banner tone={waits ? "info" : "ok"} icon={waits ? "clock" : undefined} role="note">{sharedSaid(published, waits)} The recording and draft are gone.</Banner>}
           {st.phase === "cancelled" && <p class="deb-said deb-undo muted">{discarded(went)}{st.canUndo && <> <LinkButton size="inline" onClick={() => { s.undoCancel(); setLeft(null); requestAnimationFrame(() => draftEl.current?.focus()); }}>Undo</LinkButton></>}</p>}
           {sentDraft && st.phase === "idle" && !pasted && <p class="deb-said muted" role="note">That draft is no longer here. What you sent is in the app you sent it to.</p>}
-          <section class="vcard deb-step" tabIndex={-1} aria-label="Write a debrief">
+          <section class="vcard deb-step" tabIndex={-1} aria-label="Write a debrief" onKeyDown={(e) => { if (isGo(e) && !speaking && pasted.trim() && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); toDraft(); } }}>
             <div>
               <h2 class="title">Write a debrief</h2>
               <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks. You check every line, then {team ? <>share it with <span dir="auto">{team.name}</span> or send it to another app.</> : apps ? "keep it as a note and tasks, or send it to another app." : "send it to another app or a team project."}</p>
             </div>
             {fromBefore}
             {speech && said ? <SpeakBox label="Debrief text" value={pasted} onText={setPasted} speech={speech} long={{ placeholder: EXAMPLE, speak: "Record a debrief" }} onStart={() => said.listen.pause()} onBusy={setSpeaking} onLeft={() => (words) => setPasted((was) => joined(was, words))}
-              first={(busy, deaf) => <Button kind={(pasted.trim() || deaf) && !busy ? "primary" : ""} disabled={busy || !pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>} /> : <>
+              first={(busy, deaf) => <Button kind={(pasted.trim() || deaf) && !busy ? "primary" : ""} disabled={busy || !pasted.trim()} shortcut={GO_KEY} title={goTitle("Make a draft from this text")} onClick={toDraft}>Make a draft from this text</Button>} /> : <>
             <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder={EXAMPLE} />
             <div class="btns">
-              <Button kind={textFirst || pasted.trim() ? "primary" : ""} disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>
+              <Button kind={textFirst || pasted.trim() ? "primary" : ""} disabled={!pasted.trim()} shortcut={GO_KEY} title={goTitle("Make a draft from this text")} onClick={toDraft}>Make a draft from this text</Button>
               <Button kind={textFirst || pasted.trim() ? "" : "primary"} icon="mic" disabled={!canRecord} onClick={() => void s.start()}>Record a debrief</Button>
             </div>
             {textFirst && canRecord && st.phase !== "transcribe_failed" && <p class="sub deb-hint">This device cannot turn a debrief recording into text yet, so you would type it out afterwards.</p>}
@@ -325,9 +329,9 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
           {fromBefore}
           <Field label="Title" value={d.title} onInput={(v) => s.setTitle(v)} />
 
-          <Group title="Summary" none={d.summary.length === 0 && "No summary lines."}>{d.summary.map((l) => row("summary", l))}</Group>
-          <Group title="Open questions" none={d.questions.length === 0 && "No open questions."}>{d.questions.map((l) => row("questions", l))}</Group>
-          <Group title="Proposed tasks" none={d.tasks.length === 0 && "No tasks."}>
+          <Group title="Summary" none={d.summary.length === 0 && "No summary lines."} foot={adding("summary")}>{d.summary.map((l) => row("summary", l))}</Group>
+          <Group title="Open questions" none={d.questions.length === 0 && "No open questions."} foot={adding("questions")}>{d.questions.map((l) => row("questions", l))}</Group>
+          <Group title="Proposed tasks" none={d.tasks.length === 0 && "No tasks."} foot={adding("tasks")}>
             {d.tasks.map((t) => (
               <div key={t.id} class="task-row">
                 {row("tasks", t)}
@@ -364,12 +368,21 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
               )}
 
               <Group title="Fix a name">
-                <form class="deb-fix" onSubmit={(e) => { e.preventDefault(); if (rename.from.trim() && rename.to.trim()) { s.renameTerm(rename.from, rename.to); setRenamed(`“${rename.from.trim()}” is now “${rename.to.trim()}”.`); setRename({ from: "", to: "" }); /* Its button turns off with the boxes empty. */ e.currentTarget.querySelector("input")?.focus(); } }}>
-                  <input class="inp" aria-label="Heard as" placeholder="Heard as" value={rename.from} onInput={(e) => setRename({ ...rename, from: (e.target as HTMLInputElement).value })} />
+                <form class="deb-fix" onSubmit={(e) => {
+                  e.preventDefault();
+                  const from = rename.from.trim(), to = rename.to.trim();
+                  if (!from || !to) return;
+                  const n = countTerm(d, from);
+                  setRenamed(renamedSaid(n, from, to));
+                  // Its button turns off with the boxes empty. A name that is not there stays, to be put right.
+                  e.currentTarget.querySelector("input")?.focus();
+                  if (n.draft || n.transcript) { s.renameTerm(from, to); setRename({ from: "", to: "" }); }
+                }}>
+                  <input class="inp" aria-label="Heard as" placeholder="Heard as" value={rename.from} onInput={(e) => { setRenamed(""); setRename({ ...rename, from: (e.target as HTMLInputElement).value }); }} />
                   <input class="inp" aria-label="Should be" placeholder="Should be" value={rename.to} onInput={(e) => setRename({ ...rename, to: (e.target as HTMLInputElement).value })} />
                   <Button type="submit" disabled={!rename.from.trim() || !rename.to.trim()}>Replace everywhere</Button>
                 </form>
-                <div class="sr-only" role="status">{renamed}</div>
+                <p class={renamed ? "sub" : "sr-only"} role="status">{renamed}</p>
               </Group>
 
               <SettingRow title="Include the transcript" sub="Adds the checked lines above to what is sent, word for word." control={<Toggle label="Include the transcript in what is sent" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />} />

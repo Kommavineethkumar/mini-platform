@@ -7,6 +7,7 @@ import type { Column, Task } from "./core";
 import { freedWords, type TimeLeft } from "./timeLeft";
 import type { DeletedTask, ProjectMade } from "./personal";
 import { shortDay } from "./plan";
+import type { RowChange } from "./rows";
 
 export const UNDO_MS = 8000;
 export const UNDO_DELETE_MS = 20_000;
@@ -28,10 +29,12 @@ export interface UndoMove {
   time?: TimeLeft;
   /** Then, when the message would have gone without it: it is still the same one. */
   since?: number;
+  /** It went to another row too (rows.ts): what that made of it, and what it was. */
+  row?: { change: RowChange; back: RowChange };
   expires: number;
 }
 
-/** A due date moved on the timeline or in a task's menu, or taken away there. */
+/** A due date moved on the timeline, in the week or in a task's menu, or taken away there. */
 export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string | null; expires: number }
 /** A task renamed on its card (RenameCard.tsx). `title` is the new name. */
 export interface UndoTitle { kind: "title"; id: string; title: string; from: string; expires: number }
@@ -54,18 +57,18 @@ export type UndoStep = UndoMove | UndoDue | UndoTitle | UndoMine | UndoDelete | 
 export const undoFor = (u: UndoStep): number => (u.kind === "due" || u.kind === "title" || u.kind === "mine" || (!u.kind && !u.time) ? UNDO_MS : UNDO_DELETE_MS);
 
 /** Plan the undo of moving `id` to `column` at `index` (default the end), before the move is made. Null when it would change nothing. */
-export function planUndo(tasks: Task[], columns: Column[], id: string, column: string, index: number | undefined, now: number): UndoMove | null {
+export function planUndo(tasks: Task[], columns: Column[], id: string, column: string, index: number | undefined, now: number, row?: UndoMove["row"]): UndoMove | null {
   const t = tasks.find((x) => x.id === id);
   if (!t) return null;
   const before = groupByColumn(columns, tasks);
   const fromIndex = (before[t.column] ?? []).findIndex((x) => x.id === id);
   const after = groupByColumn(columns, moveLocal(tasks, id, column, index));
   const toIndex = (after[column] ?? []).findIndex((x) => x.id === id);
-  if (toIndex < 0 || (t.column === column && fromIndex === toIndex)) return null;
+  if (toIndex < 0 || (!row && t.column === column && fromIndex === toIndex)) return null;
   const name = (c: string) => columns.find((x) => x.id === c)?.name ?? c;
   return {
     id, title: t.title, fromColumn: t.column, fromName: name(t.column), fromIndex: Math.max(0, fromIndex),
-    toColumn: column, toName: name(column), toIndex, toCount: (after[column] ?? []).length, expires: now + UNDO_MS,
+    toColumn: column, toName: name(column), toIndex, toCount: (after[column] ?? []).length, ...(row ? { row } : {}), expires: now + UNDO_MS,
   };
 }
 
@@ -82,11 +85,14 @@ export function undoMessage(u: Exclude<UndoStep, TimeOffer>): string {
   if (u.kind === "title") return "Renamed";
   if (u.kind === "mine") return "Assigned to you";
   if (u.kind === "due") return u.to ? `Due ${shortDay(u.to)}` : "No due date";
+  if (u.row) return u.fromColumn === u.toColumn ? u.row.change.said : `Moved to ${u.toName} · ${u.row.change.said}`;
   return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
 }
 
 /** For screen readers, which hear no drop: where the card went. */
 export function moveAnnouncement(u: UndoMove): string {
+  if (u.row && u.fromColumn === u.toColumn) return `${u.title}: ${u.row.change.said}`;
+  if (u.row) return `Moved ${u.title} to ${u.toName}. ${u.row.change.said}`;
   return `Moved ${u.title} to ${u.toName}, position ${u.toIndex + 1} of ${u.toCount}`;
 }
 
@@ -112,5 +118,6 @@ export function undoAnnouncement(u: Exclude<UndoStep, UndoAdded | TimeOffer | Un
   if (u.kind === "title") return `Rename undone. It is “${u.from}” again`;
   if (u.kind === "mine") return `${u.title} is unassigned again`;
   if (u.kind === "due") return `Date change undone. ${u.title} is ${u.from ? `due ${shortDay(u.from)}` : "without a date"} again`;
+  if (u.row && u.fromColumn === u.toColumn) return `Undone. ${u.title} is back in its row`;
   return `Move undone. ${u.title} is back in ${u.fromName}, position ${u.fromIndex + 1}`;
 }

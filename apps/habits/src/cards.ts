@@ -8,7 +8,7 @@ const amountText = (h: HabitView): string => (h.amount > 1 ? `${h.today.amount} 
 
 /** Rows with their days drawn: more than any card shows at once. */
 const STRIPS = 20;
-const MARK: Record<DayState, WidgetDayMark> = { done: "done", partly: "partly", notdone: "missed", open: "today", skipped: "off", paused: "off", unread: "off", off: "off" };
+const MARK: Record<DayState, WidgetDayMark> = { done: "done", partly: "partly", notdone: "missed", open: "today", skipped: "off", paused: "off", dayoff: "off", unread: "off", off: "off" };
 /** Whether anything was done on a day before today. Until then there is nothing to look back on, and a row of misses helps nobody. */
 const begun = (marks: readonly WidgetDayMark[]): boolean => marks.slice(0, -1).some((m) => m === "done" || m === "partly");
 const stillOpen = (marks: readonly WidgetDayMark[]): string => (["today", "partly"].includes(marks[marks.length - 1] ?? "") ? ", today still open" : "");
@@ -47,7 +47,7 @@ export function allDays(habits: readonly HabitView[]): WidgetDays | undefined {
 export function todayWidget(due: readonly HabitView[], t: Tally, today: string, active: readonly HabitView[]): WidgetData {
   const title = "Habits today";
   if (!active.length) return { kind: "empty", title, empty: { text: "No habits yet. Type your first one here." }, add: { id: "habits.add.v1", label: "Add habit", field: "name", placeholder: "Add habit, like Read", done: "Habit added" } };
-  if (!due.length) return { kind: "empty", title, glance: { text: "Nothing due", icon: "check" }, empty: { text: "Nothing is due today." } };
+  if (!due.length) return { kind: "empty", title, glance: { text: t.text.startsWith("A day off") ? "Day off" : "Nothing due", icon: "check" }, empty: { text: t.text.startsWith("A day off") ? "A day off today. Every run stays as it is." : "Nothing is due today." } };
   const items = [...due.filter((h) => !isOver(h)), ...due.filter(isOver)].map((h, i): WidgetItem => {
     const strip = i < STRIPS ? habitDays(h) : undefined;
     const done = h.today.state === "done", skipped = h.today.state === "skipped";

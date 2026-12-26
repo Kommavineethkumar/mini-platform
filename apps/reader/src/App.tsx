@@ -24,7 +24,7 @@ import { cardsFromPassage, cardsFromPdf } from "./makeCardsFrom";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
 import { FindAll } from "./findall/FindAll";
-import { useFindAll, type FindAllApi } from "./findall/useFindAll";
+import { listPdfs, useFindAll, type FindAllApi } from "./findall/useFindAll";
 import { ProjectShelf, type MarksList } from "./shelf/Shelf";
 import { useKeepPages } from "./shelf/keep";
 import { linkedPath, useLinkable } from "./linked";
@@ -85,6 +85,7 @@ import { useStudyReading } from "./study/ReadingMarks";
 import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
 import { FindPdf } from "./home/FindPdf";
+import { FolderList, type FolderLeft, type ListFolder } from "./home/FolderList";
 import { useHome, workspacePathOf } from "./home/useHome";
 import { useCite } from "./cite/useCite";
 import { useWebPdf } from "./home/useWebPdf";
@@ -1983,6 +1984,7 @@ export function App() {
       rows={bookmarks.pages.map((page) => ({ page, label: pageLabels?.[page - 1] || String(page), words: bookmarkWords(page, s.outline, model) }))} />,
   };
   // The workspace folder's other PDFs are one press away, under what there is to go on reading. Not one just taken off that list.
+  const folderLeft = useRef<FolderLeft>({});
   const folderFinds = useFolderPdfs(s.status === "idle" && currentRecent() && !!recentRead?.documents && !session.folder.closed, activeContext()?.workspace, [...recent.map((d) => d.path), ...takenOff]);
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
@@ -1994,7 +1996,7 @@ export function App() {
       return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus || focusClosedPath} recent={recent} recentLoading={recentLoading}
         onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
         onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts} onGet={webPdf.get} webCard={webCard}
-        coming={dates?.coming} find={session.folder.closed ? undefined : findAll} inFolder={folderFinds} onSample={() => void openSample()}
+        coming={dates?.coming} find={session.folder.closed ? undefined : findAll} inFolder={folderFinds} folder={{ list: session.folder.closed ? undefined : listPdfs, left: folderLeft.current, workspace: activeContext()?.workspace }} onSample={() => void openSample()}
         marked={{ open: marksOpen, toggle: () => { allExcerpts.setScope(marksOpen ? "this" : "project"); study.setOpen(!marksOpen); } }}
         reviews={labs.on.reviewMarks && isTeamWorkspace(mini.context) && client ? <ReviewsHere client={client} onOpen={(r) => void openReview(r)} /> : undefined} />;
     }
@@ -2046,7 +2048,7 @@ export function App() {
   // The control with the keyboard went away with what it was in: a closed sidebar gives it to its bar button, and the start
   // screen (a PDF was chosen) or a notice to the document, where the arrows, Space and Page Down scroll.
   useKeepFocus(rootRef, (region) => {
-    if (region.startsWith("review")) return; // the review panel places its own
+    if (region.startsWith("review") || (region.startsWith("study") && rootRef.current?.querySelector(".side.study"))) return; // the review and the Study panel place their own
     const button = region.startsWith("sidebar") ? rootRef.current?.querySelector<HTMLElement>('[role="toolbar"] button[aria-label="Contents and search results"]') : null;
     (button ?? scroller.current)?.focus({ preventScroll: true });
   });
@@ -2362,6 +2364,7 @@ export function App() {
 }
 
 const APP_NAME = "Reader";
+const noFolderLeft: FolderLeft = {};
 /** What a hand-off said, naming its file by `path`. */
 const atPath = (p: unknown, path: string): unknown => {
   const o = p as { path?: unknown; data?: object };
@@ -2374,7 +2377,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], onSample, reviews, coming, find, onGet, webCard, marked }: { /** What is marked in the project (Labs), under its shelf. */ marked?: MarksList; /** The next date of the week ahead (Labs, dates/), above the PDFs. */ coming?: ComponentChildren; /** Get the PDF at a web address. */ onGet?: (url: string) => void; webCard?: ComponentChildren; /** Find in all PDFs (findall/); absent while the folder is taken back. */ find?: FindAllApi; /** The project's reviews (Labs), above the PDFs. */ reviews?: ComponentChildren; recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], folder, onSample, reviews, coming, find, onGet, webCard, marked }: { /** Lists the whole folder on a press, and where that list was left (home/FolderList.tsx). */ folder?: { list?: ListFolder; left: FolderLeft; workspace?: string }; /** What is marked in the project (Labs), under its shelf. */ marked?: MarksList; /** The next date of the week ahead (Labs, dates/), above the PDFs. */ coming?: ComponentChildren; /** Get the PDF at a web address. */ onGet?: (url: string) => void; webCard?: ComponentChildren; /** Find in all PDFs (findall/); absent while the folder is taken back. */ find?: FindAllApi; /** The project's reviews (Labs), above the PDFs. */ reviews?: ComponentChildren; recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const web = onGet ? webAddress(path) : null;
   usePastedAddress(onGet && !webCard ? setPath : undefined);
@@ -2424,12 +2427,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
         <h2>Continue reading</h2>
         <RecentList docs={rest} fold={5} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
       </section>}
-      {!finding && inFolder.length > 0 && (
-        <section aria-label="In your workspace folder">
-          <h2>{recent.length ? "Also in your folder" : "In your workspace folder"}</h2>
-          <ul class="recent">{inFolder.map((file) => <li key={file}><button type="button" class="ropen" title={file} onClick={() => onOpen(file)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={16} /></span><span class="rbody"><span class="rt">{basename(file).replace(/\.pdf$/i, "")}</span>{file.includes("/") && <span class="rm">{file.slice(0, file.lastIndexOf("/"))}</span>}</span></button></li>)}</ul>
-        </section>
-      )}
+      {!finding && <FolderList title={recent.length ? "Also in your folder" : "In your workspace folder"} first={inFolder} known={recent.map((d) => d.path)} list={folder?.list} left={folder?.left ?? noFolderLeft} workspace={folder?.workspace} onOpen={onOpen} />}
       {!finding && <CompareRow docs={[...recent, ...inFolder.map((path) => ({ path, title: basename(path).replace(/\.pdf$/i, "") }))]} />}
       {!finding && <details class="more-opts" open={moreOpen.current || undefined}>
         <summary>More options</summary>

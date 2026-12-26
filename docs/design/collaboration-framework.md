@@ -335,6 +335,17 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages can also pin
 - It follows live, also when a pinned message is corrected. One that is taken back leaves the list. Someone who joined later does not see what was written before.
 - There is no pinning where someone in the conversation is on another portal or in another organisation, since they would not see it. A portal from before this shows none.
 
+### Polls
+
+Added 2026-12-26. The plus beside Portal's message box adds a task or project, or asks a poll (`apps/portal/src/sections/AskPoll.tsx`, `sections/Poll.tsx`, `polls.ts` and `usePolls.ts`; the portal's side is in `crates/mini-portal/src/service/message_polls.rs`, the routes in docs/PORTAL_API.md, "Ask a poll").
+
+- A poll is a question with two to ten options. A list pasted into an option becomes one option for each line. Whoever asks chooses whether people may pick more than one, whether votes are private, and when it closes: when they close it, or at a time.
+- It is a message, in place of whose words Portal draws the poll. A reader that knows no polls, the list of conversations, a search and a notification have the words.
+- A press votes, another option moves the vote, and the same option again takes it back, until the poll closes. The bars follow everyone's votes live. "See votes" lists who chose what.
+- In a private poll everyone sees the totals and nobody sees who chose what, not even whoever asked. That is decided on the portal: no answer, event or audit entry has it, and no event of any poll says who voted. It is offered from three people on, since between two the total says it.
+- Whoever asked can close it early, after a question, and so can an org admin in the conversation. Closed, it stays where it is with its result. It is never opened again or edited: people voted on those words. It can be taken back, with its votes.
+- There are none in mail, which stays as it was sent, and none where someone is on another portal or in another organisation. Someone who may only read sees the result and does not vote. A portal from before polls shows only the plus for a task or project.
+
 ### Words not sent yet
 
 What somebody has written in a conversation and not sent stays with that conversation: the words, the subject, the tasks and

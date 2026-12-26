@@ -187,10 +187,16 @@ The package then has one more action, `<app id>.agent-setup.v1`, that only gives
 
 Nothing new. No tool, no words in the prompt, no control. The four that come with Mini stand in the Setups sheet, which is opened from a menu.
 
+## The Canvas of one task
+
+A chat by a setup has two sides, **Chat** and **Canvas**: the same run, once as a conversation and once as a board with its controls and its live
+results. [A canvas for each task](agent-canvas.md) has the design.
+
 ## All of them together
 
 Tasks has two looks once a chat works by a setup: `List`, as before, and `By setup` (`ui/work/Together.tsx`). Before that there is no
-switch. `By setup` shows, in this order:
+switch. A card says where on its way the work is, asks its question, and has the first target as one large number; signs that are fine stay off it. `Canvas` on
+a card opens that task's canvas. `By setup` shows, in this order:
 
 1. **Needs you**: every task that waits, with its question and its answers on the card. Nobody opens three chats to answer three questions.
 2. **A lane for each setup**: its running and recent tasks, with the targets, the signs and what came of each. Then the tasks without one.
