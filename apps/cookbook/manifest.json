@@ -3638,6 +3638,381 @@
       "handler": "worker"
     },
     {
+      "id": "cookbook.cooked.list.v1",
+      "title": "See what was cooked",
+      "description": "Lists the days the person cooked a dish and how it went, the newest first. Use this when they ask when they last made something, what they cook often, or which dishes they loved.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "dish": {
+            "type": "string",
+            "description": "Only this dish: its id, or a name that fits only one."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1500,
+            "description": "Most days to return (50 without it)."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cooked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "dish": {
+                  "type": "string",
+                  "description": "The dish's id."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "Like 2026-12-24."
+                },
+                "when": {
+                  "type": "string",
+                  "description": "The day in words, like yesterday."
+                },
+                "servings": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "verdict": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "loved, good, no (not again), or null when nothing was said."
+                }
+              },
+              "required": [
+                "id",
+                "dish",
+                "name",
+                "date",
+                "when",
+                "servings",
+                "verdict"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many days there are in all."
+          }
+        },
+        "required": [
+          "cooked",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.cooked.add.v1",
+      "title": "Write down that a dish was cooked",
+      "description": "Writes down that the person cooked one of their dishes, on a day up to today, and how it went when they say so. Use this when they tell you they made something. The same dish on the same day stays one entry.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "dish": {
+            "type": "string",
+            "description": "Its id, or a name that fits only one."
+          },
+          "date": {
+            "type": "string",
+            "description": "The day, like 2026-12-24. Without it, today."
+          },
+          "servings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "For how many people."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "loved",
+              "good",
+              "no"
+            ],
+            "description": "How it went: loved, good, or no for not again."
+          }
+        },
+        "required": [
+          "dish"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cooked": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dish": {
+                "type": "string",
+                "description": "The dish's id."
+              },
+              "name": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "Like 2026-12-24."
+              },
+              "when": {
+                "type": "string",
+                "description": "The day in words, like yesterday."
+              },
+              "servings": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "verdict": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "loved, good, no (not again), or null when nothing was said."
+              }
+            },
+            "required": [
+              "id",
+              "dish",
+              "name",
+              "date",
+              "when",
+              "servings",
+              "verdict"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "cooked",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes down that a dish was cooked"
+      }
+    },
+    {
+      "id": "cookbook.cooked.change.v1",
+      "title": "Say how a dish went",
+      "description": "Changes what the person said about one day they cooked. Use cookbook.cooked.list.v1 for its id. A dish with no as the last word is not planned for them by itself.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "loved",
+              "good",
+              "no",
+              null
+            ],
+            "description": "loved, good, no for not again, or null to take it back."
+          }
+        },
+        "required": [
+          "id",
+          "verdict"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cooked": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "dish": {
+                "type": "string",
+                "description": "The dish's id."
+              },
+              "name": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "Like 2026-12-24."
+              },
+              "when": {
+                "type": "string",
+                "description": "The day in words, like yesterday."
+              },
+              "servings": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "verdict": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "loved, good, no (not again), or null when nothing was said."
+              }
+            },
+            "required": [
+              "id",
+              "dish",
+              "name",
+              "date",
+              "when",
+              "servings",
+              "verdict"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "cooked",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes how a dish went"
+      }
+    },
+    {
+      "id": "cookbook.cooked.remove.v1",
+      "title": "Remove a day a dish was cooked",
+      "description": "Takes one day off the days the person cooked, when it was written down by mistake. Undo puts it back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes a day a dish was cooked"
+      }
+    },
+    {
       "id": "cookbook.undo.v1",
       "title": "Undo a change",
       "description": "Takes back one change by the id its answer gave under undo. Use this only when the person asks to undo.",
