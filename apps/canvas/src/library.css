@@ -7,7 +7,7 @@
 .library .lib-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); overscroll-behavior: contain; scrollbar-gutter: stable; }
 .library .lib-group + .lib-group { margin-top: var(--sp-2); }
 .library .lib-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-05); }
-.library .lib-piece { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); cursor: grab; touch-action: pan-y; transition: background var(--dur-fast, 80ms); }
+.library .lib-piece { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); cursor: grab; touch-action: pan-y; transition: background var(--dur-fast); }
 .library .lib-piece:hover { background: var(--hover); }
 .library .lib-piece:active { background: var(--press); }
 .library .lib-piece:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
