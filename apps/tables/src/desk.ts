@@ -767,18 +767,25 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     this.done(f, `Removed ${count(rows.size, "row")}`);
     return true;
   }
-  /** Puts an empty row beside another. Says which one it is. */
-  async insertRow(place: number, below: boolean): Promise<number | null> {
+  /**
+   * Puts an empty row beside another. Says which one it is. `like`: the columns the rows stand in groups by. The new row starts with what
+   * the row beside it says there, in the same step, so it stands in that group and not among the rows with nothing in them.
+   */
+  async insertRow(place: number, below: boolean, like: readonly number[] = []): Promise<number | null> {
     const f = this.front, v = this.view();
     if (!f || !v) return null;
-    const beside = f.edits.rowAt(f.sheet, place);
+    const { shown } = v, beside = f.edits.rowAt(f.sheet, place), own = like.filter((c) => shown.columns[c] && !shown.columns[c].work && shown.formula(place, c) === null);
+    const says = own.map((col) => ({ col, text: shown.text(place, col) })).filter((x) => x.text !== "");
+    /** What the table or a formula works out can't be put there by hand. */
+    const works = like.find((c) => shown.columns[c] && !own.includes(c) && shown.text(place, c) !== "");
     let row = -1;
-    if (!(await this.reshape((e, sheet) => { const made = e.with(sheet, { row: beside, below }); ({ row } = made); return { shape: { rows: made.rows }, at: { row, col: 0 } }; }))) return null;
+    if (!(await this.reshape((e, sheet) => { const made = e.with(sheet, { row: beside, below }), columns = e.columns(sheet); ({ row } = made); return { shape: { rows: made.rows }, at: { row, col: 0 }, typed: says.map(({ col, text }) => ({ sheet, row: made.row, col: columns[col].col, text })) }; }))) return null;
     const at = f.edits.placeOf(f.sheet, row), old = f.edits.placeOf(f.sheet, beside);
     // In a table that is in another order, or shows only some rows, it still comes right beside the row it was asked at.
     const rows = v.rows.filter((r) => r !== at), i = rows.indexOf(old);
     v.rows = i < 0 ? v.rows : [...rows.slice(0, i + (below ? 1 : 0)), at, ...rows.slice(i + (below ? 1 : 0))];
     this.tell();
+    if (works !== undefined) this.said(`${shown.columns[works].name || "The group"} is worked out, so the new row moves to its group once there is something to work with`);
     return at;
   }
   /** The same rows once more, under the last of them and in the same order, as one step. By their places on screen; says where the first one is. */
