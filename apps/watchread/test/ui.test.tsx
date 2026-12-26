@@ -9,11 +9,11 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
-const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> } }));
+const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), send: vi.fn(async (_: unknown) => ({ ok: true })), view: { params: {} as Record<string, unknown> } }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.watchread" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, typed: () => ({ call }), call,
+    app: { id: "dev.mini.watchread" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, intents: { send: (i: unknown) => shell.send(i) }, typed: () => ({ call }), call,
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
@@ -359,5 +359,21 @@ describe("going on and looking back", () => {
     await press("Dune, book"); expect(top()?.textContent).toContain("Finished"); await press("Close");
     await press("Go back to 2025"); expect(root.querySelector(".wr-sum")?.textContent).toBe("1 finished in 2025"); expect(text()).not.toContain("Set a goal"); expect(button("No year before this one").hasAttribute("disabled")).toBe(true);
     const copied: string[] = []; vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { copied.push(t); } } }); await press("Copy as text"); expect(copied).toEqual(["2025: 1 book\n\nNovember\n- Emma (book)"]);
+  });
+});
+
+describe("what is not out yet", () => {
+  it("is understood from a line, stands by itself with the next one first, and is never picked", async () => {
+    await seed("Heat film\nTampopo film\nDune Three film, out 18 Dec 2027\nHamnet film out 9 Jan"); await mount();
+    expect(rows("Not out yet")).toEqual(["Hamnet", "Dune Three"]); expect(line("Hamnet")).toBe("Film · out 9 Jan 2027"); expect(rows("To watch or read")).toEqual(["Heat", "Tampopo"]);
+    expect(buttons().some((b) => nameOf(b) === "Start Hamnet")).toBe(false); expect(root.querySelector(".wr-sum")?.textContent).toBe("2 to watch or read");
+    expect(section("To watch or read")?.textContent).toContain("Pick one for me"); await press("Pick one for me"); await press("Another"); expect(["Heat", "Tampopo"]).toContain(root.querySelector(".wr-picked .wr-state")?.textContent);
+    await press("Hamnet"); expect(top()?.textContent).toContain("Comes out in 16 days"); await press("Add to Schedule");
+    expect(shell.send).toHaveBeenLastCalledWith({ intent: "create.event", data: { title: "Hamnet comes out", start: "2027-01-09", back: { view: "main", params: { title: await idOf("Hamnet") } } } });
+  });
+  it("takes a day in the form, and moves up to the list with a word once it is out", async () => {
+    await seed("Heat film\nHamnet film"); await mount(); await press("Hamnet"); await press("More for Hamnet"); await press("Edit"); await type("Comes out on", "2026-12-25"); await press("Save changes"); await press("Close");
+    expect(rows("Not out yet")).toEqual(["Hamnet"]); host.clock.advance(5 * 3_600_000); await act(async () => { for (const t of shell.ticks) t(); }); await settle();
+    expect(rows("To watch or read")).toEqual(["Hamnet", "Heat"]); expect(line("Hamnet")).toBe("Film · out today"); expect(section("Not out yet")).toBeUndefined();
   });
 });

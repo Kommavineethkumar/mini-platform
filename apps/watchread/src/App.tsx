@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AddDialog, FirstTitle } from "./AddTitles";
 import { bringIn, explain, watchread } from "./api";
 import { localDay, yearOf } from "./days";
+import { toSchedule } from "./toSchedule";
 import { DeletedDialog, EditDialog, ExportDialog } from "./dialogs";
 import { GoalDialog } from "./GoalDialog";
 import { goalNow, type YearGoals } from "./goals";
@@ -91,7 +92,7 @@ export function App() {
   const kinds = KINDS.map((k) => ({ kind: k, count: here.filter((r) => r.kind === k).length })).filter((k) => k.count), kind = kinds.length > 1 ? kinds.find((k) => k.kind === kindSaid)?.kind : undefined;
   const wanted = { query, kind, length: length || undefined, where, from, verdict: verdict || undefined }, key = JSON.stringify([tab, wanted]), narrowed = !!(query.trim() || kind || length || where || from || verdict);
   const shown = useMemo(() => search(here, wanted), [here, key]), elsewhere = narrowed && !shown.length ? search(rows.filter((r) => (r.state === "finished") !== finished), wanted).length : 0;
-  const waiting = shown.filter((r) => r.state === "waiting"), pick = picked && waiting.find((r) => r.id === picked.id);
+  const waiting = shown.filter((r) => r.state === "waiting" && !r.soon), pick = picked && waiting.find((r) => r.id === picked.id);
   const open = rows.find((r) => r.id === openId);
   const years = useMemo(() => yearsOf(shown), [shown]), thisYear = yearsOf(here).find((y) => y.year === yearOf(today));
   const year = yearSaid ?? yearOf(today), pastYears = useMemo(() => reviewYears(rows, goals, today), [list]), review = useMemo(() => (looking ? yearReview(rows, year, goals[year], today) : null), [list, looking, year]);
@@ -158,6 +159,7 @@ export function App() {
     focusRow(beside);
   });
 
+  const schedule = (row: Row) => void toSchedule(row).catch(failed);
   const copy = (row: Row) => void copyText(tellText(row)).then((ok) => (ok ? say(`Copied: ${tellText(row)}`) : failed(new Error("This window cannot copy."))));
 
   // Each of these closes its dialog once the change is kept; a problem stays in the dialog, beside what was typed.
@@ -200,7 +202,7 @@ export function App() {
   }
 
   const adding = { rows, usual, today, kind, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onKeep={keep} />;
+  const page = open && <TitlePage key={open.id} row={open} today={today} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onKeep={keep} />;
   const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;
@@ -209,7 +211,7 @@ export function App() {
   /** What was typed and is nowhere here, also not behind what else was chosen. */
   const unknown = !shown.length && !elsewhere && !search(rows, { query }).length ? query.trim().slice(0, UNKNOWN_MAX) : "";
   const clear = () => { setQuery(""); setKind(undefined); setLength(""); setWhere(""); setFrom(""); setVerdict(""); };
-  const openFirst = () => { const first = (finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows)))[0]?.rows[0]; if (query.trim() && first) openTitle(first.id, true); };
+  const openFirst = () => { const first = (finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows), today))[0]?.rows[0]; if (query.trim() && first) openTitle(first.id, true); };
   /** Down goes from the search box into the list, and Up from its first row comes back. */
   const box = () => all.current?.querySelector<HTMLElement>(".wr-filters input[type=search]");
   const intoList = (e: KeyboardEvent) => { const row = e.key === "ArrowDown" && e.target === box() ? all.current?.querySelector<HTMLElement>("li[data-id] button") : null; if (row) { e.preventDefault(); row.focus(); } };
@@ -246,7 +248,7 @@ export function App() {
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "title" : "titles"} found` : ""}</p>
             {shown.length > 0 ? (
               <TitleList view={key} searched={narrowed} quoteOf={query.trim() ? (r) => foundInNotes(r, query) : undefined} onAbove={outOfList} openId={wide ? openId : null} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onStart={(r) => move(r, "underway")} onNext={next} onFinish={(r) => move(r, "finished")}
-                groups={finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows))}
+                groups={finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows), today)}
                 beside={waiting.length > 1 && !pick && <Button size="sm" icon="wand" onClick={() => void pickOne([])}>Pick one for me</Button>}>
                 {pick && <Picked row={pick} of={picked.of} onStart={() => { setPicked(null); move(pick, "underway"); }} onAnother={() => void pickOne(picked.seen)} onOpen={() => openTitle(pick.id, true)} onClose={() => setPicked(null)} />}
               </TitleList>

@@ -1,0 +1,1 @@
+minor: Words and snippets: one page for names spelled your way, phrases that write a saved text, and a writing style for each app, with a line to try them on, Undo to your exact words, and lists to bring in or save
