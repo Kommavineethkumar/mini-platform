@@ -53,7 +53,7 @@
   {
    "id": "invoices.create.v1",
    "title": "Make a draft invoice",
-   "description": "Writes a new invoice as a draft, with the next number. Use this when the person wants to bill someone. It sends nothing: they check it, print it or save it as a PDF, and mark it as sent themselves. The totals are worked out here: tell them as they are.",
+   "description": "Writes a new invoice as a draft, with the next number. Use this when the person wants to bill someone. For a price the client still has to agree to, use invoices.quote.create.v1. It sends nothing: they check it, print it or save it as a PDF, and mark it as sent themselves. The totals are worked out here: tell them as they are.",
    "input": {
     "type": "object",
     "properties": {
@@ -176,7 +176,10 @@
    "output": {
     "type": "object",
     "properties": {
-     "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+     "already": {
+      "type": "boolean",
+      "description": "It was there already, so nothing was added. undo is null then."
+     },
      "invoice": {
       "type": "object",
       "properties": {
@@ -410,6 +413,22 @@
          "number"
         ]
        },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
        "text": {
         "type": "string",
         "description": "The whole invoice as plain text, for an email"
@@ -450,7 +469,10 @@
       "description": "One more sentence, like what happens to its number"
      },
      "undo": {
-      "type": ["object", "null"],
+      "type": [
+       "object",
+       "null"
+      ],
       "properties": {
        "action": {
         "type": "string"
@@ -486,7 +508,7 @@
   {
    "id": "invoices.list.v1",
    "title": "List invoices",
-   "description": "Returns invoices, overdue first, then waiting, drafts and paid ones, and what is still to be paid for each currency. Use this when the person asks who has not paid, what is overdue, or for an invoice's number.",
+   "description": "Returns invoices, overdue first, then waiting, drafts and paid ones, and what is still to be paid for each currency. Use this when the person asks who has not paid, what is overdue, or for an invoice's number. Quotes are not in it: use invoices.quote.list.v1.",
    "input": {
     "type": "object",
     "properties": {
@@ -949,6 +971,22 @@
        "number"
       ]
      },
+     "quote": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number"
+      ],
+      "description": "The quote it was made from"
+     },
      "text": {
       "type": "string",
       "description": "The whole invoice as plain text, for an email"
@@ -1363,6 +1401,22 @@
          "number"
         ]
        },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
        "text": {
         "type": "string",
         "description": "The whole invoice as plain text, for an email"
@@ -1696,6 +1750,22 @@
          "id",
          "number"
         ]
+       },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
        },
        "text": {
         "type": "string",
@@ -2034,6 +2104,22 @@
          "number"
         ]
        },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
        "text": {
         "type": "string",
         "description": "The whole invoice as plain text, for an email"
@@ -2367,6 +2453,22 @@
          "number"
         ]
        },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
        "text": {
         "type": "string",
         "description": "The whole invoice as plain text, for an email"
@@ -2695,6 +2797,22 @@
          "id",
          "number"
         ]
+       },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
        },
        "text": {
         "type": "string",
@@ -4355,6 +4473,22 @@
          "number"
         ]
        },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
        "text": {
         "type": "string",
         "description": "The whole invoice as plain text, for an email"
@@ -4489,9 +4623,2837 @@
    }
   },
   {
+   "id": "invoices.quote.create.v1",
+   "title": "Make a draft quote",
+   "description": "Writes a new quote (an estimate, an offer) as a draft: a price for work that is not agreed yet, and the day it holds until. Use this when the client still has to say yes. To bill them, use invoices.create.v1. It sends nothing. The totals are worked out here: tell them as they are.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "client": {
+      "type": "string",
+      "description": "Who it is for. A client from an earlier invoice or quote brings their address, tax number, currency and taxes along",
+      "maxLength": 120
+     },
+     "clientAddress": {
+      "type": "string",
+      "description": "Lines separated by line breaks",
+      "maxLength": 1000
+     },
+     "clientTaxNumber": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string",
+         "description": "What it is for",
+         "maxLength": 500
+        },
+        "quantity": {
+         "type": [
+          "number",
+          "string"
+         ],
+         "description": "1 without it, up to 3 decimals"
+        },
+        "price": {
+         "type": [
+          "number",
+          "string"
+         ],
+         "description": "Of one, 0 or above, in the quote's currency"
+        }
+       },
+       "required": [
+        "what",
+        "price"
+       ]
+      },
+      "description": "All the lines, in order. They replace the ones that were there"
+     },
+     "discountPercent": {
+      "type": [
+       "number",
+       "string",
+       "null"
+      ],
+      "description": "Off the lines together, in percent. null takes it away"
+     },
+     "discountAmount": {
+      "type": [
+       "number",
+       "string",
+       "null"
+      ],
+      "description": "Or an amount off"
+     },
+     "taxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "As the person calls it, like VAT, CGST or SGST",
+         "maxLength": 40
+        },
+        "rate": {
+         "type": [
+          "number",
+          "string"
+         ],
+         "description": "In percent"
+        }
+       },
+       "required": [
+        "name",
+        "rate"
+       ]
+      },
+      "description": "None, one or two, each on the total after the discount. Without it, those of the last invoice. Ask the person which apply: never decide it for them"
+     },
+     "pricesIncludeTax": {
+      "type": "boolean",
+      "description": "The prices have the tax in them already"
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD. Today without it"
+     },
+     "until": {
+      "type": "string",
+      "description": "YYYY-MM-DD, the last day the price holds. Without it, as many days as the last quote, 30 at first"
+     },
+     "opening": {
+      "type": "string",
+      "description": "A sentence above the lines, like “Thank you for asking”",
+      "maxLength": 1000
+     },
+     "terms": {
+      "type": "string",
+      "description": "What the price depends on, like half in advance. Without it, those of the last quote",
+      "maxLength": 1000
+     },
+     "showHowToPay": {
+      "type": "boolean",
+      "description": "Puts how to pay the person on it. Leave it out unless they ask"
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217, like EUR",
+      "minLength": 3,
+      "maxLength": 3
+     },
+     "number": {
+      "type": "string",
+      "description": "Only when the person asks for a certain one. Quotes have numbers of their own",
+      "maxLength": 40
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "quote": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "until": {
+        "type": "string",
+        "description": "YYYY-MM-DD, the last day it holds"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "state": {
+        "type": "string",
+        "description": "sent: waiting for an answer and still holds; expired: its last day has passed without one; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "sent",
+         "accepted",
+         "declined",
+         "expired",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Holds until 19 Jan”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "answeredOn": {
+        "type": "string",
+        "description": "The day it was accepted or declined"
+       },
+       "reason": {
+        "type": "string",
+        "description": "What the client said, as the person noted it"
+       },
+       "daysLate": {
+        "type": "integer",
+        "description": "Days after its last one that it was accepted"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "invoice": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The invoice that was made from it"
+       },
+       "invoiceDeleted": {
+        "type": "string",
+        "description": "The number of the invoice that was made from it and deleted since"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent quote keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "opening": {
+        "type": "string",
+        "description": "A sentence above the lines"
+       },
+       "terms": {
+        "type": "string"
+       },
+       "showHowToPay": {
+        "type": "boolean",
+        "description": "How to pay the person stands on it"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole quote as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "until",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "from",
+       "opening",
+       "terms",
+       "showHowToPay",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like that it came late"
+     },
+     "already": {
+      "type": "boolean",
+      "description": "It was there, and nothing was added"
+     },
+     "undo": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "quote",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Makes a draft quote for {client}"
+   }
+  },
+  {
+   "id": "invoices.quote.list.v1",
+   "title": "List quotes",
+   "description": "Returns quotes (estimates), the ones waiting for an answer first, soonest to expire on top, and what waits for each currency. Use this when the person asks which quotes are open, accepted or about to expire. Nothing on a quote is owed: for who still has to pay, use invoices.list.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "Words of the client or the number",
+      "maxLength": 200
+     },
+     "state": {
+      "type": "string",
+      "description": "sent: waiting for an answer and still holds",
+      "enum": [
+       "draft",
+       "sent",
+       "accepted",
+       "declined",
+       "expired",
+       "replaced"
+      ]
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Most to return (50 without it)",
+      "minimum": 1,
+      "maximum": 2000
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "today": {
+      "type": "string"
+     },
+     "waiting": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "currency": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "count": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "currency",
+        "total",
+        "count"
+       ]
+      },
+      "description": "What waits for an answer, of all quotes. It is not owed"
+     },
+     "expiringSoon": {
+      "type": "integer",
+      "description": "How many of those that wait expire within a week"
+     },
+     "toInvoice": {
+      "type": "integer",
+      "description": "How many were accepted and have no invoice yet"
+     },
+     "quotes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "number": {
+         "type": "string"
+        },
+        "client": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        },
+        "until": {
+         "type": "string",
+         "description": "YYYY-MM-DD, the last day it holds"
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code of every amount beside it"
+        },
+        "beforeTax": {
+         "type": "number"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           },
+           "amount": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "name",
+           "rate",
+           "amount"
+          ]
+         }
+        },
+        "total": {
+         "type": "number"
+        },
+        "state": {
+         "type": "string",
+         "description": "sent: waiting for an answer and still holds; expired: its last day has passed without one; replaced: a corrected one took its place",
+         "enum": [
+          "draft",
+          "sent",
+          "accepted",
+          "declined",
+          "expired",
+          "replaced"
+         ]
+        },
+        "stands": {
+         "type": "string",
+         "description": "The state in words, like “Holds until 19 Jan”"
+        },
+        "sentOn": {
+         "type": "string"
+        },
+        "answeredOn": {
+         "type": "string",
+         "description": "The day it was accepted or declined"
+        },
+        "reason": {
+         "type": "string",
+         "description": "What the client said, as the person noted it"
+        },
+        "daysLate": {
+         "type": "integer",
+         "description": "Days after its last one that it was accepted"
+        },
+        "replacedBy": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "number"
+         ]
+        },
+        "invoice": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "number"
+         ],
+         "description": "The invoice that was made from it"
+        },
+        "invoiceDeleted": {
+         "type": "string",
+         "description": "The number of the invoice that was made from it and deleted since"
+        }
+       },
+       "required": [
+        "id",
+        "number",
+        "client",
+        "date",
+        "until",
+        "currency",
+        "beforeTax",
+        "taxes",
+        "total",
+        "state",
+        "stands"
+       ]
+      }
+     },
+     "states": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "state": {
+         "type": "string"
+        },
+        "count": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "state",
+        "count"
+       ]
+      },
+      "description": "How many of those the words find are in each state"
+     },
+     "count": {
+      "type": "integer",
+      "description": "How many fit"
+     },
+     "more": {
+      "type": "integer",
+      "description": "How many of those were left out by limit"
+     }
+    },
+    "required": [
+     "today",
+     "waiting",
+     "expiringSoon",
+     "toInvoice",
+     "quotes",
+     "states",
+     "count",
+     "more"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.quote.get.v1",
+   "title": "Read a quote",
+   "description": "Returns one quote with its lines, sums, terms and answer, the invoice it became, and all of it as plain text for an email. Use this to answer about one quote or to write to the client about it.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The quote's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like Q-0004, or a client's name that fits only one quote"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "number": {
+      "type": "string"
+     },
+     "client": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD"
+     },
+     "until": {
+      "type": "string",
+      "description": "YYYY-MM-DD, the last day it holds"
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 code of every amount beside it"
+     },
+     "beforeTax": {
+      "type": "number"
+     },
+     "taxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "rate": {
+         "type": "number",
+         "description": "In percent"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "name",
+        "rate",
+        "amount"
+       ]
+      }
+     },
+     "total": {
+      "type": "number"
+     },
+     "state": {
+      "type": "string",
+      "description": "sent: waiting for an answer and still holds; expired: its last day has passed without one; replaced: a corrected one took its place",
+      "enum": [
+       "draft",
+       "sent",
+       "accepted",
+       "declined",
+       "expired",
+       "replaced"
+      ]
+     },
+     "stands": {
+      "type": "string",
+      "description": "The state in words, like “Holds until 19 Jan”"
+     },
+     "sentOn": {
+      "type": "string"
+     },
+     "answeredOn": {
+      "type": "string",
+      "description": "The day it was accepted or declined"
+     },
+     "reason": {
+      "type": "string",
+      "description": "What the client said, as the person noted it"
+     },
+     "daysLate": {
+      "type": "integer",
+      "description": "Days after its last one that it was accepted"
+     },
+     "replacedBy": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number"
+      ]
+     },
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number"
+      ],
+      "description": "The invoice that was made from it"
+     },
+     "invoiceDeleted": {
+      "type": "string",
+      "description": "The number of the invoice that was made from it and deleted since"
+     },
+     "clientAddress": {
+      "type": "string"
+     },
+     "clientTaxNumber": {
+      "type": "string"
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "quantity": {
+         "type": "number"
+        },
+        "price": {
+         "type": "number",
+         "description": "Of one"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "what",
+        "quantity",
+        "price",
+        "amount"
+       ]
+      }
+     },
+     "subtotal": {
+      "type": "number",
+      "description": "The lines together"
+     },
+     "discount": {
+      "type": "number",
+      "description": "What the discount takes off"
+     },
+     "discountPercent": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "pricesIncludeTax": {
+      "type": "boolean"
+     },
+     "note": {
+      "type": "string"
+     },
+     "from": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "address": {
+        "type": "string"
+       },
+       "taxLabel": {
+        "type": "string"
+       },
+       "taxNumber": {
+        "type": "string"
+       },
+       "howToPay": {
+        "type": "string"
+       },
+       "logo": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "title",
+       "name",
+       "address",
+       "taxLabel",
+       "taxNumber",
+       "howToPay",
+       "logo"
+      ],
+      "description": "The person's own details. A sent quote keeps the ones that were on it"
+     },
+     "corrects": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number"
+      ]
+     },
+     "opening": {
+      "type": "string",
+      "description": "A sentence above the lines"
+     },
+     "terms": {
+      "type": "string"
+     },
+     "showHowToPay": {
+      "type": "boolean",
+      "description": "How to pay the person stands on it"
+     },
+     "text": {
+      "type": "string",
+      "description": "The whole quote as plain text, for an email"
+     }
+    },
+    "required": [
+     "id",
+     "number",
+     "client",
+     "date",
+     "until",
+     "currency",
+     "beforeTax",
+     "taxes",
+     "total",
+     "state",
+     "stands",
+     "clientAddress",
+     "clientTaxNumber",
+     "lines",
+     "subtotal",
+     "discount",
+     "discountPercent",
+     "pricesIncludeTax",
+     "note",
+     "from",
+     "opening",
+     "terms",
+     "showHowToPay",
+     "text"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.quote.update.v1",
+   "title": "Change a quote",
+   "description": "Changes a quote: only what stands in “set”. One that was sent is refused unless changeSent is true: ask the person first then, and offer a corrected copy (invoices.quote.copy.v1) instead. To note what the client answered, use invoices.quote.status.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The quote's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like Q-0004, or a client's name that fits only one quote"
+     },
+     "set": {
+      "type": "object",
+      "properties": {
+       "client": {
+        "type": "string",
+        "description": "Who it is for. A client from an earlier invoice or quote brings their address, tax number, currency and taxes along",
+        "maxLength": 120
+       },
+       "clientAddress": {
+        "type": "string",
+        "description": "Lines separated by line breaks",
+        "maxLength": 1000
+       },
+       "clientTaxNumber": {
+        "type": "string",
+        "maxLength": 60
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string",
+           "description": "What it is for",
+           "maxLength": 500
+          },
+          "quantity": {
+           "type": [
+            "number",
+            "string"
+           ],
+           "description": "1 without it, up to 3 decimals"
+          },
+          "price": {
+           "type": [
+            "number",
+            "string"
+           ],
+           "description": "Of one, 0 or above, in the quote's currency"
+          }
+         },
+         "required": [
+          "what",
+          "price"
+         ]
+        },
+        "description": "All the lines, in order. They replace the ones that were there"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "string",
+         "null"
+        ],
+        "description": "Off the lines together, in percent. null takes it away"
+       },
+       "discountAmount": {
+        "type": [
+         "number",
+         "string",
+         "null"
+        ],
+        "description": "Or an amount off"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string",
+           "description": "As the person calls it, like VAT, CGST or SGST",
+           "maxLength": 40
+          },
+          "rate": {
+           "type": [
+            "number",
+            "string"
+           ],
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "None, one or two, each on the total after the discount. Without it, those of the last invoice. Ask the person which apply: never decide it for them"
+       },
+       "pricesIncludeTax": {
+        "type": "boolean",
+        "description": "The prices have the tax in them already"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD. Today without it"
+       },
+       "until": {
+        "type": "string",
+        "description": "YYYY-MM-DD, the last day the price holds. Without it, as many days as the last quote, 30 at first"
+       },
+       "opening": {
+        "type": "string",
+        "description": "A sentence above the lines, like “Thank you for asking”",
+        "maxLength": 1000
+       },
+       "terms": {
+        "type": "string",
+        "description": "What the price depends on, like half in advance. Without it, those of the last quote",
+        "maxLength": 1000
+       },
+       "showHowToPay": {
+        "type": "boolean",
+        "description": "Puts how to pay the person on it. Leave it out unless they ask"
+       },
+       "note": {
+        "type": "string",
+        "maxLength": 1000
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217, like EUR",
+        "minLength": 3,
+        "maxLength": 3
+       },
+       "number": {
+        "type": "string",
+        "description": "Only when the person asks for a certain one. Quotes have numbers of their own",
+        "maxLength": 40
+       }
+      }
+     },
+     "changeSent": {
+      "type": "boolean",
+      "description": "true: change it although the client has it. Only when the person said so"
+     }
+    },
+    "required": [
+     "set"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "quote": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "until": {
+        "type": "string",
+        "description": "YYYY-MM-DD, the last day it holds"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "state": {
+        "type": "string",
+        "description": "sent: waiting for an answer and still holds; expired: its last day has passed without one; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "sent",
+         "accepted",
+         "declined",
+         "expired",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Holds until 19 Jan”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "answeredOn": {
+        "type": "string",
+        "description": "The day it was accepted or declined"
+       },
+       "reason": {
+        "type": "string",
+        "description": "What the client said, as the person noted it"
+       },
+       "daysLate": {
+        "type": "integer",
+        "description": "Days after its last one that it was accepted"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "invoice": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The invoice that was made from it"
+       },
+       "invoiceDeleted": {
+        "type": "string",
+        "description": "The number of the invoice that was made from it and deleted since"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent quote keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "opening": {
+        "type": "string",
+        "description": "A sentence above the lines"
+       },
+       "terms": {
+        "type": "string"
+       },
+       "showHowToPay": {
+        "type": "boolean",
+        "description": "How to pay the person stands on it"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole quote as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "until",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "from",
+       "opening",
+       "terms",
+       "showHowToPay",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like that it came late"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "quote",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Changes quote {number}"
+   }
+  },
+  {
+   "id": "invoices.quote.status.v1",
+   "title": "Mark a quote as sent, accepted or declined",
+   "description": "Notes that the person sent a quote, or what the client answered, with the day. It sends nothing and tells nobody. A quote may be accepted after its last day: the answer says how late. Use this when the person says that a client said yes or no to a price.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The quote's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like Q-0004, or a client's name that fits only one quote"
+     },
+     "status": {
+      "type": "string",
+      "description": "sent also takes an answer off again; draft: it was not sent after all",
+      "enum": [
+       "sent",
+       "accepted",
+       "declined",
+       "draft"
+      ]
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD, the day it was sent or answered. Today without it"
+     },
+     "reason": {
+      "type": "string",
+      "description": "What the client said, when accepted or declined. It stays with the person and is not on the paper",
+      "maxLength": 200
+     }
+    },
+    "required": [
+     "status"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "quote": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "until": {
+        "type": "string",
+        "description": "YYYY-MM-DD, the last day it holds"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "state": {
+        "type": "string",
+        "description": "sent: waiting for an answer and still holds; expired: its last day has passed without one; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "sent",
+         "accepted",
+         "declined",
+         "expired",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Holds until 19 Jan”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "answeredOn": {
+        "type": "string",
+        "description": "The day it was accepted or declined"
+       },
+       "reason": {
+        "type": "string",
+        "description": "What the client said, as the person noted it"
+       },
+       "daysLate": {
+        "type": "integer",
+        "description": "Days after its last one that it was accepted"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "invoice": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The invoice that was made from it"
+       },
+       "invoiceDeleted": {
+        "type": "string",
+        "description": "The number of the invoice that was made from it and deleted since"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent quote keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "opening": {
+        "type": "string",
+        "description": "A sentence above the lines"
+       },
+       "terms": {
+        "type": "string"
+       },
+       "showHowToPay": {
+        "type": "boolean",
+        "description": "How to pay the person stands on it"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole quote as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "until",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "from",
+       "opening",
+       "terms",
+       "showHowToPay",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like that it came late"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "quote",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Marks quote {number} as {status}"
+   }
+  },
+  {
+   "id": "invoices.quote.invoice.v1",
+   "title": "Make an invoice from a quote",
+   "description": "Makes a draft invoice with everything on a sent or accepted quote, today's date and the next invoice number, and marks the quote as accepted. Only once for each quote: asked again, it answers the invoice that is there. Use this when a client said yes and the person wants to bill them.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The quote's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like Q-0004, or a client's name that fits only one quote"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "quote": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "until": {
+        "type": "string",
+        "description": "YYYY-MM-DD, the last day it holds"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "state": {
+        "type": "string",
+        "description": "sent: waiting for an answer and still holds; expired: its last day has passed without one; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "sent",
+         "accepted",
+         "declined",
+         "expired",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Holds until 19 Jan”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "answeredOn": {
+        "type": "string",
+        "description": "The day it was accepted or declined"
+       },
+       "reason": {
+        "type": "string",
+        "description": "What the client said, as the person noted it"
+       },
+       "daysLate": {
+        "type": "integer",
+        "description": "Days after its last one that it was accepted"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "invoice": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The invoice that was made from it"
+       },
+       "invoiceDeleted": {
+        "type": "string",
+        "description": "The number of the invoice that was made from it and deleted since"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent quote keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "opening": {
+        "type": "string",
+        "description": "A sentence above the lines"
+       },
+       "terms": {
+        "type": "string"
+       },
+       "showHowToPay": {
+        "type": "boolean",
+        "description": "How to pay the person stands on it"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole quote as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "until",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "from",
+       "opening",
+       "terms",
+       "showHowToPay",
+       "text"
+      ]
+     },
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like that it came late"
+     },
+     "already": {
+      "type": "boolean",
+      "description": "It was there, and nothing was added"
+     },
+     "undo": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "quote",
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Makes a draft invoice from quote {number}"
+   }
+  },
+  {
+   "id": "invoices.quote.copy.v1",
+   "title": "Copy a quote",
+   "description": "Makes a new draft quote from another, with its own number and today's date. With corrected true it takes the place of one that was sent: the old one no longer counts once the new one is marked as sent.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The quote's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like Q-0004, or a client's name that fits only one quote"
+     },
+     "corrected": {
+      "type": "boolean",
+      "description": "true: it corrects one that was sent"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "quote": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "until": {
+        "type": "string",
+        "description": "YYYY-MM-DD, the last day it holds"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "state": {
+        "type": "string",
+        "description": "sent: waiting for an answer and still holds; expired: its last day has passed without one; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "sent",
+         "accepted",
+         "declined",
+         "expired",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Holds until 19 Jan”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "answeredOn": {
+        "type": "string",
+        "description": "The day it was accepted or declined"
+       },
+       "reason": {
+        "type": "string",
+        "description": "What the client said, as the person noted it"
+       },
+       "daysLate": {
+        "type": "integer",
+        "description": "Days after its last one that it was accepted"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "invoice": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The invoice that was made from it"
+       },
+       "invoiceDeleted": {
+        "type": "string",
+        "description": "The number of the invoice that was made from it and deleted since"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent quote keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "opening": {
+        "type": "string",
+        "description": "A sentence above the lines"
+       },
+       "terms": {
+        "type": "string"
+       },
+       "showHowToPay": {
+        "type": "boolean",
+        "description": "How to pay the person stands on it"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole quote as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "until",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "from",
+       "opening",
+       "terms",
+       "showHowToPay",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like that it came late"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "quote",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Makes a new quote from {number}"
+   }
+  },
+  {
+   "id": "invoices.quote.delete.v1",
+   "title": "Delete a quote",
+   "description": "Deletes a quote. An invoice made from it stays. The answer holds a way back. When a client said no, mark it as declined with invoices.quote.status.v1 instead.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The quote's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like Q-0004, or a client's name that fits only one quote"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "What becomes of its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "destructive",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Deletes quote {number}"
+   }
+  },
+  {
    "id": "invoices.undo.v1",
-   "title": "Take back a change to invoices",
-   "description": "Takes back one of the last changes, by the token its answer gave. Refused once the invoice was changed again.",
+   "title": "Take back a change to invoices or quotes",
+   "description": "Takes back one of the last changes, by the token its answer gave. Works for invoices and quotes. Refused once the invoice or quote was changed again.",
    "input": {
     "type": "object",
     "properties": {
@@ -4525,7 +7487,7 @@
   {
    "id": "invoices.handed.v1",
    "title": "Note that an invoice left the app",
-   "description": "For the app's own window: notes that a draft was printed or copied, so its number is not given again. Nothing else changes.",
+   "description": "For the app's own window: notes that a draft invoice or quote was printed or copied, so its number is not given again. Nothing else changes.",
    "input": {
     "type": "object",
     "properties": {
@@ -4558,7 +7520,7 @@
   {
    "id": "invoices.setup.v1",
    "title": "See the details for invoices",
-   "description": "Returns the person's name, address and how to pay them, the next number, the usual tax and currency, and the clients that are kept.",
+   "description": "Returns the person's name, address and how to pay them, the next numbers of invoices and quotes, the usual tax and currency, and the clients that are kept.",
    "input": {
     "type": "object",
     "properties": {}
@@ -4721,6 +7683,38 @@
      "invoices": {
       "type": "integer",
       "description": "How many there are"
+     },
+     "quotes": {
+      "type": "object",
+      "properties": {
+       "count": {
+        "type": "integer",
+        "description": "How many there are"
+       },
+       "nextNumber": {
+        "type": "string",
+        "description": "What the next quote gets"
+       },
+       "holdDays": {
+        "type": "integer",
+        "description": "Days a new quote holds"
+       },
+       "terms": {
+        "type": "string",
+        "description": "What a new quote starts with"
+       },
+       "showHowToPay": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "count",
+       "nextNumber",
+       "holdDays",
+       "terms",
+       "showHowToPay"
+      ],
+      "description": "Quotes, which have numbers of their own"
      }
     },
     "required": [
@@ -4731,7 +7725,8 @@
      "taxes",
      "pricesIncludeTax",
      "clients",
-     "invoices"
+     "invoices",
+     "quotes"
     ]
    },
    "sideEffect": "none",
@@ -4792,6 +7787,11 @@
        "null"
       ],
       "description": "A PNG or JPEG as a data: address, up to 200 KB. null takes it away"
+     },
+     "nextQuoteNumber": {
+      "type": "string",
+      "description": "What the next quote gets, like Q-0001. Quotes count by themselves",
+      "maxLength": 40
      }
     }
    },
@@ -4956,6 +7956,38 @@
        "invoices": {
         "type": "integer",
         "description": "How many there are"
+       },
+       "quotes": {
+        "type": "object",
+        "properties": {
+         "count": {
+          "type": "integer",
+          "description": "How many there are"
+         },
+         "nextNumber": {
+          "type": "string",
+          "description": "What the next quote gets"
+         },
+         "holdDays": {
+          "type": "integer",
+          "description": "Days a new quote holds"
+         },
+         "terms": {
+          "type": "string",
+          "description": "What a new quote starts with"
+         },
+         "showHowToPay": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "count",
+         "nextNumber",
+         "holdDays",
+         "terms",
+         "showHowToPay"
+        ],
+        "description": "Quotes, which have numbers of their own"
        }
       },
       "required": [
@@ -4966,7 +7998,8 @@
        "taxes",
        "pricesIncludeTax",
        "clients",
-       "invoices"
+       "invoices",
+       "quotes"
       ]
      },
      "message": {
@@ -5379,6 +8412,26 @@
    },
    {"id": "repeating", "title": "Repeating invoices", "subtitle": "Drafts made for you every month, week or year", "icon": "refresh", "keywords": ["recurring", "monthly", "subscription", "retainer", "rent", "schedule", "repeat"], "mode": "open", "view": "main", "input": {"place": "repeating"}},
    {
+    "id": "quote",
+    "title": "New quote",
+    "subtitle": "A price for a client to say yes to",
+    "icon": "plus",
+    "keywords": [
+     "estimate",
+     "quotation",
+     "offer",
+     "proposal",
+     "price",
+     "client"
+    ],
+    "mode": "open",
+    "view": "main",
+    "input": {
+     "place": "quotes",
+     "new": true
+    }
+   },
+   {
     "id": "find",
     "title": "Find an invoice",
     "subtitle": "By client or number, unpaid ones first",
@@ -5393,6 +8446,25 @@
     ],
     "mode": "screen",
     "action": "invoices.launcher.find.v1"
+   },
+   {
+    "id": "quotes",
+    "title": "Quotes",
+    "subtitle": "Which wait for an answer and which were accepted",
+    "icon": "doc",
+    "keywords": [
+     "estimates",
+     "quotations",
+     "offers",
+     "accepted",
+     "declined",
+     "expired"
+    ],
+    "mode": "open",
+    "view": "main",
+    "input": {
+     "place": "quotes"
+    }
    }
   ]
  },

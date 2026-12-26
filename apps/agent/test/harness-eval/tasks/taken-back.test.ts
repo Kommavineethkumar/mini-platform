@@ -77,6 +77,10 @@ const OTHERS: Record<string, Step[]> = {
     ["invoices.repeat.save.v1", { client: "Acorn", lines: [{ what: "Rent for {month}", price: 50 }], first: "2026-04-01" }], ["invoices.repeat.step.v1", { client: "Acorn", do: "skip" }], ["invoices.repeat.step.v1", { client: "Acorn", do: "pause" }], ["invoices.repeat.step.v1", { client: "Acorn", do: "resume" }],
     ["invoices.repeat.make.v1", { client: "Acorn", next: true }], ["invoices.repeat.save.v1", { id: "$0.repeat.id", every: 2 }], ["invoices.repeat.delete.v1", { client: "Acorn" }],
   ],
+  "Invoices, with quotes": [
+    ["invoices.quote.create.v1", { client: "Acorn", lines: [{ what: "Design", price: 50 }] }], ["invoices.quote.update.v1", { id: "$0.quote.id", set: { until: "2026-06-30" } }], ["invoices.quote.status.v1", { number: "Acorn", status: "sent" }], ["invoices.quote.status.v1", { number: "Acorn", status: "accepted", reason: "Fine" }],
+    ["invoices.quote.invoice.v1", { id: "$0.quote.id" }], ["invoices.quote.copy.v1", { id: "$0.quote.id" }],
+  ],
   "Keep in touch": [["keepintouch.person.add.v1", { name: "Mia" }], ["keepintouch.promise.add.v1", { name: "Mia", text: "Photo" }], ["keepintouch.promise.update.v1", { id: "$0.person.id", promise: "$1.promise", done: "today" }], ["keepintouch.promise.update.v1", { id: "$0.person.id", promise: "$1.promise", text: "The photo" }], ["keepintouch.entry.remove.v1", { id: "$0.person.id", entry: "$1.promise" }]],
   Notes: [
     ["notes.create.v1", { text: "One\n- [ ] Post" }], ["notes.todo.set.v1", { id: "$0.id", line: 1, text: "Post", done: true }], ["notes.update.v1", { id: "$0.id", pinned: true }], ["notes.update.v1", { id: "$0.id", text: "One\n- [x] Post\nMore" }], ["notes.update.v1", { id: "$0.id", text: "Two\n- [ ] Post" }],

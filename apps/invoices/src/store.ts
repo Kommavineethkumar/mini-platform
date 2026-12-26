@@ -35,7 +35,7 @@ export interface Book {
 }
 
 /** A change that can be taken back: each invoice as it was (null: not there), and the rev it has now. */
-export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; setup?: Pick<Book, "details" | "dueDays" | "currency" | "next">; client?: Client; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[] }
+export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; setup?: Pick<Book, "details" | "dueDays" | "currency" | "next">; client?: Client; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[]; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown }
 
 /** The worker's `Intl` speaks English only, so without a kept currency its time zone is the best hint it has. */
 function firstGuess(): string {
@@ -54,7 +54,7 @@ function readBook(v: unknown, today: string): Book {
 }
 
 /** Money papers are never begun again over something that could not be read: it is left as it is, and the person is told. */
-function whole(v: unknown, what: string, fits: (v: Record<string, unknown>) => boolean): unknown {
+export function whole(v: unknown, what: string, fits: (v: Record<string, unknown>) => boolean): unknown {
   if (v === undefined || v === null || (isObj(v) && fits(v))) return v;
   throw refuse(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Invoices, or a backup, may bring it back.`, "conflict");
 }
@@ -63,7 +63,7 @@ const wholeClients = (v: unknown): unknown => whole(v, "Your clients", (c) => Ar
 const wholeYear = (y: Pair): unknown => whole(y.value, `Your list of invoices for ${y.key.slice(YEAR.length)}`, (r) => Array.isArray(r.rows));
 
 /** The rows of a stored list that cannot be read: they go along with it as they are. */
-const oddIn = (v: unknown, field: string, reads: (one: Record<string, unknown>) => readonly unknown[]): unknown[] => {
+export const oddIn = (v: unknown, field: string, reads: (one: Record<string, unknown>) => readonly unknown[]): unknown[] => {
   const list = isObj(v) ? v[field] : undefined;
   return Array.isArray(list) ? list.filter((x) => !reads({ [field]: [x] }).length) : [];
 };
@@ -80,11 +80,11 @@ function invoiceOver(kept: unknown, now: Invoice): unknown {
   const out = over(kept, was, now), odd = oddIn(kept, "payments", (one) => readInvoice({ ...was, ...one })?.payments ?? []);
   return JSON.stringify(was.payments) === JSON.stringify(now.payments) ? out : { ...out, payments: [...now.payments, ...odd] };
 }
-const isWhole = (v: Record<string, unknown>): boolean => Array.isArray(v.lines) && (v.payments === undefined || v.payments === null || Array.isArray(v.payments));
+export const isWhole = (v: Record<string, unknown>): boolean => Array.isArray(v.lines) && (v.payments === undefined || v.payments === null || Array.isArray(v.payments));
 
 export type Pair = { key: string; value: unknown };
 export const under = async (ctx: WorkerCtx, prefix: string): Promise<Pair[]> => (await ctx.cap<{ entries?: Pair[] }>("storage.kv", "getPrefix", { prefix, limit: 500 })).entries ?? [];
-async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Record<string, unknown>> {
+export async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Record<string, unknown>> {
   return (await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys })).values ?? {};
 }
 
@@ -117,7 +117,7 @@ export class Draft {
   private readonly bookWas: Book;
   private undo: { token: string; value: unknown } | null = null;
   spent: string | null = null;
-  /** What else is written in the same step: records with keys of their own, as repeating invoices have. */
+  /** What else is written in the same step: records with keys of their own, as quotes and repeating invoices have. */
   readonly beside: { entries: Record<string, unknown>; deleteKeys: string[] } = { entries: {}, deleteKeys: [] };
 
   constructor(private readonly ctx: WorkerCtx, private readonly before: Record<string, unknown>, years: readonly Pair[], today: string) {
@@ -179,7 +179,7 @@ export class Draft {
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }
 
   /** Keeps how to take this change back, and answers with the token. Called once the change is made. */
-  remember(more: Pick<Undoable, "setup" | "client" | "repeats"> = {}): string {
+  remember(more: Pick<Undoable, "setup" | "client" | "repeats" | "quotes"> = {}): string {
     const token = `${Date.now().toString(36).padStart(9, "0")}${crypto.randomUUID().slice(0, 6)}`;
     const value: Undoable = { invoices: [...this.now].map(([id, inv]) => ({ id, was: this.was.get(id) ?? null, rev: inv?.rev ?? null })), next: { was: this.nextWas, now: this.book.next }, ...more };
     this.undo = { token, value };
@@ -210,7 +210,7 @@ export class Draft {
     return {
       invoices: listOf(v.invoices).map((i) => ({ id: String(i.id), was: readInvoice(i.was), rev: typeof i.rev === "number" ? i.rev : null })),
       next: { was: String(v.next.was), now: String(v.next.now) },
-      ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}),
+      ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}), ...(v.quotes === undefined ? {} : { quotes: v.quotes }),
       ...(Array.isArray(v.repeats) ? { repeats: listOf(v.repeats).map((r) => ({ id: String(r.id), was: r.was ?? null, rev: typeof r.rev === "number" ? r.rev : null })) } : {}),
     };
   }

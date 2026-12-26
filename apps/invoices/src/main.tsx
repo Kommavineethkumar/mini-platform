@@ -5,6 +5,7 @@ import { App } from "./App";
 import { messageOf } from "./shared";
 import "./styles.css";
 import "./repeat.css";
+import "./quotes.css";
 
 const root = document.getElementById("app");
 if (root) {
