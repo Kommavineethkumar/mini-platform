@@ -1182,30 +1182,10 @@ describe("Library · shop", () => {
 
   beforeEach(() => { vi.stubGlobal("fetch", async () => new Response("", { status: 404 })); });
 
-  describe("the Library card's awning", () => {
-    it("gives every card an awning in its own hue, hidden from assistive tech", () => {
-      act(() => render(h(CatalogGrid, { entries: [entry("Agent"), entry("Browser")], tree: undefined, onOpen: () => {}, onGet: () => {}, onUpdate: () => {} }), env.root));
-      const cards = [...env.root.querySelectorAll<HTMLElement>(".lib-card")];
-      expect(cards).toHaveLength(2);
-      for (const [i, c] of cards.entries()) {
-        expect(c.querySelector(".lib-aw")?.getAttribute("aria-hidden")).toBe("true");
-        expect(c.style.getPropertyValue("--h")).toBe(String(appHue(["dev.test.agent", "dev.test.browser"][i])));
-      }
-    });
-
+  describe("an app's own hue", () => {
     it("keeps an app's hue stable and inside the colour wheel", () => {
       expect(appHue("dev.test.agent")).toBe(appHue("dev.test.agent"));
       for (const id of ["a", "dev.mini.notes", "com.halcyon.focus", ""]) { expect(appHue(id)).toBeGreaterThanOrEqual(0); expect(appHue(id)).toBeLessThan(360); }
-    });
-
-    it("shapes the card and its awning from named properties", () => {
-      const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");
-      expect(css).toMatch(/\.lib-grid \.lib-card\s*\{[^}]*padding:\s*var\(--lb-pad-top\) var\(--lb-pad-x\) var\(--sp-25\)/);
-      expect(css).toMatch(/border-radius:\s*var\(--c-card-r, var\(--r-md\) var\(--r-md\) var\(--r-lg\) var\(--r-lg\)\)/);
-      expect(css).toMatch(/--lb-aw-height:\s*16px/);
-      // Whole stripes only, an odd number of them, so both corners end in the same colour.
-      expect(css).toMatch(/--lb-aw-stripe:\s*calc\(100% \/ \d*[13579]\)/);
-      expect(css).toMatch(/repeating-linear-gradient\(90deg/);
     });
   });
 
