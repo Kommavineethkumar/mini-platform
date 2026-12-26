@@ -69,7 +69,7 @@ beforeEach(() => {
     stored[id] = { ...(stored[id] ?? {}), ...patch };
     return stored[id];
   });
-  toast.mockReset();
+  toast.mockReset(); localStorage.setItem("mini.labs.view", "list");
 });
 
 afterEach(() => {
