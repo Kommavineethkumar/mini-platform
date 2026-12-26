@@ -26,7 +26,7 @@ import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pag
 import { loadPage, type Blocked, type Loaded } from "./load";
 import { loadPosts, postsHere } from "./posts/load";
 import { knownOf } from "./posts/posts";
-import { settlePosts } from "./posts/step";
+import { knownBefore, settlePosts } from "./posts/step";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
 import { changeWatches, get, mendTimes, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
@@ -267,7 +267,8 @@ async function postsCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadByt
   const memory = await readMemory(ctx, w.id), { etag: _e, modified: _m, ...place } = w.posts ?? { from: "page" as const };
   // Without what was known, "nothing is different" would say nothing.
   const was = w.posts && (memory?.posts ? w.posts : place);
-  const got = await loadPosts(ctx, w.url, { ...(was ? { was } : {}), allowed, waiting: o.waiting, blocked: o.blocked }).catch((e) => {
+  const before = knownBefore(w, memory);
+  const got = await loadPosts(ctx, w.url, { ...(was ? { was } : {}), ...(before ? { before } : {}), allowed, waiting: o.waiting, blocked: o.blocked }).catch((e) => {
     ctx.log?.("page watch: posts could not be read", String((e as { code?: string })?.code ?? "error"));
     return { ok: false as const, problem: "mini_error" as const, bytes: 0 };
   });
