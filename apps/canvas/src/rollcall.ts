@@ -7,6 +7,7 @@ import { liveSay } from "./cursorSay";
 import { liveLaser } from "./laser";
 import { liveView } from "./follow";
 import { liveSpot } from "./spotlight";
+import { liveCell } from "./collab";
 
 /** The Labs switch. Off unless the setting is exactly true. */
 export const rollLab = (settings: unknown): boolean =>
@@ -53,6 +54,7 @@ export function doingOf(peer: Peer, now: number): { text: string; leading: boole
   if (say && !say.done) return { text: "Typing a note", leading: false };
   if (live.drag) return { text: "Moving shapes", leading: false };
   if (peer.editing) return { text: "Editing text", leading: false };
+  if (liveCell(peer as Pick<CollabPeer, "live">)) return { text: "Working in a table", leading: false };
   const picked = peer.selection?.length ?? 0;
   if (picked === 1) return { text: "Has a shape selected", leading: false };
   if (picked > 1) return { text: `Has ${picked} shapes selected`, leading: false };

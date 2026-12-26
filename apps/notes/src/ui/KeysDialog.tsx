@@ -3,6 +3,7 @@
 // (insert/ListKeys.tsx, App.tsx, format/FormatBar.tsx).
 import { Dialog, formatShortcut } from "@mini/kit";
 import { KeyList, type KeyListGroup } from "@mini/kit/src/keyList";
+import { CALM_KEY } from "../calm/key";
 import { useLabSwitch } from "../labSwitch";
 import { BACK_KEY } from "./useLinkTrail";
 import { DELETE_KEY } from "./useRowMenu";
@@ -20,6 +21,7 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
     ["Go on without the list", ["Shift+Enter"], "new line break"],
     ["Leave the text", ["Escape", "Tab"], "exit focus next button"],
     ["Undo, and redo", ["Mod+Z", "Mod+Shift+Z"], "take back"],
+    ["Write with only the text on screen", [CALM_KEY], "writing mode focus typewriter goal calm distraction"],
     ["Bold", ["Mod+B"], "strong", "format"],
     ["Italic", ["Mod+I"], "emphasis", "format"],
     ["Strikethrough", ["Mod+Shift+X"], "cross out", "format"],
