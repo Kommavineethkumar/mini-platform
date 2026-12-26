@@ -524,11 +524,9 @@ export function gripsOf(doc: Doc, tree: Tree, id: ShapeId): StackGrip[] {
   const lines = [...new Set(to.line)].map(across), span = (l: ReturnType<typeof across>) => ({ y: Math.min(...l.map((x) => x.at.y)), foot: Math.max(...l.map((x) => x.at.y + x.size.h)) });
   if (k.dir === "column") lines.forEach((_, n) => { const p = lines[n - 1]?.[0]; if (p) out.push({ what: "gap", axis: "y", box: { x: k.pad, y: p.at.y + p.size.h, w: Math.max(0, f.w - k.pad * 2), h: k.gap } }); });
   else {
-    if (k.dir === "grid") for (let c = 1; c < (lines[0]?.length ?? 0); c++) {
-      // The widest item of a column starts where the column does, however the others line up in it.
-      const left = Math.min(...lines.flatMap((l) => l[c]?.at.x ?? []));
-      out.push({ what: "gap", axis: "x", box: { x: left - k.gap, y: k.pad, w: k.gap, h: Math.max(0, f.h - k.pad * 2) } });
-    } else for (const l of lines) { const { y, foot } = span(l); l.forEach((x, n) => { if (n) out.push({ what: "gap", axis: "x", box: { x: x.at.x - k.gap, y, w: k.gap, h: foot - y } }); }); }
+    // The widest item of a grid's column starts where the column does, however the others line up in it.
+    const left = (c: number, own: number) => (k.dir === "grid" ? Math.min(...lines.flatMap((l) => l[c]?.at.x ?? [])) : own);
+    for (const l of lines) { const { y, foot } = span(l); l.forEach((x, n) => { if (n) out.push({ what: "gap", axis: "x", box: { x: left(n, x.at.x) - k.gap, y, w: k.gap, h: foot - y } }); }); }
     if (k.dir === "grid" || k.wrap) lines.forEach((l, n) => { const p = lines[n - 1]; if (p) out.push({ what: "gap", axis: "y", box: { x: k.pad, y: span(p).foot, w: Math.max(0, f.w - k.pad * 2), h: Math.max(0, span(l).y - span(p).foot) } }); });
   }
   out.push({ what: "pad", side: "top", box: { x: 0, y: 0, w: f.w, h: k.pad } }, { what: "pad", side: "right", box: { x: f.w - k.pad, y: k.pad, w: k.pad, h: Math.max(0, f.h - k.pad * 2) } },
