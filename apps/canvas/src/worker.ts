@@ -13,7 +13,7 @@ import type { LauncherAnswer } from "@mini/types";
 import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
 import { copiesWhere, type CopiesWhere } from "./copiesWhere";
-import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
+import { type BrokenKit, type KitStore, listKits, mayRemoveKit, removeKit, saveKit, useKit } from "./kits";
 import { linkedBoards } from "./linkedBoards";
 import { placeOf } from "./links";
 import { docOf, timelineDates } from "./timelineDates";
@@ -171,7 +171,10 @@ export default defineWorker<CanvasActions & OffersData>({
   async "canvas.kit.save.v1"(input, ctx) { return saveKit(kitStore(ctx), input?.kit, input?.use === true); },
   async "canvas.kit.list.v1"(input, ctx) { return listKits(kitStore(ctx), input?.inUse === true); },
   async "canvas.kit.use.v1"(input, ctx) { return useKit(kitStore(ctx), input?.id); },
-  async "canvas.kit.remove.v1"(input, ctx) { return removeKit(kitStore(ctx), input?.id); },
+  async "canvas.kit.remove.v1"(input, ctx) {
+    if (!mayRemoveKit(ctx.actor, ctx.task)) throw Object.assign(new Error("Only you, Canvas, or Builder can remove a board kit."), { code: "forbidden" });
+    return removeKit(kitStore(ctx), input?.id);
+  },
   async "canvas.boards.list.v1"(input, ctx) { letInBoard(ctx, ctx.task); return listAgentBoards(ctx, input); },
   async "canvas.board.summary.v1"(input, ctx) { letInBoard(ctx, ctx.task); return summarizeAgentBoard(ctx, input); },
   async "canvas.notes.add.v1"(input, ctx) { letInBoard(ctx, ctx.task); return addBoardNotes(ctx, input, Date.now(), Math.random); },

@@ -83,6 +83,7 @@ const MAKERS: readonly (readonly [app: string, icon: string, untitled: string, a
   ["dev.mini.schedule", "cal", "An event", /^schedule\.event\.create\.v\d+$/, event],
   ["dev.mini.builder", "box", "An app", /^builder\.(draft\.create|starter\.use|app\.(?:change|fix|build|rename)|setup\.create|addon\.create)\.v\d+$/, (_input, output) => (output.built === false ? [] : things([{ id: output.draftId, name: output.name }], "project", "name"))],
   ["dev.mini.builder", "sunmoon", "A theme", /^builder\.theme\.create\.v\d+$/, (_input, output) => { const id = idOf(output.themeId); return id ? [{ ref: id, title: output.name, params: { start: "theme", theme: id } }] : []; }],
+  ["dev.mini.builder", "grid", "A board kit", /^builder\.kit\.create\.v\d+$/, (_input, output) => { const kit = rec(output.kit), id = idOf(kit.id); return id ? [{ ref: id, title: kit.name, params: { start: "boardkit" } }] : []; }],
   ["dev.mini.canvas", "lay1", "Board notes", /^canvas\.notes\.add\.v\d+$/, (_input, output) => {
     const board = rec(output.board), frame = rec(output.frame), openParams = rec(rec(output.open).params);
     const go = typeof openParams.go === "string" && /^[a-z0-9]{1,16}:\d{1,9}(,[a-z0-9]{1,16}:\d{1,9}){0,23}$/.test(openParams.go) ? openParams.go : undefined;

@@ -14,7 +14,7 @@ import { nowOf } from "./now";
 import { seedState, seedWords, type BoardSeed } from "./moments";
 import { applyPicture } from "./picture";
 import { boardSpecs, openSpec } from "./tools";
-import { AUTO_MIN_STEPS, KEY_ID, KITS_ACTION, MAX_FINISH_NUDGES, READ_ACTION, boardOnWire, chatTarget, type BoardTarget, type LiveBoardOptions, type LiveBoardState, type TrackedEdit } from "./types";
+import { AUTO_MIN_STEPS, BUILDER_KITS_ACTION, KEY_ID, KITS_ACTION, MAX_FINISH_NUDGES, READ_ACTION, boardOnWire, chatTarget, type BoardTarget, type LiveBoardOptions, type LiveBoardState, type TrackedEdit } from "./types";
 import { readBlock } from "./words";
 import { applyToCanvas, Coalescer } from "./writer";
 
@@ -165,19 +165,27 @@ export class LiveBoard {
     return this.on ? say(true, this.state?.board, this.kit) : this.available ? say(false, this.options.board ?? chatTarget(this.deps.run.conversationId)) : this.askable ? ASK_PROMPT : undefined;
   }
 
-  /** Reads the board kit in use, once a run, before the agent is told how to draw. Whatever goes wrong, boards are drawn with Mini's own. */
+  /** Reads the board kit in use, once a run, before the agent is told how to draw. Tries Canvas first, then Builder's portable shelf. Whatever goes wrong, boards are drawn with Mini's own. */
   async readKit(): Promise<void> {
     if (this.kitRead || !(this.on || this.available)) return;
     this.kitRead = true;
     const { p, run, mode, context } = this.deps;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const late = new Promise<undefined>((done) => { timer = setTimeout(() => done(undefined), KIT_WAIT_MS); });
-      const res = await Promise.race([p.invoke(KITS_ACTION, { inUse: true }, run.id, mode(), context), late]);
-      const kits = res?.status === "ok" && isRecord(res.output) && Array.isArray(res.output.kits) ? res.output.kits : [];
-      const using = res?.status === "ok" && isRecord(res.output) ? res.output.using : undefined, got = checkKit(kits.find((k) => isRecord(k) && k.id === using), { kept: true });
-      if ("kit" in got) this.kit = got.kit;
-    } catch { /* no Canvas, or one from before kits */ } finally { clearTimeout(timer); }
+    const readFrom = async (action: string): Promise<BoardKit | undefined> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const late = new Promise<undefined>((done) => { timer = setTimeout(() => done(undefined), KIT_WAIT_MS); });
+        const res = await Promise.race([p.invoke(action, { inUse: true }, run.id, mode(), context), late]);
+        const kits = res?.status === "ok" && isRecord(res.output) && Array.isArray(res.output.kits) ? res.output.kits : [];
+        const using = res?.status === "ok" && isRecord(res.output) ? res.output.using : undefined;
+        const got = checkKit(kits.find((k) => isRecord(k) && k.id === using), { kept: true });
+        return "kit" in got ? got.kit : undefined;
+      } catch {
+        return undefined;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    this.kit = (await readFrom(KITS_ACTION)) ?? (await readFrom(BUILDER_KITS_ACTION));
   }
 
   /** The plan or checklist changed (or may have): redraw from it. In Automatic, three or more steps start the board. */

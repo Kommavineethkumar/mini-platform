@@ -46,10 +46,19 @@ export async function saveKit(store: KitStore, raw: unknown, use = false): Promi
 }
 export async function useKit(store: KitStore, id: unknown): Promise<{ using: string | null }> {
   if (id === null || id === undefined || id === "") { await store.remove(USING); return { using: null }; }
+  if (!isId(id)) throw refuse("invalid_input", "id must be a kit's id");
   if (!(await readKit(store, id))) throw refuse("not_found", "There is no such kit on this device.");
   await store.set(USING, id);
-  return { using: id as string };
+  return { using: id };
 }
+
+/** Only the person, Canvas itself, or Builder may permanently remove a saved board kit; other apps and agents are refused. */
+export function mayRemoveKit(actor: { kind?: unknown; appId?: unknown } | undefined, task?: string): boolean {
+  if (task) return false;
+  if (actor?.kind === "user" || actor?.kind === "system") return true;
+  return actor?.kind === "app" && (actor.appId === "dev.mini.canvas" || actor.appId === "dev.mini.builder");
+}
+
 export async function removeKit(store: KitStore, id: unknown): Promise<{ removed: boolean }> {
   if (!isId(id)) throw refuse("invalid_input", "id must be a kit's id");
   const there = (await store.keys(KITS)).includes(KITS + id);

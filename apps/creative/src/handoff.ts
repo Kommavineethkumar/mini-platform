@@ -60,8 +60,12 @@ export interface ToCanvas {
     cards?: string[][];
     /** The selected cards as slides ("Send to", PickedBar.tsx): Canvas makes a frame of each. A Canvas that does not know it puts them on the board as notes. */
     slides?: true;
+    /** Optional portable Board Kit id carried to Canvas (ignored by older Canvas builds). */
+    kitId?: string;
   };
 }
+
+const KIT_ID = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 
 /**
  * "Put on a board": one group per lane, named for it, with a note per card; most votes first when the votes show, else in
@@ -70,7 +74,7 @@ export interface ToCanvas {
  * Given `cardId` (Trail's lab on, cardsLink.ts), the opaque id of each note's card goes beside the groups, so the board can
  * later tell which cards of the session it already has.
  */
-export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: string, at: number, cardId?: (entry: string) => string): ToCanvas {
+export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: string, at: number, cardId?: (entry: string) => string, kitId?: string | null): ToCanvas {
   let room: number = SEND_LIMITS.total, cut_ = false;
   const ids: string[][] = [];
   const groups = board.lanes.map(({ lane, cards }) => {
@@ -84,14 +88,15 @@ export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: stri
   });
   const tally = veiled ? tallyOf({ cards: board.cards, votes: 0 }) : tallyOf(board);
   const about = [KIND_LABEL[s.kind], tally || "No cards", veiled ? "Votes hidden" : "", cut_ ? `The first ${SEND_LIMITS.groupItems} cards of each lane` : ""].filter(Boolean).join(" · ");
-  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", about, groups, back: s, ...(cardId ? { cards: ids } : {}) } };
+  const safeKit = typeof kitId === "string" && KIT_ID.test(kitId) ? kitId : undefined;
+  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", about, groups, back: s, ...(cardId ? { cards: ids } : {}), ...(safeKit ? { kitId: safeKit } : {}) } };
 }
 
 /** The selected cards for a board, or for slides there: their lanes alone, in the order they are on the board. */
-export function pickedToCanvas(s: SessionBack, board: Board, ids: ReadonlySet<string>, veiled: boolean, id: string, at: number, slides = false, cardId?: (entry: string) => string): ToCanvas {
+export function pickedToCanvas(s: SessionBack, board: Board, ids: ReadonlySet<string>, veiled: boolean, id: string, at: number, slides = false, cardId?: (entry: string) => string, kitId?: string | null): ToCanvas {
   const lanes = board.lanes.map((l) => ({ ...l, cards: l.cards.filter((c) => ids.has(c.id)) })).filter((l) => l.cards.length > 0);
   const cards = lanes.reduce((n, l) => n + l.cards.length, 0), votes = lanes.reduce((n, l) => n + l.cards.reduce((m, c) => m + c.votes, 0), 0);
-  const { handoff } = toCanvas(s, { lanes, cards, votes }, veiled, id, at, slides ? undefined : cardId);
+  const { handoff } = toCanvas(s, { lanes, cards, votes }, veiled, id, at, slides ? undefined : cardId, kitId);
   return { handoff: { ...handoff, ...(slides ? { slides: true as const } : {}) } };
 }
 

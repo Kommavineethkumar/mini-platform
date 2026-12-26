@@ -13,11 +13,23 @@ const SWATCHES: readonly { face: Face; label: string }[] = [{ face: "blue", labe
 const FROM: Readonly<Record<NonNullable<WorkState["kitFrom"]>, string>> = { task: "Made for this task by the Agent", setup: "Kept for this setup", you: "Your choice for this task", mini: "Mini's own look" };
 
 export function Look({ c, s, w, setup, setupKit }: { c: Controller; s: UiState; w: WorkState; setup: string; setupKit?: BoardKit }) {
-  const [mine, setMine] = useState<BoardKit[]>(), [no, setNo] = useState(""), [saved, setSaved] = useState("");
+  const [mine, setMine] = useState<BoardKit[]>(), [no, setNo] = useState(""), [saved, setSaved] = useState<{ id: string; where: "Canvas" | "Builder" } | null>(null);
   useEffect(() => {
     let here = true;
-    // Kits live with Canvas. Without it, or in one from before kits, the person has none.
-    void c.mini.call<{ kits?: unknown[] }>("canvas.kit.list.v1", {}).then((r) => { if (here) setMine((Array.isArray(r?.kits) ? r.kits : []).flatMap((k) => { const got = checkKit(k, { kept: true }); return "kit" in got ? [got.kit] : []; })); }, () => undefined);
+    const valid = (raw: unknown): BoardKit[] =>
+      (Array.isArray(raw) ? raw : []).flatMap((k) => { const got = checkKit(k, { kept: true }); return "kit" in got ? [got.kit] : []; });
+    // Discover kits from Canvas and Builder independently so Agent works with either, both, or neither installed.
+    void Promise.all([
+      c.mini.call<{ kits?: unknown[] }>("canvas.kit.list.v1", {}).catch(() => null),
+      c.mini.call<{ kits?: unknown[] }>("builder.kit.list.v1", {}).catch(() => null),
+    ]).then(([fromCanvas, fromBuilder]) => {
+      if (!here) return;
+      if (!fromCanvas && !fromBuilder) return;
+      const byId = new Map<string, BoardKit>();
+      for (const k of valid(fromBuilder?.kits)) byId.set(k.id, k);
+      for (const k of valid(fromCanvas?.kits)) byId.set(k.id, k);
+      setMine([...byId.values()].sort((a, b) => a.name.localeCompare(b.name)));
+    });
     return () => { here = false; };
   }, []);
   const kept = s.workPanel?.kept.kit, kit = w.kit, own = kept ?? setupKit;
@@ -38,8 +50,26 @@ export function Look({ c, s, w, setup, setupKit }: { c: Controller; s: UiState; 
   const color = (face: Face, hex: string) => { clearTimeout(later.current); later.current = setTimeout(() => void c.workPanel.kitColor(face, hex).then((x) => setNo(x ?? "")), 250); };
   const save = async () => {
     if (!kit) return;
-    const r = await c.mini.call<{ saved?: boolean; problems?: string[] }>("canvas.kit.save.v1", { kit }).catch(() => undefined);
-    if (r?.saved) { setSaved(kit.id); setMine([...(mine ?? []).filter((k) => k.id !== kit.id), kit]); setNo(""); } else setNo(r?.problems?.[0] ?? "Canvas did not keep this kit.");
+    const fromCanvas = await c.mini.call<{ saved?: boolean; problems?: string[] }>("canvas.kit.save.v1", { kit }).catch(() => null);
+    if (fromCanvas?.saved) {
+      setSaved({ id: kit.id, where: "Canvas" });
+      setMine([...(mine ?? []).filter((k) => k.id !== kit.id), kit]);
+      setNo("");
+      return;
+    }
+    if (fromCanvas && !fromCanvas.saved) {
+      setNo(fromCanvas.problems?.[0] ?? "Canvas did not keep this kit.");
+      return;
+    }
+    // Canvas is not installed or unavailable: fall back to Builder's local kit shelf.
+    const fromBuilder = await c.mini.call<{ saved?: boolean }>("builder.kit.create.v1", { kit }).catch(() => null);
+    if (fromBuilder?.saved) {
+      setSaved({ id: kit.id, where: "Builder" });
+      setMine([...(mine ?? []).filter((k) => k.id !== kit.id), kit]);
+      setNo("");
+    } else {
+      setNo("Install Canvas or Builder to save board kits on this device.");
+    }
   };
   return (
     <section class="dk-part dk-look" aria-label="Board kit">
@@ -50,7 +80,7 @@ export function Look({ c, s, w, setup, setupKit }: { c: Controller; s: UiState; 
       {no && <p class="tg-no" role="alert">{no}</p>}
       {kit && !w.closed && (forAll ? <p class="dk-small">Used for every {setup} task. <LinkButton onClick={() => void c.workPanel.keepKit(undefined)}>Stop</LinkButton></p> : isBuiltIn ? <p class="dk-small">Comes with {setup}.</p> : <div><Button size="sm" onClick={() => void c.workPanel.keepKit(kit).then((x) => setNo(x ?? ""))}>Use for every {setup} task</Button></div>)}
       {kit && mine && !mine.some((k) => k.id === kit.id) && <div><Button size="sm" kind="ghost" onClick={() => void save()}>Save to my kits</Button></div>}
-      {kit && saved === kit.id && <p class="muted dk-small" role="status">Saved with your board kits in Canvas.</p>}
+      {kit && saved?.id === kit.id && <p class="muted dk-small" role="status">Saved with your board kits in {saved.where}.</p>}
     </section>
   );
 }

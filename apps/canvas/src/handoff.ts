@@ -98,9 +98,13 @@ export interface BoardArrival {
   back?: Back;
   /** Creative's selected cards as slides: each note becomes a frame to present, after one with the title. */
   slides?: true;
+  /** Optional portable Board Kit id carried from Creative or Builder (read strictly; malformed is ignored). */
+  kitId?: string;
 }
 
 export type Read<T> = { ok: true; value: T } | { ok: false; reason: string } | null;
+
+const KIT_ID = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 
 /**
  * What a "Put on a board" asks for, read from view params: null when they carry no hand-off (anything else is left to the
@@ -140,7 +144,8 @@ export function readBoardArrival(params: unknown, now: number, o: { screen?: boo
   const about = typeof h.about === "string" ? cut(lines(h.about), BOARD_LIMITS.about) : "";
   const back = isResearch(from) ? undefined : readBack(from, h.back);
   const screen = o.screen && from === "builder" ? readWorkScreen(h.screen) : null, thing = isResearch(from) ? boardThing(h.thing) : null;
-  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(thing ? { thing } : {}), ...(back ? { back } : {}), ...(from === "creative" && h.slides === true && total > 0 ? { slides: true as const } : {}) } };
+  const kitId = typeof h.kitId === "string" && KIT_ID.test(h.kitId) ? h.kitId : undefined;
+  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(thing ? { thing } : {}), ...(back ? { back } : {}), ...(from === "creative" && h.slides === true && total > 0 ? { slides: true as const } : {}), ...(kitId ? { kitId } : {}) } };
 }
 
 /** An item from a research app: its words, and where they came from when that reads. Null when it has no words of its own. */

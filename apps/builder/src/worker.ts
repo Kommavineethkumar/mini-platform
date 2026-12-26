@@ -38,6 +38,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { type AppChangeOutput, type AppRow, keepChange, listApps } from "./core/appChange";
+import { createBuilderKit, listBuilderKits, undoBuilderKit, type BuilderKitCreateInput, type BuilderKitCreateOutput, type BuilderKitListInput, type BuilderKitListOutput, type BuilderKitUndoOutput } from "./core/kitActions";
 import { localKitShelf } from "./core/kitShelf";
 import { type CarryParcel, type CopiesInput, copiesOf, type CopyRow, type KvAll, parcelHere, personOnly, takeApp, type TakeInput, type TakeOutput } from "./core/carry";
 import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from "./core/draftCreate";
@@ -78,6 +79,9 @@ export type BuilderActions = {
   "builder.addon.create.v1": { input: AddonCreateInput | undefined; output: AddonCreateOutput };
   "builder.theme.create.v1": { input: ThemeCreateInput | undefined; output: ThemeCreateOutput };
   "builder.app.build.v1": { input: AppBuildInput; output: AppBuildOutput };
+  "builder.kit.list.v1": { input: BuilderKitListInput | undefined; output: BuilderKitListOutput };
+  "builder.kit.create.v1": { input: BuilderKitCreateInput | undefined; output: BuilderKitCreateOutput };
+  "builder.kit.undo.v1": { input: unknown; output: BuilderKitUndoOutput };
 };
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
@@ -222,6 +226,15 @@ export default defineWorker<BuilderActions & OffersData>({
   async "builder.app.build.v1"(input, ctx) {
     const hasModel = await ctx.cap<{ models?: unknown[] }>("model", "models", {}).then((r) => (r?.models?.length ?? 0) > 0, () => false);
     return buildBuilderApp(kvOf(ctx), hasModel ? modelHere(ctx, "app-build") : null, input);
+  },
+  async "builder.kit.list.v1"(input, ctx) {
+    return listBuilderKits(kvOf(ctx), input);
+  },
+  async "builder.kit.create.v1"(input, ctx) {
+    return createBuilderKit(kvOf(ctx), input);
+  },
+  async "builder.kit.undo.v1"(input, ctx) {
+    return undoBuilderKit(kvOf(ctx), input);
   },
   ...offerData({
     async apps(ctx) {

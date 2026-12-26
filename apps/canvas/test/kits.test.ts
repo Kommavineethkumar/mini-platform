@@ -63,6 +63,19 @@ describe("the kits on a device", () => {
     expect(validPicture(plan.entry.board)).toBeNull(); expect(isDescription(plan.entry.board)).toBe(true);
   });
   it("are in the manifest", () => { expect(checkManifest(manifest)).toEqual([]); expect(manifest.actions.filter((a) => a.id.startsWith("canvas.kit.")).map((a) => a.handler)).toEqual(Array(4).fill("worker")); });
+  it("refuses untrusted callers on remove and rejects malformed kit ids on use", async () => {
+    const d = device();
+    await d.act("save", { kit: KIT });
+    await expect(d.act("use", { id: "../bad/id" })).rejects.toMatchObject({ code: "invalid_input" });
+    const untrustedCtx = {
+      actor: { kind: "agent", appId: "dev.mini.agent", runId: "r1" },
+      settings: {},
+      cap: async () => ({}),
+    } as unknown as WorkerCtx;
+    await expect(
+      (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<unknown>>)["canvas.kit.remove.v1"]({ id: "tea-room" }, untrustedCtx),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
 });
 
 const by = { who: { key: "outside:a", name: "Codex" }, task: "x.1", now: 1 };

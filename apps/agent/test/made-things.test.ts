@@ -41,6 +41,7 @@ describe("each app's thing, and the params its view takes", () => {
     ["builder.setup.create.v1", { preset: "release" }, { draftId: "prj_3", name: "Release check" }, "Release check", { project: "prj_3" }],
     ["builder.addon.create.v1", { preset: "sort-lines" }, { draftId: "prj_4", name: "Line tools" }, "Line tools", { project: "prj_4" }],
     ["builder.theme.create.v1", { name: "Forest Paper" }, { themeId: "thm_1", name: "Forest Paper" }, "Forest Paper", { start: "theme", theme: "thm_1" }],
+    ["builder.kit.create.v1", { name: "Studio Harbor" }, { saved: true, kit: { id: "studio-harbor", name: "Studio Harbor", using: true } }, "Studio Harbor", { start: "boardkit" }],
     ["canvas.notes.add.v1", { frame: "Launch risks", notes: ["Check billing"] }, { board: { id: "main", title: "Personal canvas" }, frame: { id: "ag123456:1", title: "Launch risks" }, open: { params: { go: "ag123456:1" } } }, "Launch risks", { go: "ag123456:1" }],
     ["creative.session.start.v1", { title: "Launch brainstorm" }, { session: { id: "s_1", title: "Launch brainstorm", kind: "brainstorm" } }, "Launch brainstorm", { session: "s_1" }],
     ["creative.cards.add.v1", { session: "s_1", cards: [{ text: "Landing page" }] }, { session: { id: "s_1", title: "Launch brainstorm", kind: "brainstorm" } }, "Launch brainstorm", { session: "s_1" }],

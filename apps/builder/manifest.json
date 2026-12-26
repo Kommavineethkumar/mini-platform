@@ -781,6 +781,99 @@
       "sideEffect": "local",
       "handler": "worker",
       "timeoutMs": 600000
+    },
+    {
+      "id": "builder.kit.list.v1",
+      "title": "List saved board kits",
+      "description": "Use this when checking which board kits are kept in Builder on this device, even when Canvas is not installed. Lists kits and which one is active (null: Mini's own).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "inUse": { "type": "boolean", "description": "true: only the kit currently in use." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kits": { "type": "array", "items": { "type": "object" } },
+          "using": { "type": ["string", "null"], "maxLength": 64 },
+          "broken": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "id": { "type": "string" }, "name": { "type": "string" } },
+              "required": ["id"]
+            }
+          }
+        },
+        "required": ["kits", "using"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.kit.create.v1",
+      "title": "Save a portable board kit",
+      "description": "Use this when the person wants to create or save a portable Board Kit (colours, labels, objects, scenes) in Builder so Agent and Canvas can use it, even when Canvas is not installed. Validates deterministically with no AI model and returns a conflict-safe undo.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kit": { "type": "object", "description": "A complete BoardKit object (v: 1, id, name, optional colors, words, objects, scenes)." },
+          "id": { "type": "string", "maxLength": 64, "description": "Optional kit id when creating from name and palette." },
+          "name": { "type": "string", "maxLength": 40, "description": "Kit name when creating from a colour palette." },
+          "palette": { "type": "string", "maxLength": 40, "description": "Optional colour set name from builder.capabilities.list.v1." },
+          "words": { "type": "object", "description": "Optional custom label words for board card kinds." },
+          "use": { "type": "boolean", "description": "true: mark this kit active for new boards." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "saved": { "type": "boolean" },
+          "kit": {
+            "type": "object",
+            "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "using": { "type": "boolean" } },
+            "required": ["id", "name", "using"]
+          },
+          "open": {
+            "type": "object",
+            "properties": { "app": { "type": "string" }, "view": { "type": "string" }, "params": { "type": "object" } },
+            "required": ["app", "view"]
+          },
+          "undo": {
+            "type": "object",
+            "properties": { "action": { "type": "string" }, "input": { "type": "object" }, "title": { "type": "string" } },
+            "required": ["action", "input", "title"]
+          }
+        },
+        "required": ["saved", "kit", "open", "undo"]
+      },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Saves a board kit in Builder on this device; Undo puts it back" },
+      "handler": "worker"
+    },
+    {
+      "id": "builder.kit.undo.v1",
+      "title": "Take a board kit change back",
+      "description": "Takes back builder.kit.create.v1 when the board kit has not been changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "maxLength": 64 },
+          "expected": { "type": "object" },
+          "prevKit": { "type": "object" },
+          "prevUsing": { "type": ["string", "null"] }
+        },
+        "required": ["id", "expected"]
+      },
+      "output": {
+        "type": "object",
+        "properties": { "undone": { "type": "boolean" }, "restored": { "type": "boolean" } },
+        "required": ["undone", "restored"]
+      },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Undoes the board kit save in Builder if nothing changed since" },
+      "handler": "worker"
     }
   ],
   "widgets": [

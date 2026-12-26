@@ -223,4 +223,40 @@ export const JOBS: Job[] = [
       changed(w, 0),
     ],
   },
+  {
+    id: "create a portable Board Kit in Builder and add notes to Canvas",
+    live: true,
+    settings: { canvas: { agentBoards: true } },
+    says: [
+      "Create an active Harbor board kit in Builder called \"Studio Harbor\" and add two kickoff notes in a Canvas frame called \"Kickoff\".",
+    ],
+    did: [],
+    play: [
+      function* (m) {
+        yield* m.all([
+          {
+            action: "builder.kit.create.v1",
+            input: { name: "Studio Harbor", palette: "Harbor", use: true },
+          },
+          {
+            action: "canvas.notes.add.v1",
+            input: { frame: "Kickoff", notes: ["Pick board kit", "Sketch first screen"] },
+          },
+        ]);
+        yield* m.say("Saved the Studio Harbor board kit in Builder as active and added your Kickoff frame with two notes in Canvas.");
+      },
+    ],
+    check: async (w, e) => {
+      const kits = await w.see("builder.kit.list.v1", { inUse: true });
+      const board = await w.see("canvas.board.summary.v1", { board: "main" });
+      const frame = board.frames.find((f: { title: string }) => /kickoff/i.test(f.title));
+      return [
+        finished(e),
+        says(e, /Studio Harbor/i),
+        check("Builder has Studio Harbor active", kits.using === "studio-harbor", kits),
+        check("Canvas has the Kickoff frame", Boolean(frame) && frame.notes.length === 2, board),
+        changed(w, 2),
+      ];
+    },
+  },
 ];

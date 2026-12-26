@@ -3,6 +3,7 @@
     "turn a brainstorm's decisions into a Builder draft and a summary note": { "passed": true, "modelCalls": 6, "toolCalls": 6, "usd": 0.0437 },
     "respect Creative's privacy boundary when sessions are not shared with Agent": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0255 },
     "synthesize a Creative session onto Canvas notes and draft a Builder app": { "passed": true, "modelCalls": 6, "toolCalls": 6, "usd": 0.0441 },
-    "respect Canvas privacy boundary when personal boards are not shared with Agent": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0271 }
+    "respect Canvas privacy boundary when personal boards are not shared with Agent": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0271 },
+    "create a portable Board Kit in Builder and add notes to Canvas": { "passed": true, "modelCalls": 3, "toolCalls": 3, "usd": 0.0278 }
   }
 }

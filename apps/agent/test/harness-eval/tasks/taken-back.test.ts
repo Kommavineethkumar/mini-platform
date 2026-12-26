@@ -17,6 +17,7 @@ const CHAINS: Record<string, Step[]> = {
   Belongings: [["belongings.add.v1", { name: "Lamp", price: 30 }], ["belongings.update.v1", { id: ID, price: 35 }], ["belongings.update.v1", { id: ID, place: "Hall" }], ["belongings.lend.v1", { id: ID, to: "Sam" }], ["belongings.returned.v1", { id: ID }], ["belongings.delete.v1", { id: ID }]],
   Bills: [["bills.add.v1", { name: "Net", amount: 20, howOften: "monthly", next: "2026-03-20", payMyself: true }], ["bills.update.v1", { id: ID, amount: 25 }], ["bills.update.v1", { id: ID, name: "Internet", note: "Ask Sam" }], ["bills.paid.v1", { id: ID }], ["bills.cancel.v1", { id: ID }], ["bills.delete.v1", { id: ID }]],
   Board: [["teamboard.task.create.v1", { title: "Van" }], ["teamboard.task.update.v1", { id: ID, title: "The van" }], ["teamboard.task.update.v1", { id: ID, column: "Done", due: "2026-04-01" }], ["teamboard.task.update.v1", { id: ID, title: "Our van", labels: ["Trip"] }]],
+  Builder: [["builder.kit.create.v1", { name: "Studio Harbor", palette: "Harbor", use: true }], ["builder.kit.create.v1", { id: ID, name: "Studio Orchard", palette: "Orchard", use: true }]],
   Canvas: [["canvas.notes.add.v1", { frame: "Trip plan", notes: ["Book trains", "Pack adapter"] }], ["canvas.notes.add.v1", { notes: ["Check weather"] }]],
   Capital: [
     ["capital.hour.plan.v1", { intention: "Read", category: "Learning", workMode: "human", date: "2026-03-13", startTime: "09:00" }], ["capital.backlog.add.v1", { title: "Blog", category: "Learning", energy: "Low", minutes: 30 }],

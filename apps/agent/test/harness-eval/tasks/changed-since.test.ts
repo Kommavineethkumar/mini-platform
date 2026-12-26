@@ -33,6 +33,7 @@ const CASES: Record<string, Case> = Object.fromEntries<Case>([
   ["Belongings, a new loan", { made: [LAMP], agent: ["belongings.lend.v1", { ...id, to: "Ben" }], person: ["belongings.lend.v1", { ...id, to: MINE, change: true }] }],
   ...both("Bills", [["bills.add.v1", { name: "Net", amount: 20, howOften: "monthly", next: "2026-03-20" }]], "bills.update.v1", id, { name: "Internet" }, { note: MINE }, { name: MINE }),
   ...both("Board", [["teamboard.task.create.v1", { title: "Van" }]], "teamboard.task.update.v1", id, { title: "The van" }, { notes: MINE }, { title: MINE }),
+  ["Builder, board kit", { made: [["builder.kit.create.v1", { name: "Studio Kit", palette: "Harbor" }]], agent: ["builder.kit.create.v1", { id: ID, name: "Agent Kit", palette: "Orchard" }], person: ["builder.kit.create.v1", { id: ID, name: MINE, palette: "Harbor" }] }],
   ["Canvas", { made: [], agent: ["canvas.notes.add.v1", { frame: "Plan", notes: ["One"] }], person: ["canvas.notes.add.v1", { notes: [MINE] }] }],
   ...both("Capital, an hour", [HOUR], "capital.hour.update.v1", id, { startTime: "10:00" }, { intention: MINE }, { startTime: "11:00", intention: MINE }),
   ...both("Capital, the backlog", [["capital.backlog.add.v1", { title: "Blog", category: "Learning", energy: "Low", minutes: 30 }]], "capital.backlog.update.v1", id, { minutes: 60 }, { title: MINE }, { minutes: 90, title: MINE }),
