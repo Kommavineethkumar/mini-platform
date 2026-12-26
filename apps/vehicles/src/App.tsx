@@ -4,10 +4,10 @@ import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, EmptyPanel, ErrorNote, IconButton, type KindPicture, KindTile, LinkButton, ListRow, MenuItem, MenuSep, pictureOf, Pill, Popover, Select, Skeleton, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, IconButton, type KindPicture, KindTile, LinkButton, ListRow, MenuItem, MenuSep, pictureOf, Pill, Popover, Select, Skeleton, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { fileCheckGlyph, fuelGlyph, wrenchGlyph, zapPlugGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { explain, vehicles } from "./api";
 import { amountText, type Book, distanceText, economyText, type FillRow, type Kind, type PaperRow, type WorkRow } from "./core";
 import { guessCurrency } from "@mini/types/currencies";
@@ -15,6 +15,7 @@ import { dateText } from "./days";
 import { FillForm, PaperForm, VehicleForm, WorkForm } from "./dialogs";
 import { ImportVehicle } from "./ImportVehicle";
 import { toKept } from "./money";
+import { useChanged, useShown } from "./motion";
 import { useBook } from "./useBook";
 import { sayMoney } from "./viewMoney";
 import type { Added, Undo } from "./worker";
@@ -36,16 +37,20 @@ type Save = "vehicles.vehicle.v1" | "vehicles.fill.v1" | "vehicles.work.v1" | "v
 const vehicleOf = (params: unknown): string => { const v = (params as { vehicle?: unknown } | null | undefined)?.vehicle; return typeof v === "string" ? v : ""; };
 const myCurrency = (): string => { try { return guessCurrency(navigator.languages, new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return guessCurrency([], undefined); } };
 
-function Part<T extends { id: string }>({ title, add, onAdd, rows, draw, children }: { title: string; add?: string; onAdd?: () => void; rows: readonly T[]; draw: (row: T) => ComponentChildren; children: ComponentChildren }) {
-  const [every, setEvery] = useState(false), shown = every ? rows : rows.slice(0, FEW);
+/** `of`: whose rows these are. Another vehicle's take their place all at once (App settles them), one row more or less moves by itself. */
+function Part<T extends { id: string }>({ of, title, add, onAdd, rows, draw, children }: { of: string; title: string; add?: string; onAdd?: () => void; rows: readonly T[]; draw: (row: T) => ComponentChildren; children: ComponentChildren }) {
+  const [every, setEvery] = useState(false), shown = every ? rows : rows.slice(0, FEW), box = useRef<HTMLElement>(null), list = useRef<HTMLUListElement>(null);
+  const another = useChanged(of), unfolding = useChanged(every);
+  useListMotion(box, shown.map((r) => r.id), { still: another || unfolding });
+  useMakesRoom(list, every ? "all" : "", `:scope > li:nth-child(n + ${FEW + 1})`);
   return (
-    <section class="vh-part">
+    <section ref={box} class="vh-part">
       <div class="vh-part-head"><h2 class="mini-home-label">{title}</h2>{onAdd && <Button size="sm" kind="ghost" icon="plus" haspopup="dialog" label={add} onClick={onAdd}>Add</Button>}</div>
       {children}
       {rows.length > 0 && (
         <div class="vh-card mini-home-list">
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul role="list">{shown.map((r) => <li key={r.id} data-id={r.id}>{draw(r)}</li>)}</ul>
+          <ul ref={list} role="list">{shown.map((r) => <li key={r.id} data-id={r.id} data-flip-key={r.id}>{draw(r)}</li>)}</ul>
         </div>
       )}
       {rows.length > FEW && <Button size="sm" kind="ghost" class="vh-all" expanded={every} onClick={() => setEvery(!every)}>{every ? "Show fewer" : `Show all ${rows.length}`}</Button>}
@@ -57,7 +62,7 @@ export function App() {
   const [wanted, setWanted] = useState(() => vehicleOf(mini.view?.params));
   const { shown, error, reload } = useBook(wanted);
   const [dialog, setDialog] = useState<Open | null>(null), [more, setMore] = useState<{ x: number; y: number } | null>(null), [toasts, setToasts] = useState<StackToast[]>([]);
-  const toastId = useRef(0), page = useRef<HTMLElement>(null);
+  const toastId = useRef(0), page = useRef<HTMLElement>(null), whole = useRef<HTMLDivElement>(null), top = useRef<HTMLDListElement>(null);
   useKeepFocus(page);
   useEffect(() => mini.on("params", (p) => { const id = vehicleOf(p); if (id) setWanted(id); }), []);
   useEffect(() => { if (shown) mini.ui.setTitle(TITLE, shown.dueSoon ? `${shown.dueSoon} due or soon` : shown.cars.length === 1 ? shown.cars[0]?.name : shown.cars.length ? `${shown.cars.length} vehicles` : undefined); }, [shown]);
@@ -143,6 +148,9 @@ export function App() {
     ...(book.costPerDistance === undefined ? [] : [{ name: v.fuel === "kwh" ? "Charging cost" : "Fuel cost", value: `${say(book.costPerDistance)} per ${v.distance === "km" ? "km" : "mile"}` }]),
     ...(book.odometer === undefined ? [] : [{ name: "Odometer", value: distanceText(book.odometer, v) }]),
   ] : [];
+  // Another vehicle settles as one, and so does the first; a figure that can be worked out from now on settles in beside the others.
+  useShown(whole, shown ? v?.id ?? "none" : "");
+  useListMotion(top, figures.map((f) => f.name), { still: useChanged(v?.id) });
 
   return (
     <main ref={page} class="mini-root vehicles" data-page-scroll>
@@ -162,23 +170,25 @@ export function App() {
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "fill" })}>Add fill-up</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
-            {figures.length > 0 && <dl class="vh-figures">{figures.map((f) => <div key={f.name}><dt>{f.name}</dt><dd class="num">{f.value}</dd></div>)}</dl>}
-            <Part title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
+            <div ref={whole} class="vh-book">
+            {figures.length > 0 && <dl ref={top} class="vh-figures">{figures.map((f) => <div key={f.name} data-flip-key={f.name}><dt>{f.name}</dt><dd class="num"><RollingFigures text={f.value} /></dd></div>)}</dl>}
+            <Part of={v.id} title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
               <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, PAPER)} />} title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
             )}>
               {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
             </Part>
-            <Part title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
+            <Part of={v.id} title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
               <ListRow size="lg" wrap lead={<KindTile {...(v.fuel === "kwh" ? CHARGE : FILL)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
                 meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
             )}>
               {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : "How far it goes shows after two full tanks, with nothing left out between them."}</p>}
             </Part>
-            <Part title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
+            <Part of={v.id} title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
               <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, WORK)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v)]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
             )}>
               {book.works.length === 0 && <p class="muted">A service, new tyres, a battery: when it was, and what it cost.</p>}
             </Part>
+            </div>
           </>}
       </div>
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>

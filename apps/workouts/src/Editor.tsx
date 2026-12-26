@@ -1,7 +1,8 @@
 // The sets of a workout, exercise by exercise: last time's beside today's. The workout under way and an earlier one that is
 // corrected are written in the same place.
-import { Button, Chip, Disclosure, EmptyPanel, Field, DateField, Icon, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+import { bump, Button, Chip, Disclosure, EmptyPanel, Field, DateField, Icon, personActed, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
+import type { RefObject } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Desk } from "./api";
 import { dayInWords } from "./days";
 import type { Exercise } from "./exercises";
@@ -88,10 +89,23 @@ export function Editor(p: EditorProps) {
   );
 }
 
+/** The mark pops once when a press wrote a set down or cleared it. */
+function usePop(ref: RefObject<HTMLElement | null>, done: boolean): void {
+  const last = useRef(done);
+  useLayoutEffect(() => {
+    if (last.current === done) return;
+    last.current = done;
+    if (ref.current && personActed()) bump(ref.current);
+  }, [done]);
+}
+
 function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDown, onRemove }: {
   desk: Desk; item: OpenItem; exercise: Exercise; last?: Last; change: (to: (sets: OpenSet[]) => OpenSet[]) => void; onSet?: () => void; onUp?: () => void; onDown?: () => void; onRemove: () => void;
 }) {
   const { kind } = e, { units } = desk, box = useRef<HTMLElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  // Sets have no name of their own and only the last one comes or goes: they are told apart by their place.
+  useListMotion(list, item.sets.map((_, i) => String(i)), { selector: ":scope > .set" });
   const plan = targetText(kind, item.target, units), metres = metresFor(e.id, [...item.sets.map((s) => s.v), ...(last?.sets ?? [])]), distance: AnyDistance = metres ? "m" : units.distance;
   const since = last && `Last time, ${dayInWords(last.date, desk.today)}`;
   const heads = kind === "weight" ? [units.weight, "Reps"] : kind === "reps" ? ["Reps"] : kind === "time" ? ["Time"] : [distance, "Time"];
@@ -127,7 +141,7 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDo
         ]} />
       </header>
       <div class="set-heads" data-kind={kind} data-last={last ? "" : undefined} aria-hidden="true"><span /><span class="set-last">{since}</span>{heads.map((h) => <span key={h}>{h}</span>)}<span /></div>
-      <ol>
+      <ol ref={list}>
         {item.sets.map((s, i) => (
           <SetRow key={i} n={i + 1} name={e.name} kind={kind} set={s} before={last?.sets[i]} hasLast={!!last} offer={offered(kind, item, i, last)} units={units} distance={distance} onChange={(v, was) => set(i, v, was)} onDone={onSet} onward={onward} />
         ))}
@@ -141,7 +155,8 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
   n: number; name: string; kind: Kind; set: OpenSet; before?: SetVals; hasLast: boolean; offer: SetVals | null; units: Desk["units"]; distance: AnyDistance;
   onChange: (v: SetVals, was?: SetVals) => void; onDone?: () => void; onward: (from: HTMLElement) => void;
 }) {
-  const v = shownIn(set.v, units), from = offer && shownIn(offer, units), done = isWhole(kind, set.v), row = useRef<HTMLLIElement>(null);
+  const v = shownIn(set.v, units), from = offer && shownIn(offer, units), done = isWhole(kind, set.v), row = useRef<HTMLLIElement>(null), mark = useRef<HTMLSpanElement>(null);
+  usePop(mark, done);
   /** What the set holds right now: a press and the field it leaves come before the next drawing. */
   const now = useRef(set);
   now.current = set;
@@ -189,7 +204,7 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
       <span class="set-n num" aria-hidden="true">{n}</span>
       <span class="set-last num muted">{kind === "time" && before ? timeWords(before.seconds ?? 0) : last ?? ""}</span>
       {kind === "weight" ? [fields.weight(), fields.reps()] : kind === "reps" ? fields.reps() : kind === "time" ? fields.time() : [fields.distance(), fields.time()]}
-      <button type="button" class="tick" data-done={done || undefined} aria-pressed={done} aria-label={done ? `${label} done, ${setText(kind, v)}` : says ? `${label}: write down ${says}` : `${label}: write it down`} title={done ? "Clear this set" : says || "Fill in this set"} onClick={tick}><Icon name="check" size={16} stroke={2} /></button>
+      <button type="button" class="tick" data-done={done || undefined} aria-pressed={done} aria-label={done ? `${label} done, ${setText(kind, v)}` : says ? `${label}: write down ${says}` : `${label}: write it down`} title={done ? "Clear this set" : says || "Fill in this set"} onClick={tick}><span ref={mark} class="tick-mark"><Icon name="check" size={16} stroke={2} /></span></button>
     </li>
   );
 }
