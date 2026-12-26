@@ -192,7 +192,8 @@ export function WordsField(p: WordsFieldProps) {
     const doc = el.ownerDocument, opening = doc.activeElement !== el, was = opening ? null : pickedIn(el), again = draw(el), aim = p.words.aim();
     if (opening) {
       el.focus({ preventScroll: true });
-      const at = aim ?? { from: p.first(p.text) ?? p.text.length, to: p.first(p.text) ?? p.text.length };
+      // Asked for once: where the press fell is told a single time.
+      const first = aim ? 0 : p.first(p.text) ?? p.text.length, at = aim ?? { from: first, to: first };
       pickIn(el, at.from, at.to);
     } else if (aim) pickIn(el, aim.from, aim.to);
     else if (again && was) pickIn(el, was.from, was.to);
