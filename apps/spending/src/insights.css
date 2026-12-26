@@ -1,0 +1,99 @@
+/* The insights: sections in one column, each a card or a row of bars, and what a press on a figure opened in place of them. */
+.ins, .ins-over { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); margin-top: var(--sp-3); }
+.ins-over { gap: var(--sp-4); }
+:is(.ins, .ins-over)[hidden] { display: none; }
+.ins > .mini-seg { justify-self: start; max-width: 100%; }
+.ins-top { display: grid; justify-items: start; gap: var(--sp-1); min-width: 0; }
+.ins-lead { font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
+.ins-note { font-size: var(--fs-sm); text-wrap: pretty; }
+.ins-part { min-width: 0; }
+.ins-part > .ins-note { padding: var(--sp-2) var(--sp-3) 0; }
+.ins-more { justify-self: start; }
+.ins-part > .ins-more { margin: var(--sp-2) var(--sp-3) 0; }
+
+/* ---------------------------------------------------------------- months */
+/* In a narrow window a month is a row with its bar under it, as a category is beside the month. With more room the months stand side by side. */
+.ins-months { display: grid; }
+.ins-month { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-2); width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; cursor: default; }
+.ins-month:hover { background: var(--c-row-hov-c, var(--hover)); }
+.ins-month:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ins-month-name { min-width: 0; }
+.ins-month-track { position: relative; grid-column: 1 / -1; height: 8px; margin-top: var(--sp-05); border-radius: var(--r-pill); background: var(--fill2); }
+.ins-month-fill { display: block; width: var(--part); height: 100%; border-radius: var(--r-pill); background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
+/* A month that is not over is an outline with a light filling: more can come. Its name says so too. */
+.ins-month[data-running] .ins-month-fill { box-sizing: border-box; border: 1px solid var(--home-tone); background: color-mix(in oklab, var(--home-tone) 32%, var(--ground)); }
+.ins-month-line { position: absolute; inset-block: calc(-1 * var(--sp-05)); inset-inline-start: var(--line); width: 2px; background: var(--ink2); }
+@container page (min-width: 760px) {
+  .ins-months { grid-auto-flow: column; grid-auto-columns: minmax(0, 120px); }
+  .ins-months > li { display: grid; min-width: 0; }
+  .ins-month { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(120px * var(--text-scale)) auto; justify-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-05); text-align: center; }
+  .ins-month-sum { grid-row: 1; font-size: var(--fs-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .ins-month-track { grid-column: 1; grid-row: 2; display: flex; align-items: flex-end; width: 60%; height: 100%; margin: 0; border-radius: var(--r-sm); background: transparent; }
+  .ins-month-fill { width: 100%; height: var(--part); min-height: 2px; border-radius: var(--r-sm); }
+  /* Drawn a little past each bar, so the pieces join to one line. */
+  .ins-month-line { inset-block: auto var(--line); inset-inline: -34%; width: auto; height: 0; border-top: 1px dashed var(--ink2); background: none; }
+  .ins-month-name { grid-row: 3; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+}
+
+/* ---------------------------------------------------------------- rows */
+.ins-row .row-amount { white-space: nowrap; }
+.ins-spark { display: none; }
+@container page (min-width: 480px) {
+  .ins-spark { display: inline-flex; align-items: flex-end; gap: 1px; width: 64px; height: 20px; margin-inline-end: var(--sp-3); /* style-ok: a hairline between the bars of a tiny chart */ }
+  .ins-spark > span { flex: 1; min-width: 1px; height: var(--part); min-height: 1px; background: color-mix(in oklab, var(--home-tone) 70%, var(--ground)); }
+}
+/* What stands out, with the word that puts it away beside it, or under it where there is no room. */
+.ins-odd { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); }
+.ins-odd > .mini-lr { flex: 1 1 calc(250px * var(--text-scale)); min-width: 0; }
+.ins-odd > .btn { margin-inline: auto var(--sp-2); }
+.ins-odd[data-settled] .mini-lr-title { color: var(--muted); }
+
+/* ---------------------------------------------------------------- a year of days */
+.yd-head { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
+.yd-head > .mini-home-label { flex: 1; min-width: 0; padding-bottom: 0; }
+.yd-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-3); }
+.yd-scroll { position: relative; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: var(--sp-1); --yd-size: 24px; }
+:root:not([data-pointer="fine"]) .yd-scroll { --yd-size: 32px; }
+.yd-months, .yd-row { display: grid; grid-template-columns: calc(32px * var(--text-scale)) repeat(var(--yd-weeks, 54), var(--yd-size)); width: max-content; }
+.yd-months { min-height: calc(18px * var(--text-scale)); color: var(--muted); font-size: var(--fs-meta); }
+.yd-months > span { grid-row: 1; white-space: nowrap; }
+.yd-weekday { position: sticky; inset-inline-start: 0; z-index: var(--z-raised, 1); grid-column: 1; grid-row: 1; align-self: stretch; display: flex; align-items: center; background: var(--c-card-c, var(--raised)); color: var(--muted); font-size: var(--fs-meta); }
+.yd-cell { grid-row: 1; height: var(--yd-size); }
+/* The shade fills the middle, so the press reaches from edge to edge. */
+.yd { display: block; box-sizing: border-box; padding: 0; border: 2px solid transparent; border-radius: var(--r-sm); background: var(--fill2); background-clip: padding-box; cursor: default; }
+.yd-cell > .yd { width: 100%; height: 100%; }
+.yd[data-shade="1"] { background-color: color-mix(in oklab, var(--home-tone) 24%, var(--raised)); }
+.yd[data-shade="2"] { background-color: color-mix(in oklab, var(--home-tone) 42%, var(--raised)); }
+.yd[data-shade="3"] { background-color: color-mix(in oklab, var(--home-tone) 60%, var(--raised)); }
+.yd[data-shade="4"] { background-color: color-mix(in oklab, var(--home-tone) 80%, var(--raised)); }
+.yd[data-shade="5"] { background-color: color-mix(in oklab, var(--home-tone) 82%, var(--ink)); }
+.yd[data-later] { background-color: var(--fill); }
+.yd[data-today] { border-color: var(--ink2); }
+.yd:focus-visible { position: relative; outline: 2px solid var(--focus-ring); outline-offset: 0; }
+button.yd:hover { border-color: var(--hair2); }
+.yd-said { font-size: var(--fs-sm); color: var(--ink2); }
+.yd-legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.yd-legend > li { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.yd-legend .yd { flex: none; width: 16px; height: 16px; }
+/* From here a whole year fits beside the names of the weekdays. */
+@container page (min-width: 900px) { :root[data-pointer="fine"] .yd-scroll { --yd-size: 15px; } :root[data-pointer="fine"] .yd { border-width: 1px; border-radius: var(--r-xs); } }
+
+/* ---------------------------------------------------------------- what a figure opened, and two months */
+.ins-back { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
+.ins-back > .ib { margin-inline-start: calc(-1 * var(--sp-15)); }
+.ins-back > h2 { min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); overflow-wrap: anywhere; }
+.ins-list { min-width: 0; max-width: 720px; }
+.ins-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+
+@media (forced-colors: active) {
+  .ins-month-track, .yd { border: 1px solid CanvasText; }
+  .ins-month-fill, .ins-spark > span { background: CanvasText; forced-color-adjust: none; }
+  .ins-month-line { background: Highlight; border-color: Highlight; }
+  .yd { forced-color-adjust: none; background-color: Canvas; }
+  .yd[data-shade="1"] { background-color: color-mix(in oklab, CanvasText 20%, Canvas); }
+  .yd[data-shade="2"] { background-color: color-mix(in oklab, CanvasText 40%, Canvas); }
+  .yd[data-shade="3"] { background-color: color-mix(in oklab, CanvasText 60%, Canvas); }
+  .yd[data-shade="4"] { background-color: color-mix(in oklab, CanvasText 80%, Canvas); }
+  .yd[data-shade="5"] { background-color: CanvasText; }
+  .yd[data-today] { outline: 2px solid Highlight; }
+}

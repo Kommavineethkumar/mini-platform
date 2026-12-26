@@ -13,9 +13,12 @@ import { recordAction } from "../../state/usage";
 import { askAgent } from "../commands";
 import { focusFrontView } from "../focusReturn";
 import { isRisky } from "../palette/barRows";
+import { undoOf } from "../palette/barUndo";
+import { takesBack } from "../../state/launcherUndo";
+import { fillFromSteps, typedInput } from "./ownFill";
 import { readStepJob, stoppedWords, type ReadyStep, type StepJob } from "./steps";
 
-type Went = { is: "done" } | { is: "out"; name: string; why: string; request?: string };
+type Went = { is: "done"; answered?: unknown; a?: ActionInfo } | { is: "out"; name: string; why: string; request?: string };
 const DONE: Went = { is: "done" };
 const nameOf = (appId: string): string => appById.peek().get(appId)?.manifest.name ?? appId;
 
@@ -31,12 +34,19 @@ async function runOne(s: Extract<ReadyStep, { do: "run" }>, ws: string): Promise
     if (isRisky(a) && !s.asked) return out("it sends or deletes something, and you were not asked about that. Run the command again");
     const no = stopped(ws);
     if (no) return out(no);
-    const r = await api.invoke({ action: a.id, input: s.input });
+    const input = typedInput(a.input, s.input);
+    const r = await api.invoke({ action: a.id, input });
     recordAction(a.appId, a.id);
-    void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, s.input, r.status, s.asked);
-    return r.status === "ok" ? DONE : r.status === "pending" ? out("it needs your approval first", r.request) : out(r.error?.message ?? "it was not allowed");
+    void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status, s.asked);
+    return r.status === "ok" ? { is: "done", answered: r.output, a } : r.status === "pending" ? out("it needs your approval first", r.request) : out(r.error?.message ?? "it was not allowed");
   } catch (e) { return out(explain(e)); }
 }
+
+/** What a step is called in a notice, when it was not begun. */
+const calledNow = async (s: ReadyStep): Promise<string> => {
+  const a = s.do === "run" ? (await api.actions().catch(() => [])).find((x) => x.appId === s.appId && x.id === s.action) : undefined;
+  return a ? `“${a.title}”` : "the next one";
+};
 
 type Open = (appId: string, view: string, params?: Record<string, unknown>) => void;
 const openHere: Open = (appId, viewId, params) => { openView({ appId, viewId, ...(params ? { params } : {}) }); focusFrontView(); };
@@ -57,20 +67,49 @@ function doOne(s: Exclude<ReadyStep, { do: "run" }>, open: Open): Went {
   }
 }
 
+/** A change one of the steps made, with its app's own action that takes it back. */
+interface Change { app: string; title: string; action: string; input: Record<string, unknown> }
+/** Takes back what the steps made, the last one first. Stops at the first that cannot be, and says what is left. */
+async function takeBack(title: string, made: Change[]): Promise<boolean> {
+  while (made.length) {
+    const c = made.at(-1)!;
+    try {
+      const a = (await api.actions()).find((x) => x.appId === c.app && x.id === c.action);
+      const r = a ? await api.invoke({ action: a.id, input: c.input }) : null;
+      if (r?.status !== "ok") throw new Error(!r ? "its app cannot take it back any more" : r.status === "pending" ? "it needs your approval first" : r.error?.message ?? "it was not allowed");
+      made.pop();
+    } catch (e) {
+      toast(`Mini could not take back “${c.title}”: ${explain(e).replace(/\.$/, "")}. ${made.length > 1 ? `${made.length} changes of “${title}” stay.` : "It stays as it is."}`, { icon: "warn", private: true, ttl: 12_000 });
+      return false;
+    }
+  }
+  return true;
+}
+
 /** `open`: how the launcher's own window opens a view. */
 export async function runSteps(job: StepJob, open: Open = openHere): Promise<void> {
   const ws = activeWorkspaceId.peek();
-  for (const [i, s] of job.steps.entries()) {
-    const no = stopped(ws);
-    const r: Went = no ? { is: "out", name: "the next one", why: no } : s.do === "run" ? await runOne(s, ws) : doOne(s, open);
-    if (r.is === "done") continue;
+  const answered: unknown[] = [], made: Change[] = [];
+  /** What was done can be taken back as one, also when it stopped half-way. */
+  const undo = (said: string) => (made.length ? { action: made.length > 1 ? "Undo all" : "Undo", undo: true, onAction: takesBack(said, () => takeBack(job.title, made), { workspace: ws, done: `“${job.title}” is taken back.` }) } : {});
+  for (const [i, before] of job.steps.entries()) {
+    const no = stopped(ws), filled = fillFromSteps(before, answered);
+    const r: Went = no ? { is: "out", name: "the next one", why: no }
+      : "missing" in filled ? { is: "out", name: await calledNow(before), why: `step ${filled.missing} did not give what it needs` }
+      : filled.step.do === "run" ? await runOne(filled.step, ws) : doOne(filled.step, open);
+    if (r.is === "done") {
+      answered.push(r.answered);
+      const back = r.a && undoOf(r.answered);
+      if (back) made.push({ app: r.a!.appId, title: r.a!.title, action: back.action, input: back.input });
+      continue;
+    }
     const request = r.request;
     if (request) void refreshRequests().catch(() => {});
-    toast(stoppedWords(job, i, r.name, r.why, !!request), { icon: request ? "shield" : "warn", private: true, ttl: 12_000, ...(request ? { action: "Review", onAction: () => { reviewRequestId.value = request; } } : {}) });
+    toast(stoppedWords(job, i, r.name, r.why, !!request), { icon: request ? "shield" : "warn", private: true, ttl: 12_000, ...(request ? { action: "Review", onAction: () => { reviewRequestId.value = request; } } : undo(`Did part of “${job.title}”`)) });
     return;
   }
   // What only opened or asked is on screen; what ran an action may show nothing.
-  if (job.steps.some((s) => s.do === "run")) toast(`“${job.title}”: all ${job.steps.length} steps are done.`, { icon: "check", private: true });
+  if (job.steps.some((s) => s.do === "run")) toast(`“${job.title}”: ${job.steps.length === 2 ? "both" : `all ${job.steps.length}`} steps are done.`, { icon: "check", private: true, ...undo(`Ran “${job.title}”`) });
 }
 
 /** The floating launcher's pick, in the main window. */

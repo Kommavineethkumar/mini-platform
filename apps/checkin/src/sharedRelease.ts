@@ -10,7 +10,7 @@ export const releaseKey = (milestone: string): string => `${PREFIX}${milestone}`
 export const releaseOf = (key: string): string | null => key.startsWith(PREFIX) && key.length > PREFIX.length ? key.slice(PREFIX.length) : null;
 
 /** `mini.shared`, when this Mini has it (an older shell's SDK and a test may not). */
-const sharedApi = (): MiniShared | undefined => { try { return (mini as { shared?: MiniShared }).shared; } catch { return undefined; } };
+export const sharedApi = (): MiniShared | undefined => { try { return (mini as { shared?: MiniShared }).shared; } catch { return undefined; } };
 
 /** Names the release on this screen, and hands on the key of a teammate's. */
 export function useShownRelease(item: SharedItem | null, onOpen: (key: string) => void): void {
