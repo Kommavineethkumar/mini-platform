@@ -23,7 +23,7 @@ import { HighlightsLink, HighlightsPage } from "./HighlightsPage";
 import { Sun } from "./marks";
 import { useLabSwitch } from "./labSwitch";
 import { MoreMenu } from "./Menu";
-import { placeOfTitle, usePageSettles, type From } from "./motion";
+import { articleLeaves, listReturns, placeOfTitle, usePageSettles, type From } from "./motion";
 import { Fewer } from "./Fewer";
 import { inOrder, NewTab } from "./NewTab";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
@@ -63,7 +63,7 @@ export function App() {
     setBringing(true);
     return undefined;
   });
-  const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), pageBox = useRef<HTMLDivElement>(null);
   const size = useSize(root);
   const wide = size === "l" || size === "xl";
   const [tab, setTab] = useState<Tab>("new");
@@ -175,12 +175,15 @@ export function App() {
 
   /** To the row the article was opened from, with the keyboard on it. Beside the list the article stays until the next Escape. */
   const toRow = useRef<string | null>(null);
+  /** The article lay over the list until the press on Back. */
+  const wasOver = useRef(false);
   const back = useCallback((keep = false) => {
     const { reading } = now.current;
     if (!reading) return;
     const row = keep ? rowOf(rowKey(reading)) : null;
     if (row) { row.focus(); return; }
     toRow.current = rowKey(reading);
+    if (!now.current.wide) { wasOver.current = true; articleLeaves(root.current?.querySelector<HTMLElement>(":scope > .pane:not([data-exit])")); }
     setReading(null);
   }, []);
   useLayoutEffect(() => {
@@ -189,6 +192,8 @@ export function App() {
     toRow.current = null;
     row?.focus({ preventScroll: true });
     row?.scrollIntoView?.({ block: "nearest" });
+    if (wasOver.current) listReturns(pageBox.current);
+    wasOver.current = false;
   }, [reading]);
   const closeSite = () => { toSite.current = siteId; setSiteId(null); };
   const toSite = useRef<string | null>(null);
@@ -356,7 +361,6 @@ export function App() {
 
   const unread = state.news.some((p) => !p.readAt);
   const under = !!reading && !wide;
-  const pageBox = useRef<HTMLDivElement>(null);
   // Try again is gone once the sites are here: the keyboard goes on with the first post, else with what there is to press.
   const troubled = useRef(false);
   useLayoutEffect(() => {

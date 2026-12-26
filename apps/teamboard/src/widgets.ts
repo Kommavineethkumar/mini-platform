@@ -123,9 +123,6 @@ function addLine(data: BoardData, label: string, input: Record<string, string>, 
   return { id: CREATE, label, field: "title", day: "due", input: { ...input, ...(c.project ? { project: c.project } : {}), ...(c.label ? { labels: [c.label] } : {}) }, done: "Task added" };
 }
 
-/** The board says "Due Jan 8"; here the day comes first, as in the other widgets. */
-const dueWords = (label: string | undefined): string | undefined => label?.replace(/^Due ([A-Z][a-z]{2}) (\d+)(?:,( \d{4}))?$/, "Due $2 $1$3");
-
 /**
  * One row: the title gets the width, and under it when it is due, then who has it (`who`, a name) or else the column it is in. The
  * first column, where every task starts, goes without saying.
@@ -134,7 +131,7 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
   const d = dueInfo(t.due, today);
   const tint = tintOf(d?.tone);
   const at = data.board.columns.findIndex((c) => c.id === t.column), column = at === 0 ? "" : data.board.columns[at]?.name ?? t.column;
-  const due = dueWords(d?.label);
+  const due = d?.label;
   const sub = [due, o.who || column].filter(Boolean).join(" · ");
   const action = o.tick ? tick(t, data, o) : undefined, more = o.tick ? moreFor(t, data, today, o) : [];
   return {
@@ -164,7 +161,7 @@ export function onProjects(rows: readonly MyTask[], data: BoardData, workspace: 
 /** One of those: when it is due and which project it is on. It is finished on its own board, which knows what that takes. */
 function away(t: MyTask, today: string) {
   const d = dueInfo(t.due, today), tint = tintOf(d?.tone);
-  return { id: t.id, title: t.title, subtitle: [dueWords(d?.label), t.scope.project?.name].filter(Boolean).join(" · "), ...(tint ? { tint } : {}), icon: "kanban", open: { app: APP_ID, view: "main", params: { task: t.id, ...(t.scope.project ? { project: t.scope.project.id } : {}) } } };
+  return { id: t.id, title: t.title, subtitle: [d?.label, t.scope.project?.name].filter(Boolean).join(" · "), ...(tint ? { tint } : {}), icon: "kanban", open: { app: APP_ID, view: "main", params: { task: t.id, ...(t.scope.project ? { project: t.scope.project.id } : {}) } } };
 }
 
 /**

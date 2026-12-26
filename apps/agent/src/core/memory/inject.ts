@@ -141,7 +141,7 @@ export const scopeWords = (s: ScopeKind) => SCOPE_WORDS[s];
 const TYPE_WORDS: Record<MemoryItem["type"], string> = { fact: "Fact", preference: "Preference", episode: "Task", procedure: "How-to" };
 export const typeWords = (t: MemoryItem["type"]) => TYPE_WORDS[t];
 
-const short = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const short = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 /** Where an item came from, in words the person can check: who, when, and what the run had read (provenance, D17). */
 export function sourceLine(i: MemoryItem, chatTitle?: string): string {

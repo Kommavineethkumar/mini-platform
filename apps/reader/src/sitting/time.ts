@@ -89,6 +89,6 @@ export function whenWords(at: number, now: number): string {
   const clock = plain(new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: hour12() }).format(at));
   if (away === 0) return `Today ${clock}`;
   if (away === 1) return `Tomorrow ${clock}`;
-  const day = new Intl.DateTimeFormat("en-US", away > 1 && away < 7 ? { weekday: "short" } : { weekday: "short", month: "short", day: "numeric" }).format(at);
+  const day = new Intl.DateTimeFormat(undefined, away > 1 && away < 7 ? { weekday: "short" } : { weekday: "short", month: "short", day: "numeric" }).format(at);
   return `${plain(day)}${away > 1 && away < 7 ? "" : ","} ${clock}`;
 }

@@ -1,12 +1,13 @@
 // Screens (docs/design/builder-screens.md): the panel beside the live app that adds a screen, changes what one shows, its name and
 // its place, and takes one away, with no model. The app beside it opens the screen in hand and shows each choice as it is made; Keep
 // makes all of them one step in the chat, Cancel puts the app back.
-import { Button, Checkbox, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, Checkbox, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { moved } from "../core/fieldRows";
 import { MAX_SCREEN_NAME, MAX_SCREENS } from "../core/screens";
 import { applyScreens, canShow, datesOf, DAYS, firstShows, goesBy, isDate, KINDS, nameFor, numbersOf, picksOf, screensAsk, screensChanged, wordsOfField } from "../core/screensEdit";
 import { capital, readScreens, type Screen, type ScreenKind, type ScreenTable, type Shows, showsWords } from "../core/screensRead";
+import { useActedSettle, usePanelLeaves } from "./motion";
 import "./FieldsPanel.css";
 import "./ScreenPanel.css";
 
@@ -52,7 +53,9 @@ export function ScreenPanel({ screens, start, nudge, show, look, dirty, onKeep, 
   const [named, setNamed] = useState<ReadonlySet<string>>(new Set());
   const [said, setSaid] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const root = useRef<HTMLElement>(null);
+  const root = useRef<HTMLElement>(null), leaves = usePanelLeaves(root), body = useRef<HTMLDivElement>(null);
+  // Into a screen and back to all of them.
+  useActedSettle(body, at);
   const next = useRef<string | null>(null);
   const first = useRef(html);
   // A step kept elsewhere, or undone, is what the panel starts from again.
@@ -115,7 +118,7 @@ export function ScreenPanel({ screens, start, nudge, show, look, dirty, onKeep, 
   const keep = () => { if (page !== null) { onKeep(page, screensAsk(was, rows)); onClose(); } };
 
   return (
-    <aside ref={root} class="bd-fields" aria-labelledby="bd-screens-h" tabIndex={-1}
+    <aside ref={leaves} class="bd-fields" aria-labelledby="bd-screens-h" tabIndex={-1}
       onKeyDown={(e) => { if (e.key === "Escape" && !changed && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div class="bd-fields-head">
         <span class="bd-screens-top">
@@ -124,25 +127,10 @@ export function ScreenPanel({ screens, start, nudge, show, look, dirty, onKeep, 
         </span>
         {!changed && <IconButton icon="x" size={14} label="Close" onClick={onClose} />}
       </div>
-      <div class="bd-fields-body">
+      <div ref={body} class="bd-fields-body">
         {at === null ? (
           <>
-            <ul class="bd-screens-list" aria-label="Screens, in the order of their tabs">
-              {rows.map((s) => (
-                <li key={s.id} onKeyDown={(e) => {
-                  if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-                  e.preventDefault();
-                  move(s.id, e.key === "ArrowUp" ? -1 : 1);
-                }}>
-                  <button type="button" data-at={s.id} class="bd-screens-row" onClick={() => go(s.id)}>
-                    <KindPicture kind={s.shows.kind} />
-                    <span class="bd-screens-words"><b class="ell">{s.name}</b><span class="muted ell">{aboutRow(s, tables)}</span></span>
-                  </button>
-                  <IconButton icon="more" size={16} label={`More for ${s.name}`} haspopup expanded={menu?.id === s.id}
-                    onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ id: s.id, x: b.right - MENU, y: b.bottom + 4 }); }} />
-                </li>
-              ))}
-            </ul>
+            <ScreenList rows={rows} tables={tables} opened={menu?.id} onGo={go} onMove={move} onMenu={setMenu} />
             {rows.length < MAX_SCREENS && <span><Button size="sm" kind="ghost" icon="plus" onClick={() => go("new")}>Add a screen</Button></span>}
           </>
         ) : (
@@ -179,6 +167,32 @@ export function ScreenPanel({ screens, start, nudge, show, look, dirty, onKeep, 
         </Popover>
       )}
     </aside>
+  );
+}
+
+/** The screens in the order of their tabs: one moved, taken away or added is followed by the eye. Another screen in hand is not a change of the list. */
+function ScreenList({ rows, tables, opened, onGo, onMove, onMenu }: {
+  rows: readonly Screen[]; tables: readonly ScreenTable[]; opened: string | undefined; onGo: (id: string) => void; onMove: (id: string, by: number) => void; onMenu: (at: { id: string; x: number; y: number }) => void;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((s) => s.id));
+  return (
+    <ul ref={list} class="bd-screens-list" aria-label="Screens, in the order of their tabs">
+      {rows.map((s) => (
+        <li key={s.id} data-flip-key={s.id} onKeyDown={(e) => {
+          if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+          e.preventDefault();
+          onMove(s.id, e.key === "ArrowUp" ? -1 : 1);
+        }}>
+          <button type="button" data-at={s.id} class="bd-screens-row" onClick={() => onGo(s.id)}>
+            <KindPicture kind={s.shows.kind} />
+            <span class="bd-screens-words"><b class="ell">{s.name}</b><span class="muted ell">{aboutRow(s, tables)}</span></span>
+          </button>
+          <IconButton icon="more" size={16} label={`More for ${s.name}`} haspopup expanded={opened === s.id}
+            onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ id: s.id, x: b.right - MENU, y: b.bottom + 4 }); }} />
+        </li>
+      ))}
+    </ul>
   );
 }
 

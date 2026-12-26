@@ -657,7 +657,12 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding-top: clamp(32px, 16vh, 144px); padding-bottom: var(--sp-8); }
 .start-rise { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-5); animation: start-rise var(--dur-base, 240ms) var(--ease) both; }
 @keyframes start-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.start-mark { align-self: center; color: var(--faint); display: inline-flex; margin-bottom: var(--sp-2); }
+/* The page takes a little of the Browser's blue at its top, gone before the first row; a private tab keeps the plain ground. */
+.int-start:not(:has(> .start.private)) { background: radial-gradient(110% 320px at 50% -110px, color-mix(in oklab, var(--peer-1) 13%, transparent), transparent 80%) no-repeat, var(--ground); }
+.dark .int-start:not(:has(> .start.private)) { background: radial-gradient(110% 320px at 50% -110px, color-mix(in oklab, var(--peer-1) 17%, transparent), transparent 80%) no-repeat, var(--ground); }
+:root[data-contrast="more"] .int-start.int-start:not(:has(> .start.private)) { background: var(--ground); }
+.start-disc { fill: color-mix(in oklab, var(--peer-1) 16%, var(--raised)); }
+.start-mark { align-self: center; color: color-mix(in oklab, var(--peer-1) 88%, var(--ink)); display: inline-flex; margin-bottom: var(--sp-2); }
 .start.private .start-mark { color: var(--private); }
 .start-field { position: relative; }
 /* The one raised thing on the page: everything under it lies flat, so the eye starts here. */
@@ -707,9 +712,13 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 @container (max-width: 559px) { .start-widgets-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+4) { display: none; } }
 @container (max-width: 419px) { .start-widgets-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+3) { display: none; } }
 .start-tile { min-width: 0; }
-.start-tile.qtile { background: var(--fill); box-shadow: var(--c-tile-sh, none); }
-.start-tile.qtile:hover { background: var(--fill2); }
-.start-tile .site-badge, .start-new-row .site-badge { background: var(--raised); box-shadow: 0 0 0 1px var(--hair-0); }
+.start-tile.qtile { border-radius: var(--c-tile-r, var(--r-2xl)); background: var(--raised); box-shadow: var(--c-tile-sh, var(--card-lift)); }
+.start-tile.qtile:hover { background: color-mix(in srgb, var(--ink) 3%, var(--raised)); }
+.start-tile .site-badge { width: 36px; height: 36px; border-radius: var(--c-tile-r, var(--r-lg)); font-size: var(--fs-title); }
+.start-tile .site-badge img { width: 20px; height: 20px; }
+.start-new-row .site-badge { background: var(--raised); box-shadow: 0 0 0 1px var(--hair-0); }
+/* A site with no picture of its own yet: its letter in a colour that is always the same for that site. */
+.start-tile .site-badge.lettered { background: color-mix(in oklab, var(--home-tone) 13%, var(--raised)); color: color-mix(in oklab, var(--home-tone) 86%, var(--ink)); }
 /* Lists of pages (Read later, Recently closed, the project's): their icons stand under the first tab. */
 .start-rows { list-style-type: ""; margin: 0 calc(-1 * var(--sp-25)); padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
 @container page (min-width: 560px) { .start-rows.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

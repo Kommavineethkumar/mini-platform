@@ -44,7 +44,7 @@ export function Timeline({ hours, today, now, work, dryMark, events, onEvent, pl
     if (r.kind === "event") return <EventRow key={`event-${r.event.start}-${r.event.end}-${r.event.title}`} event={r.event} over={r.over} onOpen={onEvent}/>;
     if (r.kind === "more") return <MoreEvents key="more" count={r.count} open={all} onToggle={() => setAll(!all)}/>;
     const h = r.hour, on = placed(h), form = edit(h);
-    return <ItemRow key={h.id} editing={!!form} data-row={String(h.id)} data-flip-key={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{form || <>
+    return <ItemRow key={h.id} editing={!!form} state={String(h.status)} data-row={String(h.id)} data-flip-key={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{form || <>
       <div class="row-main"><strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
         <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {categoryName(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
       <div class="row-acts">{actions(h)}</div>

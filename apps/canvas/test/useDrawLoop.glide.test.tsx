@@ -215,3 +215,70 @@ describe("useDrawLoop grow", () => {
     expect(frames.size).toBe(0);
   });
 });
+
+describe("useDrawLoop glide while words are typed", () => {
+  /** Tab in a mind map: a new branch opens its words while the ones beside it make room. */
+  const nameBranch = (id: ShapeId) => { host.mode.current = { kind: "editingText", id } as Mode; };
+
+  it("the others keep making room while a new branch is being named", () => {
+    act(() => api.glide([B]));
+    host.store.current.update(board(20));
+    nameBranch(A);
+    api.invalidate();
+    later(GLIDE_MS / 4);
+    expect(pinY()).toBeGreaterThan(20);
+    expect(pinY()).toBeLessThan(200);
+    later(GLIDE_MS);
+    expect(pinY()).toBe(20);
+  });
+
+  it("the shape being typed in stands where its field is, at once", () => {
+    nameBranch(B);
+    act(() => api.glide([B]));
+    host.store.current.update(board(20));
+    api.invalidate();
+    later(GLIDE_MS / 4);
+    expect(pinY()).toBe(20);
+  });
+});
+
+describe("useDrawLoop sight", () => {
+  const words = (hide: boolean): Doc => new Map<ShapeId, Shape>([
+    [A, rect({ x: 10, y: 20, text: "stays" })], [B, rect({ x: 300, y: 20, text: "folds", ...(hide ? { hidden: true } : {}) })],
+  ]) as Doc;
+  const said = () => drawn.at(-1)?.calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+  const show = (hide: boolean) => () => { host.store.current.update(words(hide)); return true; };
+  beforeEach(() => { host.store.current.update(words(false)); api.invalidate(); flush(); });
+
+  it("a shape that is hidden is drawn a moment longer, then is gone and no frame is asked for", () => {
+    act(() => { expect(api.sight(show(true))).toBe(true); });
+    expect(host.store.current.hidden.has(B)).toBe(true);
+    later(16);
+    expect(said()).toContain("folds");
+    later(1000);
+    later(16);
+    expect(said()).toEqual(["stays"]);
+    expect(frames.size).toBe(0);
+  });
+
+  it("shown again, it settles in and then rests", () => {
+    host.store.current.update(words(true));
+    act(() => { api.sight(show(false)); });
+    later(16);
+    expect(frames.size).toBe(1);
+    later(1000);
+    later(16);
+    expect(said()).toEqual(["stays", "folds"]);
+    expect(frames.size).toBe(0);
+  });
+
+  it("goes at once with reduced motion, and does nothing when the board refused the change", () => {
+    act(() => { expect(api.sight(() => false)).toBe(false); });
+    expect(frames.size).toBe(0);
+    document.documentElement.setAttribute("data-motion", "reduced");
+    act(() => { api.sight(show(true)); });
+    api.invalidate();
+    later(16);
+    expect(said()).toEqual(["stays"]);
+  });
+});

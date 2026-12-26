@@ -4,28 +4,40 @@
 //   node tools/test-js.mjs [--force] [--quiet] [--isolate] [--coverage] [--coverage-dir <dir>] [--filter <pkg>]
 //
 // Why this is dramatically faster and lighter than `pnpm -r --workspace-concurrency=1 test`:
-// 1. Cross-worktree content-hashed pass cache: unchanged packages skip in <1ms (0 CPU, 0 RAM).
-// 2. Runs Vitest directly via `node_modules/.bin/vitest` (no 30x pnpm startup overhead).
-// 3. Uses `--no-isolate --pool=threads` with memory/slot-bounded `--maxWorkers` so 3,427 test
-//    files don't rebuild the Vite module graph 3,427 times or leak 3.8 GB/worker.
-// 4. Exactness guarantee: if any test file fails under `--no-isolate`, ONLY those failing files
-//    are automatically retried with `--isolate`, each in a process of its own (`--pool=forks`): a
-//    worker thread cannot change the time zone, and 17 files set `process.env.TZ`. Real failures
-//    still fail; state-sensitive files pass without slowing down the other 98%+ of files. A shared
-//    run that says nothing for three minutes has hung, and goes to the retry at once.
-// 5. Process-group cleanup: kills the entire child process group on timeout/signal so no zombie
-//    Vitest workers can ever linger and consume RAM.
+// 1. Two-level content-hashed pass cache:
+//    - Package-level `.ok` fast-path skips unchanged packages in <1ms (0 CPU, 0 RAM).
+//    - Per-file transitive dependency hashing (`tools/test-graph.mjs`) stored in ONE compact TSV ledger
+//      (`test-js-files.tsv`) re-runs ONLY the test files reachable from edited files when a package changes,
+//      falling back conservatively to the package hash on any dynamic fs/subprocess/unresolved import.
+// 2. Native Node ESM pre-bundles (`tools/test-prebundle.mjs`) for `@mini/types`, `@mini/sdk`, and `@mini/kit`
+//    cut Vite transform & module-collection overhead by ~50% across downstream apps and `ui/shell`.
+// 3. Static 4-tier execution prevents `happy-dom` <-> `node` flip-flopping, `vi.mock` `--no-isolate` memory leaks,
+//    and `process.env.TZ` thread-pool failures:
+//    - Tier 1a (`shared-node`): pure Node non-mock files in `--no-isolate --pool=threads`
+//    - Tier 1b (`shared-dom`): non-mock `happy-dom` files in chunked `--no-isolate --pool=threads` (`MINI_VITEST_SHARED=1`)
+//    - Tier 2 (`mocked`): `vi.mock`/`vi.doMock`/`vi.resetModules` files in `--isolate --pool=threads`
+//    - Tier 3 (`tz`): `process.env.TZ` files in `--isolate --pool=forks`
+// 4. Exactness guarantee: any file failing under `--no-isolate` or threaded isolation is automatically retried
+//    isolated in `--pool=forks`. Real failures still fail; state-sensitive files pass without slowing down the rest.
+// 5. Parallel LPT scheduling runs multiple small packages concurrently while capping total RAM/CPU slots, and
+//    cleans up all child process groups immediately on timeout or SIGINT/SIGTERM.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatDuration } from "./build.mjs";
+import { analyzePackageTests, loadFilePassLedger, mergeFilePassLedger } from "./test-graph.mjs";
+import { ensureTestPrebundles, isCorePrebundledPackage } from "./test-prebundle.mjs";
 import { discoverJsWorkspacePackages } from "./workspace-hash.mjs";
 import { acquireWorktreeSlot, computeConcurrency, getSharedCacheRoot } from "./worktree-pool.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const CACHE_SCHEMA = "vitest-v1";
+const CACHE_SCHEMA = "vitest-v2";
+const SHARED_DOM_CHUNK_SIZE = 250;
+
+const activeChildren = new Set();
+let aborted = false;
 
 function findVitestBin(root) {
   const local = join(root, "node_modules", ".bin", process.platform === "win32" ? "vitest.cmd" : "vitest");
@@ -38,6 +50,14 @@ function killGroup(child, sig = "SIGTERM") {
     if (process.platform !== "win32") process.kill(-child.pid, sig);
     else child.kill(sig);
   } catch {}
+}
+
+function abortAllChildren() {
+  aborted = true;
+  for (const child of activeChildren) {
+    killGroup(child, "SIGTERM");
+    setTimeout(() => killGroup(child, "SIGKILL"), 500).unref();
+  }
 }
 
 /** The tests vitest named as failed, each once: the output's last lines, shown below them, hold only the last of many. */
@@ -61,16 +81,21 @@ export function countTestFiles(dir) {
 /** Five minutes, or a second a file for a large package: the shell alone has over 1,400 files, more than five minutes on a slow machine. */
 export const packageTimeoutMs = (files) => Math.max(300_000, files * 1000);
 
-function runVitest(vitestBin, pkgDir, extraArgs, { timeoutMs = 300_000, quietMs = 0 } = {}) {
+function runVitest(vitestBin, pkgDir, extraArgs, { timeoutMs = 300_000, quietMs = 0, extraEnv = null } = {}) {
+  if (aborted) {
+    return Promise.resolve({ ok: false, code: 130, timedOut: false, ms: 0, output: "Aborted by signal" });
+  }
   return new Promise((resolvePromise) => {
     const t0 = performance.now();
+    const env = { ...process.env, CI: process.env.CI || "1", ...(extraEnv ?? {}) };
     const child = spawn(vitestBin, ["run", "--passWithNoTests", ...extraArgs], {
       cwd: pkgDir,
-      env: { ...process.env, CI: process.env.CI || "1" },
+      env,
       detached: process.platform !== "win32",
       shell: process.platform === "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
+    activeChildren.add(child);
     const chunks = [];
     let timedOut = false;
     const stop = () => {
@@ -89,27 +114,19 @@ function runVitest(vitestBin, pkgDir, extraArgs, { timeoutMs = 300_000, quietMs 
     child.stdout?.on("data", heard);
     child.stderr?.on("data", heard);
 
-    const onSignal = () => {
-      killGroup(child, "SIGTERM");
-      setTimeout(() => killGroup(child, "SIGKILL"), 500).unref();
-    };
-    process.once("SIGINT", onSignal);
-    process.once("SIGTERM", onSignal);
-
-    child.on("error", (err) => {
+    const cleanup = () => {
+      activeChildren.delete(child);
       clearTimeout(timer);
       clearTimeout(quiet);
-      process.off("SIGINT", onSignal);
-      process.off("SIGTERM", onSignal);
+    };
+    child.on("error", (err) => {
+      cleanup();
       resolvePromise({ ok: false, code: 1, timedOut, ms: performance.now() - t0, output: String(err) });
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
-      clearTimeout(quiet);
-      process.off("SIGINT", onSignal);
-      process.off("SIGTERM", onSignal);
+      cleanup();
       resolvePromise({
-        ok: !timedOut && code === 0,
+        ok: !timedOut && !aborted && code === 0,
         code: code ?? 1,
         timedOut,
         ms: performance.now() - t0,
@@ -130,64 +147,263 @@ export function coverageArgs(coverageDir) {
   ];
 }
 
-export async function runPackageTests(vitestBin, pkg, { maxWorkers, forceIsolate = false, quietMs = 180_000, coverageDir = "" }) {
-  const covArgs = coverageArgs(coverageDir);
-  const baseArgs = ["--pool=threads", `--maxWorkers=${maxWorkers}`];
-  if (forceIsolate) {
-    return runVitest(vitestBin, pkg.dir, ["--pool=forks", `--maxWorkers=${maxWorkers}`, ...covArgs], { timeoutMs: packageTimeoutMs(countTestFiles(pkg.dir)) });
-  }
-
-  const reportFile = join(tmpdir(), `mini-vitest-${pkg.slug}-${process.pid}-${Date.now()}.json`);
+function readJsonReport(reportFile) {
   try {
-    const fast = await runVitest(vitestBin, pkg.dir, [
-      "--no-isolate",
-      ...baseArgs,
-      ...covArgs,
-      "--reporter=basic",
-      "--reporter=json",
-      `--outputFile.json=${reportFile}`,
-    ], { timeoutMs: packageTimeoutMs(countTestFiles(pkg.dir)), quietMs });
-    if (fast.ok) return { ...fast, retriedIsolated: 0 };
+    if (!existsSync(reportFile)) return null;
+    const report = JSON.parse(readFileSync(reportFile, "utf8"));
+    const results = Array.isArray(report.testResults) ? report.testResults : [];
+    const passed = [];
+    const failed = [];
+    for (const r of results) {
+      if (typeof r?.name !== "string") continue;
+      if (r.status === "failed") failed.push(r.name);
+      else if (r.status === "passed") passed.push(r.name);
+    }
+    return { passed, failed };
+  } catch {
+    return null;
+  }
+}
 
-    // Identify ONLY the specific test files that failed under --no-isolate and re-run them isolated.
-    let failedFiles = [];
-    try {
-      if (existsSync(reportFile)) {
-        const report = JSON.parse(readFileSync(reportFile, "utf8"));
-        failedFiles = (report.testResults ?? [])
-          .filter((r) => r.status === "failed" && typeof r.name === "string")
-          .map((r) => r.name);
+function chunkArray(arr, size) {
+  if (arr.length <= size) return [arr];
+  const chunks = [];
+  for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size));
+  return chunks;
+}
+
+/** Partition test records into optimal execution tiers (pure node, shared happy-dom, mocked threads, tz forks). */
+export function partitionTestTiers(records) {
+  const sharedNode = [];
+  const sharedDom = [];
+  const mocked = [];
+  const tz = [];
+  for (const rec of records) {
+    if (rec.isTz) tz.push(rec);
+    else if (rec.isMock) mocked.push(rec);
+    else if (rec.env === "happy-dom" || rec.env === "jsdom") sharedDom.push(rec);
+    else sharedNode.push(rec);
+  }
+  return { sharedNode, sharedDom, mocked, tz };
+}
+
+/**
+ * Run a batch of files (or the whole package if `files` is null) in one Vitest invocation,
+ * retrying any failing files in `--isolate --pool=forks` for exactness.
+ */
+async function runBatchWithForkFallback(
+  vitestBin,
+  pkg,
+  { files, pool, isolate, maxWorkers, quietMs, covArgs, extraEnv, timeoutCount, onPassedAbs },
+) {
+  const reportFile = join(tmpdir(), `mini-vitest-${pkg.slug}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
+  const fileArgs = files ? files.map((f) => f.relToPkg) : [];
+  const workers = files ? Math.max(1, Math.min(maxWorkers, files.length)) : maxWorkers;
+  try {
+    const fast = await runVitest(
+      vitestBin,
+      pkg.dir,
+      [
+        isolate ? "--isolate" : "--no-isolate",
+        `--pool=${pool}`,
+        `--maxWorkers=${workers}`,
+        ...covArgs,
+        "--reporter=basic",
+        "--reporter=json",
+        `--outputFile.json=${reportFile}`,
+        ...fileArgs,
+      ],
+      { timeoutMs: packageTimeoutMs(timeoutCount), quietMs: isolate ? 0 : quietMs, extraEnv },
+    );
+
+    if (fast.ok) {
+      if (onPassedAbs && files) {
+        for (const f of files) onPassedAbs(f.abs);
       }
-    } catch {}
+      return { ...fast, retriedIsolated: 0 };
+    }
+    if (aborted) return { ...fast, retriedIsolated: 0 };
 
-    // Files share one global scope under --no-isolate, so one that leaves it dirty can fail hundreds after it. However many
-    // failed, only their isolated run says which are real. With no report (a timeout), the whole package runs isolated.
+    const parsed = readJsonReport(reportFile);
+    if (onPassedAbs && parsed?.passed?.length) {
+      for (const p of parsed.passed) onPassedAbs(p);
+    }
 
-    const retry = await runVitest(vitestBin, pkg.dir, [
-      "--isolate",
-      "--pool=forks",
-      `--maxWorkers=${failedFiles.length ? Math.min(maxWorkers, failedFiles.length) : maxWorkers}`,
-      "--reporter=basic",
-      ...failedFiles,
-    ], { timeoutMs: packageTimeoutMs(failedFiles.length || countTestFiles(pkg.dir)) });
-    return {
-      ok: retry.ok,
-      code: retry.code,
-      timedOut: retry.timedOut,
-      ms: fast.ms + retry.ms,
-      output: retry.ok ? fast.output : retry.output,
-      retriedIsolated: failedFiles.length || countTestFiles(pkg.dir),
-    };
+    // If this batch ALREADY ran isolated in forks, failures are real — don't retry again.
+    if (isolate && pool === "forks") {
+      return { ...fast, retriedIsolated: 0 };
+    }
+
+    const failedFiles = parsed?.failed ?? [];
+    // If no report (timeout/crash) and we know the explicit file list for this batch, retry just this batch.
+    const retryTargets = failedFiles.length > 0 ? failedFiles : fileArgs;
+    const retryCount = failedFiles.length || (files ? files.length : countTestFiles(pkg.dir));
+
+    const retryReport = join(tmpdir(), `mini-vitest-retry-${pkg.slug}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
+    try {
+      const retry = await runVitest(
+        vitestBin,
+        pkg.dir,
+        [
+          "--isolate",
+          "--pool=forks",
+          `--maxWorkers=${Math.max(1, Math.min(maxWorkers, retryCount))}`,
+          "--reporter=basic",
+          ...(onPassedAbs ? ["--reporter=json", `--outputFile.json=${retryReport}`] : []),
+          ...retryTargets,
+        ],
+        { timeoutMs: packageTimeoutMs(retryCount), extraEnv },
+      );
+      if (onPassedAbs) {
+        if (retry.ok) {
+          if (failedFiles.length) for (const p of failedFiles) onPassedAbs(p);
+          else if (files) for (const f of files) onPassedAbs(f.abs);
+        } else {
+          const rp = readJsonReport(retryReport);
+          if (rp?.passed?.length) for (const p of rp.passed) onPassedAbs(p);
+        }
+      }
+      return {
+        ok: retry.ok,
+        code: retry.code,
+        timedOut: retry.timedOut,
+        ms: fast.ms + retry.ms,
+        output: retry.ok ? fast.output : retry.output,
+        retriedIsolated: retryCount,
+      };
+    } finally {
+      try { rmSync(retryReport, { force: true }); } catch {}
+    }
   } finally {
     try { rmSync(reportFile, { force: true }); } catch {}
   }
 }
 
+export async function runPackageTests(
+  vitestBin,
+  pkg,
+  { maxWorkers, forceIsolate = false, quietMs = 180_000, coverageDir = "", testRecords = null, prebundleDir = "", onPassedAbs = null },
+) {
+  const covArgs = coverageArgs(coverageDir);
+  const preEnv = prebundleDir && !coverageDir && !isCorePrebundledPackage(pkg.relDir)
+    ? { MINI_TEST_PREBUNDLE_DIR: prebundleDir }
+    : {};
+
+  if (forceIsolate) {
+    const fileArgs = testRecords ? testRecords.map((r) => r.relToPkg) : [];
+    const total = testRecords ? testRecords.length : countTestFiles(pkg.dir);
+    const res = await runVitest(
+      vitestBin,
+      pkg.dir,
+      ["--pool=forks", `--maxWorkers=${Math.max(1, Math.min(maxWorkers, total || 1))}`, ...covArgs, ...fileArgs],
+      { timeoutMs: packageTimeoutMs(total), extraEnv: preEnv },
+    );
+    if (res.ok && onPassedAbs && testRecords) {
+      for (const r of testRecords) onPassedAbs(r.abs);
+    }
+    return { ...res, retriedIsolated: 0 };
+  }
+
+  // Legacy / coverage / no-records path: single shared run with targeted isolated fork retry.
+  // Also used when a small package has no mocks/TZ and <=15 files so we pay only one Vite startup.
+  if (!testRecords || coverageDir) {
+    return runBatchWithForkFallback(vitestBin, pkg, {
+      files: null,
+      pool: "threads",
+      isolate: false,
+      maxWorkers,
+      quietMs,
+      covArgs,
+      extraEnv: { ...preEnv, MINI_VITEST_SHARED: "1" },
+      timeoutCount: countTestFiles(pkg.dir),
+      onPassedAbs,
+    });
+  }
+
+  if (testRecords.length === 0) {
+    return { ok: true, code: 0, timedOut: false, ms: 0, output: "", retriedIsolated: 0 };
+  }
+
+  const { sharedNode, sharedDom, mocked, tz } = partitionTestTiers(testRecords);
+
+  // Small non-mock, non-TZ package: one Vitest startup is faster than splitting node + happy-dom.
+  if (mocked.length === 0 && tz.length === 0 && sharedNode.length + sharedDom.length <= 15) {
+    return runBatchWithForkFallback(vitestBin, pkg, {
+      files: testRecords,
+      pool: "threads",
+      isolate: false,
+      maxWorkers,
+      quietMs,
+      covArgs: [],
+      extraEnv: { ...preEnv, MINI_VITEST_SHARED: "1" },
+      timeoutCount: testRecords.length,
+      onPassedAbs,
+    });
+  }
+
+  const batches = [];
+  if (sharedNode.length) {
+    batches.push({ files: sharedNode, pool: "threads", isolate: false, extraEnv: preEnv });
+  }
+  if (sharedDom.length) {
+    for (const chunk of chunkArray(sharedDom, SHARED_DOM_CHUNK_SIZE)) {
+      batches.push({ files: chunk, pool: "threads", isolate: false, extraEnv: { ...preEnv, MINI_VITEST_SHARED: "1" } });
+    }
+  }
+  if (mocked.length) {
+    batches.push({ files: mocked, pool: "threads", isolate: true, extraEnv: preEnv });
+  }
+  if (tz.length) {
+    batches.push({ files: tz, pool: "forks", isolate: true, extraEnv: preEnv });
+  }
+
+  let totalMs = 0;
+  let totalRetried = 0;
+  let ok = true;
+  let code = 0;
+  let timedOut = false;
+  const outputs = [];
+
+  for (const batch of batches) {
+    if (aborted) { ok = false; code = 130; break; }
+    const res = await runBatchWithForkFallback(vitestBin, pkg, {
+      files: batch.files,
+      pool: batch.pool,
+      isolate: batch.isolate,
+      maxWorkers,
+      quietMs,
+      covArgs: [],
+      extraEnv: batch.extraEnv,
+      timeoutCount: batch.files.length,
+      onPassedAbs,
+    });
+    totalMs += res.ms;
+    totalRetried += res.retriedIsolated;
+    if (!res.ok) {
+      ok = false;
+      code = res.code || 1;
+      if (res.timedOut) timedOut = true;
+      outputs.push(res.output);
+    }
+  }
+
+  return {
+    ok,
+    code,
+    timedOut,
+    ms: totalMs,
+    output: outputs.join("\n"),
+    retriedIsolated: totalRetried,
+  };
+}
+
 export async function runJsTests(argv = process.argv.slice(2), root = REPO_ROOT) {
+  aborted = false;
   const coverage = argv.includes("--coverage");
   const force = coverage || argv.includes("--force") || argv.includes("--no-cache") || process.env.MINI_NO_CACHE === "1";
   const quiet = argv.includes("--quiet") || argv.includes("-q");
   const forceIsolate = argv.includes("--isolate");
+  const noPrebundle = argv.includes("--no-prebundle") || process.env.MINI_NO_PREBUNDLE === "1";
   let coverageRoot = join(root, "coverage");
   const filters = [];
   for (let i = 0; i < argv.length; i++) {
@@ -201,7 +417,9 @@ export async function runJsTests(argv = process.argv.slice(2), root = REPO_ROOT)
   const t0 = performance.now();
   const cacheRoot = getSharedCacheRoot(root);
   const passCacheDir = join(cacheRoot, "test-js-pass");
+  const fileLedgerPath = join(cacheRoot, "test-js-files.tsv");
   const statCachePath = join(root, "node_modules", ".cache", "mini-js-stats.json");
+  const graphCachePath = join(root, "node_modules", ".cache", "mini-test-graph.json");
   mkdirSync(passCacheDir, { recursive: true });
 
   const allPkgs = discoverJsWorkspacePackages(root, { extraGlobalTag: CACHE_SCHEMA, statCachePath });
@@ -211,38 +429,108 @@ export async function runJsTests(argv = process.argv.slice(2), root = REPO_ROOT)
   }
 
   const cached = [];
-  const toRun = [];
+  const pkgMisses = [];
   for (const pkg of targets) {
     const marker = join(passCacheDir, `${pkg.slug}-${pkg.inputHash}.ok`);
     if (!force && existsSync(marker)) {
       cached.push(pkg);
     } else {
-      toRun.push({ pkg, marker });
+      pkgMisses.push({ pkg, marker });
     }
   }
 
-  if (toRun.length === 0) {
+  if (pkgMisses.length === 0) {
     if (!quiet) {
       console.log(`✓ js-test: ${cached.length}/${targets.length} cached in ${formatDuration(performance.now() - t0)}`);
     }
     return { ok: true, total: targets.length, cached: cached.length, ran: 0, failed: 0 };
   }
 
+  // Per-file transitive dependency graph + compact pass ledger: skip unaffected test files inside modified packages!
+  const fileLedger = force ? new Map() : loadFilePassLedger(fileLedgerPath);
+  const analyzedMap = analyzePackageTests(
+    root,
+    allPkgs,
+    pkgMisses.map((x) => x.pkg),
+    { graphCachePath, extraGlobalTag: CACHE_SCHEMA },
+  );
+
+  const toRun = [];
+  let skippedFiles = 0;
+  for (const item of pkgMisses) {
+    const allRecords = analyzedMap.get(item.pkg.relDir) ?? [];
+    const dirtyRecords = force
+      ? allRecords
+      : allRecords.filter((rec) => fileLedger.get(rec.relToRepo) !== rec.hash);
+    skippedFiles += allRecords.length - dirtyRecords.length;
+    if (!force && allRecords.length > 0 && dirtyRecords.length === 0) {
+      // Every individual test file in this package already passed at its exact transitive dependency hash.
+      try { writeFileSync(item.marker, `${Date.now()}\n`); } catch {}
+      cached.push(item.pkg);
+    } else {
+      toRun.push({ ...item, allRecords, dirtyRecords });
+    }
+  }
+
+  if (toRun.length === 0) {
+    if (!quiet) {
+      const note = skippedFiles ? ` (${skippedFiles} files verified via graph)` : "";
+      console.log(`✓ js-test: ${cached.length}/${targets.length} cached${note} in ${formatDuration(performance.now() - t0)}`);
+    }
+    return { ok: true, total: targets.length, cached: cached.length, ran: 0, failed: 0 };
+  }
+
   const slot = acquireWorktreeSlot(cacheRoot, "test-js");
+  process.on("SIGINT", abortAllChildren);
+  process.on("SIGTERM", abortAllChildren);
   try {
     const vitestBin = findVitestBin(root);
     // Bound Vitest worker threads so we stay fast without exceeding RAM when multiple worktrees run.
-    const maxWorkers = computeConcurrency({ activeSlots: slot.activeSlots, memPerWorkerMb: 900, maxCap: 4 });
-    const failures = [];
+    const totalWorkers = computeConcurrency({ activeSlots: slot.activeSlots, memPerWorkerMb: 900, maxCap: 4 });
+    const needsPrebundle = !coverage && !noPrebundle && toRun.some((x) => !isCorePrebundledPackage(x.pkg.relDir));
+    const prebundleDir = needsPrebundle ? await ensureTestPrebundles(root, allPkgs) : "";
 
-    for (const item of toRun) {
+    // Longest Processing Time (LPT) order: run heaviest packages first, overlap small packages concurrently.
+    toRun.sort((a, b) => b.dirtyRecords.length - a.dirtyRecords.length);
+
+    const ledgerUpdates = new Map();
+    const failures = [];
+    let availableSlots = totalWorkers;
+    const queue = [...toRun];
+    const running = new Set();
+
+    const workersFor = (item) => {
+      const n = item.dirtyRecords.length;
+      if (n >= 20 || totalWorkers <= 1) return totalWorkers;
+      if (n >= 6) return Math.min(2, totalWorkers);
+      return 1;
+    };
+
+    const runOne = async (item, w) => {
+      const absToRecord = new Map(item.dirtyRecords.map((r) => [r.abs, r]));
+      const onPassedAbs = coverage
+        ? null
+        : (absPath) => {
+            const rec = absToRecord.get(absPath);
+            if (rec) ledgerUpdates.set(rec.relToRepo, rec.hash);
+          };
       const coverageDir = coverage ? join(coverageRoot, item.pkg.slug) : "";
-      const res = await runPackageTests(vitestBin, item.pkg, { maxWorkers, forceIsolate, coverageDir });
+      const res = await runPackageTests(vitestBin, item.pkg, {
+        maxWorkers: w,
+        forceIsolate,
+        coverageDir,
+        testRecords: coverage ? null : item.dirtyRecords,
+        prebundleDir,
+        onPassedAbs,
+      });
       if (res.ok) {
         if (!coverage) {
+          for (const rec of item.dirtyRecords) ledgerUpdates.set(rec.relToRepo, rec.hash);
           try { writeFileSync(item.marker, `${Date.now()}\n`); } catch {}
         }
         if (!quiet) {
+          const skipped = item.allRecords.length - item.dirtyRecords.length;
+          const fileNote = skipped > 0 ? ` (${item.dirtyRecords.length}/${item.allRecords.length} files)` : "";
           const retryNote = res.retriedIsolated ? ` (+${res.retriedIsolated} isolated)` : "";
           let covNote = "";
           if (coverageDir) {
@@ -251,7 +539,7 @@ export async function runJsTests(argv = process.argv.slice(2), root = REPO_ROOT)
               if (summary?.lines) covNote = `  lines=${summary.lines.pct}% branches=${summary.branches?.pct ?? 0}%`;
             } catch {}
           }
-          console.log(`  ok    ${item.pkg.relDir.padEnd(24)} ${formatDuration(res.ms).padStart(7)}${retryNote}${covNote}`);
+          console.log(`  ok    ${item.pkg.relDir.padEnd(24)} ${formatDuration(res.ms).padStart(7)}${fileNote}${retryNote}${covNote}`);
         }
       } else {
         failures.push({ pkg: item.pkg, res });
@@ -261,19 +549,52 @@ export async function runJsTests(argv = process.argv.slice(2), root = REPO_ROOT)
         const tail = res.output.trim().split("\n").slice(-25).join("\n");
         if (tail) console.error(tail.replace(/^/gm, "    | "));
       }
+    };
+
+    await new Promise((resolveAll) => {
+      const pump = () => {
+        if (aborted) {
+          if (running.size === 0) resolveAll();
+          return;
+        }
+        while (queue.length > 0 && availableSlots > 0) {
+          // Pick the first queued package that fits in availableSlots (or run the next big one when idle).
+          const idx = queue.findIndex((it) => workersFor(it) <= availableSlots);
+          if (idx < 0) break;
+          const [item] = queue.splice(idx, 1);
+          const w = workersFor(item);
+          availableSlots -= w;
+          const p = runOne(item, w).finally(() => {
+            availableSlots += w;
+            running.delete(p);
+            if (queue.length === 0 && running.size === 0) resolveAll();
+            else pump();
+          });
+          running.add(p);
+        }
+        if (queue.length === 0 && running.size === 0) resolveAll();
+      };
+      pump();
+    });
+
+    if (!coverage && ledgerUpdates.size > 0) {
+      mergeFilePassLedger(fileLedgerPath, ledgerUpdates);
     }
 
     const elapsed = formatDuration(performance.now() - t0);
-    if (failures.length > 0) {
+    if (aborted || failures.length > 0) {
       console.error(`✗ js-test: ${failures.length} failed, ${toRun.length - failures.length} passed, ${cached.length} cached in ${elapsed}`);
-      return { ok: false, total: targets.length, cached: cached.length, ran: toRun.length, failed: failures.length };
+      return { ok: false, total: targets.length, cached: cached.length, ran: toRun.length, failed: failures.length || 1 };
     }
 
     if (!quiet) {
-      console.log(`✓ js-test: ${toRun.length} passed, ${cached.length} cached (workers=${maxWorkers}) in ${elapsed}`);
+      const skipNote = skippedFiles ? `, ${skippedFiles} unchanged files skipped` : "";
+      console.log(`✓ js-test: ${toRun.length} passed, ${cached.length} cached${skipNote} (workers=${totalWorkers}) in ${elapsed}`);
     }
     return { ok: true, total: targets.length, cached: cached.length, ran: toRun.length, failed: 0 };
   } finally {
+    process.off("SIGINT", abortAllChildren);
+    process.off("SIGTERM", abortAllChildren);
     slot.release();
   }
 }

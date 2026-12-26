@@ -55,8 +55,8 @@ describe("ErrorNote", () => {
   it("rises in as a Banner does, and only fades under reduced motion", () => {
     act(() => { render(<ErrorNote error="No room" />, root); });
     expect(root.querySelector('[role="alert"]')?.className).toBe("mini-error-note");
-    expect(css).toMatch(/\.mini-error-note \{ animation: mini-line-in var\(--dur-enter\) var\(--ease\) backwards; \}/);
-    expect(css).toMatch(/:root\[data-motion="reduced"\] \.mini-error-note \{ animation-name: mini-fade; \}/);
-    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{ :root:not\(\[data-motion="full"\]\) \.mini-error-note \{ animation-name: mini-fade; \} \}/);
+    expect(css).toMatch(/:is\(\.mini-error-note, \.mini-field-error\) \{ animation: mini-line-in var\(--dur-enter\) var\(--ease\) backwards; \}/);
+    expect(css).toMatch(/:root\[data-motion="reduced"\] :is\(\.mini-error-note, \.mini-field-error\) \{ animation-name: mini-fade; \}/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{ :root:not\(\[data-motion="full"\]\) :is\(\.mini-error-note, \.mini-field-error\) \{ animation-name: mini-fade; \} \}/);
   });
 });

@@ -1,5 +1,5 @@
 // The search box over a list, the same in every app: "/" goes to it (a small key at its end says so while it is empty), and Escape
-// empties it before it closes what it is in.
+// empties it before it closes what it is in (searchClear.ts, for every search box).
 import { useEffect, useRef } from "preact/hooks";
 import { Field } from "./components";
 
@@ -20,8 +20,7 @@ function covered(input: HTMLElement, from: EventTarget | null): boolean {
 }
 
 export function SearchField({ label, placeholder = label, value, onInput, onEnter, width }: { label: string; placeholder?: string; value: string; onInput: (v: string) => void; onEnter?: () => void; width?: string }) {
-  const box = useRef<HTMLDivElement>(null), latest = useRef({ value, onInput });
-  latest.current = { value, onInput };
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const input = box.current?.querySelector("input");
     if (!input) return;
@@ -32,17 +31,9 @@ export function SearchField({ label, placeholder = label, value, onInput, onEnte
       input.focus();
       input.select();
     };
-    // Heard on the window, because an open dialog takes the key on the document before the box gets it.
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || e.target !== input || !latest.current.value) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      latest.current.onInput("");
-    };
     document.addEventListener("keydown", slash);
-    window.addEventListener("keydown", escape, true);
-    return () => { document.removeEventListener("keydown", slash); window.removeEventListener("keydown", escape, true); };
+    return () => document.removeEventListener("keydown", slash);
   }, []);
-  return <div ref={box} class="mini-search" style={{ width, maxWidth: "100%" }}><Field type="search" icon="search" ariaLabel={label} placeholder={placeholder} value={value} onInput={onInput} onEnter={onEnter}
+  return <div ref={box} class="mini-search" style={{ width, maxWidth: "100%" }}><Field type="search" emptiesFirst icon="search" ariaLabel={label} placeholder={placeholder} value={value} onInput={onInput} onEnter={onEnter}
     trailing={value ? undefined : <kbd class="kbd" aria-hidden="true" title="Press / to search">/</kbd>} /></div>;
 }

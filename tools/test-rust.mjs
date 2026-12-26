@@ -11,7 +11,7 @@
 // 4. Automatic post-test `cargo-gc.mjs` pruning so repeated incremental builds stay O(1) disk space.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -27,9 +27,21 @@ import { pruneProfileTarget } from "./cargo-gc.mjs";
 import { acquireWorktreeSlot, computeConcurrency, getSharedCacheRoot } from "./worktree-pool.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const CACHE_SCHEMA = "cargo-test-v1";
+const CACHE_SCHEMA = "cargo-test-v2";
 
-function computeTransitiveCrateHashes(crateHashes, depsMap = WORKSPACE_DEPS) {
+// Includes [dev-dependencies] (e.g. mini-host tests depend on mini-portal, mini-runtime, mini-assets)
+// so incremental crate pass-caching is 100% sound.
+export const WORKSPACE_TEST_DEPS = {
+  ...WORKSPACE_DEPS,
+  "mini-host": [
+    ...new Set([...WORKSPACE_DEPS["mini-host"], "mini-portal", "mini-runtime", "mini-assets"]),
+  ],
+  "mini-desktop": [
+    ...new Set([...WORKSPACE_DEPS["mini-desktop"], "mini-assets"]),
+  ],
+};
+
+function computeTransitiveCrateHashes(crateHashes, depsMap = WORKSPACE_TEST_DEPS) {
   const out = {};
   const visiting = new Set();
   const resolveHash = (name) => {
@@ -81,6 +93,7 @@ export async function runRustTests(argv = process.argv.slice(2), root = REPO_ROO
   let force = process.env.MINI_NO_CACHE === "1";
   let quiet = false;
   let includeDesktop = false;
+  let keepMiniDefaultFeatures = false;
   let noGc = false;
   const requestedCrates = [];
   const passthrough = [];
@@ -94,6 +107,7 @@ export async function runRustTests(argv = process.argv.slice(2), root = REPO_ROO
     if (a === "--force" || a === "--no-cache") force = true;
     else if (a === "--quiet" || a === "-q") quiet = true;
     else if (a === "--include-desktop") includeDesktop = true;
+    else if (a === "--with-default-features") keepMiniDefaultFeatures = true;
     else if (a === "--no-gc") noGc = true;
     else if ((a === "-p" || a === "--package") && argv[i + 1]) requestedCrates.push(argv[++i]);
     else passthrough.push(a);
@@ -127,14 +141,16 @@ export async function runRustTests(argv = process.argv.slice(2), root = REPO_ROO
     ? requestedCrates.filter((c) => Object.hasOwn(transitiveHashes, c))
     : Object.keys(transitiveHashes).filter((c) => includeDesktop || c !== "mini-desktop");
 
+  const featureMode = includeDesktop || keepMiniDefaultFeatures ? "full" : "headless";
   const cached = [];
   const toRun = [];
   for (const c of crates) {
-    const marker = join(passCacheDir, `${c}-${transitiveHashes[c]}.ok`);
+    const keyTag = c === "mini" ? `${c}-${featureMode}` : c;
+    const marker = join(passCacheDir, `${keyTag}-${transitiveHashes[c]}.ok`);
     if (!force && existsSync(marker)) {
       cached.push(c);
     } else {
-      toRun.push({ name: c, marker });
+      toRun.push({ name: c, keyTag, marker });
     }
   }
 
@@ -157,19 +173,58 @@ export async function runRustTests(argv = process.argv.slice(2), root = REPO_ROO
       ...linker.env,
       CARGO_TARGET_DIR: targetDir,
       CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || String(jobs),
+      CARGO_PROFILE_DEV_DEBUG: process.env.CARGO_PROFILE_DEV_DEBUG ?? "0",
       MINI_PORTAL_TEST_FAST_KDF: "1",
     };
 
-    const cargoArgs = ["test", "--locked"];
-    for (const item of toRun) {
-      cargoArgs.push("-p", item.name);
-      if (item.name === "mini" && !includeDesktop) {
-        cargoArgs.push("--no-default-features");
+    // Never pass `--no-default-features` alongside other crates: Cargo applies it to every `-p` package in the invocation.
+    const miniHeadless = !includeDesktop && !keepMiniDefaultFeatures;
+    const normalCrates = miniHeadless ? toRun.filter((x) => x.name !== "mini") : toRun;
+    const headlessMini = miniHeadless ? toRun.filter((x) => x.name === "mini") : [];
+
+    const invocations = [];
+    if (normalCrates.length) {
+      const args = ["test", "--locked"];
+      for (const item of normalCrates) args.push("-p", item.name);
+      if (passthrough.length) args.push(...passthrough);
+      invocations.push({ items: normalCrates, args });
+    }
+    if (headlessMini.length) {
+      const args = ["test", "--locked", "-p", "mini", "--no-default-features"];
+      if (passthrough.length) args.push(...passthrough);
+      invocations.push({ items: headlessMini, args });
+    }
+
+    let failedResult = null;
+    let failedItems = [];
+    for (const inv of invocations) {
+      const res = await runCargoTest(root, inv.args, cargoEnv);
+      if (!res.ok) {
+        failedResult = res;
+        failedItems = inv.items;
+        break;
+      }
+      if (passthrough.length === 0) {
+        for (const item of inv.items) {
+          try {
+            writeFileSync(item.marker, `${Date.now()}\n`);
+            const prefix = `${item.keyTag}-`;
+            const old = readdirSync(passCacheDir)
+              .filter((f) => f.startsWith(prefix) && f.endsWith(".ok") && join(passCacheDir, f) !== item.marker)
+              .map((f) => {
+                const p = join(passCacheDir, f);
+                let mtimeMs = 0;
+                try { mtimeMs = statSync(p).mtimeMs; } catch {}
+                return { p, mtimeMs };
+              })
+              .sort((a, b) => b.mtimeMs - a.mtimeMs);
+            for (const stale of old.slice(3)) {
+              try { rmSync(stale.p, { force: true }); } catch {}
+            }
+          } catch {}
+        }
       }
     }
-    if (passthrough.length) cargoArgs.push(...passthrough);
-
-    const res = await runCargoTest(root, cargoArgs, cargoEnv);
 
     // Enforce O(1) disk bounds on target/debug after every test run.
     let gcNote = "";
@@ -187,21 +242,16 @@ export async function runRustTests(argv = process.argv.slice(2), root = REPO_ROO
     }
 
     const elapsed = formatDuration(performance.now() - t0);
-    if (!res.ok) {
-      console.error(`✗ rust-test failed (${toRun.map((x) => x.name).join(", ")}) in ${elapsed}`);
-      const tail = res.output.trim().split("\n").slice(-40).join("\n");
+    if (failedResult) {
+      console.error(`✗ rust-test failed (${failedItems.map((x) => x.name).join(", ")}) in ${elapsed}`);
+      const tail = failedResult.output.trim().split("\n").slice(-40).join("\n");
       if (tail) console.error(tail.replace(/^/gm, "    | "));
-      return { ok: false, total: crates.length, cached: cached.length, ran: toRun.length, failed: toRun.length };
+      return { ok: false, total: crates.length, cached: cached.length, ran: toRun.length, failed: failedItems.length };
     }
 
     // Publish compact zero-copy debug seed so other worktrees hydrate in ~80ms at 0 extra bytes.
     try { publishDebugTarget(root, targetDir, ownHashes, { headless: !includeDesktop }); } catch {}
 
-    if (passthrough.length === 0) {
-      for (const item of toRun) {
-        try { writeFileSync(item.marker, `${Date.now()}\n`); } catch {}
-      }
-    }
     if (!quiet) {
       console.log(`✓ rust-test: ${toRun.length} crate(s) passed, ${cached.length} cached (jobs=${jobs}${gcNote}) in ${elapsed}`);
     }

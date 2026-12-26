@@ -114,6 +114,9 @@
 }
 .home .season-line { margin: 0; }
 
+/* An empty pane beside others can go again, from its own corner: over the page, which scrolls under it. */
+.slot-x { position: absolute; z-index: 1; /* style-ok: over the page of its own pane, inside the slot's isolation */ inset-block-start: var(--sp-2); inset-inline-end: var(--sp-2); border-radius: var(--r-md); background: var(--ground); }
+
 /* An empty pane beside others: the apps, centred, a little closer. */
 .home[data-home-size="small"] .home-col { width: min(100%, 400px); gap: var(--sp-4); padding: var(--sp-5); }
 .home-open { margin: 0; text-align: center; font-size: var(--fs-title); color: var(--muted); }
