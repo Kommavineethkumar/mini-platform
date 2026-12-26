@@ -147,6 +147,42 @@ describe("publishing tabs as shell.sidebar entries", () => {
     }
   });
 
+  it("icons that change while tabs come, go and move leave the host with every row as it is", async () => {
+    const now = Date.now(), seed = { n: 7 }, rnd = (n: number) => { seed.n = (seed.n * 48271) % 2147483647; return seed.n % n; };
+    const png = (n: number) => `data:image/png;base64,${"ABCDEFGH"[n % 8]?.repeat(8)}`, gif = (n: number) => `data:image/gif;base64,${"ABCDEFGH"[n % 8]?.repeat(8)}`;
+    await S.dispatch({ type: "openMany", items: Array.from({ length: 120 }, (_, i) => ({ id: `t${i}`, url: `https://s${i % 40}.example/`, title: `Page ${i}`, sleeping: i % 3 === 0, now: now - i })), activateLast: false });
+    const host = new Map<string, any>();
+    const ids = () => S.tabs.value.tabs.map((t: { id: string }) => t.id);
+    const one = () => ids()[rnd(ids().length)] as string;
+    try {
+      for (let step = 0; step < 60; step++) {
+        for (let k = 0; k <= rnd(3); k++) {
+          const id = one(), site = `s${rnd(40)}.example`, what = rnd(7), tab = S.tabs.value.tabs.find((t: { id: string }) => t.id === id);
+          if (what === 0) await S.dispatch({ type: "close", id });
+          else if (what === 1) await open(`n${step}-${k}`, { after: id });
+          else if (what === 2) await cmd("sidebar.move", { id, order: rnd(ids().length) });
+          else if (what === 3) await S.dispatch({ type: "activate", id, now: now + step });
+          else if (what === 4) I.siteIcons.value = { ...I.siteIcons.value, [site]: png(rnd(8)) };
+          else if (what === 5) I.movingIcons.value = rnd(2) ? { [site]: gif(rnd(8)) } : {};
+          else if (tab) {
+            P.pages.value = { ...P.pages.value, [id]: { ...P.pages.value[id], loading: false, wvId: `wv-${id}` } };
+            TI.tabIcons.value = rnd(3) ? { ...TI.tabIcons.value, [id]: { host: new URL(tab.url).host, icon: png(rnd(8)) } } : {};
+          }
+        }
+        await B.publishNow();
+        for (const { op, args } of sidebarCalls()) {
+          if (op === "set") host.clear();
+          for (const e of args.entries ?? []) host.set(e.id, e.kind ? e : { ...host.get(e.id), ...e });
+          for (const id of args.remove ?? args.ids ?? []) host.delete(id);
+        }
+        caps.length = 0;
+        const next = B.currentEntries();
+        expect(next.map((e) => ({ ...host.get(e.id) })), `step ${step}`).toEqual(JSON.parse(JSON.stringify(next)));
+        expect(host.size).toBe(next.length);
+      }
+    } finally { TI.tabIcons.value = {}; I.movingIcons.value = {}; I.siteIcons.value = {}; }
+  });
+
   it("a host that lacks a row that only moved gets the full list at once", async () => {
     const { mini } = await import("./mini");
     await open("a"); await open("b"); await open("c");

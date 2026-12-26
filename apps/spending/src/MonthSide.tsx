@@ -1,6 +1,7 @@
 // The month in numbers: the total, how it compares, what is left of the budget, and a bar for each category that filters the
 // list when pressed.
 import { LinkButton, listStep, useListMotion, RollingFigures } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { MonthOut } from "./answers";
 import { toneOfCategory } from "./categoryLook";
@@ -15,7 +16,7 @@ import { columnDecimals } from "@mini/sdk/view-money";
 const NARROW_BARS = 4;
 const narrow = (): boolean => typeof matchMedia === "function" && matchMedia("(max-width: 639.98px)").matches;
 
-export function MonthSide({ desk, data, filter, setFilter }: { desk: Desk; data: MonthOut; filter: string | null; setFilter: (name: string | null) => void }) {
+export function MonthSide({ desk, data, filter, setFilter, children }: { /** What stands under the bars. */ children?: ComponentChildren; desk: Desk; data: MonthOut; filter: string | null; setFilter: (name: string | null) => void }) {
   const { money, today } = desk;
   const [all, setAll] = useState(false);
   const minor = (n: number): number => minorOf(n, money);
@@ -66,6 +67,7 @@ export function MonthSide({ desk, data, filter, setFilter }: { desk: Desk; data:
         </ul>
       )}
       {data.byCategory.length > NARROW_BARS && <LinkButton class="bars-more" tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Fewer categories" : `All ${data.byCategory.length} categories`}</LinkButton>}
+      {children}
     </section>
   );
 }

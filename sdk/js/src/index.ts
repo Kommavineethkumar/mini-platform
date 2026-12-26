@@ -14,6 +14,7 @@ export { PACK_FIELDS, PACK_TOKENS_MAX, PROTOCOL, TEXT_SCALE_MAX, TEXT_SCALE_MIN,
 export type { PackField } from "./protocol";
 export type { Envelope, InitInfo, Theme } from "./protocol";
 export type { WebApi, WebApiAnswer, WebApiCall, WebApiInput, WebApiListed, WebApiShape } from "./webApi";
+export { sharedSet, type SharedDataAnswer, type SharedDataListed, type SharedDataReader, type SharedFieldKind, type SharedFields, type SharedProblem, type SharedRow, type SharedSet } from "./sharedData";
 export type { WebData, WebDataAnswer, WebDataField, WebDataKind, WebDataListed, WebDataRow, WebDataSource, WebDataWants } from "./webData";
 export type { Kv, Fs, FsChange, FsEntry, FsStat, NetAttach, NetInit, NetRedirect, NetResponse, ModelChunk, ModelRequest, ModelMessage, VaultItemMeta, ActivityQuery, Notify, ToastOptions } from "./caps";
 export type { PtyAgent, PtyAgentPattern, PtyApi, PtyConnection, PtyKeep, PtyKeepMode, PtySession, PtySnapshot, PtySpawnOptions, PtyTranscript } from "./pty";

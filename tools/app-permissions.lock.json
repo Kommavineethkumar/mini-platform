@@ -676,6 +676,7 @@
           "sharedcosts.groups.list.v1"
         ]
       },
+      "shared.data": {},
       "storage.kv": {}
     }
   },

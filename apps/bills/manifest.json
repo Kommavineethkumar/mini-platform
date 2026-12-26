@@ -104,6 +104,21 @@
       "view": "main"
     }
   ],
+  "sharedData": [
+    {
+      "id": "upcoming",
+      "title": "Bills to come",
+      "description": "The payments that wait and those of the next 30 days: name, day and amount.",
+      "fields": [
+        { "id": "name", "name": "Name", "kind": "text" },
+        { "id": "date", "name": "Day", "kind": "date" },
+        { "id": "amount", "name": "Amount", "kind": "number" },
+        { "id": "currency", "name": "Currency", "kind": "text" },
+        { "id": "estimated", "name": "Whether the amount is a guess", "kind": "flag" },
+        { "id": "waiting", "name": "Whether it waits to be paid", "kind": "flag" }
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "bills.upcoming.v1",

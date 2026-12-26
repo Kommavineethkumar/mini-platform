@@ -81,6 +81,7 @@ const ANY: Record<string, [string, string]> = {
   "net.listen": ["Used answers to other programs", "use answers to other programs"],
   "web.data": ["Used data from a website", "use data from a website"],
   "web.api": ["Used one of your website APIs", "use one of your website APIs"],
+  "shared.data": ["Read data from another app", "read data from another app"],
 };
 
 /** The many storage calls that mean the same to a person. */

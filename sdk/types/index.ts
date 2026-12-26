@@ -141,6 +141,10 @@ export * from "./missing"; // what this computer cannot do, in plain words
 export * from "./capabilityGuide"; // when and how an agent or a built app uses each capability
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
+/** A `date` is `YYYY-MM-DD`, a `time` is milliseconds. */
+export type SharedFieldKind = "text" | "number" | "date" | "time" | "flag";
+export interface SharedSetDef { id: string; title: string; description: string; fields: { id: string; name: string; kind: SharedFieldKind }[] }
+
 export interface Manifest {
   schema: "mini.app/v1";
   id: string; name: string; version: string;
@@ -189,6 +193,8 @@ export interface Manifest {
   provides?: LinkProvide[];
   /** Interfaces this app can use when another app offers them; optional unless it says `optional: false`. */
   consumes?: LinkConsume[];
+  /** Sets of its own data the app offers to other apps (developer/shared-data.md). */
+  sharedData?: SharedSetDef[];
   /** How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). */
   retention?: RetentionDecl[];
   /** Optional declared kind. The kind is derived from the rest of the manifest (`deriveKind`); a kind that disagrees is an install error. Old hosts ignore it. */
