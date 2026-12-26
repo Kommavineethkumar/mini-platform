@@ -6,7 +6,8 @@ import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { homeWeek } from "@mini/types/region";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { dayName } from "./days";
+import { BudgetPart } from "./BudgetPart";
+import { addDays, dayName } from "./days";
 import { type Period, periodsFor, type Range, rangeFrom, spanOf } from "./insights";
 import type { InsightsOut } from "./insightsOut";
 import { beforeWords, differenceWords, madeWords, type Money, percentWords, spentWords, usualWords } from "./insightsWords";
@@ -32,7 +33,7 @@ function useInsights(group: GroupFull, asked: Asked | null): { data: InsightsOut
   return { data, error };
 }
 
-export function InsightsPage({ desk, group: g, start, onBack, onEntry, onExplain, onCopy, onPrint }: { desk: Desk; group: GroupFull; /** The period it opens with. */ start?: Period; onBack: () => void; onEntry: (e: EntryOut) => void; onExplain: (person: string) => void; onCopy: (asked: Asked) => void; onPrint: (o: InsightsOut) => void }) {
+export function InsightsPage({ desk, group: g, start, onBack, onEntry, onExplain, onBudget, onCopy, onPrint }: { desk: Desk; group: GroupFull; /** The period it opens with. */ start?: Period; onBack: () => void; onEntry: (e: EntryOut) => void; onExplain: (person: string) => void; /** Left out where it cannot be changed. */ onBudget?: () => void; onCopy: (asked: Asked) => void; onPrint: (o: InsightsOut) => void }) {
   const bills = useMemo(() => g.entries.filter((e) => e.kind === "cost"), [g]), span = useMemo(() => spanOf(bills), [bills]);
   const choices: Choice[] = [...periodsFor(bills, desk.today), ...(span && span.from !== span.to ? ["days" as const] : [])];
   const [picked, setPicked] = useState<Choice>(start ?? "all"), choice = choices.includes(picked) ? picked : "all";
@@ -65,13 +66,17 @@ export function InsightsPage({ desk, group: g, start, onBack, onEntry, onExplain
         )}
         {choice === "days" && !asked && <p class="problem" role="alert">{typed.from > typed.to ? "The first day is after the last one." : "Choose both days."}</p>}
         <ErrorNote error={error} />
-        {!data ? slow && !error && <div class="waiting"><Skeleton width="40%" height={32} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div> : <Figures desk={desk} group={g} data={data} money={money} open={open} onShow={show} onEntry={onEntry} onExplain={onExplain} />}
+        {!data ? slow && !error && <div class="waiting"><Skeleton width="40%" height={32} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div> : <Figures desk={desk} group={g} data={data} money={money} open={open} onShow={show} onEntry={onEntry} onExplain={onExplain} onBudget={onBudget} />}
       </div>
     </>
   );
 }
 
-function Figures({ desk, group: g, data: o, money, open, onShow, onEntry, onExplain }: { desk: Desk; group: GroupFull; data: InsightsOut; money: Money; open: string; onShow: (key: string) => void; onEntry: (e: EntryOut) => void; onExplain: (person: string) => void }) {
+/** A group in use, with a few costs, and none from long ago: there a budget may help, and it is offered in one quiet line. */
+const FEW_COSTS = 3, IN_USE_DAYS = 14;
+const mayWant = (g: GroupFull, today: string): boolean => !g.budget && g.costs >= FEW_COSTS && g.entries.some((e) => e.kind === "cost" && e.date >= addDays(today, -IN_USE_DAYS));
+
+function Figures({ desk, group: g, data: o, money, open, onShow, onEntry, onExplain, onBudget }: { desk: Desk; group: GroupFull; data: InsightsOut; money: Money; open: string; onShow: (key: string) => void; onEntry: (e: EntryOut) => void; onExplain: (person: string) => void; onBudget?: () => void }) {
   const say = (n: number): string => desk.say(money.minor(n), g.currency), [allBars, setAllBars] = useState(false), [allPeople, setAllPeople] = useState(false);
   const byId = useMemo(() => new Map(g.entries.map((e) => [e.id, e])), [g]);
   const behind = (key: string, name: string, ids: readonly string[] = [], person?: string) => open === key && <Behind desk={desk} group={g} name={name} person={person} entries={ids.flatMap((id) => byId.get(id) ?? [])} onEntry={onEntry} />;
@@ -86,8 +91,10 @@ function Figures({ desk, group: g, data: o, money, open, onShow, onEntry, onExpl
         <p class="ins-total num">{say(o.total)}</p>
         {o.costs > 0 && <p>{facts.join(" · ")}</p>}
         {before && <p class="muted">{before}</p>}
+        {onBudget && mayWant(g, desk.today) && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Set a budget</LinkButton></p>}
         <p class="sr-only" role="status">{`${o.label}: ${spentWords(o, money)}`}</p>
       </section>
+      {o.budget && <BudgetPart desk={desk} group={g} budget={o.budget} onChange={onBudget} />}
       {!o.costs && <EmptyPanel size="compact" icon="chart" title="No costs in this time" body="Choose another period above." />}
       <div class="ins-cols">
         {o.costs > 0 && (

@@ -93,6 +93,8 @@
 .start-pin.held { z-index: 1; /* style-ok: over its neighbours in this grid only */ box-shadow: var(--pop-shadow); cursor: grabbing; }
 .start-pins.moving, .start-pins.moving .start-pin-open { cursor: grabbing; }
 .start-pin.lost .start-pin-open { color: var(--muted); cursor: default; }
+.start-pin .coll-cover { flex: none; width: 44px; }
+.start-more-tile { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--r-lg); background: var(--fill2); color: var(--muted); }
 
 /* Two columns while there is room for them. */
 .start-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--sp-8) var(--sp-5); }

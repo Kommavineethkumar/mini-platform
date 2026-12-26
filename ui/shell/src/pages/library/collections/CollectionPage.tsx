@@ -10,7 +10,7 @@ import { useRowMotion } from "../../common/hooks";
 import { AppIcon } from "../../common/ui";
 import type { InstallTarget } from "../InstallFlow";
 import { collectionForm, copyAsText, copyOf, deleteCollection, moveApp, moveCollection, openNew, openPaste, takeApp } from "./acts";
-import { AddTogether } from "./AddTogether";
+import { AddTogether } from "./AddTogetherDialog";
 import { CoverArt } from "./CollectionCover";
 import { CollectionTile } from "./CollectionShelf";
 import { appsWord, countWords, memberOf, type Entry, type Member } from "./members";
