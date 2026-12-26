@@ -12,13 +12,13 @@ const TICK_MS = 15_000;
 /** One change can write several records: they are read once. */
 const GATHER_MS = 60;
 
-export function useCountdowns(): { rows: Row[] | null; error: string; reload: () => Promise<void> } {
-  const [rows, setRows] = useState<Row[] | null>(null), [error, setError] = useState(""), asked = useRef(0);
+export function useCountdowns(): { rows: Row[] | null; deleted: number; error: string; reload: () => Promise<void> } {
+  const [rows, setRows] = useState<Row[] | null>(null), [deleted, setDeleted] = useState(0), [error, setError] = useState(""), asked = useRef(0);
   const reload = useCallback(async () => {
     const turn = ++asked.current;
     try {
-      const { countdowns } = await counts.call("countdowns.list.v1", {});
-      if (turn === asked.current) { setRows(countdowns); setError(""); }
+      const { countdowns, deleted: gone } = await counts.call("countdowns.list.v1", {});
+      if (turn === asked.current) { setRows(countdowns); setDeleted(gone ?? 0); setError(""); }
     } catch (e) { if (turn === asked.current) setError(explain(e)); }
   }, []);
   useEffect(() => {
@@ -34,5 +34,5 @@ export function useCountdowns(): { rows: Row[] | null; error: string; reload: ()
     ];
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, [reload]);
-  return { rows, error, reload };
+  return { rows, deleted, error, reload };
 }
