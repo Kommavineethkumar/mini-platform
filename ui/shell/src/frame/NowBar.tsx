@@ -2,7 +2,8 @@
 // button that opens all of it (NowPanel.tsx). It took the place of the bar's single status slot and of Controls › Now. The entry the
 // island in the middle says already is left out, so nothing is said twice. With nothing to say the button rests until the bar is
 // hovered or focused, as the bell does.
-import { useEffect, useRef, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover, useBump, useListMotion } from "@mini/kit";
 import { appCommand } from "./appCommand";
 import { returnFocus } from "./focusReturn";
@@ -11,7 +12,7 @@ import { TipButton } from "./TipButton";
 import { NowPanel, NOW_WIDTH } from "./NowPanel";
 import { NowRing } from "./NowRing";
 import { closeNow, nowBar, nowCounts, nowMore, nowOpen, nowPrefs, nowQuiet, openItem, openNow, pressItem, setAppHidden, setKept, wireNow } from "../state/now";
-import { buttonWords, itemWords, type NowItem } from "../state/nowModel";
+import { barFaces, buttonWords, itemWords, type NowItem } from "../state/nowModel";
 import "./intents.css";
 import "./now.css";
 
@@ -42,12 +43,33 @@ function ItemMenu({ x, at, onClose }: { x: NowItem; at: { x: number; y: number }
   );
 }
 
+/** Half of the least the island in the middle keeps, and the button of this group with its gaps. */
+const ISLAND_HALF = 120, BUTTON_W = 48;
+/** The px the entries may take: from the island to the right edge, less what else stands on that side. The entries' own width is not in it,
+ *  so what is shown never changes what fits. */
+function useRoom(group: RefObject<HTMLDivElement>): number {
+  const [room, setRoom] = useState(Number.POSITIVE_INFINITY);
+  useLayoutEffect(() => {
+    const el = group.current, side = el?.closest<HTMLElement>(".tb-right"), band = el?.closest<HTMLElement>(".topband");
+    if (!el || !side || !band || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const b = band.getBoundingClientRect(), s = side.getBoundingClientRect();
+      if (b.width > 0) setRoom(Math.max(0, Math.round(s.right - (b.left + b.width / 2) - ISLAND_HALF - (s.width - el.getBoundingClientRect().width) - BUTTON_W)));
+    };
+    const seen = new ResizeObserver(measure);
+    seen.observe(band); seen.observe(side); measure();
+    return () => seen.disconnect();
+  }, []);
+  return room;
+}
+
 export function NowBar({ taken }: { /** How many places something more pressing in the bar has (offline, an update). */ taken: number }) {
   useEffect(() => { wireNow(); buttons += 1; return () => { buttons -= 1; }; }, []);
   const btn = useRef<HTMLButtonElement | null>(null), count = useRef<HTMLSpanElement>(null), group = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [status, setStatus] = useState<{ x: number; y: number; key: string } | null>(null);
-  const shown = nowBar(taken), more = nowMore(shown), open = nowOpen.value, icons = nowPrefs.value.icons;
+  const room = useRoom(group), all = nowBar(taken), faces = barFaces(all, room, nowPrefs.value.icons), shown = all.slice(0, faces.length);
+  const more = nowMore(shown), open = nowOpen.value;
   const words = buttonWords(nowCounts.value);
   useBump(count, more);
   // One that ends fades where it stood, and the others close up.
@@ -72,7 +94,7 @@ export function NowBar({ taken }: { /** How many places something more pressing 
   return (
     <>
       <div ref={group} class="tb-status nodrag" role="group" aria-label="Status" data-mini-region="shell.topband.status" data-mini-region-label="Status">
-        {shown.map((x) => {
+        {shown.map((x, i) => {
           const own = x.from.of === "status", said = itemWords(x);
           return (
             <TipButton key={x.key} class="tb-st tb-now-it" data-flip-key={x.key} data-now={x.group} data-tint={x.tint} data-waits={x.waits ? "" : undefined}
@@ -82,8 +104,8 @@ export function NowBar({ taken }: { /** How many places something more pressing 
               onContextMenu={(e) => { e.preventDefault(); showMenu(x, e.currentTarget as HTMLElement); }}
               onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); showMenu(x, e.currentTarget as HTMLElement); } }}>
               <Face x={x} />
-              {!icons && faceWords(x) && <span class="tb-st-t">{faceWords(x)}</span>}
-              {!icons && faceWhen(x) && <span class="tb-now-when num">{` ${faceWhen(x)}`}</span>}
+              {faces[i] === "words" && faceWords(x) && <span class="tb-st-t">{faceWords(x)}</span>}
+              {faces[i] !== "icon" && faceWhen(x) && <span class="tb-now-when num">{` ${faceWhen(x)}`}</span>}
             </TipButton>
           );
         })}

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
+import { KEPT_KEY } from "../src/core";
 import type { ReaderSession } from "../src/session";
 import type { PageScrollerProps, ScrollerFind } from "../src/view/PageScroller";
 import { ACTIONS } from "../src/paper/places";
@@ -85,6 +86,8 @@ Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true
 const { App } = await import("../src/App");
 await import("../src/paper/PaperDesk");
 
+/** What is stored, but for the note that an opened PDF keeps its page (shelf/keep.ts). */
+const written = () => [...h.kv.keys()].filter((k) => k !== KEPT_KEY);
 const host = document.createElement("div");
 document.body.append(host);
 const session = () => must(h.sessions[0]);
@@ -380,7 +383,7 @@ describe("adding", () => {
     await open(BILL);
     await add();
     expect(back()?.querySelector(".paper-said")?.textContent).toBe("Bills did not add this. You already have a bill called “City Power Ltd”.");
-    expect([h.toasts, host.querySelector(".paper-stamp"), h.kv.size]).toEqual([[], null, 0]);
+    expect([h.toasts, host.querySelector(".paper-stamp"), written()]).toEqual([[], null, []]);
     h.answer = answers();
     await press(go());
     expect(host.querySelector(".paper-stamp")).toBeTruthy();
@@ -427,7 +430,7 @@ describe("adding", () => {
     expect([tag(), back()]).toEqual([null, null]);
     await act(async () => { done(BILLS_ANSWER); });
     await settle();
-    expect([...h.kv.keys()]).toEqual([]);
+    expect(written()).toEqual([]);
     expect(calls("bills.add.v1")[0]?.opts.context).toEqual({ workspace: "w1" });
     expect(h.toasts.at(-1)?.text).toMatch(/^Added to Bills/);
   });

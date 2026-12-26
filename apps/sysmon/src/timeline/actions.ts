@@ -3,6 +3,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { bytes, cpu as pct } from "../core/format";
 import { gapWords, highest, slotsIn, span, unusualIn, upper, usualOf, usualWords, when } from "./read";
 import { DAY, midOf } from "./record";
+import { lookAtLimits } from "../alerts/store";
 import { keepSchedule, load, look, WRITE_BACKGROUND } from "./store";
 
 export type TimelineActions = {
@@ -26,8 +27,10 @@ export async function recordLook(ctx: WorkerCtx, now = Date.now()): Promise<Time
   const stop = () => keepSchedule(ctx.cap, false).catch(() => undefined);
   try {
     const { record, wrote } = await look(ctx.cap, { now, every: WRITE_BACKGROUND });
+    // The same look judges the person's limits (alerts/). What goes wrong there never costs the record.
+    const told = record.off ? 0 : await lookAtLimits(ctx.cap, record, now).catch((e) => { ctx.log("limits were not looked at", String((e as Error)?.message ?? e)); return 0; });
     if (record.off) await stop();
-    return wrote ? { recorded: true } : { recorded: false, nothingToDo: true };
+    return wrote || told ? { recorded: wrote } : { recorded: false, nothingToDo: true };
   } catch (e) {
     // The person took Mini's resource use back: stop, rather than be refused every five minutes. The page starts it again.
     if (refused(e)) await stop();

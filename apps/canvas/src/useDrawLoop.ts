@@ -19,7 +19,7 @@ import { copyAt } from "./parts";
 import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
-import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
+import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type BoxShape, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
@@ -37,9 +37,12 @@ import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type P
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onPicture } from "./pictures";
+import type { InkLook } from "./ink/hands";
+import { peerStroke } from "./ink/live";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
 import { newLineFields } from "./styling";
+import { pulledTo } from "./table";
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { todayKey } from "./timeline";
 import { aimNow, stretchPreview } from "./timelineAim";
@@ -128,6 +131,8 @@ export interface DrawLoopHost {
   loopsRef?: { current: boolean };
   /** Side dots (Labs, `labsPorts`): while a line is in hand, nearby shapes show the dots it can land on (ports.ts). */
   portsRef?: { current: boolean };
+  /** What a pen or an eraser in hand has done so far (ink/hands.ts). */
+  inkLook?: { readonly current: InkLook };
   /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
   talliesRef?: { current: boolean };
   /** Sprout (Labs, `labsSprout`): "+" buttons round the one selected shape, and the one under the pointer (sprout.ts). */
@@ -226,8 +231,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const m = mode.current;
     if (m.kind === "dragging" && m.moved && !m.copy) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
     if (m.kind === "resizing" && m.group) {
-      for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, { ...s, ...patch } as Shape); }
-    } else if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
+      for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, pulledTo(s, patch as Partial<BoxShape>)); }
+    } else if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, pulledTo(s, localRect(m.id, resized ?? m.rect))); }
     // A line's label slid along it: the line with its label where the hand has it.
     if (m.kind === "labelling" && m.moved) { const s = doc.get(m.id); if (isConnector(s)) changes.set(m.id, { ...s, labelAt: m.spot }); }
     // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
@@ -865,6 +870,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && (isLocked(doc.get(picked[0])) || copyAt(store.current, picked[0]) !== null || host.inTable?.() === picked[0])),
       groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),
       guides: guides.guides,
+      strokes: [...peers().flatMap((p) => peerStroke(p, (id) => doc.has(id)) ?? []), ...(host.inkLook?.current.mine ? [host.inkLook.current.mine] : [])],
+      rubbed: host.inkLook?.current.rubbed ?? null,
       grid: !host.plain?.(),
       crisp: true,
       ...(flat ? {} : { depth: true }),

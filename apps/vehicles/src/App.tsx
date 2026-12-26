@@ -4,7 +4,7 @@ import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, EmptyPanel, ErrorNote, IconButton, type KindPicture, KindTile, LinkButton, ListRow, MenuItem, MenuSep, pictureOf, Pill, Popover, Select, Skeleton, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, IconButton, type KindPicture, KindTile, LinkButton, ListRow, MenuItem, MenuSep, pictureOf, Pill, Popover, RemindMeDialog, Select, Skeleton, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { fileCheckGlyph, fuelGlyph, wrenchGlyph, zapPlugGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -32,7 +32,7 @@ const MORE_WIDTH = 220;
 const FEW = 5;
 const PAPER_STARTERS = ["Insurance", "Pollution check", "Road tax", "Next service"];
 
-type Open = { kind: "import"; brought?: BroughtFile[] } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string; /** It was done on this day: the next one is counted from here. */ done?: string };
+type Open = { kind: "remind" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string; /** It was done on this day: the next one is counted from here. */ done?: string };
 type Save = "vehicles.vehicle.v1" | "vehicles.fill.v1" | "vehicles.work.v1" | "vehicles.paper.v1";
 
 const vehicleOf = (params: unknown): string => { const v = (params as { vehicle?: unknown } | null | undefined)?.vehicle; return typeof v === "string" ? v : ""; };
@@ -138,7 +138,9 @@ export function App() {
   const say = (cost: number) => sayMoney(toKept(cost), v?.currency ?? "");
   const common = book && { book, today, onClose: close };
   const dialogs = dialog && (
-    dialog.kind === "import" ? <ImportVehicle cars={shown?.cars ?? []} shown={book?.vehicle.id} today={today} brought={dialog.brought} onDone={brought} onFail={failed} onClose={close} />
+    dialog.kind === "remind" ? (book ? <RemindMeDialog what={{ text: `Look at ${book.vehicle.name}`, about: { app: mini.app.id, params: { vehicle: book.vehicle.id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
+      invoke={mini.invoke} onClose={close} onSet={(said) => setToasts((all) => [...all, { id: ++toastId.current, text: said, duration: TOAST_MS }])} /> : null)
+    : dialog.kind === "import" ? <ImportVehicle cars={shown?.cars ?? []} shown={book?.vehicle.id} today={today} brought={dialog.brought} onDone={brought} onFail={failed} onClose={close} />
     : dialog.kind === "vehicle" ? <VehicleForm {...(dialog.edit && book ? { row: book.vehicle, onDelete: remove(book.vehicle.id, `Deleted: ${book.vehicle.name}, with everything written down about it`) } : {})} {...(dialog.as ? { kind: dialog.as } : {})} currency={v?.currency ?? myCurrency()} onSave={save("vehicles.vehicle.v1", dialog.edit ? "Vehicle changed" : "Vehicle added")} onClose={close} />
     : !common ? null
     : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
@@ -200,6 +202,7 @@ export function App() {
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="edit" onClick={() => { setMore(null); setDialog({ kind: "vehicle", edit: true }); }}>Change this vehicle</MenuItem>
         <MenuItem icon="plus" onClick={() => { setMore(null); setDialog({ kind: "vehicle" }); }}>Add another vehicle</MenuItem>
+        {book && <MenuItem icon="bell" onClick={() => { setMore(null); setDialog({ kind: "remind" }); }}>Remind me about it…</MenuItem>}
         <MenuSep />
         <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import fill-ups</MenuItem>
         <MenuItem icon="download" onClick={() => void takeOut()}>Export as a table</MenuItem>

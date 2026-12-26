@@ -40,7 +40,12 @@ import { fontCss, laidHere, layWords, type Measure, type Words } from "./wordLay
 import { readLook, wordLook, type Ink, type WordLook } from "./wordStyle";
 import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
 import { layoutOf, tableOf } from "./table";
+import { drawArt, isArtKind } from "./art";
+import { innerOf, isMoreKind, MORE_KINDS, outlineOf, wordBox, type MoreKind } from "./moreShapes";
+import { traceSegs } from "./segs";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
+import type { Rubbed } from "./ink/inkEdits";
+import { drawHeld, drawInk, drawParts, GOING_ALPHA, type HeldStroke } from "./ink/paint";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
@@ -172,6 +177,10 @@ export interface Scene {
   aim?: TimelineAim | null;
   /** Keeping the board in step (Labs, boardInStep.ts): parts just brought in from the app, outlined in the accent as it fades (1 to 0). Live board only. */
   lit?: ReadonlyMap<ShapeId, number>;
+  /** Strokes on their way, mine and everybody else's, which are not on the board yet (ink/useInk.ts). Live board only. */
+  strokes?: readonly HeldStroke[];
+  /** What an eraser in hand has rubbed out so far: drawings that will go are faint, and the others are what is left of them. Live board only. */
+  rubbed?: Rubbed | null;
 }
 
 /** The flow from the selection as drawn this frame. */
@@ -300,9 +309,11 @@ export const capOf = (r: Rect) => Math.min(r.h * 0.15, r.w / 2);
 /** Adds one kind's outline to the current path. */
 export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
 const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
+/** The library's shapes (moreShapes.ts), each by its own outline. */
+const MORE_OUTLINES = Object.fromEntries(MORE_KINDS.map((k) => [k, (g: CanvasRenderingContext2D, r: Rect) => traceSegs(g, outlineOf(k, r.w, r.h), r.x, r.y)])) as Record<MoreKind, Outline>;
 /** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
 export const OUTLINES: Record<BoxKind, Outline> = {
-  rect: box, text: box, frame: box, sticky: box, table: box,
+  rect: box, text: box, frame: box, sticky: box, table: box, drawing: box, icon: box, sticker: box, ...MORE_OUTLINES,
   ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
   diamond: (g, r) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
@@ -652,6 +663,14 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
 }
 
 function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false, checked?: Checked) {
+  if (s.kind === "drawing") {
+    if (Math.max(s.w, s.h) * zoom < 0.75) return;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    drawInk(g, s, pal, zoom);
+    g.restore();
+    return;
+  }
   const page = editing ? null : pageOf(s);
   if (page && Math.max(s.w, s.h) * zoom >= 6) {
     g.save();
@@ -724,6 +743,15 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   const picture = pictureOf(s), wide = picture ? 1 : edgePx(s), round = picture ? 0 : radiusOf(s), sheer = !picture && isSheer(s);
   const line = crispWidth(wide === 1 ? hairline(1, zoom, dpr) : Math.max(wide, 1 / zoom)), exact: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   const box = plain ? crispRect(exact, s.stroke === "none" ? 0 : line) : exact;
+  if (isArtKind(s.kind)) {
+    // An icon's own colour is the strong one of its fill; plain, it is the ink.
+    const ink = s.fill === "none" || s.fill === "neutral" ? pal.ink : pal.fills[s.fill].stroke, lift = up >= 0 && pal.shadow ? () => castShadow(g, pal.shadow as string, Math.min(1, up), zoom, dpr) : undefined;
+    if (!drawArt(g, s, plain ? m[4] : 0, plain ? m[5] : 0, ink, lift)) {
+      g.save(); g.setLineDash([4 / zoom, 4 / zoom]); g.strokeStyle = pal.muted; g.lineWidth = line; g.strokeRect(box.x, box.y, box.w, box.h); g.restore();
+    }
+    if (!plain) g.restore();
+    return;
+  }
   const outlineOf = () => path(g, picture ? PICTURE_KIND : s.kind, box, round);
   // In hand every shape casts the board's own shadow; a see-through one cannot, as that is cast by a patch of ground under it.
   const shaded = !picture && maxPx >= 16 && (up > 0 ? sheer : hasShadow(s));
@@ -764,6 +792,10 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
       const cap = capOf(box);
       g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
+    }
+    if (isMoreKind(s.kind) && !picture) {
+      const inner = innerOf(s.kind, box.w, box.h);
+      if (inner.length) { g.beginPath(); traceSegs(g, inner, box.x, box.y); g.stroke(); }
     }
     if (dash.length) { g.setLineDash([]); g.lineCap = "butt"; }
   }
@@ -828,7 +860,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${textPx(s)}px ${pal.font}`;
     const list = checkText(s);
-    label(g, list ?? s.text, box, pal, textPx(s), list !== null);
+    label(g, list ?? s.text, wordBox(s.kind, box), pal, textPx(s), list !== null);
   }
   if (!plain) g.restore();
 }
@@ -1484,8 +1516,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       return;
     }
     const at = p ? p.m : layout.transform(id)!;
+    const left = scene.rubbed?.left.get(id);
+    if (left && isBox(s)) { g.save(); g.transform(at[0], at[1], at[2], at[3], at[4], at[5]); drawParts(g, s, left, pal, zoom); g.restore(); return; }
+    if (scene.rubbed?.gone.has(id) && isBox(s)) { g.save(); g.globalAlpha = dim * GOING_ALPHA; drawShape(g, s, at, pal, zoom, false, dpr); g.restore(); return; }
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
-    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.kind === "table" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
+    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.kind === "sticker" || s.kind === "table" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();
@@ -1521,6 +1556,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.restore();
   }
   cutTo(NO_CLIP);
+  for (const st of scene.strokes ?? []) drawHeld(g, st, pal, zoom);
   for (const [id, alpha] of scene.lit ?? []) {
     const b = layout.hidden.has(id) ? undefined : boundsOf(id);
     if (!b || !(alpha > 0)) continue;

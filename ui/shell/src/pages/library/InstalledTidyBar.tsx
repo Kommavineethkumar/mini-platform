@@ -1,5 +1,6 @@
 // Library › Installed, several apps at once: the chips over the list, Select beside Sort, the box in each row, and the bar that says
 // what is selected and what can be done with it. Turn off and Turn on have Undo; Uninstall… asks first (UninstallSeveral.tsx).
+import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Empty, Icon, IconButton } from "@mini/kit";
 import { OVERLAY_COORD_MAX, type ContextsTree } from "@mini/types";
@@ -57,8 +58,10 @@ export function TidyWhy({ app }: { app: ShellApp }) {
 
 const ICONS = 4;
 
-export function InstalledTidyBar({ tidy, all, shown, tree, toast, refresh }: {
+export function InstalledTidyBar({ tidy, all, shown, tree, toast, refresh, also }: {
   tidy: InstalledTidy; all: readonly TidyRow[]; shown: readonly TidyRow[]; tree?: ContextsTree; toast: PageProps["toast"]; refresh: () => void;
+  /** One more thing to do with the selected apps: put them in a collection. */
+  also?: (ids: string[]) => ComponentChildren;
 }) {
   const [step, setStep] = useState<{ on: boolean; at: number; of: number }>();
   const [asking, setAsking] = useState<ShellApp[]>();
@@ -150,6 +153,7 @@ export function InstalledTidyBar({ tidy, all, shown, tree, toast, refresh }: {
           {canPick.length > 0 && (allPicked
             ? <Button size="sm" kind="ghost" disabled={tidy.busy} onClick={() => tidy.pick([])}>Clear selection</Button>
             : <Button size="sm" kind="ghost" disabled={tidy.busy} onClick={() => tidy.pick([...tidy.picked, ...canPick])}>Select all shown</Button>)}
+          {chosen.length > 0 && !tidy.busy && also?.(chosen.map((a) => a.id))}
           {act(plan.off, false)}
           {act(plan.on, true)}
           {chosen.length > 0 && <Button size="sm" icon="trash" haspopup="dialog" disabled={tidy.busy} onClick={() => { setMissed([]); setAsking(chosen); }}>Uninstall…</Button>}

@@ -27,15 +27,19 @@ there is a model. Escape goes one step back at a time; what was chosen for an ap
 - **The pictures are the apps** (`ui/readyPictures.ts`): one copy out of sight draws an app's first screen with its examples and sends back
   its markup, which is shown with everything that could run taken out. One copy runs at a time, only for a card that is in sight; a card out of
   sight holds no frame. Pictures are kept while Builder is open, for light and dark.
-- **Mini's launcher** has the command `Make an app` (`builder.launcher.make.v1`), and among its results the person's own apps are followed by up
-  to three ready-made ones that fit: "stock list" finds Shop stock (`core/ready/launcher.ts`). A press opens this list on that app
-  (`{ ready: "stock" }` in the view's params) and makes nothing by itself. An id that is not there shows all of them.
+- **Mini's launcher** has the command `Make an app` (`builder.launcher.make.v1`): describing an app, then the person's own starters, then the
+  ready-made ones. Among its results the person's own apps are followed by up to three starters that fit, their own first: "stock list" finds
+  Shop stock (`core/ready/launcher.ts`). A press opens this list on that app (`{ ready: "stock" }` in the view's params, or the id that
+  `ownEntry` writes) and makes nothing by itself. An id that is not there shows all of them. When the person's own starters cannot be read,
+  the ready-made ones still show.
+- **One to try today** stands large at the top while nothing is searched for: one of the tools and games, another each day (`appOfTheDay`). Under
+  an app that is open, a row shows others of its group.
 - `findReady` needs every word that was typed, in the name or in the entry's `find` words, and leaves out "an app for my".
 
 ## Try it, and make it yours
 
 `ui/StarterPage.tsx` runs the app in the sealed frame of every preview (no network, no downloads, a store of its own), drawn as in a
-window and made smaller to fit. What is put in there is not kept. Beside it, `Make it yours`:
+window and made smaller to fit. What is put in there is not kept. `Phone` shows it at the width of a phone, as it is. Beside it, `Make it yours`:
 
 - **In sight:** its name, its colour, the face of its headings, and whether it starts with a few examples or with nothing in it.
 - **Under More choices:** the screens it starts with, the fields it can do without, and the words of the main list's choices ("To do" may be
@@ -59,6 +63,18 @@ already is offered `Update the one you have` first.
 - **Storage:** Builder's own. `builder:starters` is the list and `builder:starter:<id>` each page. Every change is made on the list as it is then,
   and a list that cannot be read is not written over. 60 at most.
 
+## What the Agent can do with them
+
+Asked for a stock list app, the Agent need not have a model write one (`core/ready/use.ts`, in Builder's worker, so Builder may be closed).
+
+- **`builder.starters.find.v1`** looks through the person's own starters and the ready-made ones, with the same search as the list. Their own come
+  first; at most 20 at once. When their own cannot be read, it says so and gives the ready-made ones.
+- **`builder.starter.use.v1`** makes an app from one, as `Use this app` does: version 1, with its plan and a name no other app has. The Agent may
+  give it a name, a colour, or a start with nothing in it. A name that two starters have is refused, and the Agent is told to use the id.
+- **The app is only in Builder.** It is under Your apps, and Builder opens on it next. Nothing is installed, shared or published: that stays the
+  person's own press on Publish.
+- When none fits, `builder.draft.create.v1` keeps the person's words for Make it, as before.
+
 ## One engine, small descriptions
 
 `core/ready/`:
@@ -72,6 +88,7 @@ already is offered `Update the one you have` first.
 | `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The 24 specs; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
 | `launcher.ts` | What Mini's launcher shows of them. |
+| `use.ts` | What the Agent can do with them: find one, and make an app from it. |
 
 - **The page is an ordinary made app.** Its words and choices are constants at the top (`TABLES`, `SHOW`, `VIEWS`, `PAGES`), then its
   examples, then the functions that draw them, with a comment on each. The fields are read from the declaration as the app runs, so they
@@ -87,7 +104,8 @@ already is offered `Update the one you have` first.
 ## Tools and games
 
 Some things people need are no list of records: a workout timer, a meeting timer, a score keeper, a wheel that picks, a mood calendar, a price
-calculator, a quiz and a board to look back at a project. Each is a page of its own (`pages/<id>.html`, in the format a model writes, on the kit) with
+calculator, a quiz, a board to look back at a project, a till for a stall, a class register, sums to practise, a room planner, kitchen timers and
+colour palettes. Each is a page of its own (`pages/<id>.html`, in the format a model writes, on the kit) with
 its plan and header in `pages/<id>.ts`. They are held to the same checks (`test/ready-pages.test.ts`), keep what a person puts in, and save a
 widget from the person's own use. One that is used brings no other: each page is a file of its own. Name, colour and headings can be chosen
 before use; the rest is changed by asking.

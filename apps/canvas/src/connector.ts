@@ -10,6 +10,7 @@ import { markSize } from "./marks";
 import {
   SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
 } from "./model";
+import { meets } from "./moreShapes";
 import { LINE, textPx } from "./textLayout";
 import { IDENTITY, apply, applyLinear, invert, type Mat, type Pt } from "./transform";
 
@@ -46,8 +47,10 @@ function axis(v: Pt): Pt {
 }
 
 /** The middle of one side of a `w` by `h` box drawn with `m`. */
-export function sideAnchor(m: Mat, w: number, h: number, side: Side): Anchor {
-  return { p: apply(m, { x: AT[side].x * w, y: AT[side].y * h }), side, dir: axis(applyLinear(m, UNIT[side])) };
+export function sideAnchor(m: Mat, w: number, h: number, side: Side, kind = "rect"): Anchor {
+  // On the outline itself, for a shape whose sides do not reach the edge of its box (moreShapes.ts).
+  const on = meets(kind, w, h, side);
+  return { p: apply(m, on ?? { x: AT[side].x * w, y: AT[side].y * h }), side, dir: axis(applyLinear(m, UNIT[side])) };
 }
 
 const dist2 = (a: Pt, b: Pt) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -56,7 +59,7 @@ function candidates(e: End, boxAt: BoxAt, space: Mat): Anchor[] | null {
   if (!attached(e)) return [{ p: apply(space, e), side: null, dir: null }];
   const b = boxAt(e.shape);
   if (!b) return null;
-  return (e.side === "auto" ? SIDES : [e.side]).map((s) => sideAnchor(b.m, b.shape.w, b.shape.h, s));
+  return (e.side === "auto" ? SIDES : [e.side]).map((s) => sideAnchor(b.m, b.shape.w, b.shape.h, s, b.shape.kind));
 }
 
 /**

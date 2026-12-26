@@ -3,7 +3,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { type Book, bookIn, readBook, withCurrency, writeBook } from "../src/book";
-import { about, basisWords, crossedWords, paceWords, shortWords, type Standing, standing, usualMonths } from "../src/budgets";
+import { about, basisWords, crossedWords, paceWords, shortWords, spentWords, type Standing, standing, usualMonths } from "../src/budgets";
 import { plainMoney } from "../src/money";
 import { carriedInto, type Planned, planIn, scalePlanned, setPlan } from "../src/plans";
 import type { Actions } from "../src/worker";
@@ -40,6 +40,10 @@ describe("a budget through the months", () => {
     expect([carriedInto(p, "2026-11", spentIn), carriedInto(p, "2026-12", spentIn), carriedInto(p, "2027-02", spentIn)]).toEqual([150, 0, 0]);
     // On again later, it starts from there.
     expect(carriedInto(setPlan(p, 300, true, "2027-01"), "2027-02", spentIn)).toBe(300);
+  });
+  it("never says that something is spent of less than nothing", () => {
+    const s = (carried: number) => ({ limit: 10000, carried: carried * 100, spent: 2000 });
+    expect([s(0), s(-50), s(-100), s(-300)].map((x) => spentWords(x, say))).toEqual([`${say(2000)} of ${say(10000)}`, `${say(2000)} of ${say(5000)}`, `${say(2000)} spent`, `${say(2000)} spent`]);
   });
   it("goes with the currency, and back to a scale only when every amount can be written in it", () => {
     const p: Planned = { limit: 200, carry: "2026-10", past: [{ to: "2026-09", limit: null }, { to: "2026-11", limit: 105, carry: "2026-10" }] };

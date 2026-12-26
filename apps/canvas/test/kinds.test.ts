@@ -7,7 +7,7 @@ import { OUTLINES } from "../src/render";
 import { DEFAULT_SIZE } from "../src/tools";
 
 it("keeps today's names, fills and sizes", () => {
-  expect(BOX_KINDS).toEqual(["rect", "ellipse", "text", "frame", "diamond", "pill", "hexagon", "cylinder", "sticky", "table"]);
+  expect(BOX_KINDS.slice(0, 10)).toEqual(["rect", "ellipse", "text", "frame", "diamond", "pill", "hexagon", "cylinder", "sticky", "table"]);
   expect(KIND_NAME.sticky).toBe("Sticky note");
   expect(KIND_NAME.connector).toBe("Connector");
   expect(DEFAULT_FILL.sticky).toEqual({ fill: "progress", stroke: "none" });
@@ -30,7 +30,7 @@ it("treats Object.prototype names as unknown", () => {
 it("TOOL_ENTRIES is today's toolbar", () => {
   expect(TOOL_ENTRIES.map((t) => `${t.value}:${t.label}:${t.key}`)).toEqual([
     "select:Select:v", "rect:Rectangle:r", "ellipse:Ellipse:o", "text:Text:t", "frame:Frame:f", "diamond:Diamond:d", "pill:Pill:p",
-    "hexagon:Hexagon:h", "cylinder:Cylinder:y", "sticky:Sticky note:s", "table:Table:g", "connector:Connector:l",
+    "hexagon:Hexagon:h", "cylinder:Cylinder:y", "sticky:Sticky note:s", "table:Table:g", "connector:Connector:l", "pen:Pen:b", "highlighter:Highlighter:m", "eraser:Eraser:x",
   ]);
 });
 

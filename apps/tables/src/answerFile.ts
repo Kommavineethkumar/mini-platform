@@ -20,4 +20,4 @@ export function answerName(file: string, sheetName: string, sheet: Sheet, a: Ans
   return copyName(`${from}${of}, ${words(answerTitle(sheet, a), 60)}`, ".csv");
 }
 /** The same name again when it is taken: "… 2.csv". */
-export const another = (name: string, n: number): string => (n < 2 ? name : name.replace(/\.csv$/, ` ${n}.csv`));
+export const another = (name: string, n: number): string => (n < 2 ? name : name.replace(/(\.[a-z]+)?$/, ` ${n}$1`));

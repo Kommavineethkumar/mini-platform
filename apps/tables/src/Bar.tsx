@@ -23,6 +23,8 @@ export interface BarProps {
   onBoards: readonly OnBoard[] | null;
   words: string; onWords: (words: string) => void; finding: boolean; onFinding: (on: boolean) => void; findRef: RefObject<HTMLInputElement>;
   onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onTidy: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void; onBring: (what: Bringing) => void;
+  /** The table or its summary as a file, on the clipboard or on paper (out/Out.tsx). */
+  onOut: () => void;
   /** The team workspace or project a copy can go to, and the way there. Left out in a personal one. */
   shareWith?: string; onShare: () => void;
   /** The table is about to be seen as a saved view has it. */
@@ -86,28 +88,33 @@ function FileButton({ desk, file, onBoards, onHome, onNew, unsaved }: BarProps) 
 }
 
 const MORE_W = 272;
-function MoreMenu({ desk, file, onBoards, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onMakeApp, onBring, shareWith, onShare }: BarProps) {
+function MoreMenu({ desk, file, onBoards, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onMakeApp, onBring, onOut, shareWith, onShare }: BarProps) {
   const [at, setAt] = useState<At>();
   const close = () => setAt(undefined), rows = (desk.view(file)?.shown.rows ?? 0) > 0, ready = file.status === "ready";
   const pick = (go: () => void) => () => { close(); go(); };
   const back = ready && file.edits.canUndo, again = ready && file.edits.canRedo;
+  // Ten rows at most. What there is another way to goes first: "Open another file" is in the file's own menu, Redo has its keys, and
+  // taking everything back is Undo again and again.
+  const whole = unsaved > 0 && !file.made, types = ready && desk.canType(file);
+  const others = [back, types && (desk.view(file)?.shown.rows ?? 0) > 1, types && rows, ready && rows, ready && rows, ready && !file.made, ready && rows && !!shareWith, !!onBoards && !!boardPath(file), !!onMakeApp, true].filter(Boolean).length;
+  const room = 10 - others, redo = again && room > 0, all = whole && room > (redo ? 1 : 0), home = !(ready && rows && shareWith) && room > (redo ? 1 : 0) + (all ? 1 : 0);
   return <>
     <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} onClick={(e) => setAt(at ? undefined : atEnd(e.currentTarget as HTMLElement, MORE_W))} />
     {at && <Popover x={at.x} y={at.y} width={MORE_W} label="More" onClose={close}>
       {back && <MenuItem icon="undo" shortcut={formatShortcut("Mod+Z")} onClick={pick(onUndo)}>Undo</MenuItem>}
-      {again && <MenuItem icon="redo" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
-      {unsaved > 0 && !file.made && <MenuItem icon="history" onClick={pick(() => desk.leaveChanges())}>{unsaved === 1 ? "Take back the change" : `Take back all ${count(unsaved, "change")}`}</MenuItem>}
-      {(back || again || (unsaved > 0 && !file.made)) && <MenuSep />}
+      {redo && <MenuItem icon="redo" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
+      {all && <MenuItem icon="history" onClick={pick(() => desk.leaveChanges())}>{unsaved === 1 ? "Take back the change" : `Take back all ${count(unsaved, "change")}`}</MenuItem>}
+      {(back || redo || all) && <MenuSep />}
       {ready && desk.canType(file) && (desk.view(file)?.shown.rows ?? 0) > 1 && <MenuItem icon="wand" onClick={pick(onTidy)}>Tidy up…</MenuItem>}
       {ready && rows && desk.canType(file) && <MenuItem icon="columns" onClick={pick(() => onBring("add"))}>Add columns from another table…</MenuItem>}
       {ready && rows && <MenuItem icon="beside" onClick={pick(() => onBring("compare"))}>Compare with another table…</MenuItem>}
       {ready && rows && <MenuSep />}
+      {ready && rows && <MenuItem icon="download" onClick={pick(onOut)}>Export or print…</MenuItem>}
       {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
       {ready && rows && shareWith && <MenuItem icon="share" onClick={pick(onShare)}>Share with {shareWith}…</MenuItem>}
       <LayOutRow on={onBoards} path={boardPath(file)} unsaved={unsaved > 0} close={close} />
       {onMakeApp && <MenuItem icon="puzzle" onClick={pick(onMakeApp)}>{MAKE_APP_LABEL}</MenuItem>}
-      {/* Ten rows at most: with sharing among them, this one is in the file's own menu. */}
-      {!(ready && rows && shareWith) && <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>}
+      {home && <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>}
       <MenuItem icon="x" onClick={pick(() => onClose(file))}>{file.made ? "Close table" : "Close file"}</MenuItem>
     </Popover>}
   </>;

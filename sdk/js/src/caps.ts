@@ -464,6 +464,7 @@ export interface VaultItemMeta {
   passwordChangedAt?: number;
   /** How many earlier passwords are kept with a login. */
   earlierPasswords?: number;
+  hasNotes?: boolean;
   favourite?: boolean;
   tags?: string[]; [k: string]: unknown;
 }
@@ -493,6 +494,9 @@ export const makeVault = (c: CapCaller) => ({
   create: (item: NewVaultItemInput) => c.cap<VaultItemMeta>("vault", "create", item),
   /** To Recently deleted, where the person can bring it back; `forever` takes it away for good. */
   delete: (id: string, opts?: { forever?: boolean }) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id, ...opts }),
+  /** Change an item: only the fields given, by kind (login: name, site, username, password, notes; api_key: name, provider, key; note: name, text).
+   *  Answers with its metadata, never a secret. `ifUpdatedAt` refuses with `conflict` when it was changed since (host 2026-12-26 or later). */
+  update: (id: string, change: { name?: string; site?: string; username?: string; password?: string; notes?: string; provider?: string; key?: string; text?: string }, opts: { ifUpdatedAt?: number } = {}) => c.cap<VaultItemMeta>("vault", "update", { id, ...change, ...opts }),
   /** Several at once to Recently deleted: all of them or none. */
   deleteMany: (ids: string[]) => c.cap<{ ok: boolean }>("vault", "delete", { ids }),
   /** Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). */

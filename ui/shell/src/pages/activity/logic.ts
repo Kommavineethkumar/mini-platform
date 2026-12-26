@@ -162,7 +162,7 @@ export function sinceFor(range: RangeKey, now = Date.now()): number {
 /** The oldest time a filter lets through. */
 export const sinceFrom = (f: Pick<Filter, "range" | "after">, now = Date.now()): number => Math.max(sinceFor(f.range, now), f.after === undefined ? 0 : f.after + 1);
 
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; /** Apps whose events are left out. */ without?: readonly string[]; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
 
 /**
  * Round two hundred and ninety-two: the words the search reads for an event, worked out once per event and kept beside it (an event
@@ -190,6 +190,7 @@ export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = D
     if (f.after !== undefined && !isNews(e, f.after)) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
+    if (f.without?.length && f.without.some((app) => e.appId === app || (e.actor.kind === "app" && e.actor.appId === app))) return false;
     if (f.result && !resultMatches(e, f.result)) return false;
     if (q && !wordsOf(e).includes(q)) return false;
     return true;
