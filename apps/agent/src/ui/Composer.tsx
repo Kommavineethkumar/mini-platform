@@ -33,6 +33,8 @@ import { worthLooking } from "../core/team/asked";
 import { SHARED_REF } from "../core/team/next";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
+import { workingSetupOf } from "../core/setups";
+import { checkRequest } from "../core/harness/request";
 import { modelKey } from "../platform/common";
 import { type AppPick, attachPick, canPick, isAppMention, MAX_SHARED, sharePicks, suggestPicks, useAppMentions } from "./appMentions";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
@@ -81,6 +83,10 @@ const LazyFromYourWork = lazyModule(() => import("./yourwork/FromYourWork").then
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
 /** Reads the prompts a team shares. Fetched with the first "/" in a team workspace. */
 const LazyPromptList = lazyModule(() => import("./team/PromptList").then((m) => m.PromptList));
+/** The work panel and the word check (ui/work/): only in a chat with a setup that says how to work. */
+const LazyWorkPanel = lazyModule(() => import("./work/WorkPanel").then((m) => m.WorkPanel));
+const LazyWordMarks = lazyModule(() => import("./work/WordCheck").then((m) => m.WordMarks));
+const LazyWordLine = lazyModule(() => import("./work/WordCheck").then((m) => m.WordLine));
 const LazyAskedLine = lazyModule(() => import("./team/AskedLine").then((m) => m.AskedLine));
 
 // ---------------------------------------------------------------- menus
@@ -2185,12 +2191,18 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
       <Button size="sm" kind="ghost" disabled={busy} onClick={() => void resolveKept(r, "discard")}>Delete</Button>
     </>;
   };
+  // A setup that says how to work brings its panel, and marks the words of a message that leave the Agent to guess.
+  // A bot's chat has one only for a task it was given.
+  const worksBy = c.workPanel ? workingSetupOf(s.conv?.bot ? s.conv : undefined, s.conv?.bot ? {} : { setup: s.setup }) : undefined;
+  const wordsChecked = useMemo(() => (worksBy && !draftLocked && !text.trimStart().startsWith("/") ? checkRequest(text, s.attachments.length > 0) : undefined), [!!worksBy, draftLocked, text, s.attachments.length]);
+  const marked = wordsChecked?.marks.length ? wordsChecked : undefined;
   const todo = c.todoItems();
   const checklist = checklistOverBox(todo, c.todoRun?.());
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
+      {worksBy && <LazyWorkPanel key={worksBy.id} c={c} s={s} setup={worksBy} request={wordsChecked} onSay={insert} />}
       {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} {...(help ? { help } : {})} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
@@ -2385,6 +2397,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
           </div> : <DraftWait key={convId} />)}
           {held && holdFor && <HeldMessage c={c} onDrop={() => { drop(); ta.current?.focus(); }} />}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
+          <div class="ag-write">
+          {marked && <LazyWordMarks text={text} check={marked} box={ta} />}
           <textarea
             id="ag-input"
             autoCorrect="off"
@@ -2480,6 +2494,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
               }
             }}
           />
+          </div>
+          {marked && <LazyWordLine check={marked} />}
           {/* Under the words, so it is the next stop after them. */}
           {asked && <LazyAskedLine key={asked.scope.key} c={c} scope={asked.scope} text={text} held={s.attachments.flatMap((a) => a.kind === "chat" && a.refId?.startsWith(SHARED_REF) ? [a.refId.slice(SHARED_REF.length)] : [])} onSee={asked.see} />}
           <input ref={picker} type="file" accept={PICKER_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker

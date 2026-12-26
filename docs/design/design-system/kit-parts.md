@@ -155,6 +155,23 @@ commands.
 
 **When to use.** Settings and app-detail rows that show what an app or agent may do.
 
+## The home look (`mini-home`, `KindTile`, `pictureOf`)
+
+Where: `ui/kit/src/parts/homeApp.tsx`, `homeApp.css`, `homePictures.ts`, `homeGlyphs.ts`. Bills, Habits, Chores, Countdowns, Cookbook,
+Trips and the other home and money apps use it, so that they read as one family. An app that is a list of a person's own things takes it too.
+
+1. In the app's `index.html`: `<body class="mini-home" data-tone="violet">`. The tone is one of `HOME_TONES`. It washes the top of the page,
+   and dialogs and sheets know it too, because it stands on the body.
+2. On the app's own elements: `mini-home-figure` for the one large line that says how things stand, `mini-home-label` for the name of a
+   group of rows, `mini-home-list` for a list of rows (a kit `ListRow`, or rows of the app's own), and `mini-home-card` for anything else
+   on a card. Rows have no rules between them. Do not set a card's corners, ground or shadow, or a label's type, in the app's stylesheet.
+3. At the start of a row, a `KindTile`: a picture (`glyph`, from `homeGlyphs.ts`), a kit `icon`, or a letter (`text`), in a `tone`. Without a
+   tone it is grey: for what is over, paused or put away. It is hidden from a screen reader, so the row's words must say the same.
+
+Where the app knows the kind of a thing, it holds one table of glyph and tone for its kinds. Where it only has a name the person typed,
+`pictureOf(name, other)` finds a picture from everyday words, and `toneOf(name)` gives a name a colour that stays with it. A new picture is
+one line in `tools/icons/home-glyphs.json`, then `node tools/icons/generate.mjs`; a new word goes in `homePictures.ts`.
+
 ## SideHead
 
 **Purpose.** The small heading over a group of rows in an app's side list: "Pinned", "Today", a project's name.

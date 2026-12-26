@@ -67,11 +67,11 @@ export function resolveBot(bots: BotInfo[], task: Pick<Task, "assignee">, meId: 
  * starts the owner's own board's task at once, held to Ask, in a chat of its own, and stops at the first approval it needs.
  * An organisation board's tasks are never run from here: assigning one queues it for the bot owner's devices.
  */
-export async function runPersonalTask(botId: string, task: Pick<Task, "id" | "title" | "notes" | "writtenBy" | "assignedVia">, o: { started?: boolean; driver?: string; budgetMs?: number; sentAt?: number } = {}): Promise<PersonalRun> {
+export async function runPersonalTask(botId: string, task: Pick<Task, "id" | "title" | "notes" | "writtenBy" | "assignedVia"> & Partial<Pick<Task, "labels">>, o: { started?: boolean; driver?: string; budgetMs?: number; sentAt?: number } = {}): Promise<PersonalRun> {
   // who wrote it and who assigned it go with it: the Agent starts on its own only on a task its owner alone wrote and gave it.
   // Its time and its driver go too: it stops at the end of its time, or at its driver's stop, also once this view is closed.
   const r = (await mini.call("agent.bot.work.v1", {
-    op: "personal", botId, task: { id: task.id, title: task.title, notes: task.notes, writers: task.writtenBy ?? [], ...(task.assignedVia ? { assignedVia: task.assignedVia } : {}) },
+    op: "personal", botId, task: { id: task.id, title: task.title, notes: task.notes, ...(task.labels?.length ? { labels: task.labels } : {}), writers: task.writtenBy ?? [], ...(task.assignedVia ? { assignedVia: task.assignedVia } : {}) },
     ...(o.started ? { started: true } : {}), ...(o.driver ? { driver: o.driver } : {}), ...(o.budgetMs !== undefined ? { budgetMs: Math.floor(o.budgetMs) } : {}), ...(o.sentAt !== undefined ? { sentAt: o.sentAt } : {}),
   })) as PersonalRun & { runId?: string } | undefined;
   if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");

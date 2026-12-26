@@ -20,7 +20,7 @@ const must = <T,>(el: T | null | undefined, what: string): T => {
 const button = (words: string) => must([...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === words), words);
 
 function draw(state: object) {
-  const setups = { choose: vi.fn(async () => true), open: vi.fn(async () => {}), close: vi.fn(), startNew: vi.fn(), edit: vi.fn(), cancelEdit: vi.fn(), takeNow: vi.fn(), save: vi.fn(async () => {}), remove: vi.fn(async () => {}) };
+  const setups = { choose: vi.fn(async () => true), open: vi.fn(async () => {}), close: vi.fn(), startNew: vi.fn(), edit: vi.fn(), cancelEdit: vi.fn(), takeNow: vi.fn(), makeInBuilder: vi.fn(), save: vi.fn(async () => {}), remove: vi.fn(async () => {}) };
   const s = { models, actions: [], setups: [DEEP], setupsSheet: { open: true }, session: { running: false, queue: [] }, ...state };
   const c = { setups, state: s, maxSteps: () => 25 };
   return { setups, c, s };
@@ -38,6 +38,16 @@ describe("the Setups sheet", () => {
     await act(async () => { button("Use Deep work").click(); });
     expect(setups.choose).toHaveBeenCalledWith("deep");
     expect(setups.close).toHaveBeenCalled();
+  });
+
+  it("starts one in Builder in a press, only where Builder is", async () => {
+    const without = draw({});
+    await act(async () => { render(<SetupsSheet c={without.c as never} s={without.s as never} />, root); });
+    expect(document.body.textContent).not.toContain("Builder");
+    const { setups, c, s } = draw({ actions: [{ id: "builder.apps.list.v1" }] });
+    await act(async () => { render(<SetupsSheet c={c as never} s={s as never} />, root); });
+    await act(async () => { button("Make one in Builder…").click(); });
+    expect(setups.makeInBuilder).toHaveBeenCalled();
   });
 
   it("still names a setup that was deleted while this chat uses it", async () => {

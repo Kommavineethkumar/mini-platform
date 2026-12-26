@@ -96,7 +96,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       <header class="head">
         <div class="week-nav">
           <IconButton icon="left" label="Seven days earlier" onClick={() => onWeek(away - 1)} />
-          <div class="head-text" aria-live="polite"><h1>{shown || rangeWords(week.from, week.to, desk.today)}</h1>{shown && <p class="muted">{rangeWords(week.from, week.to, desk.today)}</p>}</div>
+          <div class="head-text" aria-live="polite"><h1 class="mini-home-figure">{shown || rangeWords(week.from, week.to, desk.today)}</h1>{shown && <p class="muted">{rangeWords(week.from, week.to, desk.today)}</p>}</div>
           <IconButton icon="right" label="Seven days later" onClick={() => onWeek(away + 1)} />
           {away !== 0 && <Button size="sm" kind="ghost" onClick={() => onWeek(0)}>Today</Button>}
         </div>
@@ -110,7 +110,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       {thanks && away === 0 && <ThanksLine thanks={thanks} mayWrite={mayWrite} desk={desk} />}
       {left && away === 0 && <LeftLine left={left} mayWrite={mayWrite} desk={desk} onChange={setLeaving} />}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed */}
-      <div class="week" ref={box} onKeyDown={onKeyDown}>
+      <div class="week mini-home-list" ref={box} onKeyDown={onKeyDown}>
         {week.days.map((d) => (
           <section key={d.date} class="day" data-today={d.date === desk.today || undefined} data-past={d.date < desk.today || undefined} aria-label={`${d.weekday} ${dayAndMonth(d.date, desk.today)}`}>
             <h2><span>{d.date === desk.today ? "Today" : d.weekday}</span> <span class="muted">{d.date === desk.today ? `${d.weekday} ${dayAndMonth(d.date, desk.today)}` : dayAndMonth(d.date, desk.today)}</span></h2>

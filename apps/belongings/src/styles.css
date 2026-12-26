@@ -1,9 +1,9 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
 /* One centred column; a thing opened in a wide pane takes a second one beside it. Each scrolls by itself. */
-.belongings { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.belongings { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 :where(.belongings, .bl-page, .mini-dialog) :where(p, h2, h3, ul) { margin: 0; padding: 0; }
 :where(.belongings, .bl-page, .mini-dialog) :where(ul) { list-style: none; }
 .bl-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
@@ -14,7 +14,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-head > :not(.bl-sum) { flex: none; }
 /* The buttons stand on the first line of the words, also when these take more. */
 .bl-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.bl-sum { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+.bl-sum { flex: 1; min-width: 0; }
 .bl-head > .bl-sum { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
 .bl-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .bl-filters > :first-child:has(input) { flex: 1 1 120px; }
@@ -32,17 +32,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- list */
 .bl-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
-.bl-group:where(h2, h3) { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .bl-group[data-first] { color: var(--ink); }
-.bl-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
-.bl-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
-.bl-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
-.bl-card > li + li { border-top: 1px solid var(--hair-0); }
-.bl-card .mini-lr, .bl-card .mini-lr-main { border-radius: inherit; }
-.bl-card :is(.mini-lr:not([data-actions]), .mini-lr-main) { padding-block: var(--sp-2); }
 .bl-card .mini-lr-actions, .bl-deleted .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
-.bl-thumb { display: grid; place-items: center; flex: none; width: 36px; height: 36px; overflow: hidden; border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.bl-thumb { display: grid; place-items: center; flex: none; width: 36px; height: 36px; overflow: hidden; border-radius: var(--c-tile-r, var(--r-lg)); background: var(--fill2); }
 .bl-thumb img, .bl-photo img, .bl-picked img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* The fold's own padding goes outside, so what it holds lines up with the cards above. */
 .bl-gone { margin-inline: calc(-1 * var(--sp-2)); }
@@ -52,7 +44,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- one thing */
 .bl-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
-.bl-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.bl-beside-card { padding: var(--sp-4); }
 .bl-beside:focus { outline: none; }
 .bl-beside:focus-visible > .bl-beside-card { outline: 2px solid var(--focus-ring); }
 .bl-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
@@ -127,7 +119,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-note { margin-top: calc(-1 * var(--sp-2)); }
 .bl-wait { display: flex; flex-direction: column; gap: var(--sp-4); }
 /* Out with somebody: only the outline is left where the thing would be. */
-.bl-thumb[data-out] { background: none; box-shadow: inset 0 0 0 1px var(--hair); }
 .bl-team { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bl-asks { display: grid; gap: var(--sp-3); }
 .bl-asker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }

@@ -98,7 +98,7 @@ describe("first run", () => {
     expect(root.querySelector(".bl-new")?.textContent).toContain("Give it a name.");
     await key(await type("What is it", "Kettle"), "Enter");
     expect(top()?.textContent).toContain("Kettle"); await press("Close");
-    expect(rows()).toEqual(["KKettle"]);
+    expect(rows()).toEqual(["Kettle"]);
     expect(text()).toContain("Added: Kettle");
     expect(shell.setTitle).toHaveBeenLastCalledWith("Belongings", "1 thing");
     await press("Undo");
@@ -156,7 +156,7 @@ describe("writing a thing down", () => {
     expect(top()?.textContent).toContain("Until 20 December 2028");
     await type("Price (€)", "1.349,00"); await type("Serial number", "PF-4K");
     await press("Add thing", top() ?? document);
-    expect(rows()[0]).toBe("LLaptopReturn by 19 Jan");
+    expect(rows()[0]).toBe("LaptopReturn by 19 Jan");
     await press("Laptop");
     for (const words of ["Until 20 December 2028", "PF-4K", "€1,349", "20 December 2026"]) expect(top()?.textContent).toContain(words);
   });
@@ -219,14 +219,14 @@ describe("the list", () => {
   it("shows what is coming up, all things, and folds away what is gone", async () => {
     await mount();
     expect(rows("Coming up")).toEqual(["BBootsReturn by 30 Dec · Hall"]);
-    expect(rows()).toEqual(["AA", "BB", "BBootsReturn by 30 Dec · Hall", "CC", "DDrillLent to Ana since 3 Nov · Garage", "KKettleKitchen", "WWashing machineWarranty until Mar 2028 · Kitchen"]);
+    expect(rows()).toEqual(["AA", "BB", "BBootsReturn by 30 Dec · Hall", "CC", "DrillLent to Ana since 3 Nov · Garage", "KettleKitchen", "Washing machineWarranty until Mar 2028 · Kitchen"]);
     expect(button("Sold or gone (1)").getAttribute("aria-expanded")).toBe("false");
     expect(shell.setTitle).toHaveBeenLastCalledWith("Belongings", "1 coming up");
   });
   it("searches every field, filters, and offers the way back when nothing fits", async () => {
     await mount();
     await type("Search your things", "9907");
-    expect(rows()).toEqual(["WWashing machineWarranty until Mar 2028 · Kitchen"]);
+    expect(rows()).toEqual(["Washing machineWarranty until Mar 2028 · Kitchen"]);
     expect(rows("Coming up")).toEqual([]);
     await type("Search your things", "tv");
     expect(rows("Sold or gone")).toHaveLength(1);
@@ -237,7 +237,7 @@ describe("the list", () => {
     await press("Show all things");
     expect(rows()).toHaveLength(7);
     await press("Lent out");
-    expect(rows()).toEqual(["DDrillLent to Ana since 3 Nov · Garage"]);
+    expect(rows()).toEqual(["DrillLent to Ana since 3 Nov · Garage"]);
     await press("Drill is back");
     // The filter that is on stays, though nothing is left under it.
     expect(text()).toContain("Nothing fits");
@@ -331,7 +331,7 @@ describe("one thing", () => {
     await press("More for Drill"); await press("Sold or gone");
     expect(top()?.textContent).toContain("Sold or gone since 24 December 2026");
     await press("I still have it");
-    expect(rows()).toEqual(["DDrill"]);
+    expect(rows()).toEqual(["Drill"]);
   });
 });
 

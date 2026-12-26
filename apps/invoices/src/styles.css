@@ -1,5 +1,5 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
 /* One centred column; the paper gets its own width beside nothing else. */
@@ -18,18 +18,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- the list */
 .head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .sum { flex: 1 1 120px; min-width: 0; display: grid; gap: var(--sp-05); color: var(--muted); }
-.waits { color: var(--ink); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
+.waits { color: var(--ink); }
 [data-late] { color: var(--danger-ink); }
 .groups { display: flex; flex-direction: column; gap: var(--sp-5); }
-.group { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .page .group { padding-bottom: var(--sp-15); }
 .group[data-now] { color: var(--ink); }
-.card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 /* A row on its way to another card (the kit's useListMotion lifts it) is not cut off by the edge of the one it goes to. */
 .card:has(> li[style*="z-index"]) { overflow: visible; }
-.card > :not(:first-child) { border-top: 1px solid var(--hair-0); }
-.card .mini-lr, .card .mini-lr-main { border-radius: 0; }
-.card .mini-lr-main { padding-block: var(--sp-2); }
 /* The amounts stand in one line at the end of every row, and Paid never waits for a hover. The row's button reaches under them. */
 .card .mini-lr[data-actions] { position: relative; padding-inline-end: var(--sp-3); }
 .card .mini-lr-actions { gap: var(--sp-3); opacity: 1; }
