@@ -87,7 +87,7 @@ let heard: HeardBook = new Map();
 const cards = new Map<string, number>();
 let waiting: string[] = [];
 
-/** Do Not Disturb or presenting: no card, the ask is only in the list. A quiet hour or focus block has its own place for notices. */
+/** Do Not Disturb or presenting: no card, the ask is only in the list. A quiet time or focus block has its own place for notices. */
 const held = (): boolean => !quietActive.peek() && !focusDimActive.peek() && (dnd.peek() || presenting.peek() || shieldFromGlance.peek());
 
 function raise(from: string): void {
@@ -119,7 +119,7 @@ function dealCards(): void {
     // Too little time left to read it: the list still has it.
     if (!ask || held() || ask.until - now < 10_000) continue;
     raise(from);
-    // Taken by a quiet hour or focus block: it is not on screen.
+    // Taken by quiet time or focus block: it is not on screen.
     if (!toasts.peek().some((t) => t.id === cards.get(from))) cards.delete(from);
   }
 }

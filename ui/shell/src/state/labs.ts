@@ -1604,10 +1604,11 @@ export const LABS: readonly Lab[] = [
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
     id: "quiet",
-    name: "Quiet hour",
+    name: "Quiet time",
     sentence: "For a set time Mini holds back notices, missed notices and agent requests that can wait, and when it ends tells you exactly what it held, from whom, and what it let through and why. Nothing is answered for you.",
-    where: "Top bar: Controls › Quiet hour, or the command bar",
+    where: "Top bar: Right now › Quiet, Controls › Quiet time, or the command bar",
     switch: { kind: "core", key: "labs.quiet" },
+    defaultOn: true,
     place: "topbar",
   },
   // The shell hub's "Zoom out to the desk" (shell.html#zoom-desk), built on Rooms.

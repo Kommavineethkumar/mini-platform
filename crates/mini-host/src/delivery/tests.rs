@@ -727,3 +727,14 @@ fn the_stain_hint_reaches_an_approvals_notification_only_with_the_lab_on() {
         }
     }
 }
+
+/// An app the person lets through comes through Mini's own Do Not Disturb, and no other does; the computer's still holds it.
+#[test]
+fn an_app_let_through_passes_minis_do_not_disturb_only() {
+    let p = Prefs { through: ["dev.mini.schedule".to_string()].into(), ..on() };
+    let mini = Env { mini_dnd: true, ..away(T0) };
+    let from = |app: &str| Candidate { priority: Priority::High, ..toast(app, app, "Hello") };
+    assert_ne!(Engine::new().decide(&from("dev.mini.schedule"), &p, &mini), Decision::Skip(Skip::Dnd));
+    assert_eq!(Engine::new().decide(&from("dev.mini.browser"), &p, &mini), Decision::Skip(Skip::Dnd));
+    assert_eq!(Engine::new().decide(&from("dev.mini.schedule"), &p, &Env { os_dnd: Some(true), ..away(T0) }), Decision::Skip(Skip::Dnd));
+}

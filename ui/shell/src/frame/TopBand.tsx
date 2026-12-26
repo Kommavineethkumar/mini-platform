@@ -97,8 +97,8 @@ function TopbarControls({ focusMode, others, relayInMenu }: { focusMode: boolean
   const dot = useLeaving<HTMLSpanElement>();
   const presentingOn = presenting.value;
   const dndOn = dnd.value;
-  // What is on, in the button's name. A running quiet hour or focus block is a timed Do Not Disturb: it counts too.
-  const on = [presentingOn && "Presenting", dndOn && "Do Not Disturb", quietActive.value && "Quiet hour", focusDimActive.value && "Focus block"].filter((w): w is string => !!w);
+  // What is on, in the button's name. A running quiet time or focus block is a timed Do Not Disturb: it counts too.
+  const on = [presentingOn && "Presenting", dndOn && "Do Not Disturb", quietActive.value && "Quiet time", focusDimActive.value && "Focus block"].filter((w): w is string => !!w);
   const live = on.length > 0;
   // The window count is drawn for the eye only; the same news reaches assistive tech as the button's description.
   const note = !live && others > 0 ? `${others} other window${others === 1 ? "" : "s"} open` : "";
@@ -483,7 +483,7 @@ export function TopBand() {
       )}
       <NowBar taken={above} />
       <SeasonChip />
-      {/* Presenting, Do Not Disturb, a quiet hour and a focus block show as the Controls dot and name; Glance-safe (Labs) keeps its
+      {/* Presenting, Do Not Disturb, quiet time and a focus block show as the Controls dot and name; Glance-safe (Labs) keeps its
           chip, which is its only way in. */}
       <GlanceChip />
       {!focusMode && <SwitcherButton />}

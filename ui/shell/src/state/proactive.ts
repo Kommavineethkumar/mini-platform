@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import { eventTaps, failToast } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import {
-  ALERTS_KEY, DND_KEY, DND_UNTIL_KEY, alertsOf, dndOn, dndPatch, dndPatchUntil, dndUntil, overviewOf, patchApp, withTrigger,
+  ALERTS_KEY, DND_KEY, DND_THROUGH_KEY, DND_UNTIL_KEY, alertsOf, dndOn, dndPatch, dndPatchUntil, dndUntil, overviewOf, patchApp, throughOf, withTrigger,
   type AppAlerts, type Overview,
 } from "./proactiveModel";
 
@@ -40,6 +40,13 @@ export function setDndUntil(until?: number): Promise<void> {
   dndNow.value = Date.now();
   return save(dndPatchUntil(until), settings.value);
 }
+
+/** The apps that come through Do Not Disturb and quiet time, by the person's choice. */
+export const dndThrough = computed<ReadonlySet<string>>(() => new Set(throughOf(settings.value)));
+export const letThrough = (appId: string, on: boolean): Promise<void> => {
+  const now = [...dndThrough.peek()].filter((x) => x !== appId);
+  return save({ [DND_THROUGH_KEY]: on ? [...now, appId] : now }, settings.value);
+};
 
 /** Change one app's alert choices (mute, allow urgent, trigger switches). */
 export async function setAppAlerts(appId: string, patch: Partial<AppAlerts>): Promise<void> {

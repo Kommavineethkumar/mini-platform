@@ -1,5 +1,5 @@
 // Focus dims the world (labs.focusdim): the running block, its hold and its digest. The rules and words are in focusDimModel.ts;
-// this module wires them to the store's toast gate (state/store.ts `setToastGate`, the same gate Quiet hour uses), the pending
+// this module wires them to the store's toast gate (state/store.ts `setToastGate`, the same gate Quiet time uses), the pending
 // requests and the inbox (both passed through as a soft dot, never raised), the panes (the scrim, frame/focusDim.css) and the
 // Focus app's timer (its entry in the island says when a block starts, pauses, resumes and ends). Session only: the digest is forgotten
 // when Mini closes, and the prefs (how dark, one pane lit, the length) stay on this device. Nothing is sent to anyone: no status,
@@ -85,7 +85,7 @@ const gate: ToastGate = {
     if (item.action) {
       e.action = item.action;
       if (item.onAction) e.onAction = item.onAction;
-      // A held notice's action stays good for as long as it would have had on screen, not longer (Quiet hour's rule).
+      // A held notice's action stays good for as long as it would have had on screen, not longer (Quiet time's rule).
       e.actionUntil = now + (item.actionFor ?? item.ttl ?? 7000);
     }
     push(e);

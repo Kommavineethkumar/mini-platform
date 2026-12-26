@@ -186,7 +186,7 @@ describe("choosing what the bar shows", () => {
     expect(bar()).toEqual(["Files: Photos.zip", "Sync: A song"]);
   });
   it("is found in the command bar by everyday words", () => {
-    expect(NOW_PALETTE_COMMANDS.map((c) => c.title)).toEqual(["Right now", "Choose what the top bar shows"]);
+    expect(NOW_PALETTE_COMMANDS.map((c) => c.title)).toEqual(["Right now", "Choose what the top bar shows", "Quiet time…"]);
     expect(NOW_PALETTE_COMMANDS.every((c) => c.available())).toBe(true);
   });
 });

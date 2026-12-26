@@ -8,6 +8,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** Mini's one Do Not Disturb: `dnd.enabled` (a switch) and `dnd.until` (a time, for "for an hour"). The native notifications read the same two. */
 export const DND_KEY = "dnd.enabled";
 export const DND_UNTIL_KEY = "dnd.until";
+/** The apps that still come through it, by id. The host lets their alerts and native notifications pass, and quiet time their notices and requests. */
+export const DND_THROUGH_KEY = "dnd.through";
+export const throughOf = (settings: unknown): string[] => { const v = isObj(settings) ? settings[DND_THROUGH_KEY] : undefined; return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && !!x))] : []; };
 /** `{ "<appId>": { muted?, urgent?, off?: ["<activity>/<trigger>"] } }`. */
 export const ALERTS_KEY = "topbar.alerts";
 

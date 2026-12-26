@@ -4,7 +4,7 @@
 // question waiting for you. They pass through as a soft dot on the band chip, never a banner, and wait in the digest with one
 // press to open each. Nothing held is ever answered, approved or declined for you, and nothing tells anyone you are focusing.
 // Pure: state/focusDim.ts wires this to the store, the inbox and the Focus app. The deciding rules for notices and requests are
-// Quiet hour's (quietHourModel.ts), reused here so the two holds agree.
+// Quiet time's (quietHourModel.ts), reused here so the two holds agree.
 import type { ApprovalRequest } from "@mini/types";
 import type { InboxNote } from "./inboxLogic";
 import type { ViewItem } from "./layout";
@@ -126,7 +126,7 @@ export function addFocusEntry(list: readonly FocusEntry[], e: FocusEntry, droppe
   return { list: over ? next.slice(over) : next, dropped: dropped + over };
 }
 
-/** A notice raised during the block: held for the digest, unless it answers something you had just done (Quiet hour's rule). */
+/** A notice raised during the block: held for the digest, unless it answers something you had just done (Quiet time's rule). */
 export function focusNoticeVerdict(lastInputAt: number | null, now: number): { outcome: FocusOutcome; why?: string } {
   const v = noticeVerdict(lastInputAt, now);
   return v.outcome === "through" ? { outcome: "through", ...(v.why ? { why: v.why } : {}) } : { outcome: "held" };

@@ -1,9 +1,10 @@
-// Quiet hour (labs.quiet; frontier.html#quiet-hour): a timed Do Not Disturb that keeps a faithful account. While it runs, Mini
+// Quiet time (labs.quiet; frontier.html#quiet-hour): a timed Do Not Disturb that keeps a faithful account. While it runs, Mini
 // holds back notices (toasts), the missed-notices line and agent requests that can wait, and lets through only what it has a
 // reason to: an answer to something you had just done, or a request that holds up a task that is running. When the hour ends
 // the account says what was held, from whom, what came through and why. Requests are never answered for you: a held request
 // is still waiting when you come back. Pure: state/quietHour.ts wires this to the store, Do Not Disturb and the host.
 import { askingApp } from "./askWords";
+import { tomorrowEnd } from "./proactiveModel";
 import type { Actor, ApprovalRequest } from "@mini/types";
 
 /** The lengths offered in the Controls menu and the command bar. */
@@ -13,6 +14,19 @@ export const QUIET_LENGTHS: readonly { id: string; label: string; minutes: numbe
   { id: "90", label: "For 90 minutes", minutes: 90 },
 ];
 export const QUIET_DEFAULT_MINUTES = 60;
+/** The longest a typed time may be. */
+export const QUIET_LONGEST_MS = 24 * 3_600_000;
+
+export interface QuietChoice { id: string; label: string; endsAt: number }
+/** What can be pressed: half an hour, an hour, to the end of the event that is on now, and to tomorrow morning. */
+export function quietChoices(now: number, event?: { title: string; end: number }): QuietChoice[] {
+  return [
+    { id: "30", label: "30 minutes", endsAt: now + 30 * 60_000 },
+    { id: "60", label: "1 hour", endsAt: now + 3_600_000 },
+    ...(event && event.end - now >= 60_000 && event.end - now <= QUIET_LONGEST_MS ? [{ id: "event", label: `Until ${event.title} ends`, endsAt: event.end }] : []),
+    { id: "tomorrow", label: "Until tomorrow", endsAt: tomorrowEnd(now) },
+  ];
+}
 
 /** A notice raised this soon after your own click or key press is an answer to it ("Saved", "Could not move that tab"), so it
  *  comes through: holding it would leave you wondering whether what you did worked. */
@@ -41,6 +55,8 @@ export interface QuietEntry {
   outcome: QuietOutcome;
   /** Who it came from, by name ("Mini" for the shell itself). */
   from: string;
+  /** The app behind it, so it can be opened from the account. */
+  appId?: string;
   text: string;
   at: number;
   /** Why it came through, in a sentence. Held entries carry none: being held is the rule, not the exception. */
@@ -80,7 +96,8 @@ export type RequestState = "waiting" | "approved" | "denied" | "expired" | "answ
 // ------------------------------------------------------------------ deciding
 
 /** A notice raised while the hour runs: held, unless it answers something you had just done. */
-export function noticeVerdict(lastInputAt: number | null, now: number): { outcome: QuietOutcome; why?: string } {
+export function noticeVerdict(lastInputAt: number | null, now: number, letIn?: string): { outcome: QuietOutcome; why?: string } {
+  if (letIn) return { outcome: "through", why: `You let ${letIn} come through.` };
   if (lastInputAt != null && now - lastInputAt >= 0 && now - lastInputAt <= ANSWER_WINDOW_MS) return { outcome: "through", why: "It answered something you had just done." };
   return { outcome: "held" };
 }
@@ -109,8 +126,10 @@ export function requestVerdict(
   r: Pick<ApprovalRequest, "actor" | "appId" | "task">,
   working: ReadonlySet<string>,
   appName: (id: string) => string,
+  letIn: ReadonlySet<string> = new Set(),
 ): { outcome: QuietOutcome; why?: string } {
   const app = requestApp(r);
+  if (app && letIn.has(app)) return { outcome: "through", why: `You let ${appName(app)} come through.` };
   if (r.task && app && working.has(app)) return { outcome: "through", why: `It holds up a task that is running in ${appName(app)}, which cannot go on without your answer.` };
   return { outcome: "held" };
 }
@@ -120,6 +139,39 @@ export function addEntry(list: readonly QuietEntry[], e: QuietEntry, dropped: nu
   const next = [...list, e];
   const over = Math.max(0, next.length - QUIET_MAX);
   return { list: over ? next.slice(over) : next, dropped: dropped + over };
+}
+
+// ------------------------------------------------------------------ kept while Mini is closed
+
+/** What is written down while quiet time runs and until its account was read, so closing Mini loses nothing. */
+export interface QuietKept { run?: QuietRun; ours?: boolean; /** The host's counts when it began. */ counts?: Record<string, { name: string; n: number }>; log?: QuietEntry[]; dropped?: number; account?: QuietAccount }
+/** An entry as it is written down. A press of its button cannot be; what a request asks for stays with the host, which still has it. */
+export function entryKept(e: QuietEntry): QuietEntry {
+  const { action: _a, onAction: _o, actionUntil: _u, ...rest } = e;
+  return rest.kind === "request" ? { ...rest, text: "A request for your answer" } : rest;
+}
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const time = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+const entriesFrom = (v: unknown): QuietEntry[] => (Array.isArray(v) ? v : []).filter((e): e is QuietEntry => isObj(e) && typeof e.id === "string" && typeof e.from === "string" && typeof e.text === "string" && time(e.at)
+  && (e.kind === "notice" || e.kind === "missed" || e.kind === "request") && (e.outcome === "held" || e.outcome === "through")).slice(-QUIET_MAX);
+/** What was written down, as far as it reads. */
+export function keptFrom(v: unknown): QuietKept {
+  if (!isObj(v)) return {};
+  const out: QuietKept = {}, r = v.run, a = v.account;
+  if (isObj(r) && time(r.startedAt) && time(r.endsAt) && r.endsAt > r.startedAt && isObj(r.dndBefore)) {
+    const b = r.dndBefore, before: DndBefore = b.kind === "timed" && time(b.until) ? { kind: "timed", until: b.until } : b.kind === "on" ? { kind: "on" } : { kind: "off" };
+    out.run = { startedAt: r.startedAt, endsAt: r.endsAt, minutes: Math.max(1, Math.round((r.endsAt - r.startedAt) / 60_000)), dndBefore: before, before: Array.isArray(r.before) ? r.before.filter((x): x is string => typeof x === "string") : [] };
+    if (isObj(v.counts)) out.counts = Object.fromEntries(Object.entries(v.counts).flatMap(([id, c]) => (isObj(c) && typeof c.name === "string" && typeof c.n === "number" ? [[id, { name: c.name, n: c.n }]] : [])));
+    out.ours = v.ours === true; out.log = entriesFrom(v.log); out.dropped = typeof v.dropped === "number" && v.dropped > 0 ? v.dropped : 0;
+  }
+  if (isObj(a) && time(a.startedAt) && time(a.endedAt) && time(a.plannedEnd)) {
+    out.account = {
+      startedAt: a.startedAt, endedAt: a.endedAt, plannedEnd: a.plannedEnd, endedBy: a.endedBy === "you" || a.endedBy === "dnd-off" || a.endedBy === "lab-off" ? a.endedBy : "time",
+      entries: entriesFrom(a.entries), dropped: typeof a.dropped === "number" && a.dropped > 0 ? a.dropped : 0,
+      dndHeld: Array.isArray(a.dndHeld) ? a.dndHeld.filter((d): d is DndHeld => isObj(d) && typeof d.appId === "string" && typeof d.name === "string" && time(d.n)) : null, requestState: {},
+    };
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ Do Not Disturb
@@ -168,10 +220,10 @@ export function minutesText(ms: number): string {
 }
 
 export const END_TEXT: Record<QuietEnd, string> = {
-  time: "The quiet hour ran its full length.",
-  you: "You ended the quiet hour early.",
-  "dnd-off": "The quiet hour ended early because Do Not Disturb was turned off.",
-  "lab-off": "The quiet hour ended early because Labs › Quiet hour was turned off.",
+  time: "It ran its full length.",
+  you: "You ended it early.",
+  "dnd-off": "It ended early because Do Not Disturb was turned off.",
+  "lab-off": "It ended early because Labs › Quiet time was turned off.",
 };
 
 export interface AccountCounts { held: number; through: number; waiting: number; dnd: number }

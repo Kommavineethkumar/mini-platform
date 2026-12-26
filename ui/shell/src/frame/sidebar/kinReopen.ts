@@ -225,7 +225,7 @@ const newestToast = (): number => toasts.peek().reduce((m, t) => Math.max(m, t.i
  * Round two hundred and ninety-four: whether the app's own refusal was toasted since `since` and is read out as it is. The
  * shell's `sidebarCommand` toasts an app's refusal as a warning in the app's own words, and a toast that is not quiet is a
  * polite status of its own, so a screen reader has already heard why; saying "… was not reopened." in the status line too told
- * one refusal twice. Not when Glance-safe shortens the toast ("A notice from Mini") or no toast came (an odd answer, Quiet hour
+ * one refusal twice. Not when Glance-safe shortens the toast ("A notice from Mini") or no toast came (an odd answer, Quiet time
  * holding it): then the status line still says it.
  */
 function refusalToasted(since: number): boolean {

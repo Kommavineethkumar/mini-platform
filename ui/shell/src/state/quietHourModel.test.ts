@@ -11,7 +11,7 @@ const agentAsk = (task?: string) => ({ actor: { kind: "agent" as const, runId: "
 const entry = (over: Partial<QuietEntry>): QuietEntry => ({ id: "x", kind: "notice", outcome: "held", from: "Mini", text: "t", at: 0, ...over });
 const account = (over: Partial<QuietAccount>): QuietAccount => ({ startedAt: 0, endedAt: 60 * 60_000, plannedEnd: 60 * 60_000, endedBy: "time", entries: [], dropped: 0, dndHeld: [], requestState: {}, ...over });
 
-describe("quiet hour: what comes through", () => {
+describe("quiet time: what comes through", () => {
   it("holds a notice unless it answers your own click or key press from just before", () => {
     expect(noticeVerdict(null, 10_000)).toEqual({ outcome: "held" });
     expect(noticeVerdict(10_000 - ANSWER_WINDOW_MS - 1, 10_000)).toEqual({ outcome: "held" });
@@ -49,7 +49,7 @@ describe("quiet hour: what comes through", () => {
   });
 });
 
-describe("quiet hour: Do Not Disturb", () => {
+describe("quiet time: Do Not Disturb", () => {
   it("turns it on for the hour unless it is already on for at least as long", () => {
     expect(dndForStart({ kind: "off" }, 0, 3_600_000)).toEqual({ ms: 3_600_000 });
     expect(dndForStart({ kind: "on" }, 0, 3_600_000)).toBeNull();
@@ -71,7 +71,7 @@ describe("quiet hour: Do Not Disturb", () => {
   });
 });
 
-describe("quiet hour: the account", () => {
+describe("quiet time: the account", () => {
   it("says plainly when nothing arrived", () => {
     expect(accountHeadline(account({}))).toBe("1 hour quiet. Nothing arrived, so nothing was held back.");
   });

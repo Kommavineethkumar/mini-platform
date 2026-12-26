@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Quiet hour (Labs): with the switch off nothing is held. On, starting an hour turns Do Not Disturb on for the same time; a notice
+// Quiet time (Labs): with the switch off nothing is held. On, starting an hour turns Do Not Disturb on for the same time; a notice
 // is held unless it answers what you just did; a request is held (never answered, only kept out of the island and the toast
 // stack) unless it holds up a running task; a toast that would have collected in the missed-notices line goes into the account;
 // and ending the hour opens an account that says what became of each held request and what the host's Do Not Disturb counted.
@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import { labQuiet, labTide, labTideLine } from "./labSignals";
 import { dismissedRequests, islandEntries, islands, pendingRequests, tide, toast, toastTimedOut, toasts } from "./store";
 import { applyProactiveSettings, dnd, dndEnds, setDnd } from "./proactive";
-import { endQuiet, noteInput, quietAccount, quietAccountOpen, quietLog, quietRun, resetQuietForTest, startQuiet, wireQuiet } from "./quietHour";
+import { endQuiet, moreQuiet, noteInput, quietAccount, quietAccountOpen, quietLog, quietRun, resetQuietForTest, startQuiet, wireQuiet } from "./quietHour";
 import { quietActive, quietHeldRequests } from "./quietSignals";
 import { ANSWER_WINDOW_MS } from "./quietHourModel";
 
@@ -48,7 +48,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("quiet hour", () => {
+describe("quiet time", () => {
   it("does nothing with the lab off", async () => {
     labQuiet.value = false;
     expect(await startQuiet(60)).toBe(false);
@@ -206,5 +206,50 @@ describe("quiet hour", () => {
     const account = await ending;
     expect(account?.entries.map((e) => e.text)).toEqual(["First hour"]);
     expect(quietLog.value.map((e) => e.text)).toEqual(["Second hour"]);
+  });
+
+  it("lets an app the person chose come through, and says so", async () => {
+    applyProactiveSettings({ "dnd.through": ["dev.mini.schedule"] });
+    await startQuiet(60);
+    toast("The call moved", { source: { app: "dev.mini.schedule" } });
+    toast("Your report is here", { source: { app: "dev.mini.browser" } });
+    pendingRequests.value = [req("a", { appId: "dev.mini.schedule", actor: { kind: "app", appId: "dev.mini.schedule" } as never }), req("b")];
+    await flush();
+    expect(toasts.value.map((t) => t.text)).toEqual(["The call moved"]);
+    expect(quietLog.value.map((e) => [e.appId, e.outcome])).toEqual([["dev.mini.schedule", "through"], ["dev.mini.browser", "held"], ["dev.mini.schedule", "through"], ["dev.mini.agent", "held"]]);
+  });
+
+  it("goes on after Mini was closed, with what it held", async () => {
+    await startQuiet(60);
+    toast("First", { from: "Mail" });
+    const left = localStorage.getItem("mini.quiet.v1") ?? "";
+    resetQuietForTest(); toasts.value = [];
+    localStorage.setItem("mini.quiet.v1", left);
+    vi.setSystemTime(T0 + 10 * 60_000);
+    vi.spyOn(api, "coreSettings").mockResolvedValue({ "dnd.until": T0 + 3_600_000 });
+    wireQuiet(); await flush();
+    expect(quietRun.value?.endsAt).toBe(T0 + 3_600_000);
+    toast("Second", { from: "Mail" });
+    expect(toasts.value).toEqual([]);
+    expect(quietLog.value.map((e) => e.text)).toEqual(["First", "Second"]);
+  });
+
+  it("opens the account of one that ran out while Mini was closed", async () => {
+    await startQuiet(60);
+    toast("First", { from: "Mail" });
+    const left = localStorage.getItem("mini.quiet.v1") ?? "";
+    resetQuietForTest(); applyProactiveSettings({});
+    localStorage.setItem("mini.quiet.v1", left);
+    vi.setSystemTime(T0 + 5 * 3_600_000);
+    wireQuiet(); for (let i = 0; i < 4; i++) await flush();
+    expect(quietRun.value).toBeNull();
+    expect(quietAccountOpen.value).toBe(true);
+    expect(quietAccount.value).toMatchObject({ endedAt: T0 + 3_600_000, endedBy: "time", entries: [{ text: "First", outcome: "held" }] });
+  });
+
+  it("runs for longer when asked, and Do Not Disturb with it", async () => {
+    await startQuiet(30);
+    await moreQuiet(30 * 60_000);
+    expect([quietRun.value?.endsAt, dndEnds.value]).toEqual([T0 + 3_600_000, T0 + 3_600_000]);
   });
 });

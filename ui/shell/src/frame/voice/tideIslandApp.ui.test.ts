@@ -248,7 +248,7 @@ describe("the Island app's request entry when several wait", () => {
     expect(decide).not.toHaveBeenCalled();
   });
 
-  it("skips requests set aside with Not now or held by Quiet hour, as the count does", () => {
+  it("skips requests set aside with Not now or held by Quiet time, as the count does", () => {
     several();
     dismissedRequests.value = new Set(["old"]);
     expect(entry(push())?.title).toBe("Edit the note mid");

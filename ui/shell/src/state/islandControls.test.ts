@@ -43,7 +43,7 @@ describe("controlsFor", () => {
     expect(ctl(off, "presenting")).toMatchObject({ pressed: false, icon: "eye" });
   });
 
-  it("only shows Do Not Disturb while a quiet hour holds it: the hour's own chip ends it", () => {
+  it("only shows Do Not Disturb while quiet time holds it: the hour's own chip ends it", () => {
     expect(ctl(base({ quietHour: true }), "dnd")).toMatchObject({ pressed: true, disabled: true });
   });
 

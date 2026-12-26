@@ -70,7 +70,7 @@ export function looseOfferLabels(threads: readonly LooseThread[]): string[] {
 
 /**
  * "Not now" on a loose-tabs offer: hidden for this session, with a toast that offers Undo for ten seconds. The toast names
- * no tab or thread (it may go to the tide line or Quiet hour's account); the announcement does, as before.
+ * no tab or thread (it may go to the tide line or Quiet time's account); the announcement does, as before.
  */
 export function notNowLoose(t: LooseThread): void {
   looseNotNow.value = new Set([...looseNotNow.peek(), t.id]);

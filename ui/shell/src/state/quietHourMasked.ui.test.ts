@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Round two hundred and twenty-seven: Quiet hour's entry for a request it sorts names the request by its summary masked
+// Round two hundred and twenty-seven: Quiet time's entry for a request it sorts names the request by its summary masked
 // (./summaryShown.ts), so its log, its account and anything that shows them never hold a card or routing number in full. The
 // request itself, still waiting, is as written.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +37,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("quiet hour's entry for a request", () => {
+describe("quiet time's entry for a request", () => {
   it("names it by its summary with card and routing numbers masked, and leaves the request as written", async () => {
     await startQuiet(60);
     pendingRequests.value = [req("a")];

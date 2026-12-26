@@ -267,7 +267,7 @@ describe("Controls", () => {
     expect(controlsTip(["Do Not Disturb"], "until 6:00 PM")).toBe("Do Not Disturb is on until 6:00 PM");
     expect(controlsTip(["Presenting"], "until 6:00 PM")).toBe("Presenting is on");
     expect(controlsTip(["Presenting", "Do Not Disturb"], "until 6:00 PM")).toBe("Presenting and Do Not Disturb are on");
-    expect(controlsTip(["Presenting", "Do Not Disturb", "Quiet hour"], "")).toBe("Presenting, Do Not Disturb and Quiet hour are on");
+    expect(controlsTip(["Presenting", "Do Not Disturb", "Quiet time"], "")).toBe("Presenting, Do Not Disturb and Quiet time are on");
   });
 
   it("says what is on in its name, with a dot", () => {

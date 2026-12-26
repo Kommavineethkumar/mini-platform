@@ -109,7 +109,7 @@ async function quietly(p: Record<string, unknown>, nonce: string): Promise<void>
   try { said = await act(p, nonce); } catch (e) { toast(explain(e), { icon: "warn" }); }
   const t = said ? null : await newNotice(before, p.kind === "notice" ? LATE_MS : 0);
   const change = launcherChanges.peek().find((c) => !had.has(c.id));
-  // Something may keep notices back for a while (a quiet hour): what was changed is known all the same.
+  // Something may keep notices back for a while (quiet time): what was changed is known all the same.
   tellLauncher(nonce, said ?? (t ? handOn(nonce, t, change) : change ? { text: hidden() ? "Done." : `${change.line}.`, icon: "check" } : { text: "Mini did not say how that went.", icon: "info" }));
 }
 

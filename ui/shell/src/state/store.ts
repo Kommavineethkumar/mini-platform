@@ -509,7 +509,7 @@ export function itemTitle(item: ViewItem): { app: string; title: string; icon: s
 /** Everything the island can show: per-app states plus a synthetic "Needs you" for pending requests. */
 export const islandEntries = computed<IslandEntry[]>(() => {
   const list = Object.values(islands.value);
-  // Quiet hour (labs.quiet) holds requests that can wait: still pending, just not raised here until the hour ends.
+  // Quiet time (labs.quiet) holds requests that can wait: still pending, just not raised here until the hour ends.
   // Focus dims the world (labs.focusdim) shows the requests that arrive during a block only as a soft dot, never this banner.
   const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
   const r = requestEntry(pendingRequests.value, held.size ? new Set([...dismissedRequests.value, ...held]) : dismissedRequests.value);
@@ -611,11 +611,11 @@ tapFrameMessages((ctx, msg) => {
   queueMicrotask(() => { if (bridgeToast === note) bridgeToast = null; });
 });
 
-/** Quiet hour (labs.quiet; state/quietHour.ts) may take a notice instead of showing it. `notice` returns true when it took a
+/** Quiet time (labs.quiet; state/quietHour.ts) may take a notice instead of showing it. `notice` returns true when it took a
  *  new toast (it is not shown, and goes into the hour's account); `missed` returns true when it took a toast that would have
  *  collected in the tide line. With no gate set (the lab off, no hour running) nothing changes. */
 export interface ToastGate { notice(item: ToastItem): boolean; missed(item: TideItem): boolean }
-// One gate per owner (Quiet hour, Focus dims the world): the first that takes a notice keeps it, so it is never held twice.
+// One gate per owner (Quiet time, Focus dims the world): the first that takes a notice keeps it, so it is never held twice.
 const toastGates = new Map<string, ToastGate>();
 export function setToastGate(g: ToastGate | null, owner = "quiet"): void { if (g) toastGates.set(owner, g); else toastGates.delete(owner); }
 const gateNotice = (item: ToastItem): boolean => { for (const g of toastGates.values()) if (g.notice(item)) return true; return false; };

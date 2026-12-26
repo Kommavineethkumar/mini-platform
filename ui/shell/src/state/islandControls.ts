@@ -28,7 +28,7 @@ export interface ControlsInput {
   /** The shell can start voice (a voice app is installed and on). */
   voiceAvailable: boolean;
   dnd: boolean;
-  /** A quiet hour (labs.quiet) holds Do Not Disturb: its own chip ends it, so this switch only shows it. */
+  /** A quiet time (labs.quiet) holds Do Not Disturb: its own chip ends it, so this switch only shows it. */
   quietHour: boolean;
   presenting: boolean;
   /** Live runs from the sidebar (state/pointerTail.ts `runsFrom`). */
@@ -78,7 +78,7 @@ export function controlsFor(i: ControlsInput): Control[] {
       : { id: "mic", label: "Mic", icon: "mic", pressed: false, sub: "Start voice" });
   }
   out.push(i.quietHour
-    ? { id: "dnd", label: "Do Not Disturb", icon: "bell", pressed: true, disabled: true, sub: "A quiet hour is holding alerts. End it from its chip" }
+    ? { id: "dnd", label: "Do Not Disturb", icon: "bell", pressed: true, disabled: true, sub: "A quiet time is holding alerts. End it from its chip" }
     : { id: "dnd", label: "Do Not Disturb", icon: "bell", pressed: i.dnd, sub: i.dnd ? "On: only urgent alerts come through" : "Hold back alerts from apps" });
   out.push({ id: "presenting", label: "Presenting", icon: i.presenting ? "eyeoff" : "eye", pressed: i.presenting, sub: i.presenting ? "On: private details are hidden" : "Hide private details while you share your screen" });
   const back = resumable(i.runs, i.pausedHere);

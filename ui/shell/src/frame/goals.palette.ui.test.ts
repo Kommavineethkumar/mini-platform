@@ -79,7 +79,7 @@ it("keeps a row the words name above the goals", () => {
   const g = (title: string, items: string[]) => ({ kind: "app" as const, title, items: items.map((t) => ({ id: t, kind: "app" as const, title: t })) });
   const goal = { id: "goal.focus", kind: "view" as const, title: "Get an hour of quiet work" };
   expect(withGoals([g("Apps", ["Focus"]), g("Other", ["Something"])], [goal], "focus").map((x) => x.title)).toEqual(["Apps", "Get something done", "Other"]);
-  expect(withGoals([g("Apps", ["Canvas"])], [goal], "quiet hour").map((x) => x.title)).toEqual(["Get something done", "Apps"]);
+  expect(withGoals([g("Apps", ["Canvas"])], [goal], "quiet time").map((x) => x.title)).toEqual(["Get something done", "Apps"]);
 });
 
 it("keeps six in sight after Skip for now, and the rest one press away in two groups", async () => {

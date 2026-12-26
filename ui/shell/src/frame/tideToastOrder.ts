@@ -22,7 +22,7 @@ export function requestToastOrder<T extends Pick<ApprovalRequest, "createdAt">>(
   return byWait.slice(0, max).map((x) => x.r).reverse();
 }
 
-/** How many other requests wait besides the front toast's: every request still pending that Quiet hour or Focus does not
+/** How many other requests wait besides the front toast's: every request still pending that Quiet time or Focus does not
  *  hold, whether it has a toast behind the front one or none (snoozed, put away with Not now, or past the three). */
 export function moreWaiting(pending: readonly Pick<ApprovalRequest, "id" | "status">[], held: ReadonlySet<string>, front: string): number {
   return pending.filter((r) => r.id !== front && r.status === "pending" && !held.has(r.id)).length;

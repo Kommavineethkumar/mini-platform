@@ -248,7 +248,7 @@ describe("One island as a controller", () => {
     expect(q('[data-testid="island-controls"] [role="status"]')?.textContent).toBe("Presenting is on: private details are hidden.");
   });
 
-  it("leaves out a control the shell has no state for, and only shows Do Not Disturb while a quiet hour holds it", () => {
+  it("leaves out a control the shell has no state for, and only shows Do Not Disturb while quiet time holds it", () => {
     voiceThere.value = false; quiet.value = true;
     lab(true);
     hold(must(island(), "island")); fire(window, "pointerup");

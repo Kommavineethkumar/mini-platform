@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Quiet hour (Labs), drawn: the Controls menu offers the lengths and starts an hour; the band chip says until when and how much
+// Quiet time (Labs), drawn: the Controls menu offers the lengths and starts an hour; the band chip says until when and how much
 // is held, and ends the hour; the toast stack leaves held requests out (they stay pending); the missed-notices line stays down;
 // and the account lists what came through with its reason, what was held from whom, what became of each held request (with
 // Review while it still waits), a held notice's action while it is good, and the host's Do Not Disturb count.
@@ -61,7 +61,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("Quiet hour, drawn", () => {
+describe("Quiet time, drawn", () => {
   it.each([{ wait: 999, calls: 1 }, { wait: 1000, calls: 0 }])("Quiet recap Undo checks the deadline at click (wait $wait ms)", async ({ wait, calls }) => {
     const undoMock = vi.fn();
     const account: QuietAccount = {
@@ -85,7 +85,7 @@ describe("Quiet hour, drawn", () => {
     let pick = false;
     const menu = () => draw(h(QuietMenuItems, { close, pick, onPick: () => { pick = true; menu(); } }));
     menu();
-    await press(byText("Quiet hour…"));
+    await press(byText("Quiet time…"));
     expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["For 30 minutes", "For 1 hour", "For 90 minutes"]);
     await press(byText("For 90 minutes"));
     expect(close).toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe("Quiet hour, drawn", () => {
     draw(h(QuietChip, {}));
     const chip = $("[data-testid=quiet-chip]")!;
     expect(chip.textContent).toContain("Quiet ·");
-    expect(chip.getAttribute("aria-label")).toBe("End quiet hour now. 0 held so far.");
+    expect(chip.getAttribute("aria-label")).toBe("End quiet time now. 0 held so far.");
     await press(chip);
     expect(quietRun.value).toBeNull();
     expect(quietAccount.value?.endedBy).toBe("you");
@@ -138,7 +138,7 @@ describe("Quiet hour, drawn", () => {
     const acc = document.querySelector<HTMLElement>("[data-testid=quiet-account]")!;
     expect(acc.textContent).toContain("1 hour quiet. Mini held back 3 things, and Do Not Disturb held 3 alerts from apps. 1 thing came through");
     const through = document.querySelector('[aria-label="Came through"]')!;
-    expect(through.textContent).toContain("Why it came through: It holds up a task that is running in Agent");
+    expect(through.textContent).toContain("It holds up a task that is running in Agent");
     const held = document.querySelector<HTMLElement>('[aria-label="Held back"]')!;
     expect(held.textContent).toContain("Send the invite to 12 people");
     expect(held.textContent).toContain("Still waiting for your answer. Nothing was answered for you.");
@@ -162,6 +162,6 @@ describe("Quiet hour, drawn", () => {
     draw(h(QuietAccountMount, {}));
     const acc = document.querySelector<HTMLElement>("[data-testid=quiet-account]")!;
     expect(acc.textContent).toContain("Nothing arrived, so nothing was held back.");
-    expect(acc.textContent).toContain("could not read the host's count");
+    expect(acc.textContent).toContain("could not count the app alerts");
   });
 });

@@ -220,7 +220,7 @@ describe("focus dims the world", () => {
     expect(focusRun.value).not.toBeNull();
   });
 
-  it("shares the toast gate with a quiet hour: a notice is taken once", async () => {
+  it("shares the toast gate with quiet time: a notice is taken once", async () => {
     vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     vi.spyOn(api, "proactive").mockRejectedValue(new Error("older host"));

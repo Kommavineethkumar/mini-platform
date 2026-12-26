@@ -93,6 +93,10 @@ pub fn validate_setting(key: &str, v: &Value) -> Result<(), crate::error::ApiErr
     if key == SETTING_DND_UNTIL {
         return if v.as_i64().is_some_and(|t| t > 0) { Ok(()) } else { bad("dnd.until is a time in milliseconds since 1970.") };
     }
+    if key == crate::delivery::MINI_DND_THROUGH {
+        let ok = v.as_array().is_some_and(|l| l.len() <= 200 && l.iter().all(|x| x.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 200)));
+        return if ok { Ok(()) } else { bad("dnd.through is a list of app ids.") };
+    }
     let Some(map) = v.as_object() else { return bad("topbar.alerts must be an object with one entry per app.") };
     if map.len() > 200 || v.to_string().len() > 64 * 1024 {
         return bad("topbar.alerts is too large.");
@@ -196,7 +200,7 @@ fn run_app(state: &S, ctx: &Context, app: &InstalledApp, te: &TriggerEvent, now:
         return;
     }
     let prefs = prefs_of(&alerts(state), &app.id);
-    let dnd_on = dnd(state);
+    let dnd_on = dnd(state) && !crate::delivery::dnd_through(state).contains(&app.id);
     for a in &acts {
         for t in a.triggers.iter().filter(|t| ta::matches(t, te)) {
             let gate = gate_for(state, app, ctx, a, &t.id, &prefs, dnd_on);
