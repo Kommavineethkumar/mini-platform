@@ -20,7 +20,7 @@ export function NewDashboard() {
     const doc = store.doc.peek();
     return [
       { id: "empty", title: "Empty", text: "Add the widgets you want yourself.", name: "New dashboard", icon: "star", tone: freeTone(list), doc: emptyDoc() },
-      ...startersFor(store.decls.value, store.orgWorkspace()).map(({ starter: s, doc: d, missing }): Choice => ({ id: s.id, title: s.title, text: s.description, name: s.title, icon: s.icon, tone: freeTone(list, s.tone), doc: d, without: leftOut(missing) })),
+      ...startersFor(store.decls.value, store.orgWorkspace()).map(({ starter: s, doc: d, missing }): Choice => ({ id: s.id, title: s.title, text: s.description, name: s.title, icon: s.icon, tone: s.tone, doc: d, without: leftOut(missing) })),
       ...(doc?.items.length ? [{ id: "copy", title: `Copy of ${now.name}`, text: "The same widgets, to change as you like.", name: now.name, icon: now.icon, tone: freeTone(list), doc: copyOf(doc) }] : []),
     ];
   }, [store.decls.value]);
@@ -42,6 +42,8 @@ export function NewDashboard() {
   return (
     <Dialog title="New dashboard" sub="What you have now stays as it is." width={860} typed={[typed]} first='[role="radio"][aria-checked="true"]' onClose={close} class="nd-dialog"
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={!name.trim() || making || pages.full} onClick={() => void make()}>Create dashboard</Button></>}>
+      {pages.full ? <p class="bad-t" role="alert">There is room for {list.length} dashboards. Delete one first.</p>
+        : <form class="nd-name" onSubmit={(e) => { e.preventDefault(); void make(); }}><Field label="Name" value={name} onInput={(v) => setTyped(v.slice(0, NAME_MAX))} /></form>}
       <RadioGroup class="nd-grid" label="Start with">
         {choices.map((c) => (
           <button type="button" role="radio" key={c.id} aria-checked={c.id === choice.id} class="nd-card mini-tone" data-tone={c.tone} aria-label={[`${c.title}.`, c.text, c.without].filter(Boolean).join(" ")} onClick={() => setOn(c.id)} onDblClick={() => void make(c, typed ?? freeName(c.name, list))}>
@@ -54,8 +56,6 @@ export function NewDashboard() {
           </button>
         ))}
       </RadioGroup>
-      {pages.full ? <p class="bad-t" role="alert">There is room for {list.length} dashboards. Delete one first.</p>
-        : <form class="nd-name" onSubmit={(e) => { e.preventDefault(); void make(); }}><Field label="Name" value={name} onInput={(v) => setTyped(v.slice(0, NAME_MAX))} /></form>}
     </Dialog>
   );
 }

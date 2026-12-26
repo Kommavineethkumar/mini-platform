@@ -1,11 +1,14 @@
 // A page that runs the real Dashboard (store, grid, catalog) with no host, for screenshots of the widget look and the catalog's drag
 // and drop: every widget of every app in apps/*/manifest.json is drawn from its static `preview`. Not part of the shipped bundle.
-// Query: ?dark=1 ?edit=1 ?pin=1 (one tile pinned to the other scheme) ?states=1 (stale, paused, failing tiles) ?transparency=reduced
+// Query: ?dark=1 ?edit=1 ?pin=1 (one tile pinned to the other scheme) ?states=1 (stale, paused, failing tiles) ?pages=3 (as many dashboards beside the first) ?transparency=reduced
 import "@mini/kit";
 import { render } from "preact";
 import { parseDecl, type HostApi } from "../src/client";
 import { DOC_KEY } from "../src/core/doc";
+import { PAGES_KEY, pageKey } from "../src/core/pages";
 import { SETUP_DISMISSED_KEY } from "../src/core/setup";
+import { STARTERS } from "../src/core/starters";
+import { docOf } from "../src/core/presets";
 import { BUILTINS } from "../src/core/builtins";
 import type { Doc, Instance, WidgetDecl } from "../src/core/types";
 import { Store } from "../src/store";
@@ -70,6 +73,11 @@ if (q.get("states")) {
   items[7]!.size = "l"; items[4]!.size = "l";
 }
 mem.set(DOC_KEY, { v: 1, items: q.get("few") ? items.slice(0, Number(q.get("few"))) : items, customs: {}, edited: true, seeded: [] } satisfies Doc);
+const beside = STARTERS.slice(0, Number(q.get("pages") ?? 0));
+if (beside.length) {
+  mem.set(PAGES_KEY, { v: 1, pages: [{ id: "main", name: "Overview", icon: "grid", tone: "orange" }, ...beside.map((s) => ({ id: s.id, name: s.title, icon: s.icon, tone: s.tone }))] });
+  for (const s of beside) mem.set(pageKey(s.id), docOf(s.wants, decls).doc);
+}
 const kv = { async get(k: string) { return mem.get(k) ?? null; }, async set(k: string, v: unknown) { mem.set(k, v); }, async delete(k: string) { mem.delete(k); } };
 const store = new Store({ host, kv });
 store.library.value = library;

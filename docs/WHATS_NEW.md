@@ -322,6 +322,7 @@ In Labs, off until you turn them on:
 
 ### Dashboard
 
+- **Several dashboards:** Keep one for work, one for home and one for a course, each with its own name, colour and widgets. Start empty, from a ready-made one or with a copy, go between them with tabs, and move a widget by dropping it on a tab.
 - **Team today:** In a team workspace, write one line on what you are doing today and see what everyone else is on. You also see who is away, who covers and who has their work.
 - **Ask the team:** Put a short question with two to six answers at the top of everyone's Dashboard, and see the counts come in.
 - **Put up a notice:** Show a message to the whole team until the day you pick. When it is your notice, you see who pressed Got it.

@@ -6,7 +6,7 @@ import { Icon, IconButton, MenuItem, MenuSep, Popover, motionLevel, textScaleNow
 import { pageDigit, splitTabs, type Page } from "../core/pages";
 import { copyOf } from "../core/starters";
 import type { Store } from "../store";
-import { catalogDrag, editing as editSignal, modal, tabDrop } from "./ctx";
+import { catalogDrag, editing as editSignal, modal, tabDrop, tileHeld } from "./ctx";
 import { PageTile } from "./pageIcons";
 import "../pages.css";
 
@@ -119,7 +119,7 @@ export function DashTabs({ store }: { store: Store }) {
   const pick = (fn: () => void) => () => { setMenu(null); setRest(null); fn(); };
   const current = pages.list.value.find((p) => p.id === front) ?? list[0];
   return (
-    <div class="dt" ref={box} data-mini-region="toolbar" data-mini-region-label="Dashboards">
+    <div class="dt" data-taking={tileHeld.value ? "" : undefined} ref={box} data-mini-region="toolbar" data-mini-region-label="Dashboards">
       <div class="dt-strip" ref={strip} role="tablist" aria-label="Dashboards">
         {row.map((p) => {
           const n = list.indexOf(p) + 1, on = p.id === front, target = over?.page === p.id;

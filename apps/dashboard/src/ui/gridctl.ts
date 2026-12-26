@@ -4,7 +4,7 @@ import { reducedMotion, arrive } from "@mini/kit";
 import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, packBand, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
-import { tabDrop } from "./ctx";
+import { tabDrop, tileHeld } from "./ctx";
 
 export const GAP = 14;
 export const ROW_H = 150;
@@ -293,7 +293,7 @@ export class GridCtl {
       const dx = ev.clientX - sx, dy = ev.clientY - sy + ((this.scroller?.scrollTop ?? 0) - sTop);
       if (!live) {
         if (Math.hypot(dx, dy) < 5) return;
-        live = true;
+        live = tileHeld.value = true;
         el.classList.add("dragging"); this.box!.classList.add("is-dragging");
         try { el.setPointerCapture(pid); } catch { /* the pointer may already be gone */ }
       }
@@ -324,7 +324,7 @@ export class GridCtl {
       }
     };
     const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && live) { order = this.items.map((i) => i.id); cleanup(); el.classList.remove("dragging"); this.box?.classList.remove("is-dragging"); this.layout(); } };
-    const cleanup = () => { tabDrop.value = null; tag?.remove(); tag = null; el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); };
+    const cleanup = () => { tileHeld.value = false; tabDrop.value = null; tag?.remove(); tag = null; el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); };
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end); window.addEventListener("keydown", key, true);
   }
 

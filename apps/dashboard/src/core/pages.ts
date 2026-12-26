@@ -67,10 +67,7 @@ export function freeName(want: string, pages: readonly Pick<Page, "name">[]): st
   for (let n = 1; ; n++) { const name = n === 1 ? base : `${base.slice(0, NAME_MAX - 4).trim()} ${n}`; if (!has.has(name.toLowerCase())) return name; }
 }
 /** A colour no other dashboard has, while there is one. */
-export const freeTone = (pages: readonly Pick<Page, "tone">[], want?: PageTone): PageTone => {
-  const free = (t: PageTone) => !pages.some((p) => p.tone === t);
-  return want && free(want) ? want : PAGE_TONES.find(free) ?? want ?? "blue";
-};
+export const freeTone = (pages: readonly Pick<Page, "tone">[]): PageTone => PAGE_TONES.find((t) => !pages.some((p) => p.tone === t)) ?? "blue";
 
 export const pageById = (pages: readonly Page[], id: string | null | undefined): Page | undefined => pages.find((p) => p.id === id) ?? pages.find((p) => p.was !== undefined && p.was === id);
 

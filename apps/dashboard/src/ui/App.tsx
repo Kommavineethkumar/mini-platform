@@ -241,9 +241,9 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   }, [store]);
   // Several dashboards: the row of them, and which cards come with the first one only (the day's, the team's and the suggestions).
   const tabsOn = Boolean(doc) && store.pages.several.value, first = store.pages.first.value, shownPage = store.page.value;
-  const board = useRef<HTMLDivElement>(null), scroller = useRef<HTMLDivElement>(null), placeOf = useRef(new Map<string, number>());
+  const scroller = useRef<HTMLDivElement>(null), placeOf = useRef(new Map<string, number>());
   // Another dashboard settles where the last one stood, at the place it was left at.
-  useSettle(board, shownPage, SETTLE_SM);
+  useSettle(scroller, shownPage, SETTLE_SM);
   useLayoutEffect(() => { const el = scroller.current; if (el && tabsOn) el.scrollTop = placeOf.current.get(shownPage) ?? 0; }, [shownPage]);
   useEffect(() => { if (first) writer?.visible(); sending.value = null; editSignal.value = null; }, [shownPage]);
   useEffect(() => { store.pins.askNew = () => { if (store.fixed.peek()) store.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); else modal.value = { t: "new-dashboard" }; }; }, [store]);
@@ -294,13 +294,12 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
 
   return (
     <StoreCtx.Provider value={store}>
-      <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`} data-scrolled={scrolled ? "" : undefined}>
+      <div data-tone={tabsOn ? store.pages.current.tone : undefined} class={`dash${tabsOn ? " mini-tone" : ""}${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`} data-scrolled={scrolled ? "" : undefined}>
         {doc && <Toolbar store={store} embedded={embedded} />}
         {tabsOn && <DashTabs store={store} />}
         <div class="dash-body">
         {showCatalog && catalogMod && <catalogMod.Catalog />}
-        <div class="scroll" ref={scroller} data-mini-region="content" data-mini-region-label="Dashboard" onScroll={(e) => { const y = (e.currentTarget as HTMLElement).scrollTop; placeOf.current.set(store.page.peek(), y); setScrolled(y > 2); }}>
-          <div ref={board} {...(tabsOn ? { id: "dash-board", role: "tabpanel", "aria-labelledby": `dash-tab-${shownPage}` } : {})}>
+        <div class="scroll" ref={scroller} {...(tabsOn ? { id: "dash-board", role: "tabpanel", "aria-labelledby": `dash-tab-${shownPage}` } : {})} data-mini-region="content" data-mini-region-label="Dashboard" onScroll={(e) => { const y = (e.currentTarget as HTMLElement).scrollTop; placeOf.current.set(store.page.peek(), y); setScrolled(y > 2); }}>
           {store.loadError.value && <div class="blank-start" role="alert"><EmptyPanel icon="warn" level={2} title="Couldn't load your dashboard" body={store.loadError.value} action={{ label: "Try again", icon: "refresh", onClick: () => void store.load() }} /></div>}
           {noticesOn && sinceMod && <sinceMod.SinceTop store={store} here={here} />}
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
@@ -333,7 +332,6 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {doc && <NoneHere store={store} />}
           {partsOn && partsMod && <partsMod.DayPartsLine store={store} />}
           {doc && first && !store.editing.value && <SendChecks />}
-          </div>
         </div>
         </div>
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>

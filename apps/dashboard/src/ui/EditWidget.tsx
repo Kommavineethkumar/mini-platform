@@ -10,7 +10,7 @@ import { toTop } from "../core/doc";
 import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
 import { teamLinks } from "../teamLinksState";
-import { modal, sending, useStore } from "./ctx";
+import { modal, openSending, useStore } from "./ctx";
 import { canSend } from "./SendTile";
 import { PartField } from "./DayPartsLine";
 import { ProjectField } from "./ProjectTiles";
@@ -75,7 +75,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
             {links ? "Edit links…" : fields.length > 0 ? "Rename and settings…" : "Rename…"}</Button>}
           {custom && <Button size="sm" kind="ghost" haspopup="dialog" label={`Rebuild ${title}`} onClick={() => { onClose(); modal.value = { t: "builder", edit: { custom, instanceId: inst.id } }; }}>Rebuild…</Button>}
           {!store.fixed.value && toTop(store.doc.value?.items ?? [], inst.id) && <Button size="sm" kind="ghost" onClick={() => { onClose(); store.moveToTop(inst.id); }}>Move to top</Button>}
-          {canSend(store) && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); sending.value = { id: inst.id, x: left, y }; }}>Move or copy to…</Button>}
+          {canSend(store) && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); openSending(inst.id, left, y); }}>Move or copy to…</Button>}
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={onClose}>Done</Button>
         </div>

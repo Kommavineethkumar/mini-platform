@@ -40,6 +40,10 @@ export const toBar = () => (document.querySelector<HTMLElement>('.bar [aria-keys
 export const editing = signal<{ id: string; x: number; y: number } | null>(null);
 /** "Move or copy to…": which tile goes to another dashboard, and where the choice opens. */
 export const sending = signal<{ id: string; x: number; y: number } | null>(null);
+/** Open that choice once the menu it was picked in is gone: a menu that closes gives the keyboard back, which would close this one with it. */
+export const openSending = (id: string, x: number, y: number): void => { requestAnimationFrame(() => { sending.value = { id, x, y }; }); };
+/** A tile is being dragged, so the tabs show that they can take it. */
+export const tileHeld = signal(false);
 /** A tile is held over the tab of another dashboard (gridctl.ts); `copy`: with Alt held, it stays here too. */
 export const tabDrop = signal<{ page: string; copy: boolean } | null>(null);
 /** A catalog card is being dragged: Esc then cancels the drag only, and the drop zones show. */

@@ -163,7 +163,7 @@ export class Pages {
     try { await this.store.kv.set(pageKey(id), { ...doc, edited: true, inboxSeen: undefined }, ws); }
     catch (e) { this.store.say(`Couldn't make the dashboard: ${asDashError(e).message}`, "warn"); return null; }
     const done = await this.edit((pages) => (pages.length >= MAX_PAGES ? `There is room for ${MAX_PAGES} dashboards. Delete one first.`
-      : [...pages, { id, name: freeName(want.name, pages), icon: want.icon, tone: freeTone(pages, want.tone) }]));
+      : [...pages, { id, name: freeName(want.name, pages), icon: want.icon, tone: want.tone ?? freeTone(pages) }]));
     if (this.refused(done)) { void this.forget(id, ws); return null; }
     this.note(id, doc);
     await this.go(id);
