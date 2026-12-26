@@ -200,6 +200,7 @@ async function boot() {
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
       startPrefs: { get: () => mini.kv.get(START_PREFS_KEY), set: (prefs: StartPrefs) => mini.kv.set(START_PREFS_KEY, prefs) },
+      starters: mini.kv as unknown as KvLike,
       typedWords: { get: () => mini.kv.get(TYPED_KEY), set: (book: TypedBook) => mini.kv.set(TYPED_KEY, book) },
       chatWidth: { kept: chatWidth, set: (width: number | null) => mini.kv.set(CHAT_WIDTH_KEY, width) },
       chatOpen: { kept: chatOpen, set: (on: boolean) => mini.kv.set(CHAT_OPEN_KEY, on) },

@@ -33,7 +33,7 @@ export interface TeamAnswer {
   notices: { text: string; by: string; until: string; yours?: true; gotIt?: boolean }[];
   questions: { ask: string; by: string; open: boolean; answers: string[]; closes?: string; /** Whether the person has answered. */ answered: boolean; yourAnswer?: string[]; outcome?: string }[];
   /** `at`: in words. `percent`: how much of the way is gone; left out while it is not known. */
-  goals: { title: string; at: string; reached: boolean; percent?: number; due?: string; countsTasks?: true }[];
+  goals: { /** Its id, which stays the same when its words change. */ goal: string; title: string; at: string; reached: boolean; percent?: number; due?: string; countsTasks?: true }[];
   /** `for`: whose turn it is by the order, when somebody else has it now. `covered`: single days still to come that somebody else takes. `from`: the turn has not begun yet. `until`: the first day it is somebody else's. */
   duties: { title: string; who: string; yours: boolean; for?: string; covered?: { who: string; days: string[] }[]; from?: string; until?: string; next?: string }[];
   dates: { title: string; day: string; inDays: number }[];
@@ -77,7 +77,7 @@ export function teamForAgent(kept: Readonly<Record<string, unknown>>, now: numbe
   });
   out.goals = goalsNow(rows("goals")).map((g) => {
     const count = g.tasks ? counts[ruleKey(g.tasks)] : undefined, look = count ? { state: "count" as const, count, old: true, name: "" } : { state: "failed" as const }, x = g.tasks ? counted(g, look) : g;
-    return { title: g.title, at: g.tasks ? taskWords(look) : whereWords(g), reached: x.reached, ...(g.tasks && !count ? {} : { percent: Math.floor(x.share * 100) }), ...(g.day ? { due: g.day } : {}), ...(g.tasks ? { countsTasks: true as const } : {}) };
+    return { goal: g.key, title: g.title, at: g.tasks ? taskWords(look) : whereWords(g), reached: x.reached, ...(g.tasks && !count ? {} : { percent: Math.floor(x.share * 100) }), ...(g.day ? { due: g.day } : {}), ...(g.tasks ? { countsTasks: true as const } : {}) };
   });
   out.duties = dutiesNow(rows("duties"), now).map((d) => { const covered = coveredAhead(d, now); return {
     title: d.title, who: d.has.who.id === me ? "you" : d.has.who.name, yours: d.has.who.id === me, ...(d.has.handed ? { for: d.has.by.id === me ? "you" : d.has.by.name } : {}), ...(d.on ? {} : { from: d.turn.start }),

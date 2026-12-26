@@ -223,3 +223,31 @@ it("keeps one's own goals on this device, takes a check-in back with what it sai
   expect(root.textContent).toContain("could not be read");
   expect(button("Add a goal")).toBeUndefined();
 });
+
+it("uses a goal the project has on Home, shows how it stands there, and lets it go again", async () => {
+  const { cap, call } = mini as { cap: (n: string, op: string, a?: unknown) => Promise<unknown>; call: unknown };
+  const home = { goals: [{ goal: "h1", title: "Open the beta", due: "2027-01-15", done: 3, total: 7, left: [] }, { goal: "h2", title: "Win back Harbor", done: 0, total: 0, left: [] }], reached: [] };
+  mini.cap = async (n: string, op: string, a?: unknown) => n === "actions.invoke" ? { actions: [{ id: "platform.team.goals.v1" }] } : cap(n, op, a);
+  mini.call = async (action: string) => action === "platform.team.goals.v1" ? home : {};
+  try {
+    await mount(App);
+    await click("Goals"); await settle();
+    await press("Add a goal");
+    expect([...document.querySelectorAll(".goal-other")].map(b => b.textContent)).toEqual(["Open the betaOn Home. 3 of 7 doneUse it", "Win back HarborOn Home. No work linked yetUse it"]);
+    await press(/^Open the beta/);
+    expect(field("What do you want to reach?").value).toBe("Open the beta");
+    expect(document.querySelector(".goal-linked")?.textContent).toContain("sees what is said of it here on Home too");
+    await press("Add goal");
+    expect(room.entries().map(e => e.value)).toEqual([expect.objectContaining({ title: "Open the beta", link: { app: "home", id: "h1", title: "Open the beta" }, measure: { type: "percent", start: 0, target: 100 }, from: "2026-12-10", to: "2027-01-15" })]);
+    expect(root.querySelector(".goal-there")?.textContent).toContain("On Home: 3 of 7 done.");
+    await press("Say where it is"); await press("Take 42%");
+    expect(field("Where is it now?").value).toBe("42");
+    await press("Cancel");
+    // It is not offered twice, and it can be let go.
+    await press("All goals"); await press("Add a goal");
+    expect(document.querySelectorAll(".goal-other")).toHaveLength(1);
+    await press("Cancel"); await press("Open the beta"); await press(/^More for/); await item("Change this goal"); await press(/^Do not link it/); await press("Save");
+    expect(room.entries()[0]?.value).not.toHaveProperty("link");
+    expect(root.querySelector(".goal-there")).toBeNull();
+  } finally { Object.assign(mini, { cap, call }); }
+});

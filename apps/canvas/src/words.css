@@ -1,0 +1,40 @@
+/* How words look: the panel under "Aa" and the bar over the words being typed (WordsBar.tsx), and the field words with looks are typed in
+   (WordsField.tsx). The panel opens in the kit's pop-up too, outside the board, so its parts are not under .canvas-app. */
+.words-panel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+.word-row { display: grid; grid-template-columns: 52px 1fr; align-items: start; gap: var(--sp-2); }
+.word-label { color: var(--muted); font-size: var(--fs-sm); line-height: 28px; }
+.word-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); min-width: 0; }
+.word-gap { width: var(--sp-2); }
+.word-choice { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.word-choice[data-wide] { padding: 0 var(--sp-2); color: var(--ink); }
+.word-choice:hover { background: var(--hover); color: var(--ink); }
+.word-choice[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.word-ink { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.word-ink:hover { background: var(--hover); }
+.word-ink[aria-pressed="true"] { background: var(--sel); border-bottom: 2px solid currentColor; }
+.word-clear { align-self: flex-start; margin-left: calc(var(--sp-12) + var(--sp-1)); height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.word-clear:hover { background: var(--hover); color: var(--ink); }
+:is(.word-choice, .word-ink, .word-clear):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .typing-bar { z-index: 4; } /* style-ok: over the words being typed, and the marks beside other shapes */
+.canvas-app .typing-more { position: absolute; border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--mat-rim), var(--pop-shadow); animation: canvas-bar-in var(--dur-layout, 140ms) var(--ease, ease-out) both; }
+
+/* The field: a block a line, a span a look, each where the board draws it. */
+.canvas-app .words-field { white-space: pre-wrap; overflow-wrap: break-word; cursor: text; user-select: text; -webkit-user-select: text; }
+.canvas-app .words-field > div { min-height: 1.3em; }
+.canvas-app .words-field[data-empty]::before { content: attr(data-empty); position: absolute; color: var(--muted); pointer-events: none; }
+/* The characters a dot, a number or a box is drawn for: they are there for the words, and what is drawn is seen. */
+.canvas-app .word-sign { display: inline-block; position: relative; height: 1.3em; overflow: hidden; vertical-align: top; white-space: pre; -webkit-text-fill-color: transparent; }
+.canvas-app .word-sign::before { content: attr(data-sign); position: absolute; left: 0; top: 0; -webkit-text-fill-color: currentColor; }
+
+@media (pointer: coarse) {
+  :root:not([data-pointer="fine"]) :is(.word-choice, .word-ink) { min-width: 40px; height: 40px; }
+  :root:not([data-pointer="fine"]) .word-label { line-height: 40px; }
+  :root:not([data-pointer="fine"]) .canvas-app .typing-bar .word-choice { width: var(--hit); height: var(--hit); }
+}
+:root[data-motion="reduced"] .canvas-app .typing-more { animation: none; }
+:root[data-motion="reduced"] .word-choice { transition: none; }
+@media (prefers-reduced-motion: reduce) { .canvas-app .typing-more { animation: none; } .word-choice { transition: none; } }
+@media (forced-colors: active) {
+  :is(.word-choice, .word-ink)[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .canvas-app .typing-more { outline: 1px solid CanvasText; }
+}
