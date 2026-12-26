@@ -567,6 +567,8 @@ pub struct HostState {
     pub webapi: crate::webapi::WebApi,
     /// Who watches the data other apps share (`shareddata.rs`).
     pub shareddata: crate::shareddata::SharedData,
+    /// Live Portal collab room subscriptions held by app workers/views (`collab_cap.rs`).
+    pub collab_subs: crate::collab_cap::CollabRoomSubs,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
     pub task_owners: Mutex<HashMap<String, String>>,
     /// MCP sessions of external agents (guests, TRUST-HOST.md Part 5): session id (the invocation `task`) → when the host first

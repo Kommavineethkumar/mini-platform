@@ -10,7 +10,7 @@
 import type { CollabRoomOptions, Kv, MiniCollab } from "@mini/sdk";
 import { definitionDigest } from "@mini/sdk/runs";
 import type { CollabEntry } from "@mini/types";
-import { type Recipe, type RecipeInput, KEY, MODE_INFO, OWN_THINGS, newId } from "./core";
+import { type Recipe, type RecipeInput, KEY, MODE_INFO, OWN_THINGS, newId, validateRecipe } from "./core";
 import { type OpenedRecipe, makeRecipeFile, readRecipeFile, stepRows } from "./recipeFile";
 import { changeWords, diffValues } from "./runDiff";
 import { eachLong, whenWords } from "./stepEach";
@@ -361,12 +361,21 @@ export interface TeamLink {
   /** The shared content that was added, and what the copy held then. */
   digest: string;
   copy: string;
+  /** The shared recipe version last adopted, used as the common ancestor for 3-way merges on upstream updates. */
+  base?: Recipe;
 }
 export type TeamLinks = Readonly<Record<string, TeamLink>>;
 
-const linkOf = (v: unknown): TeamLink | null =>
-  isRecord(v) && typeof v.key === "string" && typeof v.scope === "string" && typeof v.digest === "string" && typeof v.copy === "string"
-    ? { key: v.key, scope: v.scope, digest: v.digest, copy: v.copy, ...(typeof v.made === "number" ? { made: v.made } : {}) } : null;
+const readBase = (v: unknown): Recipe | undefined => {
+  if (!isRecord(v)) return undefined;
+  try { return validateRecipe(v); } catch { return undefined; }
+};
+
+const linkOf = (v: unknown): TeamLink | null => {
+  if (!isRecord(v) || typeof v.key !== "string" || typeof v.scope !== "string" || typeof v.digest !== "string" || typeof v.copy !== "string") return null;
+  const base = readBase(v.base);
+  return { key: v.key, scope: v.scope, digest: v.digest, copy: v.copy, ...(typeof v.made === "number" ? { made: v.made } : {}), ...(base ? { base } : {}) };
+};
 
 /** The links kept for this team, by the id of the person's recipe. */
 export async function readLinks(kv: Pick<Kv, "get" | "list">, scope: string, recipes: readonly Recipe[], workspace?: string): Promise<TeamLinks> {
@@ -387,10 +396,12 @@ export function standing(item: TeamRecipe, recipes: readonly Recipe[], links: Te
   const copies = recipes.filter((r) => links[r.id]?.key === item.key);
   const copy = copies.find((r) => links[r.id]?.digest === item.digest) ?? copies[0];
   if (!copy) return { is: "other" };
-  const other = links[copy.id]?.digest !== item.digest;
+  const link = links[copy.id];
+  const other = link?.digest !== item.digest;
   // The author took this person's changes: the copy holds what is shared now, though it was not added from it.
   if (other && !hasChanges(copy, item.opened.recipe)) return { is: "added", recipe: copy, newer: false, edited: false };
-  return { is: "added", recipe: copy, newer: other, edited: links[copy.id]?.copy !== recipeDigest(copy) };
+  const edited = link?.copy !== recipeDigest(copy) || (link?.base !== undefined && hasChanges(copy, link.base));
+  return { is: "added", recipe: copy, newer: other, edited };
 }
 
 /** Kept on this device: which shared recipes the person said here that they run. On another computer of theirs, where no routine

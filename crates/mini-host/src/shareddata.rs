@@ -458,6 +458,83 @@ pub(crate) fn wrote(state: &S, app: &str, ctx: &Context) {
     }
 }
 
+/// Checks whether a watched `Context` belongs to a Portal collab scope `(account, org, workspace_id, project_id)`.
+fn ctx_matches_collab(ctx: &Context, account: &str, org: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> bool {
+    if ctx.account.as_deref() != Some(account) || ctx.org.as_deref() != Some(org) {
+        return false;
+    }
+    if let Some(ws) = workspace_id {
+        let raw_ws = ctx.workspace.strip_prefix(&format!("{account}/")).unwrap_or(&ctx.workspace);
+        if raw_ws != ws {
+            return false;
+        }
+    }
+    if let Some(pid) = project_id {
+        if ctx.project.as_deref() != Some(pid) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A Portal collab room of `app` changed (via SSE `collab.ops` or local `/collab/.../ops`): re-read any matching watched sets.
+pub(crate) fn collab_changed(state: &S, app: &str, account: &str, org: &str, workspace_id: Option<&str>, project_id: Option<&str>) {
+    let keys: Vec<Key> = {
+        let mut all = lock(&state.shareddata);
+        if all.seen.is_empty() {
+            return;
+        }
+        all.seen
+            .iter_mut()
+            .filter(|(k, s)| k.app == app && !s.waiting && !s.reading && ctx_matches_collab(&s.ctx, account, org, workspace_id, project_id))
+            .map(|(k, s)| {
+                s.waiting = true;
+                k.clone()
+            })
+            .collect()
+    };
+    for key in keys {
+        let state = Arc::downgrade(state);
+        tokio::spawn(async move {
+            tokio::time::sleep(SETTLE).await;
+            let Some(state) = state.upgrade() else { return };
+            if let Some(s) = lock(&state.shareddata).seen.get_mut(&key) {
+                s.waiting = false;
+            }
+            look(&state, &key).await;
+        });
+    }
+}
+
+/// A Portal resync happened for `(account, org)`: refresh every watched set in that org so reconnecting updates live feeds immediately.
+pub(crate) fn collab_resync(state: &S, account: &str, org: &str) {
+    let keys: Vec<Key> = {
+        let mut all = lock(&state.shareddata);
+        if all.seen.is_empty() {
+            return;
+        }
+        all.seen
+            .iter_mut()
+            .filter(|(_, s)| !s.waiting && !s.reading && ctx_matches_collab(&s.ctx, account, org, None, None))
+            .map(|(k, s)| {
+                s.waiting = true;
+                k.clone()
+            })
+            .collect()
+    };
+    for key in keys {
+        let state = Arc::downgrade(state);
+        tokio::spawn(async move {
+            tokio::time::sleep(SETTLE).await;
+            let Some(state) = state.upgrade() else { return };
+            if let Some(s) = lock(&state.shareddata).seen.get_mut(&key) {
+                s.waiting = false;
+            }
+            look(&state, &key).await;
+        });
+    }
+}
+
 async fn look(state: &S, key: &Key) {
     let Some(ctx) = lock(&state.shareddata).seen.get(key).map(|s| s.ctx.clone()) else { return };
     let Ok(o) = offered(state, &ctx, &key.app, &key.set) else {
@@ -583,5 +660,19 @@ mod tests {
         let c = json!({ "app": "a.b", "set": "s", "fields": ["x", "y"] });
         assert!(covers(&c, "a.b", &set(&["x"])) && covers(&c, "a.b", &set(&["y", "x"])));
         assert!(!covers(&c, "a.b", &set(&["x", "z"])) && !covers(&c, "a.c", &set(&["x"])));
+    }
+
+    #[test]
+    fn collab_context_matching_handles_workspace_and_project_scopes() {
+        let ws_ctx = Context { account: Some("acc_1".into()), org: Some("org_1".into()), workspace: "acc_1/ws_1".into(), project: None };
+        let pj_ctx = Context { account: Some("acc_1".into()), org: Some("org_1".into()), workspace: "acc_1/ws_1".into(), project: Some("prj_1".into()) };
+        let personal = Context { account: None, org: None, workspace: "local:ws_1".into(), project: None };
+        assert!(ctx_matches_collab(&ws_ctx, "acc_1", "org_1", Some("ws_1"), None));
+        assert!(ctx_matches_collab(&pj_ctx, "acc_1", "org_1", Some("ws_1"), None));
+        assert!(ctx_matches_collab(&pj_ctx, "acc_1", "org_1", Some("ws_1"), Some("prj_1")));
+        assert!(!ctx_matches_collab(&ws_ctx, "acc_1", "org_1", Some("ws_1"), Some("prj_1")));
+        assert!(!ctx_matches_collab(&pj_ctx, "acc_1", "org_1", Some("ws_1"), Some("prj_2")));
+        assert!(!ctx_matches_collab(&ws_ctx, "acc_2", "org_1", Some("ws_1"), None));
+        assert!(!ctx_matches_collab(&personal, "acc_1", "org_1", Some("ws_1"), None));
     }
 }

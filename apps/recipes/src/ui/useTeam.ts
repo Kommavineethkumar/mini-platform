@@ -189,7 +189,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     stopAsking: async (a) => ready().stopAsking(a.key),
     reply: async (a, text) => ready().reply(a.key, text, a.text),
     takeBack: async (a) => ready().takeBack(a.key),
-    added: (item, copy) => keep(copy, { key: item.key, digest: item.digest, copy: recipeDigest(copy) }),
-    relink: (recipe, { key, digest, copy }) => keep(recipe, { key, digest, copy }),
+    added: (item, copy) => keep(copy, { key: item.key, digest: item.digest, copy: recipeDigest(copy), base: item.opened.recipe }),
+    relink: (recipe, { key, digest, copy, base }) => keep(recipe, { key, digest, copy, ...(base ? { base } : {}) }),
   };
 }

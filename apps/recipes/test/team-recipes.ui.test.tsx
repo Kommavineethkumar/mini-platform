@@ -99,7 +99,7 @@ it("in a personal workspace nothing is new, and no room is opened", async () => 
   expect(buttons(root).some((b) => b.textContent?.startsWith("Shared"))).toBe(false);
   await card("Digest");
   await press("More for this recipe");
-  expect(menu()).toEqual(["Edit", "Make a copy", "Then do…", "Keep in Notes", "Copy steps"]);
+  expect(menu()).toEqual(["Edit", "Make a copy", "Then do…", "Keep in Notes", "Copy steps", "Save as a file…"]);
   await press("More for this recipe");
   expect(words(sheet())).not.toMatch(/shared|team/i);
   expect(net.members.size).toBe(0);
@@ -220,7 +220,7 @@ it("a viewer can look and add a copy, and is offered nothing that would share", 
   await open(teamScope("usr_lee", "Lee", "viewer"));
   await card("Own");
   await press("More for this recipe");
-  expect(menu()).toEqual(["Edit", "Make a copy", "Then do…", "Keep in Notes", "Copy steps"]);
+  expect(menu()).toEqual(["Edit", "Make a copy", "Then do…", "Keep in Notes", "Copy steps", "Save as a file…"]);
   await press("More for this recipe");
   await press("Close", sheet());
   await tab();
@@ -1821,3 +1821,43 @@ it("offline, a question and an answer wait and say so; a personal workspace has 
   await card("Team update");
   expect(words(sheet())).not.toMatch(/Ask the team|Garden/);
 });
+
+it("updating a locally edited copy 3-way merges independent edits and lets the person resolve conflicts", async () => {
+  await samShares(make({ title: "Digest", description: "Sums up notes", prompt: "Line 1\nLine 2\nLine 3" }));
+  await open();
+  await tab();
+  await card("Digest");
+  await press("Add to my recipes");
+  const added = (data.recipes as Recipe[])[0] as Recipe;
+  // Local edit: change title and line 1 of prompt
+  const edited: Recipe = { ...added, title: "My Custom Digest", prompt: "Line 1 (mine)\nLine 2\nLine 3" };
+  data.recipes = [edited];
+  await act(() => { data.paint(); });
+  await settle();
+  // Upstream edit: change description and line 3 of prompt (non-overlapping!)
+  await samShares(make({ title: "Digest", description: "Sums up notes and tasks", prompt: "Line 1\nLine 2\nLine 3 (team)" }));
+  await press("See what changed");
+  expect(words(sheet())).toContain("Your changes to Name, What the agent is asked stay as you made them.");
+  expect(words(sheet())).not.toContain("both changed the same");
+  await press("Update my copy");
+  const merged = (data.recipes as Recipe[])[0] as Recipe;
+  expect(merged.title).toBe("My Custom Digest");
+  expect(merged.description).toBe("Sums up notes and tasks");
+  expect(merged.prompt).toBe("Line 1 (mine)\nLine 2\nLine 3 (team)");
+
+  // Now both sides edit description -> conflict defaults to mine, user can choose Sam's
+  data.recipes = [{ ...merged, description: "My local description" }];
+  await act(() => { data.paint(); });
+  await settle();
+  await samShares(make({ title: "Digest", description: "Sam's latest description", prompt: "Line 1\nLine 2\nLine 3 (team)" }));
+  await press("See what changed");
+  expect(words(sheet())).toContain("You and Sam both changed the same part.");
+  expect(words(sheet())).toContain("Yours: My local description");
+  expect(words(sheet())).toContain("Sam’s: Sam's latest description");
+  await press("Use Sam’s", sheet());
+  await press("Update my copy");
+  const resolved = (data.recipes as Recipe[])[0] as Recipe;
+  expect(resolved.description).toBe("Sam's latest description");
+  expect(resolved.title).toBe("My Custom Digest");
+});
+

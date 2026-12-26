@@ -253,4 +253,89 @@ describe("Builder HTML apps live shared.data", () => {
     expect(sharedDataPromptText("Share live data with other apps")).toContain("LIVE SHARED DATA BETWEEN MINI APPS");
     expect(sharedDataPromptText("Show upcoming bills", known)).toContain("dev.mini.bills / upcoming");
   });
+
+  it("reads live Portal team collab room records when a Builder app has a teamKey in a team workspace", async () => {
+    const tables = surfacesOf(OFFER_TABLE_HTML).tables ?? [];
+    const src = sharedDataWorkerSource(tables, OFFER_TABLE_HTML, "ls:", "teamkey1");
+    expect(src).toBeTruthy();
+    const worker = new Function(`return ${src};`)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
+    const capCalls: [string, string, Record<string, unknown>][] = [];
+    const ctx = {
+      context: { account: "acc_1", org: "org_1", workspace: "acc_1/ws_1" },
+      cap: async (c: string, op: string, args: Record<string, unknown> = {}) => {
+        capCalls.push([c, op, args]);
+        if (c === "collab.room" && op === "read") {
+          expect(args).toEqual({ room: "teamkey1.t-bills", scope: "workspace" });
+          return {
+            live: true,
+            entries: [
+              { id: "r1", value: { name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false, updatedAt: 200 } },
+              { id: "r2", value: { name: "Demo", demo: true, amount: 1, updatedAt: 300 } },
+              { id: "r3", tomb: true, value: { name: "Deleted", amount: 99, updatedAt: 400 } },
+            ],
+          };
+        }
+        return {};
+      },
+    };
+    const res = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: Record<string, unknown>[] };
+    expect(res.rows).toEqual([{ name: "Cloud hosting", dueDate: "2026-12-30", amount: 420, paid: false }]);
+    expect(capCalls[0]?.[0]).toBe("collab.room");
+  });
+
+  it("streams live team collab updates through mini.sharedData.watch and tears down via unwatch", async () => {
+    const { Window: HappyWindow } = await import("happy-dom");
+    const iso = new HappyWindow({ url: "http://localhost/" });
+    const win = iso.window as unknown as Window & {
+      __mb?: {
+        kv: (host: unknown, opts: unknown) => void;
+        start: (fn: (ls: unknown, ss: unknown, mini: unknown) => void) => Promise<void>;
+      };
+    };
+    new Function("window", "document", appBootSource(undefined, ""))(win, win.document);
+
+    let pushEvent: ((ev: { watchId?: string; changed?: boolean; ended?: boolean }) => void) | undefined;
+    let reads = 0;
+    const capCalls: [string, string, Record<string, unknown>][] = [];
+    win.__mb!.kv(
+      {
+        cap: async (c: string, op: string, a: Record<string, unknown>) => {
+          capCalls.push([c, op, a]);
+          if (c === "shared.data" && op === "watch") {
+            return { watchId: "w-team", leaseMs: 60_000, data: { rows: [{ id: "t1", name: "Roadmap" }] } };
+          }
+          if (c === "shared.data" && op === "read") {
+            reads += 1;
+            return { rows: [{ id: "t1", name: "Roadmap" }, { id: "t2", name: "Budget" }] };
+          }
+          return {};
+        },
+        onSharedEvent: (fn: (ev: { watchId?: string; changed?: boolean; ended?: boolean }) => void) => {
+          pushEvent = fn;
+          return () => {
+            pushEvent = undefined;
+          };
+        },
+      },
+      { notify: false, uses: ["shared.data"] },
+    );
+
+    const received: unknown[] = [];
+    let stop: (() => void) | undefined;
+    await win.__mb!.start((_ls, _ss, mini) => {
+      const m = mini as { sharedData?: { watch: (a: string, s: string, cb: (d: unknown) => void) => () => void } };
+      expect(m.sharedData?.watch).toBeTypeOf("function");
+      stop = m.sharedData!.watch("dev.mini.tables", "team-tables", (d) => received.push(d));
+    });
+
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    pushEvent?.({ watchId: "w-team", changed: true });
+    await vi.waitFor(() => expect(received).toHaveLength(2));
+    expect(reads).toBe(1);
+    expect((received[1] as { rows: unknown[] }).rows).toHaveLength(2);
+
+    stop?.();
+    expect(capCalls.some(([c, op, a]) => c === "shared.data" && op === "unwatch" && a.watchId === "w-team")).toBe(true);
+    await iso.happyDOM.close();
+  });
 });

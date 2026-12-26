@@ -82,6 +82,7 @@ const ANY: Record<string, [string, string]> = {
   "web.data": ["Used data from a website", "use data from a website"],
   "web.api": ["Used one of your website APIs", "use one of your website APIs"],
   "shared.data": ["Read data from another app", "read data from another app"],
+  "collab.room": ["Read its own team room", "read its own team room"],
 };
 
 /** The many storage calls that mean the same to a person. */

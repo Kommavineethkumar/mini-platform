@@ -70,6 +70,33 @@ describe("encodeBundle", () => {
     const b = encodeBundle({ name: "x", parts: { shell: { shell: { "shell.sidebar": { gap: 4 } }, apps: {} }, dashboard: { items: [{ widget: "builtin:clock" }] } } });
     expect(Object.keys(pickParts(b, ["dashboard"]).parts)).toEqual(["dashboard"]);
   });
+  it("preserves sanitized custom widgets and drops dangling custom references", () => {
+    const b = encodeBundle({
+      name: "Ops",
+      parts: {
+        dashboard: {
+          items: [{ widget: "custom:c_sales", size: "m" }, { widget: "custom:c_missing", size: "s" }],
+          customs: {
+            c_sales: {
+              id: "c_sales",
+              title: "Sales",
+              description: "Daily total",
+              template: "metric",
+              source: { action: "tables.query.v1", input: { table: "sales", apiKey: "secret-123" } },
+              map: { value: "total" },
+              refreshSec: 300,
+            },
+          },
+        },
+      },
+    });
+    const decoded = decodeBundle(JSON.parse(JSON.stringify(b)));
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.bundle.parts.dashboard?.items).toEqual([{ widget: "custom:c_sales", size: "m" }]);
+    expect(decoded.bundle.parts.dashboard?.customs?.c_sales?.source.input).toEqual({ table: "sales" });
+    expect(JSON.stringify(decoded.bundle)).not.toContain("secret-123");
+  });
 });
 
 /** A heavily customised layout: 60 sidebar and top bar regions and 6 apps with 20 regions each (the doc's "still to measure"). */

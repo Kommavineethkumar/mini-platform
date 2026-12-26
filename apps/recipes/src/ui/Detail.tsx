@@ -223,7 +223,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
   practiceNow.current = practice.running;
   const sharing = useSharing(recipe, team, routines, (key, suggest) => onShared?.(key, suggest)); // with a team: rows in More, and a line at the top
-  const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
+  const file = useRecipeFileMore(recipe, routines); // Share a recipe as a file: a row in More
   /** The inputs of the run on screen: "Run the next 10" is for the same ones. */
   const ranWith = useRef<Record<string, string> | null>(null);
   const rest = result && ranWith.current && recipe.inputs.every((i) => (ranWith.current?.[i.name] ?? "") === (values[i.name] ?? "")) ? restOf(result, MAX_EACH) : 0;

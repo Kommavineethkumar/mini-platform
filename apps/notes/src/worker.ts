@@ -2,6 +2,9 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
+import { offerData, type OffersData } from "@mini/sdk/offerData";
+import { liveRoomHere } from "@mini/sdk/teamCopy";
+import { NOTES_ROOM, validNote } from "./collab";
 import { searchTerms, unquoted } from "./accents";
 import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type UndoHint, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
 import { withWholeText } from "@mini/sdk/wholeText";
@@ -740,7 +743,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
 /** Said when a note is made while a team's place is open. */
 export const OWN_NOTE = "Saved to your own notes, on this device. Only you see it.";
 
-const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActions>({
+const worker: WorkerActions<NotesActions & OffersData> = withWholeText(defineWorker<NotesActions & OffersData>({
   async "notes.create.v1"(input, ctx) { return (await createNote(input, ctx)) as CreatedNote; },
 
   async "notes.list.v1"(input, ctx) {
@@ -1386,6 +1389,25 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     }
     return found.answer();
   },
+
+  ...offerData({
+    async "team-notes"(ctx) {
+      const room = await liveRoomHere<Note>(ctx, NOTES_ROOM, validNote);
+      if (!room) return [];
+      return room.entries
+        .map((e) => e.value)
+        .filter((n) => !isTrashed(n) && typeof n.text === "string")
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        .slice(0, 500)
+        .map((n) => ({
+          id: n.id,
+          title: titleOf(n.text),
+          kind: kindOf(n),
+          snippet: n.text.replace(/\s+/g, " ").trim().slice(0, 240),
+          updatedAt: n.updatedAt || null,
+        }));
+    },
+  }),
 }));
 
 export default worker;

@@ -285,7 +285,8 @@
               "net.listen",
               "web.data",
               "web.api",
-              "shared.data"
+              "shared.data",
+              "collab.room"
             ]
           },
           "reason": {
@@ -961,7 +962,8 @@
           "net.listen",
           "web.data",
           "web.api",
-          "shared.data"
+          "shared.data",
+          "collab.room"
         ]
       },
       "type": "array",

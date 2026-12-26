@@ -37,8 +37,19 @@ export type BaseLevel = "org" | "workspace" | "project";
 export interface LayoutBase { level: BaseLevel; id: string; rev: string }
 export interface ShellPart { shell: Overrides; apps: Record<string, Overrides> }
 export type DashSize = "s" | "m" | "l" | "xl";
+export type SharedCustomTemplate = "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
+export interface SharedCustomWidget {
+  id: string;
+  title: string;
+  description?: string;
+  source: { action: string; input?: Record<string, unknown> };
+  template: SharedCustomTemplate;
+  map: Record<string, unknown>;
+  refreshSec: number;
+  appId?: string;
+}
 export interface DashboardItem { widget: string; size?: DashSize }
-export interface DashboardPart { items: DashboardItem[] }
+export interface DashboardPart { items: DashboardItem[]; customs?: Record<string, SharedCustomWidget> }
 export interface LayoutParts<A = unknown> { shell?: ShellPart; arrangement?: A; dashboard?: DashboardPart }
 export interface LayoutBundle<A = unknown> {
   format: typeof LAYOUT_FORMAT;
@@ -91,24 +102,102 @@ export function cleanShellPart(v: unknown, opts: Pick<DecodeOptions<unknown>, "i
 }
 
 const WIDGET_KEY = /^(builtin:[a-z0-9-]{1,40}|(app|action):[A-Za-z0-9][A-Za-z0-9._-]{0,119}:[^\s:][^\s]{0,119})$/;
+const CUSTOM_WIDGET_KEY = /^custom:([\w-]{1,100})$/;
+const CUSTOM_TEMPLATES: readonly SharedCustomTemplate[] = ["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"];
+const MAX_SHARED_CUSTOMS = 20;
+const SECRET_INPUT_KEY = /token|secret|pass|auth|cookie|apikey|api_key|credential|bearer|private/i;
 const SIZES: readonly DashSize[] = ["s", "m", "l", "xl"];
+
+function cleanCustomInput(v: unknown): Record<string, unknown> | undefined {
+  if (!isObj(v)) return undefined;
+  const out: Record<string, unknown> = {};
+  let n = 0;
+  for (const [k, val] of Object.entries(v)) {
+    if (n >= 16 || !k || k.length > 60 || SECRET_INPUT_KEY.test(k)) continue;
+    if (typeof val === "string") { out[k] = val.slice(0, 500); n++; }
+    else if (typeof val === "number" && Number.isFinite(val)) { out[k] = val; n++; }
+    else if (typeof val === "boolean") { out[k] = val; n++; }
+    else if (Array.isArray(val)) {
+      const items = val.slice(0, 20).filter((x): x is string | number | boolean => typeof x === "string" || (typeof x === "number" && Number.isFinite(x)) || typeof x === "boolean").map((x) => (typeof x === "string" ? x.slice(0, 200) : x));
+      out[k] = items;
+      n++;
+    }
+  }
+  return n > 0 ? out : undefined;
+}
+
+function cleanCustomMap(v: unknown): Record<string, unknown> {
+  if (!isObj(v)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (typeof val === "string") out[k] = val.slice(0, 300);
+    else if ((k === "item" || k === "series") && isObj(val)) {
+      out[k] = Object.fromEntries(Object.entries(val).filter(([, x]) => typeof x === "string").map(([kk, x]) => [kk, (x as string).slice(0, 300)]));
+    } else if (k === "columns" && Array.isArray(val)) {
+      out[k] = val.filter(isObj).slice(0, 12).map((c) => ({
+        title: typeof c.title === "string" ? c.title.slice(0, 60) : "",
+        path: typeof c.path === "string" ? c.path.slice(0, 300) : "",
+      }));
+    }
+  }
+  return out;
+}
+
+export function cleanSharedCustom(id: string, v: unknown): SharedCustomWidget | null {
+  if (!/^[\w-]{1,100}$/.test(id) || !isObj(v) || !isObj(v.source)) return null;
+  const action = typeof v.source.action === "string" && v.source.action.trim() && v.source.action.length <= 200 && !/\s/.test(v.source.action) ? v.source.action.trim() : null;
+  const template = CUSTOM_TEMPLATES.includes(v.template as SharedCustomTemplate) ? (v.template as SharedCustomTemplate) : null;
+  if (!action || !template) return null;
+  const title = typeof v.title === "string" && v.title.trim() ? v.title.trim().slice(0, 80) : "Widget";
+  const refreshSec = typeof v.refreshSec === "number" && Number.isFinite(v.refreshSec) ? (v.refreshSec <= 0 ? 0 : Math.max(30, Math.min(86400, Math.round(v.refreshSec)))) : 300;
+  const input = cleanCustomInput(v.source.input);
+  const w: SharedCustomWidget = {
+    id,
+    title,
+    source: { action, ...(input ? { input } : {}) },
+    template,
+    map: cleanCustomMap(v.map),
+    refreshSec,
+  };
+  if (typeof v.description === "string" && v.description.trim()) w.description = v.description.trim().slice(0, 200);
+  if (typeof v.appId === "string" && v.appId.trim() && v.appId.length <= 200) w.appId = v.appId.trim();
+  return w;
+}
 
 /** The Dashboard part, in the shape the Portal accepts for the team layout. A bare string is shorthand for `{widget}`. */
 export function cleanDashboardPart(v: unknown, dropped: string[] = []): DashboardPart | null {
   const list = isObj(v) && Array.isArray(v.items) ? v.items : null;
   if (!list) return null;
+  const rawCustoms = isObj(v.customs) ? v.customs : {};
+  const validCustoms: Record<string, SharedCustomWidget> = {};
+  for (const [cid, raw] of Object.entries(rawCustoms).slice(0, MAX_SHARED_CUSTOMS)) {
+    const clean = cleanSharedCustom(cid, raw);
+    if (clean) validCustoms[cid] = clean;
+  }
   const items: DashboardItem[] = [];
+  const usedCustoms: Record<string, SharedCustomWidget> = {};
   const seen = new Set<string>();
   let lost = 0;
   for (const raw of list) {
     const o: Record<string, unknown> = isObj(raw) ? raw : { widget: raw };
-    const widget = typeof o.widget === "string" && WIDGET_KEY.test(o.widget) ? o.widget : null;
+    const w = typeof o.widget === "string" ? o.widget : "";
+    let widget: string | null = null;
+    if (WIDGET_KEY.test(w)) {
+      widget = w;
+    } else {
+      const m = CUSTOM_WIDGET_KEY.exec(w);
+      if (m && m[1] && validCustoms[m[1]]) {
+        widget = w;
+        usedCustoms[m[1]] = validCustoms[m[1]];
+      }
+    }
     if (!widget || seen.has(widget) || items.length >= MAX_DASHBOARD_ITEMS) { lost++; continue; }
     seen.add(widget);
     items.push(SIZES.includes(o.size as DashSize) ? { widget, size: o.size as DashSize } : { widget });
   }
   if (lost) dropped.push(`${plural(lost, "Dashboard widget")} skipped`);
-  return items.length ? { items } : null;
+  if (!items.length) return null;
+  return Object.keys(usedCustoms).length ? { items, customs: usedCustoms } : { items };
 }
 
 export function cleanBase(v: unknown): LayoutBase | undefined {

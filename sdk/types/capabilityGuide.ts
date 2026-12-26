@@ -97,6 +97,12 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: [],
     build: '{"id":"shared.data","reason":"…"}; mini.sharedData.list(); mini.sharedData.read(sharedSet({app,set,fields})); mini.sharedData.watch(set,(d)=>…,{onProblem}). To offer data: "sharedData" in the manifest and offerData({<set>: (ctx)=>rows}) in the worker. See developer/shared-data.md.',
   },
+  "collab.room": {
+    id: "collab.room", title: "Its own team rooms", does: "Reads and watches live Portal collaboration rooms that belong to this app in a team workspace or project.",
+    when: "Use it in an app's worker to read its own live team rooms (for example, to serve live team tables, notes, or boards through sharedData).",
+    tools: [],
+    build: 'In a worker: ctx.cap("collab.room","read",{room}) gives {live,room,head,entries,arrangement}; ctx.cap("collab.room","subscribe",{room}) registers a live watch.',
+  },
   "host.webview": {
     id: "host.webview", title: "Web pages", does: "Shows and drives real web pages inside Mini.",
     when: "Open, read, click and type in web pages. Agents do this through Browser.",

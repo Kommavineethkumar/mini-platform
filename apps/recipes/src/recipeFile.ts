@@ -1,14 +1,16 @@
-// "Share a recipe as a file" (Labs, `labsRecipeFile`): a recipe written to a `.mini-recipe.json` file, and one read back.
+// "Share a recipe as a file" (`labsRecipeFile`): a recipe written to a `.mini-recipe.json` file, and one read back.
 //
-// Writing takes named fields only, so nothing else kept with a recipe can go along: no id, no dates, no routines, runs or
-// typed inputs. What names a Bot or a chat of the person's, and what looks like a password or key, is left out and said.
+// Writing takes named fields only, so nothing else kept with a recipe can go along: no id, no dates, no past runs or
+// personal ids. Portable schedules (`suggested` and optional `routines`) travel sanitized (without personal time zones,
+// Bots, chats, or secrets), and imported routines always arrive paused until the person turns them on.
 //
 // Reading trusts nothing in the file. It is checked with `validateRecipe`, its mode is never more than Ask, characters that
 // can't be seen are taken out, and a step too big to look over is refused, so what the review shows is what would be saved.
 // What a step can do is always the host's word (`reviewRecipe` is handed the host's own list), never the file's.
 //
 // Pure: no DOM, nothing stored, nothing called.
-import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, mayRun, newId, OWN_THINGS, slugify, validateRecipe } from "./core";
+import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type Routine, type ScheduleForm, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, defaultCatchUp, mayRun, newId, OWN_THINGS, slugify, validateRecipe, validateSchedule } from "./core";
+import { knownEvent, FINISHED, RECORD, PAGE_CHANGED } from "./events";
 import { listedOf, practiceRight } from "./practice";
 import { type QuestionInput, answerWords, isQuestion } from "./question";
 import { eachAsks, eachLong, whenWords } from "./stepEach";
@@ -18,17 +20,49 @@ export const FILE_FORMAT = "mini.recipe";
 /**
  * 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way.
  * 3 only for one with a question to the person (question.ts), which an older Mini could not ask.
+ * 4 for a recipe file that carries routines alongside the recipe.
  */
-export const FILE_VERSION = 3;
+export const FILE_VERSION = 4;
 export const FILE_ENDING = ".mini-recipe.json";
 /** A recipe at every limit of `validateRecipe` is well under this. */
 export const MAX_FILE_BYTES = 256 * 1024;
 /** The most a step may hold and still be looked over before it is added. */
 export const MAX_STEP_ROWS = 60;
+const MAX_FILE_ROUTINES = 10;
 const MAX_DEPTH = 8;
 const MAX_ACTIONS = 100;
+const NOTIFY_MODES: ReadonlySet<unknown> = new Set(["toast", "island", "when-needed", "none"]);
+const PERSONAL_EVENTS: ReadonlySet<string> = new Set([FINISHED, RECORD, PAGE_CHANGED]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Portable routine definition that travels inside a `.mini-recipe.json` file. Never carries ids, Bots, chats, timeZones, or runs. */
+export interface SharedRoutine {
+  label: string;
+  schedule: ScheduleForm;
+  inputs?: Record<string, string>;
+  catchUp?: boolean;
+  notify?: Routine["notify"];
+  triggerOnEvent?: string;
+  eventInputs?: Record<string, string>;
+  cooldownSec?: number;
+  perDay?: number;
+  respectFocus?: boolean;
+}
+
+/** Validates and strips personal location (`timeZone`) from a schedule before exporting or after importing. */
+export function cleanScheduleForFile(raw: unknown): ScheduleForm | undefined {
+  if (!isRecord(raw) || typeof raw.kind !== "string") return undefined;
+  const form: ScheduleForm = { kind: raw.kind as ScheduleForm["kind"] };
+  if (typeof raw.every === "number" && Number.isFinite(raw.every)) form.every = raw.every;
+  if (typeof raw.at === "string") form.at = raw.at;
+  if (Array.isArray(raw.days)) form.days = raw.days.filter((d): d is number => typeof d === "number" && Number.isInteger(d));
+  if (typeof raw.cron === "string") form.cron = raw.cron;
+  if (typeof raw.on === "string") form.on = raw.on;
+  if (typeof raw.date === "string") form.date = raw.date;
+  // Never export or trust a personal IANA time zone (location privacy); the recipient's own device zone applies.
+  return validateSchedule(form) === null ? form : undefined;
+}
 
 // ---------------------------------------------------------------- writing
 
@@ -59,8 +93,12 @@ export function recipeFileName(title: string): string {
   return `${[...base].slice(0, 60).join("").trim() || "Recipe"}${FILE_ENDING}`;
 }
 
+/** Routines belonging to `recipe` that can travel in a file (not heartbeats, recipe notes, or cover routines). */
+export const shareableRoutinesOf = (recipe: Recipe, routines: readonly Routine[] = []): Routine[] =>
+  routines.filter((r) => r.recipeId === recipe.id && !r.heartbeat && !r.note && !r.cover).slice(0, MAX_FILE_ROUTINES);
+
 /** `reader`: what the person at the other end does with it, for what is said of the things left out. */
-export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: string }): RecipeFile {
+export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: string; routines?: readonly Routine[] }): RecipeFile {
   const reader = o.reader ?? "opens the file";
   const left: string[] = [];
   const say = (s: string) => { if (!left.includes(s)) left.push(s); };
@@ -107,13 +145,51 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: 
     };
     return { action: s.action, ...(s.label ? { label: words(s.label, at) } : {}), ...(s.input ? { input: clean(s.input, "") } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: { ...s.when, value: words(s.when.value, at) } } : {}) };
   });
+  const suggested = cleanScheduleForFile(recipe.suggested);
+  const sharedRoutines: SharedRoutine[] = [];
+  for (const r of shareableRoutinesOf(recipe, o.routines)) {
+    const schedule = cleanScheduleForFile(r.schedule);
+    if (!schedule) continue;
+    const portableEvent = r.triggerOnEvent && knownEvent(r.triggerOnEvent) && !PERSONAL_EVENTS.has(r.triggerOnEvent) ? r.triggerOnEvent : undefined;
+    if (schedule.kind === "event" && !portableEvent) {
+      say(`The trigger for “${r.label}”, which points to something on your Mini alone.`);
+      continue;
+    }
+    if (r.botTrigger) say(`The Bot triggered after “${r.label}”. Whoever ${reader} picks one of theirs.`);
+    const cleanInputs: Record<string, string> = {};
+    if (o.defaults && isRecord(r.inputs)) {
+      for (const spec of recipe.inputs) {
+        const val = r.inputs[spec.name];
+        if (typeof val !== "string" || !val) continue;
+        if (OWN_THINGS.has(spec.type) || secretInput(spec)) continue;
+        cleanInputs[spec.name] = words(val, `the routine “${r.label}”`);
+      }
+    }
+    const cleanEventInputs = portableEvent && isRecord(r.eventInputs)
+      ? Object.fromEntries(Object.entries(r.eventInputs).filter(([k, v]) => typeof v === "string" && v && recipe.inputs.some((i) => i.name === k)))
+      : undefined;
+    sharedRoutines.push({
+      label: words(r.label, "a routine name").slice(0, 80) || recipe.title.slice(0, 80),
+      schedule,
+      ...(Object.keys(cleanInputs).length ? { inputs: cleanInputs } : {}),
+      ...(typeof r.catchUp === "boolean" ? { catchUp: r.catchUp } : {}),
+      ...(NOTIFY_MODES.has(r.notify) ? { notify: r.notify } : {}),
+      ...(portableEvent ? { triggerOnEvent: portableEvent } : {}),
+      ...(cleanEventInputs && Object.keys(cleanEventInputs).length ? { eventInputs: cleanEventInputs } : {}),
+      ...(typeof r.cooldownSec === "number" && Number.isFinite(r.cooldownSec) && r.cooldownSec >= 0 ? { cooldownSec: r.cooldownSec } : {}),
+      ...(typeof r.perDay === "number" && Number.isInteger(r.perDay) && r.perDay > 0 ? { perDay: r.perDay } : {}),
+      ...(r.respectFocus ? { respectFocus: true } : {}),
+    });
+  }
   const out = {
     format: FILE_FORMAT,
-    version: recipe.steps.some(isQuestion) ? FILE_VERSION : recipe.steps.some((s) => s.each || s.when) ? 2 : 1,
+    version: sharedRoutines.length > 0 ? FILE_VERSION : recipe.steps.some(isQuestion) ? 3 : recipe.steps.some((s) => s.each || s.when) ? 2 : 1,
     recipe: {
       title: words(recipe.title, "the title"), description: words(recipe.description, "the description"), icon: recipe.icon, category: recipe.category, mode: recipe.mode,
       inputs, steps, prompt: words(recipe.prompt, "what the agent is asked"), apps: recipe.apps, actions: recipe.actions,
+      ...(suggested ? { suggested } : {}),
     },
+    ...(sharedRoutines.length > 0 ? { routines: sharedRoutines } : {}),
   };
   return { name: recipeFileName(recipe.title), text: `${JSON.stringify(out, null, 2)}\n`, left };
 }
@@ -155,6 +231,8 @@ export interface OpenedRecipe {
   hadHidden: boolean;
   /** The steps (0-based) that start a Bot: the person picks which. */
   bots: number[];
+  /** Portable schedules/routines included in the file. Imported routines always start paused until enabled. */
+  routines: SharedRoutine[];
 }
 
 const NOT_ONE = "This file isn’t a recipe saved from Mini.";
@@ -180,11 +258,13 @@ export function readRecipeFile(text: string): OpenedRecipe {
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   if (list(f.actions).length > MAX_ACTIONS || list(f.actions).some((a) => typeof a !== "string" || a.length > 120)) throw new Error("This recipe names more actions than can be looked over here.");
   const bots: number[] = [];
+  const suggested = cleanScheduleForFile(f.suggested);
   const recipe = validateRecipe({
     title: oneLine(f.title), description: oneLine(f.description), category: f.category, prompt: f.prompt,
     icon: typeof f.icon === "string" && /^[a-z0-9-]{1,32}$/.test(f.icon) ? f.icon : "wand",
     mode: f.mode === "full" ? "ask" : f.mode,
     apps: f.apps, actions: f.actions,
+    ...(suggested ? { suggested } : {}),
     inputs: list(f.inputs).map((i) => (isRecord(i) ? { name: i.name, label: oneLine(i.label), type: i.type, required: i.required, default: i.default, placeholder: oneLine(i.placeholder), multiline: i.multiline, options: list(i.options).map((o) => String(oneLine(o)).slice(0, 200)) } : i)),
     // A Bot is the person's own: which one a step starts is never taken from a file.
     steps: list(f.steps).map((s, n) => {
@@ -200,7 +280,69 @@ export function readRecipeFile(text: string): OpenedRecipe {
     if (bots.includes(n)) { const { botId: _b, ...rest } = s.input ?? {}; s.input = rest; }
     if (stepRows(s.input).length > MAX_STEP_ROWS) throw new Error(TOO_MUCH);
   }
-  return { recipe, askedFull: f.mode === "full", hadHidden, bots };
+  const routines: SharedRoutine[] = [];
+  if (Array.isArray(raw.routines)) {
+    const cleanedRoutines = clean(raw.routines) as unknown[];
+    const inputNames = new Set(recipe.inputs.map((i) => i.name));
+    for (const item of cleanedRoutines.slice(0, MAX_FILE_ROUTINES)) {
+      if (!isRecord(item)) continue;
+      const schedule = cleanScheduleForFile(item.schedule);
+      if (!schedule) continue;
+      const triggerOnEvent = typeof item.triggerOnEvent === "string" && knownEvent(item.triggerOnEvent) && !PERSONAL_EVENTS.has(item.triggerOnEvent) ? item.triggerOnEvent : undefined;
+      if (schedule.kind === "event" && !triggerOnEvent) continue;
+      const label = typeof item.label === "string" && oneLine(item.label) ? String(oneLine(item.label)).slice(0, 80) : recipe.title.slice(0, 80);
+      const inputs: Record<string, string> = {};
+      if (isRecord(item.inputs)) {
+        for (const [k, v] of Object.entries(item.inputs)) {
+          if (inputNames.has(k) && typeof v === "string" && v.length <= 2000) inputs[k] = v;
+        }
+      }
+      const eventInputs: Record<string, string> = {};
+      if (triggerOnEvent && isRecord(item.eventInputs)) {
+        for (const [k, v] of Object.entries(item.eventInputs)) {
+          if (inputNames.has(k) && typeof v === "string" && v.length <= 120) eventInputs[k] = v;
+        }
+      }
+      routines.push({
+        label,
+        schedule,
+        ...(Object.keys(inputs).length ? { inputs } : {}),
+        ...(typeof item.catchUp === "boolean" ? { catchUp: item.catchUp } : {}),
+        ...(NOTIFY_MODES.has(item.notify) ? { notify: item.notify as Routine["notify"] } : {}),
+        ...(triggerOnEvent ? { triggerOnEvent } : {}),
+        ...(Object.keys(eventInputs).length ? { eventInputs } : {}),
+        ...(typeof item.cooldownSec === "number" && Number.isFinite(item.cooldownSec) && item.cooldownSec >= 0 && item.cooldownSec <= 86400 ? { cooldownSec: item.cooldownSec } : {}),
+        ...(typeof item.perDay === "number" && Number.isInteger(item.perDay) && item.perDay > 0 && item.perDay <= 500 ? { perDay: item.perDay } : {}),
+        ...(item.respectFocus === true ? { respectFocus: true } : {}),
+      });
+    }
+  }
+  return { recipe, askedFull: f.mode === "full", hadHidden, bots, routines };
+}
+
+/** Turns routines imported from a recipe file into paused (`enabled: false`) routines attached to `recipe`. */
+export function routinesToAdd(opened: OpenedRecipe, recipe: Recipe, tzOffsetMinutes: number, now = Date.now()): Routine[] {
+  return opened.routines.map((r): Routine => ({
+    id: newId("rt"),
+    kind: "recipe",
+    recipeId: recipe.id,
+    createdBy: "you",
+    label: r.label || recipe.title.slice(0, 80),
+    inputs: { ...r.inputs },
+    schedule: r.schedule,
+    ...(r.triggerOnEvent ? { triggerOnEvent: r.triggerOnEvent } : {}),
+    ...(r.eventInputs ? { eventInputs: { ...r.eventInputs } } : {}),
+    ...(r.cooldownSec !== undefined ? { cooldownSec: r.cooldownSec } : {}),
+    ...(r.perDay !== undefined ? { perDay: r.perDay } : {}),
+    ...(r.respectFocus ? { respectFocus: true } : {}),
+    catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
+    notify: r.notify ?? "when-needed",
+    tzOffsetMinutes,
+    enabled: false,
+    pausedReason: "Imported from a recipe file — turn it on when you are ready.",
+    createdAt: now,
+    updatedAt: now,
+  }));
 }
 
 const TOO_MUCH = "A step in this file holds more than can be looked over here, so it can’t be opened.";

@@ -46,7 +46,7 @@ const APP_HOW: Readonly<Record<UseId, string>> = {
   "activity.read":
     'Declare {"id":"activity.read","reason":"…"}. Call: await mini.activity.list({limit}) gives [{at, kind, action, summary, result}], newest first. Only for an app that is about what happened in Mini.',
   "shared.data":
-    'Declare {"id":"shared.data","reason":"…"}. Call: await mini.sharedData.list() gives [{app, appName, set, title, description, fields, allowed}]; await mini.sharedData.read(app, set) gives {app, appName, set, title, rows, at, changedAt}. Call read() from a button press the first time so Mini can ask the person, and handle not_offered or said_no cleanly.',
+    'Declare {"id":"shared.data","reason":"…"}. Call: await mini.sharedData.list() gives [{app, appName, set, title, description, fields, allowed}]; await mini.sharedData.read(app, set) gives {app, appName, set, title, rows, at, changedAt}; const stop = mini.sharedData.watch(app, set, onRows, onProblem) subscribes to live updates (including live team Tables, Notes, and Canvas rooms). Call read() or watch() from a button press the first time so Mini can ask the person, and handle not_offered or said_no cleanly.',
 };
 
 /** The rules for an app that lists hosts itself, one per line. */

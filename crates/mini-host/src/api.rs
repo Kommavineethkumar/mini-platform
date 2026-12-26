@@ -772,6 +772,16 @@ async fn collab_forward(
     if method == Method::GET && action.is_none() && r.status == 200 {
         add_restore_epoch(&mut r, portal::restore_epoch(s, &acct.id, &org));
     }
+    if method == Method::POST && action.as_deref() == Some("ops") && r.ok() {
+        let (ws_id, proj_id) = if kind == "project" {
+            (None, Some(raw.as_str()))
+        } else {
+            (Some(raw.as_str()), None)
+        };
+        crate::shareddata::collab_changed(s, &app_id, &acct.id, &org, ws_id, proj_id);
+        let head = r.json()["head"].as_u64().unwrap_or(0);
+        crate::collab_cap::on_collab_ops(s, &app_id, &acct.id, &org, &kind, &raw, &room, head);
+    }
     let mut response = passthrough(r);
     if matches!(action.as_deref(), Some("workshop-ballot-receipt" | "walkthrough-share-receipt")) {
         response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));

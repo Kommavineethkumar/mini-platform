@@ -1021,6 +1021,7 @@ pub const CAPABILITIES: &[&str] = &[
     "web.data",
     "web.api",
     "shared.data",
+    "collab.room",
 ];
 
 /// What an app does with a capability, in the words a person reads when it is refused: "Habits is not allowed to use reminders
@@ -1065,6 +1066,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "web.data" => "read data from websites",
         "web.api" => "use website APIs",
         "shared.data" => "read data other apps share",
+        "collab.room" => "read its own team rooms",
         topbar_activities::CONSENT_ID => "show top bar alerts",
         _ => return None,
     })

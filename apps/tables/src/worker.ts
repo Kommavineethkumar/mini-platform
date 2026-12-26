@@ -14,8 +14,9 @@ import { tablesScreen } from "./launcherScreen";
 import { type MakeIn, makeTable, workerDisk } from "./makeTable";
 import { linkId, moveLink, type PageLink, readLink, readPage, PAGE_PREFIX, stampOf, startLink, stopLink, type Startup, type Updated, updateLink } from "./pageLink";
 import { basename, folderOf, hostPath, requireTable } from "./policy";
-import { roomHere } from "@mini/sdk/teamCopy";
-import { badTable, idOf, LIST_ROOM, type TeamTable } from "./teamTables";
+import { offerData, type OffersData } from "@mini/sdk/offerData";
+import { liveRoomHere, roomHere } from "@mini/sdk/teamCopy";
+import { badRow, badTable, idOf, inOrder, LIST_ROOM, roomOf, type TeamRow, type TeamTable } from "./teamTables";
 import { findTables, type Listed } from "./walk";
 import { recentTables } from "./widget";
 
@@ -85,7 +86,7 @@ const readKnown = (raw: unknown, path: string): Known | null => {
   return r.path === path && r.as && typeof r.as === "object" && Array.isArray(r.names) ? { as: r.as as Record<string, string>, names: r.names.map(String) } : null;
 };
 
-export default defineWorker<TablesActions>({
+export default defineWorker<TablesActions & OffersData>({
   async "tables.launcher.open.v1"(_input, ctx) {
     if (!isPerson(ctx)) return tablesScreen([], []);
     const list = async (folder: string) => (await ctx.cap<{ entries?: Listed[] }>("host.fs", "list", { path: hostPath(folder) }))?.entries ?? [];
@@ -185,4 +186,52 @@ export default defineWorker<TablesActions>({
 
   "tables.look.v1": (input, ctx) => look(ctx, input, (path) => new Keep(storeOf(ctx)).recent(path)),
   "tables.answer.v1": (input, ctx) => answerFor(ctx, input, (path) => new Keep(storeOf(ctx)).recent(path)),
+  ...offerData({
+    async "team-tables"(ctx) {
+      const room = await liveRoomHere<TeamTable>(ctx, LIST_ROOM, badTable);
+      if (!room) return [];
+      return room.entries
+        .map((e) => ({ id: idOf(e.id), ...e.value }))
+        .sort((a, b) => b.at - a.at)
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          columns: t.columns.map((c) => c.name).join(", "),
+          rows: t.rows,
+          updatedAt: t.at,
+        }));
+    },
+    async "team-rows"(ctx) {
+      const list = await liveRoomHere<TeamTable>(ctx, LIST_ROOM, badTable);
+      if (!list) return [];
+      const tables = list.entries.map((e) => ({ id: idOf(e.id), ...e.value })).sort((a, b) => b.at - a.at).slice(0, 20);
+      const out: { tableId: string; tableName: string; rowId: string; summary: string; updatedAt: number | null }[] = [];
+      for (const table of tables) {
+        if (out.length >= 500) break;
+        const rowsRoom = await liveRoomHere<TeamRow>(ctx, roomOf(table.id), badRow);
+        if (!rowsRoom) continue;
+        const placed = rowsRoom.entries
+          .map((e) => ({ id: idOf(e.id), row: e.value, at: e.at }))
+          .sort(inOrder);
+        for (const p of placed) {
+          if (out.length >= 500) break;
+          const summary = table.columns
+            .map((c) => {
+              const v = p.row[c.id]?.trim();
+              return v ? `${c.name}: ${v}` : "";
+            })
+            .filter(Boolean)
+            .join(" · ");
+          out.push({
+            tableId: table.id,
+            tableName: table.name,
+            rowId: p.id,
+            summary,
+            updatedAt: p.at || table.at || null,
+          });
+        }
+      }
+      return out;
+    },
+  }),
 });

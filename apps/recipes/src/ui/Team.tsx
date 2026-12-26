@@ -6,6 +6,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, BOT_TRIGGER, BUILTIN } from "../core";
 import { makeRecipeFile, readRecipeFile, recipeToAdd } from "../recipeFile";
+import { type ConflictChoice, mergeUpstreamRecipe } from "../recipeMerge";
 import { type Suggestion, hasChanges } from "../suggestions";
 import type { Cover } from "../teamCover";
 import type { ReadyResult } from "../teamReady";
@@ -163,7 +164,10 @@ function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, r
   const { review, bots } = reviewing;
   const { busy, trying, gone: left, clear, error } = useTrying();
   const [ask, setAsk] = useState<Ask>(null);
-  const changes = useMemo(() => (newer && copy ? changesIn(copy, opened.recipe) : []), [newer, copy, opened]);
+  const [choices, setChoices] = useState<Record<string, ConflictChoice>>({});
+  const baseForMerge = link?.base ?? (is.is === "added" && !is.edited ? copy : undefined);
+  const merge = useMemo(() => (newer && copy ? mergeUpstreamRecipe(baseForMerge, copy, opened.recipe, choices) : null), [newer, copy, baseForMerge, opened.recipe, choices]);
+  const changes = useMemo(() => (newer && copy && merge ? changesIn(copy, merge.recipe) : []), [newer, copy, merge]);
   const mine = is.is === "yours" ? is.recipe : copy;
   const runs = mine && routines ? routines.filter((r) => r.recipeId === mine.id && r.enabled).length : 0;
   const asked = askedOf(team, item);
@@ -184,7 +188,8 @@ function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, r
       if (!left()) { mini.ui.toast(`Added “${saved.title}” to your recipes`); onAdded(saved); }
       return;
     }
-    const { recipe: saved, back } = await api.replace({ ...withNotesOf(copy, mine), id: copy.id });
+    const merged = mergeUpstreamRecipe(baseForMerge, copy, mine, choices).recipe;
+    const { recipe: saved, back } = await api.replace({ ...withNotesOf(copy, merged), id: copy.id });
     await team.added(item, saved).catch(() => undefined);
     onUpdated(saved, back && (async () => { await back(); if (link) await team.relink(copy, link); }));
   });
@@ -219,7 +224,27 @@ function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, r
             <section class="rc-group" aria-label="What would change in your copy">
               <div class="lbl rf-lbl">What would change in your copy</div>
               <ul class="rf-list">{changes.slice(0, CHANGES).map((c) => <li key={c} class="rv-text">{c}</li>)}{changes.length > CHANGES && <li>{changes.length - CHANGES} more</li>}</ul>
-              {is.is === "added" && is.edited && <div class="rc-sub">You changed your copy. Updating it replaces those changes.</div>}
+              {merge && merge.keptLocal.length > 0 && (
+                <div class="rc-sub">Your changes to {merge.keptLocal.join(", ")} stay as you made them.</div>
+              )}
+              {merge && merge.conflicts.length > 0 && (
+                <div class="rc-group" aria-label="Changes on both sides">
+                  <div class="rc-sub">You and {by} both changed the same {merge.conflicts.length === 1 ? "part" : "parts"}. Choose which to keep:</div>
+                  <ul class="rf-list">
+                    {merge.conflicts.map((c) => (
+                      <li key={c.id} class="rf-part">
+                        <div class="pr-cap">{c.label}</div>
+                        <div class="rc-sub rv-text">Yours: {c.mine}</div>
+                        <div class="rc-sub rv-text">{by}’s: {c.theirs}</div>
+                        <div style={{ display: "flex", gap: "var(--sp-15)", marginTop: "var(--sp-1)" }}>
+                          <Button size="sm" kind={c.choice === "mine" ? undefined : "ghost"} aria-pressed={c.choice === "mine"} onClick={() => setChoices((prev) => ({ ...prev, [c.id]: "mine" }))}>Keep mine</Button>
+                          <Button size="sm" kind={c.choice === "theirs" ? undefined : "ghost"} aria-pressed={c.choice === "theirs"} onClick={() => setChoices((prev) => ({ ...prev, [c.id]: "theirs" }))}>Use {by}’s</Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <RunsNote runs={runs} what="your copy" />
             </section>
           )}

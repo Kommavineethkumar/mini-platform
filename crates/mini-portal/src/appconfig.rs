@@ -250,14 +250,37 @@ pub fn builtin_schema(app_id: &str) -> Option<(&'static str, Vec<OrgSettingDef>)
 }
 
 /// The Dashboard's team layout is checked when it is written, so a typo is refused with its place instead of silently showing nothing:
-/// `{items: [{widget: "builtin:<id>" | "app:<appId>:<widgetId>" | "action:<appId>:<actionId>", size?: s|m|l|xl}]}`, at most 40.
+/// `{items: [{widget: "builtin:<id>" | "app:<appId>:<widgetId>" | "action:<appId>:<actionId>" | "custom:<id>", size?: s|m|l|xl}], customs?: {...}}`, at most 40.
 fn dashboard_layout(v: Value) -> MiniResult<Value> {
     let bad = |what: String| MiniError::invalid(format!("Team layout: {what}"));
     let items = v.get("items").and_then(Value::as_array).ok_or_else(|| bad("expected {\"items\": [...]}.".into()))?;
     if items.len() > MAX_LAYOUT_ITEMS {
         return Err(bad(format!("at most {MAX_LAYOUT_ITEMS} widgets.")));
     }
+    const CUSTOM_TEMPLATES: [&str; 8] = ["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"];
+    let raw_customs = v.get("customs").and_then(Value::as_object);
+    let mut valid_customs = serde_json::Map::new();
+    if let Some(map) = raw_customs {
+        if map.len() > 20 {
+            return Err(bad("at most 20 custom widgets.".into()));
+        }
+        for (cid, def) in map {
+            if cid.is_empty() || cid.len() > 100 || !cid.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+                return Err(bad(format!("custom widget id \"{cid}\" is not valid.")));
+            }
+            let Some(obj) = def.as_object() else {
+                return Err(bad(format!("custom widget \"{cid}\" must be an object.")));
+            };
+            let action = obj.get("source").and_then(|s| s.get("action")).and_then(Value::as_str).unwrap_or_default();
+            let template = obj.get("template").and_then(Value::as_str).unwrap_or_default();
+            if action.is_empty() || action.len() > 200 || action.contains(char::is_whitespace) || !CUSTOM_TEMPLATES.contains(&template) {
+                return Err(bad(format!("custom widget \"{cid}\" needs a valid source.action and template.")));
+            }
+            valid_customs.insert(cid.clone(), def.clone());
+        }
+    }
     let mut out = Vec::new();
+    let mut used_customs = serde_json::Map::new();
     for (i, it) in items.iter().enumerate() {
         // A bare string is accepted as shorthand for {widget: "..."}.
         let (widget, size) = match it {
@@ -268,8 +291,11 @@ fn dashboard_layout(v: Value) -> MiniResult<Value> {
         let builtin = widget.strip_prefix("builtin:").is_some_and(|id| DASHBOARD_BUILTINS.contains(&id));
         // `app:` is an app's widget; `action:` pins one of its actions (AK8), which each member runs as themselves.
         let app = ["app:", "action:"].iter().any(|p| widget.strip_prefix(p).is_some_and(|r| r.split_once(':').is_some_and(|(a, w)| !a.is_empty() && !w.is_empty() && !r.contains(char::is_whitespace))));
-        if !builtin && !app {
-            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|capture|needs-you|activity|links|clock|summary|today>, app:<appId>:<widgetId> or action:<appId>:<actionId>.", i + 1, widget.chars().take(60).collect::<String>())));
+        let custom = widget.strip_prefix("custom:").and_then(|cid| valid_customs.get(cid).map(|def| (cid, def)));
+        if let Some((cid, def)) = custom {
+            used_customs.insert(cid.to_string(), def.clone());
+        } else if !builtin && !app {
+            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|capture|needs-you|activity|links|clock|summary|today>, app:<appId>:<widgetId>, action:<appId>:<actionId> or custom:<id>.", i + 1, widget.chars().take(60).collect::<String>())));
         }
         let mut row = json!({"widget": widget});
         if let Some(sz) = size {
@@ -280,7 +306,11 @@ fn dashboard_layout(v: Value) -> MiniResult<Value> {
         }
         out.push(row);
     }
-    Ok(json!({"items": out}))
+    if used_customs.is_empty() {
+        Ok(json!({"items": out}))
+    } else {
+        Ok(json!({"items": out, "customs": used_customs}))
+    }
 }
 
 fn defs_of_manifest(manifest: &Value) -> Vec<OrgSettingDef> {

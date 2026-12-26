@@ -53,6 +53,47 @@ export async function roomHere<T = unknown>(ctx: WorkerCtx, room: string, proble
   return place && entries ? { place, entries } : null;
 }
 
+/**
+ * Reads a team collab room live from the Portal via `collab.room/read`, falling back to this device's cached copy
+ * (`roomHere`) when offline or on an older host. Returns null in a personal workspace or when the Portal denies access.
+ */
+export async function liveRoomHere<T = unknown>(
+  ctx: WorkerCtx,
+  room: string,
+  problemOf: ProblemOf,
+  opts?: { scope?: "workspace" | "project" },
+): Promise<{ place: string; live: boolean; entries: Copied<T>[] } | null> {
+  const place = scopeHere(ctx.context);
+  if (!place) return null;
+  try {
+    const res = await ctx.cap<{ live?: unknown; entries?: unknown }>("collab.room", "read", {
+      room,
+      ...(opts?.scope ? { scope: opts.scope } : {}),
+    });
+    if (res && res.live === true && Array.isArray(res.entries)) {
+      const entries: Copied<T>[] = [];
+      for (const row of res.entries) {
+        if (!isObj(row) || typeof row.id !== "string" || row.tomb === true) continue;
+        if (problemOf(row.id, row.value) !== null) continue;
+        entries.push({
+          id: row.id,
+          value: row.value as T,
+          seq: typeof row.seq === "number" ? row.seq : 0,
+          by: typeof row.by === "string" ? row.by : "",
+          at: typeof row.at === "number" ? row.at : 0,
+        });
+      }
+      return { place, live: true, entries };
+    }
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === "forbidden") return null;
+    // Offline, older host, or test host without collab.room: fall back to the local cache.
+  }
+  const cached = await roomHere<T>(ctx, room, problemOf);
+  return cached ? { ...cached, live: false } : null;
+}
+
 /** `place`: what `keepMe` wrote for `scope`. */
 async function copyOf<T>(ctx: WorkerCtx, scope: string, place: unknown, room: string, problemOf: ProblemOf, today: string): Promise<Copy<T> | null> {
   if (!isObj(place) || typeof place.id !== "string" || !place.id || !isDay(place.on) || place.on < addDays(today, -STALE_DAYS)) return null;

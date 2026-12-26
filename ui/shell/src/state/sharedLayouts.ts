@@ -397,7 +397,7 @@ export async function applyLook(name: string, look: ShellPart): Promise<boolean>
 export async function applyDashboard(name: string, part: DashboardPart): Promise<boolean> {
   if (!appById.peek().has(DASHBOARD_APP)) { toast("The Dashboard is not installed, so its part was skipped.", { icon: "warn" }); return false; }
   try {
-    const r = await api.invoke({ action: "dashboard.layout.apply.v1", input: { name, items: part.items } });
+    const r = await api.invoke({ action: "dashboard.layout.apply.v1", input: { name, items: part.items, ...(part.customs ? { customs: part.customs } : {}) } });
     if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error.message : "The Dashboard needs your approval first. Check Requests.");
     return true;
   } catch (e) { failToast(e); return false; }

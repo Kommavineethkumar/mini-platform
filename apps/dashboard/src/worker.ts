@@ -51,7 +51,7 @@ export type Actions = {
   "dashboard.launcher.links.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "dashboard.widgets.read.v1": { input: { limit?: number } | undefined; output: StartAnswer };
   "dashboard.team.list.v1": { input: Record<string, never> | undefined; output: TeamAnswer };
-  "dashboard.layout.apply.v1": { input: { name?: string; items: unknown[] } & On; output: { queued: boolean; id?: string; note?: string } };
+  "dashboard.layout.apply.v1": { input: { name?: string; items: unknown[]; customs?: Record<string, unknown> } & On; output: { queued: boolean; id?: string; note?: string } };
 };
 
 type Ctx = Pick<WorkerCtx, "cap" | "log">;

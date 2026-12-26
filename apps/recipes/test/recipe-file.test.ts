@@ -1,7 +1,7 @@
 // "Share a recipe as a file": what goes into a file and what never does, a file that can't be trusted, and what a review says.
 import { describe, expect, it } from "vitest";
-import { type Recipe, BUILTIN, BOT_TRIGGER, validateRecipe } from "../src/core";
-import { FILE_VERSION, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, newRecipeId, readRecipeFile, recipeFileName, recipeToAdd, reviewRecipe, stepRows } from "../src/recipeFile";
+import { type Recipe, type Routine, BUILTIN, BOT_TRIGGER, validateRecipe } from "../src/core";
+import { FILE_VERSION, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, newRecipeId, readRecipeFile, recipeFileName, recipeToAdd, reviewRecipe, routinesToAdd, stepRows } from "../src/recipeFile";
 
 const RECIPE: Recipe = {
   id: "digest", title: "Digest", description: "Sums up", icon: "note", category: "notes",
@@ -28,10 +28,11 @@ const ACTIONS = [
 ];
 
 describe("saving", () => {
-  it("holds the recipe only: no id, dates, schedule, Bot, chat or key", () => {
+  it("holds the recipe and portable schedule: no id, dates, timeZone, Bot, chat or key", () => {
     const f = makeRecipeFile(RECIPE, { defaults: true });
     const r = JSON.parse(f.text).recipe;
-    expect(Object.keys(r).sort()).toEqual(["actions", "apps", "category", "description", "icon", "inputs", "mode", "prompt", "steps", "title"]);
+    expect(Object.keys(r).sort()).toEqual(["actions", "apps", "category", "description", "icon", "inputs", "mode", "prompt", "steps", "suggested", "title"]);
+    expect(r.suggested).toEqual({ kind: "daily", at: "09:00" });
     for (const secret of ["bot_9", "helper", "conv_123", "c9", "hunter2", "tok-abc", "Kolkata", "digest\""]) expect(f.text).not.toContain(secret);
     expect(r.steps[1]).toEqual({ action: "agent.chat.send.v1", input: { conversationId: "", text: "Hi {{q}}", headers: { token: "" } }, ask: true });
     expect(r.steps[2].input).toEqual({ botId: "", botTitle: "", event: "recipes.step", payload: { q: "{{q}}", chatId: "" } });
@@ -41,6 +42,59 @@ describe("saving", () => {
       "“Token” in step 2, which looks like a password or key.",
       "The Bot that step 3 starts. Whoever opens the file picks one of theirs.",
     ]);
+  });
+
+  it("carries shareable routines without personal timeZone, secrets, Bots, or personal event triggers", () => {
+    const routines: Routine[] = [
+      {
+        id: "rt_1", kind: "recipe", recipeId: "digest", createdBy: "you", label: "Morning digest",
+        inputs: { q: "Weekly notes", key: "secret-api-key" },
+        schedule: { kind: "daily", at: "08:30", timeZone: "Asia/Kolkata" },
+        catchUp: true, notify: "island", respectFocus: true, enabled: true, createdAt: 1, updatedAt: 2,
+      },
+      {
+        id: "rt_personal", kind: "recipe", recipeId: "digest", createdBy: "you", label: "After other recipe",
+        inputs: {}, schedule: { kind: "event" }, triggerOnEvent: "recipes.finished",
+        enabled: true, createdAt: 1, updatedAt: 2,
+      },
+      {
+        id: "rt_other", kind: "recipe", recipeId: "another", createdBy: "you", label: "Other recipe routine",
+        inputs: {}, schedule: { kind: "daily", at: "09:00" }, enabled: true, createdAt: 1, updatedAt: 2,
+      },
+    ];
+    const f = makeRecipeFile(RECIPE, { defaults: true, routines });
+    const parsed = JSON.parse(f.text);
+    expect(parsed.version).toBe(FILE_VERSION);
+    expect(parsed.routines).toEqual([{
+      label: "Morning digest",
+      schedule: { kind: "daily", at: "08:30" },
+      inputs: { q: "Weekly notes" },
+      catchUp: true,
+      notify: "island",
+      respectFocus: true,
+    }]);
+    expect(f.text).not.toContain("secret-api-key");
+    expect(f.text).not.toContain("Kolkata");
+    expect(f.text).not.toContain("rt_1");
+    expect(f.left).toContain("The trigger for “After other recipe”, which points to something on your Mini alone.");
+
+    const opened = readRecipeFile(f.text);
+    expect(opened.recipe.suggested).toEqual({ kind: "daily", at: "09:00" });
+    expect(opened.routines).toEqual(parsed.routines);
+    const saved = recipeToAdd(opened, new Set(), { 2: { id: "bot_1", title: "Mine" } }, []);
+    const imported = routinesToAdd(opened, saved, 330, 1000);
+    expect(imported).toHaveLength(1);
+    expect(imported[0]).toMatchObject({
+      recipeId: saved.id,
+      label: "Morning digest",
+      schedule: { kind: "daily", at: "08:30" },
+      inputs: { q: "Weekly notes" },
+      enabled: false,
+      tzOffsetMinutes: 330,
+      catchUp: true,
+      notify: "island",
+      respectFocus: true,
+    });
   });
 
   it("holds the filled in values until told not to, and lists them first", () => {
@@ -82,7 +136,7 @@ describe("saving", () => {
   it("every built-in recipe comes back as it was", () => {
     for (const b of BUILTIN) {
       const { recipe } = readRecipeFile(makeRecipeFile(b, { defaults: true }).text);
-      const { id: _i, builtin: _b, suggested: _s, ...was } = validateRecipe(b);
+      const { id: _i, builtin: _b, ...was } = validateRecipe(b);
       const { id: _j, ...is } = recipe;
       expect(is).toEqual({ ...was, mode: was.mode === "full" ? "ask" : was.mode });
     }
@@ -110,13 +164,15 @@ describe("reading", () => {
     expect(() => readRecipeFile(file({}, { actions: Array.from({ length: 101 }, (_, i) => `a.b${i}.v1`) }))).toThrow("more actions");
   });
 
-  it("never takes Full mode, an id, a date or a built-in mark from a file", () => {
-    const o = readRecipeFile(file({}, { mode: "full", id: "summarise-page", builtin: true, createdAt: 1, updatedAt: 2, suggested: { kind: "cron", cron: "* * * * *" }, routines: [{ id: "x" }] }));
+  it("never takes Full mode, an id, a date, a timeZone, or a built-in mark from a file", () => {
+    const o = readRecipeFile(file({}, { mode: "full", id: "summarise-page", builtin: true, createdAt: 1, updatedAt: 2, suggested: { kind: "daily", at: "07:00", timeZone: "Asia/Kolkata" }, routines: [{ id: "x" }] }));
     expect(o.askedFull).toBe(true);
     expect(o.recipe.mode).toBe("ask");
+    expect(o.recipe.suggested).toEqual({ kind: "daily", at: "07:00" });
+    expect(o.routines).toEqual([]);
     const r = recipeToAdd(o, new Set(), {}, []);
     expect(r.id).toMatch(/^tidy-[a-z0-9]{8,}$/);
-    expect(Object.keys(r).sort()).toEqual(["actions", "apps", "category", "description", "icon", "id", "inputs", "mode", "prompt", "steps", "title"]);
+    expect(Object.keys(r).sort()).toEqual(["actions", "apps", "category", "description", "icon", "id", "inputs", "mode", "prompt", "steps", "suggested", "title"]);
     expect(readRecipeFile(file({}, { mode: "read" }))).toMatchObject({ askedFull: false, recipe: { mode: "read" } });
     expect(readRecipeFile(file({}, { mode: "root" })).recipe.mode).toBe("ask");
   });

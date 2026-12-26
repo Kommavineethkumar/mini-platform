@@ -57,6 +57,20 @@
       "unlisted": true
     }
   ],
+  "sharedData": [
+    {
+      "id": "team-notes",
+      "title": "Team notes",
+      "description": "Shared notes in this team workspace: title, kind, short preview and last update.",
+      "fields": [
+        { "id": "id", "name": "Note id", "kind": "text" },
+        { "id": "title", "name": "Title", "kind": "text" },
+        { "id": "kind", "name": "Kind", "kind": "text" },
+        { "id": "snippet", "name": "Preview", "kind": "text" },
+        { "id": "updatedAt", "name": "Updated", "kind": "time" }
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "notes.create.v1",

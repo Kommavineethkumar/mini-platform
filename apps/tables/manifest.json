@@ -11,6 +11,32 @@
   "views": [
     { "id": "main", "title": "Tables", "slots": ["pane", "full-page"], "default": "full-page" }
   ],
+  "sharedData": [
+    {
+      "id": "team-tables",
+      "title": "Team tables",
+      "description": "Shared team tables in this workspace: name, columns, row count and last update.",
+      "fields": [
+        { "id": "id", "name": "Table id", "kind": "text" },
+        { "id": "name", "name": "Name", "kind": "text" },
+        { "id": "columns", "name": "Columns", "kind": "text" },
+        { "id": "rows", "name": "Rows", "kind": "number" },
+        { "id": "updatedAt", "name": "Updated", "kind": "time" }
+      ]
+    },
+    {
+      "id": "team-rows",
+      "title": "Team table rows",
+      "description": "Live rows from shared team tables in this workspace: table name, row summary and last update.",
+      "fields": [
+        { "id": "tableId", "name": "Table id", "kind": "text" },
+        { "id": "tableName", "name": "Table", "kind": "text" },
+        { "id": "rowId", "name": "Row id", "kind": "text" },
+        { "id": "summary", "name": "Row", "kind": "text" },
+        { "id": "updatedAt", "name": "Updated", "kind": "time" }
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "tables.open.v1",

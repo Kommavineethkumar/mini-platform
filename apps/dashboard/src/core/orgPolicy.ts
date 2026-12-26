@@ -5,9 +5,10 @@
 //   the team layout           app settings the portal serves (`orgSettings` in the manifest: `layout`, `layoutMode`)
 //
 // Nothing here changes a decision the organization has not published: `person` and "not published" both mean the person's own setting.
+import { cleanSharedCustom } from "@mini/types/layoutBundle";
 import { refKey } from "./doc";
 import { builtinSpec } from "./builtins";
-import { SIZES, type Doc, type Instance, type Size, type WidgetDecl, type WidgetRef } from "./types";
+import { SIZES, type CustomWidget, type Doc, type Instance, type MapSpec, type Size, type WidgetDecl, type WidgetRef } from "./types";
 
 export type Approvals = "person" | "on" | "off";
 export type StartPage = "person" | "dashboard" | "newtab";
@@ -42,10 +43,10 @@ export function resolveInline(org: Approvals, mine: unknown): Inline {
 /** `layoutMode`: `suggested` is where a member starts (their own changes win once they make any); `fixed` is what every member sees. */
 export type LayoutMode = "suggested" | "fixed";
 export interface TeamItem { ref: WidgetRef; size?: Size; label?: string }
-export interface TeamLayout { mode: LayoutMode; items: TeamItem[] }
+export interface TeamLayout { mode: LayoutMode; items: TeamItem[]; customs?: Record<string, CustomWidget> }
 
-/** `"builtin:needs-you"` or `"app:dev.mini.notes:pinned"` (the same keys the Dashboard keeps its widgets under). */
-export function parseWidgetKey(key: unknown): WidgetRef | null {
+/** `"builtin:needs-you"`, `"app:dev.mini.notes:pinned"`, `"action:..."`, or `"custom:<id>"` (when its definition is in `customs`). */
+export function parseWidgetKey(key: unknown, customs?: Readonly<Record<string, CustomWidget>>): WidgetRef | null {
   if (typeof key !== "string") return null;
   if (key.startsWith("builtin:")) { const id = key.slice(8), spec = builtinSpec(id); return spec && !spec.pinned && !spec.own ? { t: "builtin", id } : null; }
   if (key.startsWith("app:")) {
@@ -57,24 +58,37 @@ export function parseWidgetKey(key: unknown): WidgetRef | null {
     const rest = key.slice(7), at = rest.indexOf(":");
     return at > 0 && at < rest.length - 1 ? { t: "action", app: rest.slice(0, at), action: rest.slice(at + 1), label: rest.slice(at + 1) } : null;
   }
+  if (key.startsWith("custom:")) {
+    const id = key.slice(7);
+    return id && customs?.[id] ? { t: "custom", id } : null;
+  }
   return null;
 }
 
 /** The effective org settings of this app (`GET /apps/{id}/org-config` -> `values`). No usable layout = no team layout. */
 export function parseTeamLayout(values: unknown): TeamLayout | null {
   if (!isObj(values) || !isObj(values.layout) || !Array.isArray(values.layout.items)) return null;
+  const parsedCustoms: Record<string, CustomWidget> = {};
+  if (isObj(values.layout.customs)) {
+    for (const [cid, raw] of Object.entries(values.layout.customs).slice(0, 20)) {
+      const cleaned = cleanSharedCustom(cid, raw);
+      if (cleaned) parsedCustoms[cid] = { ...cleaned, map: cleaned.map as MapSpec };
+    }
+  }
   const items: TeamItem[] = [];
+  const usedCustoms: Record<string, CustomWidget> = {};
   const seen = new Set<string>();
   for (const raw of values.layout.items.slice(0, 40)) {
     const o: Record<string, unknown> = isObj(raw) ? raw : { widget: raw };
-    const ref = parseWidgetKey(o.widget);
+    const ref = parseWidgetKey(o.widget, parsedCustoms);
     if (!ref || seen.has(refKey(ref))) continue;
     seen.add(refKey(ref));
+    if (ref.t === "custom" && parsedCustoms[ref.id]) usedCustoms[ref.id] = parsedCustoms[ref.id];
     items.push({ ref, ...((SIZES as unknown[]).includes(o.size) ? { size: o.size as Size } : {}) });
     if (ref.t === "action" && typeof o.label === "string" && o.label) ref.label = o.label.slice(0, 60);
   }
   if (!items.length) return null;
-  return { mode: values.layoutMode === "fixed" ? "fixed" : "suggested", items };
+  return { mode: values.layoutMode === "fixed" ? "fixed" : "suggested", items, ...(Object.keys(usedCustoms).length ? { customs: usedCustoms } : {}) };
 }
 
 /** The team's widgets as a dashboard. An app widget whose app is not installed here is left out (the rest still show). */
@@ -82,6 +96,7 @@ export function teamDoc(team: TeamLayout, available: WidgetDecl[]): Doc {
   // Ids follow the widget, so a rebuild (an app came or went) keeps each widget's state instead of reloading them all.
   const newId = (r: WidgetRef) => `team_${refKey(r).replace(/[^\w-]/g, "_").slice(0, 90)}`;
   const items: Instance[] = [];
+  const customs: Record<string, CustomWidget> = {};
   for (const t of team.items) {
     if (t.ref.t === "builtin") {
       const spec = builtinSpec(t.ref.id)!;
@@ -93,9 +108,14 @@ export function teamDoc(team: TeamLayout, available: WidgetDecl[]): Doc {
     } else if (t.ref.t === "action") {
       // A pinned action is drawn for everyone; whether it works is decided when it is pressed, against the viewer's own permissions.
       items.push({ id: newId(t.ref), ref: t.ref, size: t.size === "m" ? "m" : "s" });
+    } else if (t.ref.t === "custom") {
+      const def = team.customs?.[t.ref.id];
+      if (!def) continue;
+      customs[def.id] = def;
+      items.push({ id: newId(t.ref), ref: t.ref, size: t.size ?? "m" });
     }
   }
-  return { v: 1, items, customs: {}, edited: false, seeded: [] };
+  return { v: 1, items, customs, edited: false, seeded: [] };
 }
 
 export interface Resolved { doc: Doc | null; /** The member cannot change this dashboard. */ fixed: boolean; /** The doc comes from the team layout and should not be saved as the member's own. */ fromTeam: boolean }

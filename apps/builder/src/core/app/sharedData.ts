@@ -293,16 +293,24 @@ export function sharedDataManifest(tables: readonly TableSpec[], html: string): 
 interface SharedWorkerCfg {
   ls: string;
   rec: string;
+  teamKey?: string;
   rowsMax: number;
   textMax: number;
   sets: SharedSetSpec[];
 }
 
 /** Self-contained QuickJS worker snippet implementing `"shared.data.host.v1"`, or null when the app offers no sets. */
-export function sharedDataWorkerSource(tables: readonly TableSpec[], html: string, lsPrefix = "ls:"): string | null {
+export function sharedDataWorkerSource(tables: readonly TableSpec[], html: string, lsPrefix = "ls:", teamKey?: string): string | null {
   const sets = readOfferedSharedData(html, tables).sets;
   if (!sets.length) return null;
-  const cfg: SharedWorkerCfg = { ls: lsPrefix, rec: RECORD_PREFIX, rowsMax: SHARED_LIMITS.rowsMax, textMax: SHARED_LIMITS.textMax, sets };
+  const cfg: SharedWorkerCfg = {
+    ls: lsPrefix,
+    rec: RECORD_PREFIX,
+    ...(teamKey ? { teamKey } : {}),
+    rowsMax: SHARED_LIMITS.rowsMax,
+    textMax: SHARED_LIMITS.textMax,
+    sets,
+  };
   const data = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   return `(${sharedDataHost.toString()})(${data})`;
 }
@@ -343,22 +351,53 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
     return null;
   };
   return {
-    "shared.data.host.v1": async (input: unknown, ctx: { cap(c: string, op: string, args?: Record<string, unknown>): Promise<unknown> }) => {
+    "shared.data.host.v1": async (
+      input: unknown,
+      ctx: {
+        cap(c: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
+        context?: { account?: string; workspace?: string; project?: string };
+      },
+    ) => {
       const setId = input && typeof input === "object" ? String((input as { set?: unknown }).set ?? "") : "";
       const spec = cfg.sets.find((s) => s.id === setId);
       if (!spec) throw Object.assign(new Error("This app has no such data."), { code: "not_found" });
       let rawRows: Record<string, unknown>[] = [];
       if (spec.from.kind === "table") {
-        const prefix = cfg.rec + spec.from.table + ":";
-        const listed = (await ctx.cap("storage.kv", "list", { prefix })) as { keys?: unknown } | null;
-        const keys = Array.isArray(listed?.keys) ? listed.keys.filter((k): k is string => typeof k === "string").slice(0, cfg.rowsMax * 2) : [];
-        for (let i = 0; i < keys.length; i += 500) {
-          const got = (await ctx.cap("storage.kv", "getMany", { keys: keys.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
-          for (const val of Object.values(got?.values ?? {})) {
-            if (!val || typeof val !== "object" || Array.isArray(val)) continue;
-            const rec = val as Record<string, unknown>;
-            if (rec.demo === true) continue;
-            rawRows.push(rec);
+        let fromTeam = false;
+        if (cfg.teamKey && ctx.context?.account) {
+          try {
+            const room = `${cfg.teamKey}.t-${spec.from.table}`;
+            const live = (await ctx.cap("collab.room", "read", { room, scope: "workspace" })) as {
+              live?: unknown;
+              entries?: unknown;
+            } | null;
+            if (live && live.live === true && Array.isArray(live.entries)) {
+              for (const entry of live.entries) {
+                if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+                const val = (entry as { value?: unknown; tomb?: unknown }).tomb === true ? null : (entry as { value?: unknown }).value;
+                if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+                const rec = val as Record<string, unknown>;
+                if (rec.demo === true) continue;
+                rawRows.push(rec);
+              }
+              fromTeam = rawRows.length > 0;
+            }
+          } catch {
+            // Offline or host without collab.room: fall back to local records below.
+          }
+        }
+        if (!fromTeam) {
+          const prefix = cfg.rec + spec.from.table + ":";
+          const listed = (await ctx.cap("storage.kv", "list", { prefix })) as { keys?: unknown } | null;
+          const keys = Array.isArray(listed?.keys) ? listed.keys.filter((k): k is string => typeof k === "string").slice(0, cfg.rowsMax * 2) : [];
+          for (let i = 0; i < keys.length; i += 500) {
+            const got = (await ctx.cap("storage.kv", "getMany", { keys: keys.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
+            for (const val of Object.values(got?.values ?? {})) {
+              if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+              const rec = val as Record<string, unknown>;
+              if (rec.demo === true) continue;
+              rawRows.push(rec);
+            }
           }
         }
         rawRows.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));

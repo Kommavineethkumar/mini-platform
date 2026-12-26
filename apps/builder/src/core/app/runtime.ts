@@ -590,6 +590,108 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
                 if (!a || !s) throw new Error("Pass the app id and set id to mini.sharedData.read(app, set).");
                 return h.cap("shared.data", "read", { app: a, set: s });
               },
+              watch: (
+                app: unknown,
+                set: unknown,
+                onRows: (answer: unknown) => void,
+                onProblem?: (says: string, why: string) => void,
+              ) => {
+                const a = typeof app === "string" ? app.trim() : "";
+                const s = typeof set === "string" ? set.trim() : "";
+                if (!a || !s || typeof onRows !== "function") return () => {};
+                let watchId: string | null = null;
+                let over = false;
+                let done = false;
+                let starting = false;
+                let turn = 0;
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const hidden = () => doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-frame-hidden");
+                const problem = (e: unknown, fallbackWhy = "failed") => {
+                  if (over) return;
+                  const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
+                  const code = (e as { code?: unknown } | null)?.code;
+                  onProblem?.(msg, code === "request_denied" ? "said_no" : fallbackWhy);
+                };
+                const refresh = async () => {
+                  const mine = ++turn;
+                  try {
+                    const data = await h.cap("shared.data", "read", { app: a, set: s });
+                    if (!over && !done && mine === turn) onRows(data);
+                  } catch (e) {
+                    if (mine === turn && !done) problem(e);
+                  }
+                };
+                const renew = (leaseMs: number) => {
+                  clearTimeout(timer);
+                  const wait = Math.max(5000, Math.floor((Number(leaseMs) || 60_000) / 2));
+                  timer = setTimeout(async () => {
+                    if (over || watchId === null) return;
+                    if (hidden()) {
+                      watchId = null;
+                      return;
+                    }
+                    try {
+                      const next = (await h.cap("shared.data", "watch", { watchId })) as { leaseMs?: number } | null;
+                      renew(next?.leaseMs ?? leaseMs);
+                    } catch {
+                      if (!over && !done) {
+                        watchId = null;
+                        void startWatch();
+                      }
+                    }
+                  }, wait);
+                };
+                const startWatch = async () => {
+                  if (over || done || watchId !== null || starting || hidden()) return;
+                  starting = true;
+                  const mine = ++turn;
+                  try {
+                    const w = (await h.cap("shared.data", "watch", { app: a, set: s })) as {
+                      watchId?: string;
+                      leaseMs?: number;
+                      data?: unknown;
+                      problem?: { says?: string };
+                    } | null;
+                    if (over) {
+                      if (w?.watchId) void h.cap("shared.data", "unwatch", { watchId: w.watchId }).catch(() => undefined);
+                      return;
+                    }
+                    watchId = typeof w?.watchId === "string" ? w.watchId : null;
+                    if (watchId) renew(w?.leaseMs ?? 60_000);
+                    if (mine !== turn) return;
+                    if (w?.data) onRows(w.data);
+                    else if (w?.problem?.says) onProblem?.(w.problem.says, "failed");
+                  } catch (e) {
+                    problem(e);
+                  } finally {
+                    starting = false;
+                  }
+                };
+                const offEv = h.onSharedEvent?.((ev) => {
+                  if (over || watchId === null || ev.watchId !== watchId) return;
+                  if (ev.ended) {
+                    watchId = null;
+                    done = true;
+                    clearTimeout(timer);
+                    onProblem?.("This is not shared with this app any more.", "stopped");
+                    return;
+                  }
+                  void refresh();
+                });
+                const onVis = () => {
+                  if (!hidden()) void startWatch();
+                };
+                doc.addEventListener("visibilitychange", onVis);
+                void startWatch();
+                return () => {
+                  if (over) return;
+                  over = true;
+                  clearTimeout(timer);
+                  offEv?.();
+                  doc.removeEventListener("visibilitychange", onVis);
+                  if (watchId !== null) void h.cap("shared.data", "unwatch", { watchId }).catch(() => undefined);
+                };
+              },
             }),
           }
         : {}),

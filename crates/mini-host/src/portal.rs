@@ -2129,6 +2129,34 @@ fn emit_collab(state: &S, event: &OrgEvent, account: &str, org: &str, me: Option
     state.emit(Event::new(kind, payload.clone()));
     if let Some(app) = event.collab_app() {
         state.emit(Event::new(kind, payload).for_app(app));
+        if kind == "portal.collab.ops" {
+            crate::shareddata::collab_changed(
+                state,
+                app,
+                account,
+                org,
+                event.workspace_id.as_deref(),
+                event.project_id.as_deref(),
+            );
+            let room = event
+                .target_id
+                .as_deref()
+                .and_then(|t| t.rsplit_once('/'))
+                .map(|(_, r)| r)
+                .unwrap_or_default();
+            if !room.is_empty() {
+                let (scope_kind, raw_scope) = if let Some(pid) = event.project_id.as_deref() {
+                    ("project", pid)
+                } else {
+                    ("workspace", event.workspace_id.as_deref().unwrap_or_default())
+                };
+                if !raw_scope.is_empty() {
+                    crate::collab_cap::on_collab_ops(
+                        state, app, account, org, scope_kind, raw_scope, room, event.seq,
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -3416,6 +3444,9 @@ fn emit_live(state: &S, live: &[String], kind: &str, payload: Value) {
 
 /// `portal.resync` also reaches the apps holding `collab.messages`: their send queues and open conversations catch up on it.
 fn emit_resync(state: &S, payload: Value) {
+    if let (Some(account), Some(org)) = (payload["account"].as_str(), payload["orgId"].as_str()) {
+        crate::shareddata::collab_resync(state, account, org);
+    }
     emit_live(state, &enabled_apps(state), "portal.resync", payload);
 }
 

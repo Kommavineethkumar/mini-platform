@@ -1,0 +1,176 @@
+// Three-way merge for upstream team recipe updates (../recipeMerge.ts).
+import { describe, expect, it } from "vitest";
+import type { Recipe } from "../src/core";
+import { mergeText3Way, mergeUpstreamRecipe } from "../src/recipeMerge";
+
+const baseRecipe = (over: Partial<Recipe> = {}): Recipe => ({
+  id: "r-local",
+  title: "Weekly Digest",
+  description: "Summarises team notes",
+  icon: "note",
+  category: "notes",
+  mode: "ask",
+  inputs: [
+    { name: "topic", label: "Topic", type: "text", required: true, default: "Product" },
+    { name: "note", label: "Target note", type: "note" },
+  ],
+  steps: [
+    { action: "notes.search.v1", label: "Find notes", input: { query: "{{topic}}", limit: 5 } },
+    { action: "notes.create.v1", label: "Save draft", input: { title: "Digest" } },
+  ],
+  prompt: "Line 1: Gather highlights\nLine 2: Group by team\nLine 3: Keep it concise",
+  apps: ["dev.mini.notes"],
+  actions: ["notes.search.v1", "notes.create.v1"],
+  createdAt: 100,
+  updatedAt: 200,
+  ...over,
+});
+
+describe("mergeText3Way", () => {
+  it("merges non-overlapping edits on different lines", () => {
+    const base = "A\nB\nC\nD";
+    const local = "A (local)\nB\nC\nD";
+    const upstream = "A\nB\nC\nD (upstream)";
+    expect(mergeText3Way(base, local, upstream)).toBe("A (local)\nB\nC\nD (upstream)");
+  });
+
+  it("returns null on overlapping conflicting edits", () => {
+    const base = "A\nB\nC";
+    expect(mergeText3Way(base, "A\nB1\nC", "A\nB2\nC")).toBeNull();
+  });
+});
+
+describe("mergeUpstreamRecipe", () => {
+  it("auto-merges independent local and upstream edits across scalars, prompt, inputs, and steps", () => {
+    const base = baseRecipe();
+    const local = baseRecipe({
+      title: "My Weekly Digest",
+      mode: "full",
+      inputs: [
+        { name: "topic", label: "Topic", type: "text", required: true, default: "Engineering" },
+        { name: "note", label: "Target note", type: "note", default: "note_personal_99" },
+        { name: "tone", label: "Tone", type: "text", default: "Friendly" },
+      ],
+      steps: [
+        { action: "notes.search.v1", label: "Find my notes", input: { query: "{{topic}}", limit: 5 }, ask: true },
+        { action: "notes.create.v1", label: "Save draft", input: { title: "Digest" } },
+      ],
+      prompt: "Line 1: Gather engineering highlights\nLine 2: Group by team\nLine 3: Keep it concise",
+    });
+    const upstream = baseRecipe({
+      id: "r-upstream",
+      description: "Summarises team notes and open tasks",
+      suggested: { kind: "daily", at: "09:00" },
+      inputs: [
+        { name: "topic", label: "Topic", type: "text", required: true, default: "Product" },
+        { name: "note", label: "Target note", type: "note" },
+        { name: "days", label: "Days", type: "text", default: "7" },
+      ],
+      steps: [
+        { action: "notes.search.v1", label: "Find notes", input: { query: "{{topic}}", limit: 15 } },
+        { action: "notes.create.v1", label: "Save draft", input: { title: "Digest" } },
+        { action: "tasks.list.v1", label: "Check tasks", input: { status: "open" } },
+      ],
+      prompt: "Line 1: Gather highlights\nLine 2: Group by team\nLine 3: Keep it concise and add action items",
+      apps: ["dev.mini.notes", "dev.mini.tasks"],
+      actions: ["notes.search.v1", "notes.create.v1", "tasks.list.v1"],
+    });
+
+    const merged = mergeUpstreamRecipe(base, local, upstream);
+    expect(merged.hasBase).toBe(true);
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.recipe.id).toBe("r-local");
+    expect(merged.recipe.createdAt).toBe(100);
+    // Local scalar & mode edits preserved
+    expect(merged.recipe.title).toBe("My Weekly Digest");
+    expect(merged.recipe.mode).toBe("full");
+    // Upstream scalar & schedule edits adopted
+    expect(merged.recipe.description).toBe("Summarises team notes and open tasks");
+    expect(merged.recipe.suggested).toEqual({ kind: "daily", at: "09:00" });
+    // Prompt 3-way merged cleanly
+    expect(merged.recipe.prompt).toBe("Line 1: Gather engineering highlights\nLine 2: Group by team\nLine 3: Keep it concise and add action items");
+    // Inputs: local default, personal note choice, local added input, and upstream added input all preserved
+    expect(merged.recipe.inputs.map((i) => i.name)).toEqual(["topic", "note", "days", "tone"]);
+    expect(merged.recipe.inputs.find((i) => i.name === "topic")?.default).toBe("Engineering");
+    expect(merged.recipe.inputs.find((i) => i.name === "note")?.default).toBe("note_personal_99");
+    expect(merged.recipe.inputs.find((i) => i.name === "days")?.default).toBe("7");
+    expect(merged.recipe.inputs.find((i) => i.name === "tone")?.default).toBe("Friendly");
+    // Step 1: disjoint edits (local label+ask, upstream limit=15) merged together; step 3 added by upstream
+    expect(merged.recipe.steps).toEqual([
+      { action: "notes.search.v1", label: "Find my notes", input: { query: "{{topic}}", limit: 15 }, ask: true },
+      { action: "notes.create.v1", label: "Save draft", input: { title: "Digest" } },
+      { action: "tasks.list.v1", label: "Check tasks", input: { status: "open" } },
+    ]);
+    expect(merged.recipe.actions).toContain("tasks.list.v1");
+    expect(merged.recipe.apps).toContain("dev.mini.tasks");
+    expect(merged.keptLocal).toContain("Name");
+    expect(merged.tookUpstream).toContain("Description");
+  });
+
+  it("detects conflicts when both sides change the same field, defaults to mine, and applies explicit theirs choice", () => {
+    const base = baseRecipe();
+    const local = baseRecipe({
+      title: "Local Title",
+      prompt: "Line 1: Local rewrite\nLine 2: Group by team\nLine 3: Keep it concise",
+      steps: [
+        { action: "notes.search.v1", label: "Find notes", input: { query: "{{topic}}", limit: 3 } },
+        { action: "notes.create.v1", label: "Save draft", input: { title: "Digest" } },
+      ],
+    });
+    const upstream = baseRecipe({
+      title: "Upstream Title",
+      prompt: "Line 1: Upstream rewrite\nLine 2: Group by team\nLine 3: Keep it concise",
+      steps: [
+        { action: "notes.search.v1", label: "Find notes", input: { query: "{{topic}}", limit: 20 } },
+        { action: "notes.create.v1", label: "Save draft", input: { title: "Digest" } },
+      ],
+    });
+
+    const defaultMerge = mergeUpstreamRecipe(base, local, upstream);
+    expect(defaultMerge.conflicts.map((c) => c.id)).toEqual(["title", "prompt", "step:0"]);
+    expect(defaultMerge.conflicts.every((c) => c.choice === "mine")).toBe(true);
+    expect(defaultMerge.recipe.title).toBe("Local Title");
+    expect(defaultMerge.recipe.steps[0]?.input).toEqual({ query: "{{topic}}", limit: 3 });
+
+    const resolved = mergeUpstreamRecipe(base, local, upstream, { title: "theirs", "step:0": "theirs" });
+    expect(resolved.recipe.title).toBe("Upstream Title");
+    expect(resolved.recipe.prompt).toBe("Line 1: Local rewrite\nLine 2: Group by team\nLine 3: Keep it concise");
+    expect(resolved.recipe.steps[0]?.input).toEqual({ query: "{{topic}}", limit: 20 });
+  });
+
+  it("handles legacy copies without a stored base by surfacing conflicts defaulting to mine instead of silently overwriting", () => {
+    const local = baseRecipe({ title: "Custom Local Name", description: "Same desc" });
+    const upstream = baseRecipe({ title: "Upstream Name", description: "Same desc" });
+
+    const merged = mergeUpstreamRecipe(undefined, local, upstream);
+    expect(merged.hasBase).toBe(false);
+    expect(merged.conflicts.map((c) => c.id)).toEqual(["title"]);
+    expect(merged.recipe.title).toBe("Custom Local Name");
+
+    const takeTheirs = mergeUpstreamRecipe(undefined, local, upstream, { title: "theirs" });
+    expect(takeTheirs.recipe.title).toBe("Upstream Name");
+  });
+
+  it("handles edit-vs-delete conflicts cleanly for steps and inputs", () => {
+    const base = baseRecipe();
+    const local = baseRecipe({
+      steps: [
+        { action: "notes.search.v1", label: "Find notes", input: { query: "{{topic}}", limit: 5 } },
+        { action: "notes.create.v1", label: "Save my custom draft", input: { title: "My Digest" } },
+      ],
+    });
+    const upstream = baseRecipe({
+      steps: [
+        { action: "notes.search.v1", label: "Find notes", input: { query: "{{topic}}", limit: 5 } },
+      ],
+    });
+
+    const keepEdited = mergeUpstreamRecipe(base, local, upstream);
+    expect(keepEdited.conflicts.map((c) => c.id)).toEqual(["step:1"]);
+    expect(keepEdited.recipe.steps).toHaveLength(2);
+    expect(keepEdited.recipe.steps[1]?.label).toBe("Save my custom draft");
+
+    const acceptDelete = mergeUpstreamRecipe(base, local, upstream, { "step:1": "theirs" });
+    expect(acceptDelete.recipe.steps).toHaveLength(1);
+  });
+});

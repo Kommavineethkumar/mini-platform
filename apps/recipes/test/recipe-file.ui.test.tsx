@@ -261,3 +261,39 @@ it("turned off while saving: the dialog and its row in More go, the sheet stays"
   expect(button("Save as a file…")).toBeUndefined();
   expect(button("Run")).toBeDefined();
 });
+
+it("exports routines when ticked and imports them paused without running anything", async () => {
+  const savedRoutines: unknown[] = [];
+  vi.spyOn(api, "saveRoutine").mockImplementation(async (rt) => { savedRoutines.push(rt); return undefined; });
+  const rt = {
+    id: "rt_1", kind: "recipe" as const, recipeId: RECIPE.id, createdBy: "you" as const,
+    label: "Morning digest", inputs: { q: "Asha's plans" }, schedule: { kind: "daily" as const, at: "09:00" },
+    enabled: true, createdAt: 1, updatedAt: 2, history: [],
+  };
+  let blob: Blob | undefined;
+  vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { blob = b as Blob; return "blob:r"; });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  await act(() => render(<Detail recipe={{ ...RECIPE, suggested: { kind: "daily", at: "09:00" } }} routines={[rt]} installed={new Set(["dev.mini.notes", AGENT_APP])} catalogue="checked" onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await settle();
+  await press("More for this recipe");
+  await press("Save as a file…");
+  const dialog = document.querySelector('.mini-dialog[aria-label="Save as a file"]');
+  expect(text(dialog)).toContain("Morning digest");
+  expect(text(dialog)).toContain("Include schedules and routines");
+  await press("Save file");
+  const exported = await blob?.text();
+  expect(exported).toBeTruthy();
+
+  await act(() => render(<App />, root));
+  await settle();
+  await drag("drop", [new File([exported ?? ""], "Digest.mini-recipe.json", { type: "application/json" })]);
+  const s = sheet();
+  expect(text(s)).toContain("Schedules");
+  expect(text(s)).toContain("Morning digest");
+  expect(text(s)).toContain("Add this routine (paused)");
+  await press("Add recipe", s ?? undefined);
+  expect(savedRoutines).toHaveLength(1);
+  expect(savedRoutines[0]).toMatchObject({ label: "Morning digest", enabled: false, schedule: { kind: "daily", at: "09:00" } });
+  expect(toasts.at(-1)).toContain("1 paused routine");
+});

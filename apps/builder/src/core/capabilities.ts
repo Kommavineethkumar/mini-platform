@@ -127,6 +127,7 @@ const USES: Record<(typeof CAPABILITY_IDS)[number], RegExp> = {
   "system.read": /["']system\.read["']/,
   "host.desktop": /["']host\.desktop["']/,
   "collab.messages": /["']collab\.messages["']|\bmini\.messages\b/,
+  "collab.room": /["']collab\.room["']/,
   "channels.read": /["']channels\.read["']|\bmini\.channels\.list\b/,
   "channels.send": /["']channels\.send["']|\bmini\.channels\.send\b/,
   "skills.write": /["']skills\.write["']/,

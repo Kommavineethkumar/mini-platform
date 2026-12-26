@@ -634,7 +634,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   const calls = pagelessSites(app.html, pagelessWeb(app.html, pagelessSource(app.html)));
   const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
   const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
-  const shared = sharedDataWorkerSource(uses.tables ?? [], app.html, LS_PREFIX);
+  const shared = sharedDataWorkerSource(uses.tables ?? [], app.html, LS_PREFIX, teamKeyFor(d, uses));
   const extra = [jobs, tools, agentSetupWorkerSource(namespaceOf(d.id), app.html), shared].filter((s): s is string => s !== null);
   if (!usesAnySurface(uses) && extra.length === 0) return null;
   const ids = surfaceActionIds(d.id);

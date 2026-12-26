@@ -376,4 +376,31 @@ describe("capturing what is on screen", () => {
     expect(JSON.stringify(b)).not.toContain("/secret");
     expect(bundleFor({ id: "x", name: "S", kind: "structure", pinned: false, mode: 1, weights: [1], createdAt: 0, updatedAt: 0, look }).parts).toEqual({ arrangement: { name: "S", kind: "structure", mode: 1, weights: [1] }, shell: look });
   });
+  it("forwards custom widget definitions when applying a shared dashboard", async () => {
+    const withCustom = encodeBundle({
+      name: "Team Ops",
+      parts: {
+        dashboard: {
+          items: [{ widget: "custom:c_kpi", size: "m" }],
+          customs: {
+            c_kpi: {
+              id: "c_kpi",
+              title: "Open Bugs",
+              template: "metric",
+              source: { action: "tables.query.v1", input: { table: "bugs" } },
+              map: { value: "count" },
+              refreshSec: 300,
+            },
+          },
+        },
+      },
+    }) as Bundle;
+    const applied = await applyBundle({ ok: true, bundle: withCustom, dropped: [] }, "Vinny");
+    expect(applied).toBe(true);
+    const applyCall = host.invoked.find((c) => c.action === "dashboard.layout.apply.v1");
+    expect(applyCall?.input).toMatchObject({
+      items: [{ widget: "custom:c_kpi", size: "m" }],
+      customs: { c_kpi: { id: "c_kpi", title: "Open Bugs", template: "metric", source: { action: "tables.query.v1", input: { table: "bugs" } } } },
+    });
+  });
 });

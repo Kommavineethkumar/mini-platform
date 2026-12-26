@@ -115,7 +115,7 @@ export function queueLayout(input: unknown): { entry?: Record<string, unknown>; 
   const part = o && typeof o === "object" ? cleanDashboardPart(o) : null;
   if (!part) return { error: 'A layout needs "items": [{"widget": "builtin:clock", "size": "m"}, …].' };
   const name = typeof o!.name === "string" && o!.name.trim() ? o!.name.trim().slice(0, 60) : "Shared layout";
-  return { entry: { id: uid("l"), layout: { name, items: part.items }, at: Date.now() } };
+  return { entry: { id: uid("l"), layout: { name, items: part.items, ...(part.customs ? { customs: part.customs } : {}) }, at: Date.now() } };
 }
 
 /** What a queue came to. `before`: the Dashboard with what was added but not yet what was taken off, put back or changed, which one Undo takes back. */

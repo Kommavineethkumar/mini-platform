@@ -37,6 +37,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
   ] },
   { id: "people", name: "People and messages", tiles: [
     { id: "collab.messages", name: "Team messages", icon: "mail" },
+    { id: "collab.room", name: "Its own team rooms", icon: "users" },
     { id: "notify", name: "Notifications", icon: "bell" },
   ] },
   { id: "mini", name: "Inside Mini", tiles: [

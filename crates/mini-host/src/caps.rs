@@ -12,7 +12,7 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY, crate::webapi::CAPABILITY, crate::shareddata::CAPABILITY];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY, crate::webapi::CAPABILITY, crate::shareddata::CAPABILITY, crate::collab_cap::CAPABILITY];
 const CAP_WAIT_MS: u64 = 120_000;
 pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
@@ -171,8 +171,8 @@ async fn call_as(
     let per_use_vault = cap == "vault" && (matches!(op, "fill" | "saveLogin") || VAULT_MANAGES.contains(&op));
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
-        // Opening its own views needs no declaration (shell_views checks the target).
-        Err(e) if matches!(e.code, ErrorCode::CapabilityNotDeclared | ErrorCode::CapabilityNotGranted) && cap == "shell.views" => json!({}),
+        // Opening its own views and reading its own team collab rooms need no declaration (each checks the caller's own app id).
+        Err(e) if matches!(e.code, ErrorCode::CapabilityNotDeclared | ErrorCode::CapabilityNotGranted) && (cap == "shell.views" || cap == crate::collab_cap::CAPABILITY) => json!({}),
         // "Allow once" (access.rs): one call from the app itself, gone as soon as it is taken. A lent call is a run's, not the app's.
         Err(e) if e.code == ErrorCode::CapabilityNotGranted && !lent => match state.access.take_once(state, &actor, &app, cap, op) {
             Some(limits) => limits,
@@ -313,6 +313,7 @@ async fn call_as(
         crate::webdata::CAPABILITY => crate::webdata::call(state, &app, call).await,
         crate::webapi::CAPABILITY => crate::webapi::call(state, &app, call).await,
         crate::shareddata::CAPABILITY => crate::shareddata::call(state, &app, call).await,
+        crate::collab_cap::CAPABILITY => crate::collab_cap::call(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",

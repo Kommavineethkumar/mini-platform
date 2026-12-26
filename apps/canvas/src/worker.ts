@@ -3,6 +3,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { offerData, type OffersData } from "@mini/sdk/offerData";
+import { liveRoomHere } from "@mini/sdk/teamCopy";
 import { datesInRange, datesRefused, mayReadDates, parseDatesInput, type DateItem, type DatesInput, type DatesList } from "@mini/sdk/dates";
 import { COLLAB_LIMITS, collabScopeKey } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
@@ -205,6 +206,27 @@ export default defineWorker<CanvasActions & OffersData>({
         objects: k.objects?.length ?? 0,
         scenes: k.scenes?.length ?? 0,
       }));
+    },
+    async "team-boards"(ctx) {
+      if (!ctx.context.account) return [];
+      const kind: BoardKind = ctx.context.project ? "project" : "workspace";
+      const rows: { id: string; title: string; shapes: number; frames: number; editedAt: number | null }[] = [];
+      const main = await liveRoomHere(ctx, "canvas", () => null);
+      if (main) {
+        const s = summarizeBoard(kind, main.entries.map((e) => ({ value: e.value, at: e.at })), main.entries.length, main.entries.map((e) => e.id));
+        rows.push({ id: "canvas", title: kind === "project" ? "Project board" : "Team board", shapes: s.shapes, frames: s.frames, editedAt: s.editedAt ?? null });
+      }
+      const listed = await liveRoomHere(ctx, "canvas.boards", () => null);
+      if (listed) {
+        const extras = teamBoards(listed.entries.map((e) => e.id), listed.entries.map((e) => ({ value: e.value, at: e.at })), 20);
+        for (const b of extras) {
+          const room = await liveRoomHere(ctx, b.id, () => null);
+          if (!room) continue;
+          const s = summarizeBoard(kind, room.entries.map((e) => ({ value: e.value, at: e.at })), room.entries.length, room.entries.map((e) => e.id));
+          rows.push({ id: b.id, title: b.title, shapes: s.shapes, frames: s.frames, editedAt: s.editedAt ?? null });
+        }
+      }
+      return rows;
     },
   }),
 });

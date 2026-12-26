@@ -5,8 +5,8 @@ import { Button, Checkbox, Dialog, ErrorNote, Icon, Sheet, Spinner } from "@mini
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type Recipe, type RecipeInput, BUILTIN, MODE_INFO, appInfo, stepName } from "../core";
-import { type OpenedRecipe, type RecipeReview, type ReviewApp, type ReviewDoes, type ReviewUse, DOES_WORDS, FILE_ENDING, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, readRecipeFile, recipeToAdd, reviewRecipe, stepRows } from "../recipeFile";
+import { type Recipe, type RecipeInput, type Routine, BUILTIN, MODE_INFO, appInfo, describeSchedule, deviceTzOffset, stepName } from "../core";
+import { type OpenedRecipe, type RecipeReview, type ReviewApp, type ReviewDoes, type ReviewUse, DOES_WORDS, FILE_ENDING, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, readRecipeFile, recipeToAdd, reviewRecipe, routinesToAdd, shareableRoutinesOf, stepRows } from "../recipeFile";
 import { isLong } from "../readable";
 import { api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -51,11 +51,11 @@ const inputSays = (i: RecipeInput): string => [
 // ---------------------------------------------------------------- saving one
 
 /** "Save as a file…" for the More menu of a recipe's sheet: `save` opens its dialog, which is drawn beside the sheet (inside it, the sheet would clip it). */
-export function useRecipeFileMore(recipe: Recipe): { on: boolean; save: () => void; dialog: ComponentChildren } {
+export function useRecipeFileMore(recipe: Recipe, routines?: readonly Routine[]): { on: boolean; save: () => void; dialog: ComponentChildren } {
   const on = useLab("labsRecipeFile");
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (!on) setSaving(false); }, [on]);
-  return { on, save: () => setSaving(true), dialog: on && saving ? <SaveFile recipe={recipe} onClose={() => setSaving(false)} /> : null };
+  return { on, save: () => setSaving(true), dialog: on && saving ? <SaveFile recipe={recipe} routines={routines} onClose={() => setSaving(false)} /> : null };
 }
 
 /** The values that would go along with a recipe, and whether they do. Nothing when it has none. */
@@ -77,10 +77,12 @@ export const LeftOut = ({ left }: { left: string[] }) => (left.length === 0 ? nu
   </div>
 ));
 
-function SaveFile({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
+function SaveFile({ recipe, routines, onClose }: { recipe: Recipe; routines?: readonly Routine[]; onClose: () => void }) {
+  const recipeRoutines = shareableRoutinesOf(recipe, routines);
   const [keep, setKeep] = useState(true);
+  const [keepRoutines, setKeepRoutines] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const file = makeRecipeFile(recipe, { defaults: keep });
+  const file = makeRecipeFile(recipe, { defaults: keep, routines: keepRoutines ? recipeRoutines : [] });
   const shared = JSON.parse(file.text).recipe as Recipe;
   const save = () => {
     if (!download(file.name, file.text)) { setError("This recipe could not be saved as a file here."); return; }
@@ -89,14 +91,22 @@ function SaveFile({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) 
   };
   return (
     <Dialog title={`Save “${recipe.title}” as a file`} label="Save as a file" width={460} onClose={onClose}
-      sub="Only the recipe goes in. Its routines, past runs and what you typed stay in Mini."
+      sub={recipeRoutines.length > 0 ? "Past runs and what you typed stay in Mini. Included routines arrive paused." : "Past runs and what you typed stay in Mini."}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="download" onClick={save}>Save file</Button></>}>
       <div class="rf">
         <FilledIn recipe={recipe} keep={keep} onKeep={setKeep} label="Put these values in the file" sub="Anyone who has the file can read them." />
+        {recipeRoutines.length > 0 && (
+          <div class="rc-group">
+            <div class="lbl rf-lbl">Routines to include</div>
+            <Rows rows={recipeRoutines.map((r) => ({ label: r.label, value: describeSchedule(r.schedule) }))} />
+            <Checkbox checked={keepRoutines} onChange={setKeepRoutines} label="Include schedules and routines" sub="They arrive paused until the person turns them on." />
+          </div>
+        )}
         <LeftOut left={file.left} />
         <details class="rc-more">
           <summary>See what else goes in</summary>
           <div class="rc-more-body">
+            {shared.suggested && <div class="rf-part"><div class="pr-cap">Suggested schedule</div><div class="rv-text">{describeSchedule(shared.suggested)}</div></div>}
             {shared.steps.map((s, i) => {
               const rows = stepRows(s.input);
               return <div key={i} class="rf-part"><div class="pr-cap">{i + 1}. {stepName(s)}</div>{rows.length ? <Rows rows={rows} /> : <span class="rc-sub">No details.</span>}</div>;
@@ -275,6 +285,18 @@ export function ReviewBody({ opened, reviewing, came, pick }: { opened: OpenedRe
             <Rows rows={recipe.inputs.map((i) => ({ label: `${i.label}${i.required ? "" : " (optional)"}`, value: inputSays(i) }))} />
           </section>
         )}
+        {(recipe.suggested || opened.routines.length > 0) && (
+          <section aria-label="Schedules">
+            <div class="lbl">Schedules</div>
+            {recipe.suggested && <div class="rc-sub">Suggested schedule: {describeSchedule(recipe.suggested)}</div>}
+            {opened.routines.length > 0 && (
+              <>
+                <Rows rows={opened.routines.map((r) => ({ label: r.label, value: describeSchedule(r.schedule) }))} />
+                <div class="rc-sub">Included routines arrive paused until you turn them on.</div>
+              </>
+            )}
+          </section>
+        )}
         {review.apps.length > 0 && (
           <section aria-label="Apps it needs">
             <div class="lbl">Apps it needs</div>
@@ -312,6 +334,7 @@ function ReviewSheet({ opened, recipes, onClose, onAdded }: { opened: OpenedReci
   const { recipe } = opened;
   const reviewing = useReview(recipe);
   const { review, bots } = reviewing;
+  const [addRoutines, setAddRoutines] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const adding = useRef(false);
@@ -328,8 +351,17 @@ function ReviewSheet({ opened, recipes, onClose, onAdded }: { opened: OpenedReci
     setBusy(true);
     try {
       const saved = await api.save(mine);
+      let addedRoutines = 0;
+      if (addRoutines && opened.routines.length > 0) {
+        const tz = deviceTzOffset();
+        for (const rt of routinesToAdd(opened, saved, tz)) {
+          await api.saveRoutine(rt).then(() => { addedRoutines++; }, () => {});
+        }
+      }
       if (gone.current) return;
-      mini.ui.toast(`Added “${saved.title}” to your recipes`);
+      mini.ui.toast(addedRoutines > 0
+        ? `Added “${saved.title}” with ${addedRoutines === 1 ? "1 paused routine" : `${addedRoutines} paused routines`}`
+        : `Added “${saved.title}” to your recipes`);
       onAdded(saved);
     } catch (e) { if (!gone.current) setError(explain(e)); } finally { adding.current = false; if (!gone.current) setBusy(false); }
   };
@@ -343,6 +375,11 @@ function ReviewSheet({ opened, recipes, onClose, onAdded }: { opened: OpenedReci
         {recipe.description && <div class="rv-text">{recipe.description}</div>}
         {twin && <div class="rc-sub">You already have a recipe with this name. This one is added beside it.</div>}
         <ReviewBody opened={opened} reviewing={reviewing} came={FILE} pick={(...bot) => { setError(null); reviewing.pick(...bot); }} />
+        {ready && opened.routines.length > 0 && (
+          <Checkbox checked={addRoutines} onChange={setAddRoutines}
+            label={opened.routines.length === 1 ? "Add this routine (paused)" : `Add these ${opened.routines.length} routines (paused)`}
+            sub="Nothing runs until you turn it on in Routines." />
+        )}
         {error && <div class="rc-err" role="alert">{error}</div>}
       </div>
     </Sheet>

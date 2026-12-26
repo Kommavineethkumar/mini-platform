@@ -53,6 +53,18 @@
         { "id": "objects", "name": "Objects", "kind": "number" },
         { "id": "scenes", "name": "Scenes", "kind": "number" }
       ]
+    },
+    {
+      "id": "team-boards",
+      "title": "Team boards",
+      "description": "Shared boards in this team workspace: title, shape count, frame count and last edited time.",
+      "fields": [
+        { "id": "id", "name": "Board id", "kind": "text" },
+        { "id": "title", "name": "Title", "kind": "text" },
+        { "id": "shapes", "name": "Shapes", "kind": "number" },
+        { "id": "frames", "name": "Frames", "kind": "number" },
+        { "id": "editedAt", "name": "Last edited", "kind": "time" }
+      ]
     }
   ],
   "actions": [
