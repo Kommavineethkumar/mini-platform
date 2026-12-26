@@ -195,10 +195,10 @@ export function yearGrid(year: number, first: number): { weeks: number; days: { 
   return { weeks: Math.ceil((offset + length) / 7), days: Array.from({ length }, (_, i) => ({ date: addDays(start, i), week: Math.floor((offset + i) / 7), row: (offset + i) % 7 })) };
 }
 
-/** Where a key goes from a day: a day up or down, a week left or right, a month with Page Up and Page Down, or either end. Null for any other key. */
-export function dayStep(key: string, day: string, first: string, last: string): string | null {
+/** Where a key goes from a day: a day up or down, a week left or right, a month with Page Up and Page Down, or either end. Null for any other key. `rtl`: the weeks run from the right. */
+export function dayStep(key: string, day: string, first: string, last: string, rtl = false): string | null {
   const month = (by: number): string => { const m = addMonths(monthOf(day), by); return `${m}-${String(Math.min(dayNumber(day), daysInMonth(m))).padStart(2, "0")}`; };
-  const to = key === "ArrowDown" ? addDays(day, 1) : key === "ArrowUp" ? addDays(day, -1) : key === "ArrowRight" ? addDays(day, 7) : key === "ArrowLeft" ? addDays(day, -7)
+  const to = key === "ArrowDown" ? addDays(day, 1) : key === "ArrowUp" ? addDays(day, -1) : key === "ArrowRight" ? addDays(day, rtl ? -7 : 7) : key === "ArrowLeft" ? addDays(day, rtl ? 7 : -7)
     : key === "PageDown" ? month(1) : key === "PageUp" ? month(-1) : key === "Home" ? first : key === "End" ? last : null;
   return to === null ? null : to < first || to > last ? day : to;
 }

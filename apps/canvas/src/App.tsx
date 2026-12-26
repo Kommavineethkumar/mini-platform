@@ -28,7 +28,7 @@ import { askShell } from "./askShell";
 import { useFilm } from "./useFilm";
 import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
@@ -152,6 +152,9 @@ import { broughtKey } from "./bring/place";
 import { useDiagram } from "./diagram";
 import { alike, moreAlike, type Alike } from "./alike";
 import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
+import { isArtKind } from "./art";
+import { pictureOps } from "./library";
+import { useLibrary, type Library } from "./LibraryPanel";
 import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { pasteOps, pastePoint, type CopiedShapes } from "./boardClipboard";
@@ -919,14 +922,14 @@ export function App() {
   /** What is put on a timeline settles on its days (timeline.ts), unless the key that turns snapping off is held. */
   const settled = (ops: DocOp[]): DocOp[] => { const { doc, tree } = store.current; return anyTimeline(doc) && !snapKeys.current.off ? settleOps(doc, tree, ops) : ops; };
   /** `words`, when given, are the new shape's text from the start (a kept Cursor chat bubble); it is not opened for typing. */
-  const create = (kind: PlacedKind, rect: Rect, words?: string): ShapeId | null => {
+  const create = (kind: PlacedKind, rect: Rect, words?: string, art?: string): ShapeId | null => {
     const layout = store.current, { doc, tree } = layout, cap = capacity(doc.size);
     if (cap.state === "full") { setToast(fullMessage(cap.max)); return null; }
     const id = `${client.current.id}:${++client.current.n}` as ShapeId;
     const r = round(rect);
     const parent = frameAt(layout, center(r));
     const at = toLocal(layout, parent, r);
-    const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: words ?? "" } : words ? { text: words } : {}), ...(kind === "table" ? { table: drawnTable(r.w, r.h) } : {}) };
+    const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(art ? { art } : {}), ...(kind === "text" ? { text: words ?? "" } : words ? { text: words } : {}), ...(kind === "table" ? { table: drawnTable(r.w, r.h) } : {}) };
     if (!commit(settled([{ op: "create", id, shape }]))) return null;
     arrive(id);
     setSelection([id]);
@@ -938,6 +941,7 @@ export function App() {
   };
   /** The controls of the table a person is in (useTables, below), for what is above it. */
   const tablesHere = useRef<Tables | null>(null);
+  const libraryHere = useRef<Library | null>(null);
   /** That table: the board leaves its resize handles away while someone types in it. */
   const inTable = useRef<ShapeId | null>(null);
   /** The canvas point in the middle of what the stage shows now. */
@@ -1584,6 +1588,7 @@ export function App() {
     openThing: (id) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id, takeAim(id))),
     editCard: (id) => {
       if (pages.open(id) || things.open(id)) return true;
+      if (isArtKind(store.current.doc.get(id)?.kind ?? "")) { if (!isLocked(store.current.doc.get(id))) { setSelection([id]); libraryHere.current?.open("picture", store.current.doc.get(id)?.kind === "icon" ? "icons" : "stickers"); } return true; }
       if (store.current.doc.get(id)?.kind === "table") { const at = takeAim(id), m = store.current.transform(id); return !!tablesHere.current?.open(id, at && m ? at : null, !!at); }
       const card = cardOf(store.current.doc.get(id)), on = roomRef.current;
       if (!card) return false;
@@ -2018,11 +2023,7 @@ export function App() {
         // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
         const coords = coordsOf(room.arrangement());
         if (legacy.current || e.entries.some((x) => isAbsolute(x, coords))) doc = reread(room);
-        else {
-          doc = new Map(store.current.doc);
-          for (const x of e.entries) doc.set(x.id as ShapeId, x.value);
-          for (const id of e.removed) doc.delete(id as ShapeId);
-        }
+        else doc = heard(store.current.doc, e);
         // What an undo or a redo put somewhere else glides there: a whole step at once, though its shapes may be heard one by one.
         if (travelled.current) {
           const moved = movedOnly(was, doc, e.entries.map((x) => x.id as ShapeId));
@@ -2292,6 +2293,24 @@ export function App() {
     keepText: (text, reason) => { const original = roomRef.current; if (original) rememberLabel(original, boardEpoch.current, text, reason); },
     setSelection, travel, show: showBox, copyTarget: readableCopyTarget, tell: sayEdit, say: sayDone, here: sendCell,
   });
+  // The shape and sticker library: what it adds goes on as from any tool, and stays selected.
+  const library = useLibrary({
+    ready: !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !past.open && !nav.presenting, zoom: vp.zoom, stageRef,
+    can: (use) => selection.length > 0 && selection.some((id) => { const s = store.current.doc.get(id); return use === "shape" ? reshapable(s) : !!s && isArtKind(s.kind) && !isLocked(s); }),
+    add: (item, at) => {
+      if (mode.current.kind !== "idle") dispatch({ type: "cancel" });
+      const size = DEFAULT_SIZE[item.kind], r = stageRef.current?.getBoundingClientRect(), v = vpRef.current;
+      const rect = at && r ? { x: v.x + (at.x - r.left) / v.zoom - size.w / 2, y: v.y + (at.y - r.top) / v.zoom - size.h / 2, ...size } : placedRect(viewMiddle(), size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? []));
+      return create(item.kind, rect, undefined, item.art) !== null;
+    },
+    change: (item) => {
+      if (!item.art) { reshape(item.kind as ReshapeKind); return; }
+      const { doc } = store.current, ids = selRef.current.filter((id) => !isLocked(doc.get(id)));
+      if (commit(pictureOps(doc, ids, item))) sayEdit(`Changed to ${item.name.toLowerCase()}.`);
+    },
+    leave: () => canvasRef.current?.focus({ preventScroll: true }), tell: sayEdit,
+  });
+  libraryHere.current = library;
   tablesHere.current = tables;
   inTable.current = tables.inside;
   const pressBoard = (e: PointerEvent) => { const { at, shape } = under(e); tables.press(e, at, shape); onPointerDown(e); };
@@ -3538,7 +3557,7 @@ export function App() {
   });
   partsRef.current = parts;
   return (<>
-    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} tables={tables} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} tables={tables} library={library} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
