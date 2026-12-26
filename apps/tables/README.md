@@ -31,6 +31,8 @@ src/views/calendar/ the rows on their days: months.ts which row is where, index.
 src/views/board/  the rows as cards under the values of a column; views/lanes.ts which values, their order and their rows, for every view that groups
 src/views/cards/  every row as a card of one height, under headings or without; layout.ts counts where each stands, so only those near the screen are drawn
 src/views/cardParts.tsx, useCards.tsx   a row as a card, its menu and choices; moving, adding, duplicating and removing one through the desk
+src/views/saved.ts what a saved view holds, whether it still fits and what is changed since; shelf.ts the lists of the open files and their writing,
+                  SavedMenu.tsx the rows, the page of one and the box for its name, tiles.ts the arrow keys over the tiles
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -111,6 +113,12 @@ emptied keeps its column, and a new column is in the table only once a card is i
 are together under "Everything else". Sums come from `figure()`, the code of every answer. A heading is carried by `carry.ts` as a card with a number below 0.
 The cards (`views/cards/`) are all of one height, which `layout.ts` counts from what stands on them: whoever changes a line height in `gallery.css`
 changes it there too.
+**A saved view is a name for how one sheet is seen**: the view in front with its choices, the order, the conditions and the words in Find. It lies on
+this device under a key for each file (`tables:views:`), never in the file, 30 at most. Columns are named in it, so it follows a new name and Undo
+of that. A column that is gone, or that holds something else by now, is left out when the view opens and said in one line; the saved view
+itself keeps it for when the column is back, and that is no change of the person's. Every change is made on the list as storage has it by then, so two
+windows add to one list. Views go along when a new table becomes a file and when the person goes on in a copy. "Changed since" is worked out from
+what is on screen (`differs`), never noted by whoever changes it, so a new kind of view needs nothing for it but to keep its choices in `look.sets`.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list
