@@ -46,9 +46,10 @@ const ASCII = /^[a-z][a-z' -]*$/i;
 /** Endings and small letters are changed only for English: "Artikel" is one and many. */
 const english = () => /^en\b/i.test(lang());
 
-/** Rows copied from a spreadsheet: two or more lines with the same number of cells between tabs, or null when it is just words. */
-export function pastedSheet(text: string): Sheet | null {
-  if (!text.includes("\t") || text.length > 5_000_000) return null;
+/** Rows copied from a spreadsheet: two or more lines with the same number of cells between tabs, or null when it is just words.
+ * `commas`: rows out of a .csv too, for a paste that is meant as rows and cannot be a sentence for the box. */
+export function pastedSheet(text: string, commas = false): Sheet | null {
+  if (!(commas ? /[\t,;]/ : /\t/).test(text) || text.length > 5_000_000) return null;
   try {
     const sheet = readSheetText(text);
     const wide = sheet.rows.filter((r) => r.length > 1).length;

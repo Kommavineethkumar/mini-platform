@@ -1699,12 +1699,15 @@ export function App() {
   const connections = useConnections(refs, { sel, notes, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown, closeOthers: () => { todos.close(); ask.hide(); }, compact, readOnly, roomRef, composing: composingNote, upsert, onInput, flush, openNote, leaveNote: back, dropped, followLink });
   const tidy = useTags(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, shared: !!room || (!!scope && scope.kind !== "personal"),
     other: { shown: todos.shown || ask.shown || connections.shown, close: () => { todos.close(); ask.hide(); connections.hide(); } }, upsert, over: ownNote.stand, setDraft, openNote, leaveNote: back, showInList: lists.enabled ? lists.show : setTag, renamed: lists.enabled ? lists.retag : undefined });
-  const pageShown = todos.shown || ask.shown || connections.shown || tidy.shown;
+  // A note for today and the Journal of those days (labs): its page takes the editor's place as the others' do (today/).
+  const today = useToday(refs, { sel, notes, draft, personal: !room && (!scope || scope.kind === "personal"), compact, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown || connections.shown || tidy.shown,
+    closeOthers: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, leaveNote: back, links: { onWikiLink: followLink, onLink: openWebLink, hasNote }, composing: composingNote, announce, upsert, onInput, flush, openNote, setError });
+  const pageShown = todos.shown || ask.shown || connections.shown || tidy.shown || today.shown;
   // The notes as cards (labs): they take the pane, and a note opened from one takes their place until Back.
   // What came back today stands over them, and not again among them (bringback/).
   const forCards = useMemo(() => (shown === null || notes === null ? null : bringBack.open || !bringBack.above.length ? shown : shown.filter((n) => !bringBack.above.some((b) => b.id === n.id))), [shown, notes === null, bringBack.above, bringBack.open]);
   const cards = useCards(refs, { sel, notes, shown: forCards, trash, query, kind, tag, quick, blocked: inTrash || !!keptEntry, aside: pageShown, own: personal, readOnly, compact,
-    closeAside: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, loading: notes === null && listError === null, searching: !!query.trim() && shown === null && !(hits?.query === query && hits.error),
+    closeAside: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); today.close(); }, loading: notes === null && listError === null, searching: !!query.trim() && shown === null && !(hits?.query === query && hits.error),
     sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, undoing: () => { listAgain.forget(); pageDropRef.current.forget(); putAnswerRef.current.forget(); }, announce });
   cardsRef.current = cards;
   // Go through a checklist (labs): the note stays open, and its list takes the editor's place one step at a time (gothrough/).
@@ -1735,7 +1738,6 @@ export function App() {
     if (hadFocus) (taRef.current ?? previewRef.current)?.focus({ preventScroll: true });
     since.close();
   };
-  const today = useToday(refs, { sel, notes, personal: !room && (!scope || scope.kind === "personal"), upsert, onInput, flush, openNote, setError });
   // One "Today" at most: the first is for a personal workspace's notes, this one for a team's.
   const teamToday = useTeamToday(refs, { sel, notes, room: sharedRoom, draft, flush, openNote, toWrite: () => setMode((m) => (m === "preview" ? "write" : m)), announce, setError });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
@@ -1836,6 +1838,7 @@ export function App() {
       {todos.page}
       {connections.page}
       {tidy.page}
+      {today.page}
       {goThrough.page}
       {showEditor && !keptEntry && !pageShown && !goThrough.shown && (
         <NoteEditor refs={refs} sel={sel} compact={alone} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
