@@ -42,7 +42,7 @@ export const fake = {
     return () => { all.delete(cb); };
   },
   ui: { setTitle() {}, openView() {} }, cap, portal: { request },
-  call: async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: state.tasks }),
+  call: async () => ({ checks: [], board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: state.tasks }),
 };
 
 export const root = document.createElement("div");
