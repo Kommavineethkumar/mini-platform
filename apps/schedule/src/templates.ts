@@ -103,16 +103,24 @@ export function freeName(name: string, list: readonly EventTemplate[], but?: str
   for (let i = 2; ; i++) { const n = `${cut(base, NAME_MAX - 4)} ${i}`; if (!taken(n)) return n; }
 }
 
+const POINTS_HEAD = "To talk about:";
+/** The points that `notesWith` put at the end of an event's notes, and the notes without them; null when there are none. */
+function pointsIn(notes: string | undefined): { notes: string; points: string[] } | null {
+  const lines = notes?.split("\n") ?? [], at = lines.lastIndexOf(POINTS_HEAD), points = lines.slice(at + 1);
+  return at < 0 || points.length === 0 || !points.every((l) => l.startsWith("• ")) ? null : { notes: lines.slice(0, at).join("\n").trim(), points: points.map((l) => l.slice(2)) };
+}
+
 /** An event as a template. Whoever hosted it comes along as a guest, and the person themselves is on every event of theirs anyway. */
 export function templateOf(e: ScheduleEvent, o: { id: string; me: Person; own: boolean; points?: readonly string[]; on?: string | undefined; name?: string }): EventTemplate {
   const fields: Record<string, unknown> = { ...e };
   for (const k of DATED) delete fields[k];
   const people = [...(e.host.id === o.me.id ? [] : [e.host]), ...e.attendees].filter((p, i, all) => p.id !== o.me.id && all.findIndex((q) => q.id === p.id) === i);
-  const whole = isWholeDays(e);
+  const whole = isWholeDays(e), split = pointsIn(e.notes);
+  if (split) { if (split.notes) fields.notes = split.notes; else delete fields.notes; }
   return {
     id: o.id, name: nameOf(o.name ?? e.title), minutes: whole ? DAY_MINUTES : Math.max(LIMITS.minMinutes, Math.round((e.end - e.start) / MINUTE)), ...(whole ? { days: daysOf(e) } : {}),
     ...(o.on && o.on.length > 1 ? { on: o.on } : {}), ...(o.own ? { own: true as const } : {}),
-    fields: { ...fields, attendees: people } as TemplateFields, points: pointLines(o.points ?? []),
+    fields: { ...fields, attendees: people } as TemplateFields, points: pointLines([...(o.points ?? []), ...(split?.points ?? [])]),
   };
 }
 
@@ -192,7 +200,6 @@ export function withBeyond(e: ScheduleEvent, t: EventTemplate): ScheduleEvent {
   return eventProblem(all) === null ? all : e;
 }
 
-const POINTS_HEAD = "To talk about:";
 /** The notes with the points in them, for an event that nobody else sees and so has no list of its own. As many as fit. */
 export function notesWith(notes: string | undefined, points: readonly string[]): string | undefined {
   const lines = pointLines(points).filter((p) => !notes?.includes(p));

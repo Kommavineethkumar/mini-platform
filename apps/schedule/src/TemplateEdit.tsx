@@ -72,7 +72,7 @@ export function TemplateEdit({ template, fresh, me, known, weekStart, chooseVisi
   const count = pointLines(points.split("\n")).length, typedPoints = points.split("\n").filter((l) => l.trim()).length;
 
   return (
-    <Dialog class="tpl-window" title={fresh ? "New template" : "Change template"} sub="Events you made from it before stay as they are" width={520} onClose={onCancel}
+    <Dialog class="tpl-window" title={fresh ? "New template" : "Change template"} sub={fresh ? "What you would fill in each time" : "Events you made from it before stay as they are"} width={520} onClose={onCancel}
       typed={[name, title, kind, length, other, days, repeat, every, on, people, link, notes, points, own]}
       footer={<><span class="grow" /><Button onClick={onCancel} disabled={busy}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : fresh ? "Keep template" : "Save"}</Button></>}>
       <form ref={form} class="event-form tpl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}

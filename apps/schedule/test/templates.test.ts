@@ -27,6 +27,10 @@ describe("keeping an event", () => {
     expect(kept(k.list, make(event(), { id: "t2" }))).toEqual({ had: k.made });
     expect(kept(k.list, make(event({ notes: "Other" }), { id: "t2" }))).toMatchObject({ made: { name: "Planning 2" } });
   });
+  it("takes points out of the notes that a template put there", () => {
+    expect(make(event({ notes: notesWith("Hello", ["One", "Two"]) }))).toMatchObject({ points: ["One", "Two"], fields: { notes: "Hello" } });
+    expect(make(event({ notes: "To talk about:\nall of it" }))).toMatchObject({ points: [], fields: { notes: "To talk about:\nall of it" } });
+  });
   it("never writes over what it cannot read", () => {
     const odd = { id: "odd", name: "From later", shape: 2 };
     expect(readTemplates({ v: 1, templates: [odd, null, { ...make(), minutes: 1 }] })).toEqual([]);

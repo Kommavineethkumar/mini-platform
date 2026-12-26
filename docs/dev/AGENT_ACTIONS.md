@@ -56,7 +56,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | --- | --- | --- | --- |
 | Notes | Write, find, tick, tags in the text, versions, Trash | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
-| Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
+| Schedule | List, create for one day, list event templates and create from one, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
 | Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
 | Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
