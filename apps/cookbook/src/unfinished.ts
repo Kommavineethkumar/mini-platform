@@ -52,9 +52,9 @@ export const placesOut = (places: ReadonlyMap<string, Place>, today: string): Ba
 /** The workspace as it is now: what is written later goes back to where it was begun. */
 export const here = (): string | undefined => { try { return mini.context.workspace; } catch { return undefined; } };
 // Keeping is a help and never in the way: when it does not work, the screen goes on as it is.
-const get = async (key: string, at?: string): Promise<unknown> => { try { return await mini.kv.get(key, at); } catch { return null; } };
+export const kept = async (key: string, at?: string): Promise<unknown> => { try { return await mini.kv.get(key, at); } catch { return null; } };
 export const keep = async (key: string, value: Bag | null, at?: string): Promise<void> => { try { await (value ? mini.kv.set(key, value, at) : mini.kv.delete(key, at)); } catch { /* the next change tries again */ } };
-export const writtenOf = async (id: string | undefined, at?: string): Promise<Written | null> => readWritten(await get(writtenKey(id), at), Date.now());
+export const writtenOf = async (id: string | undefined, at?: string): Promise<Written | null> => readWritten(await kept(writtenKey(id), at), Date.now());
 
 const places = new Map<string, Place>();
 let read: { at?: string; done: Promise<void> } | null = null;
@@ -63,7 +63,7 @@ export function readKept(today: string): Promise<void> {
   const at = here();
   if (!read || read.at !== at) {
     if (read) places.clear();
-    read = { at, done: get(COOKING, at).then((raw) => { if (read?.at === at) for (const [id, p] of readPlaces(raw, today)) if (!places.has(id)) places.set(id, p); }) };
+    read = { at, done: kept(COOKING, at).then((raw) => { if (read?.at === at) for (const [id, p] of readPlaces(raw, today)) if (!places.has(id)) places.set(id, p); }) };
   }
   return read.done;
 }

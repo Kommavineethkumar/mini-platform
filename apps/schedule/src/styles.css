@@ -111,6 +111,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .day-head .dom { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .schedule-app .day-head.today .dom { min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); text-align: center; }
 .schedule-app .day-head.today { color: var(--ink); }
+/* In the week, the name of a day opens that day. */
+.schedule-app .day-head.opens { cursor: pointer; }
+.schedule-app .day-head.opens:hover { background: var(--hover); color: var(--ink); }
 .schedule-app .day-head .day-count { align-self: baseline; min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--hair); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 0; }
 .schedule-app .grid-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: var(--sp-6); isolation: isolate; }
 /* A stop for the keyboard only while no event is there to be one: the arrows then go through the hours. */
@@ -1232,6 +1235,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .ev:is(.sm, .md) .ev-body { padding-inline: var(--sp-1); }
   .schedule-app .ev:is(.sm, .md) .ev-body .t { -webkit-line-clamp: var(--lines-narrow, 1); line-clamp: var(--lines-narrow, 1); hyphens: auto; }
   .schedule-app .ev .ev-title > svg, .schedule-app .ev .ev-title .marks > svg, .schedule-app .ev:is(.sm, .md) :is(.ev-time, .ev-meta) { display: none; }
+}
+/* Beside another event, one of an hour and a half or more has lines to spare under a short title: its hours stand there, and wrap
+   out of sight where a longer title needs those lines. */
+@container sched-ev (min-width: 56px) and (max-width: 112px) {
+  .schedule-app .ev.md .ev-body:not(.away) { flex-wrap: wrap; align-content: flex-start; }
+  .schedule-app .ev.md .ev-body:not(.away) > * { flex: none; width: 100%; }
+  .schedule-app .ev.md .ev-body:not(.away) > .ev-time { display: block; white-space: normal; text-overflow: clip; text-wrap: balance; }
 }
 .schedule-app .ev:is(.sm, .md) .ev-body .ev-ask .t { display: block; white-space: nowrap; }
 /* The ask keeps its envelope, whole, where its words would be cut in the middle of one. */
