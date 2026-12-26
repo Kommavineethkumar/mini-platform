@@ -146,11 +146,11 @@ it("a run that only read, or a list of actions that is not known, offers no undo
   expect(root.textContent).toContain("Save a note");
 });
 
-it("in earlier runs, an undone run says so after it is read again", async () => {
+it("in the run history, an undone run says so after it is read again", async () => {
   recent = [safe()];
   await act(() => render(<Detail recipe={recipe} actions={ACTIONS} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
   await act(wait);
-  await act(async () => { const d = must([...document.querySelectorAll("details")].find((x) => x.textContent?.startsWith("Earlier runs"))); d.open = true; d.dispatchEvent(new Event("toggle")); await wait(); });
+  await act(async () => { must(document.querySelector<HTMLElement>(".rh-line")).click(); await wait(); });
   undoRun.mockImplementation(async () => { recent = [{ ...safe(), undone: { at: Date.now(), steps: [2] } }]; return { undone: [2], left: [], text: "" }; });
   await press(buttons("Undo this run")[0]);
   expect(rows()[1]).toContain("Undone");

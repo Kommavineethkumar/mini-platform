@@ -23,12 +23,19 @@ const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string; 
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
 const labelled = (scope: ParentNode, text: string) => [...scope.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
 const sections = () => [...host.querySelectorAll("section")];
+/** One row of the menu of the day. */
+const fromMenu = async (label: string) => {
+  await act(async () => { host.querySelector<HTMLElement>('[aria-label="More for today"]')?.click(); });
+  const row = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(b => b.textContent?.startsWith(label));
+  if (!row) throw new Error(`No ${label}`);
+  await act(async () => { row.click(); await Promise.resolve(); });
+};
 // By its heading, not its place: between 9 and 10 the planned hour also has a card of its own above the others.
 const closeOut = () => sections().find(s => s.querySelector("h2")?.textContent === "Close out");
 
 // Late in the day the form is for tomorrow, and opens More options to say so.
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 24, 9, 30)); });
-afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); });
+afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); localStorage.clear(); });
 
 const WORK = { timer: null, hour: null, start() {}, open() {}, startNow: async () => true };
 describe("Capital Today, decluttered", () => {
@@ -73,9 +80,7 @@ describe("Capital Today, decluttered", () => {
     const now = new Date(); now.setHours(15, 0, 0, 0); vi.setSystemTime(now);
     const hour = { id: "h1", date: day(now), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }, note = () => host.querySelector('p[role="status"]')?.textContent;
     await act(() => render(view({ work: WORK, hours: [hour] }), host));
-    const reminders = labelled(host, "Gentle close-out reminders")?.querySelector("input");
-    if (!reminders) throw new Error("Expected the reminders checkbox");
-    await act(() => { reminders.click(); });
+    await fromMenu("Turn on close-out reminders");
     expect(host.querySelectorAll('p[role="status"]')).toHaveLength(1);
     expect(note()).toContain("An hour has ended");
     const timer = { hourId: "h1", title: "Draft", state: "running" as const, endsAt: now.getTime() + 600_000, leftMs: 0, minutes: 60, as: { startedAt: "", endsAt: "", status: "active" } };
@@ -85,11 +90,21 @@ describe("Capital Today, decluttered", () => {
     expect([...host.querySelectorAll("button.primary")].map(b => b.textContent)).toEqual(["Open"]);
   });
 
-  it("offers close-out reminders only while today has a planned hour", async () => {
+  it("keeps the reminders and the summary in the menu of the day, and remembers the reminders", async () => {
+    const hours = [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }], writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     await act(() => render(view(), host));
-    expect(labelled(host, "Gentle close-out reminders")).toBeUndefined();
-    await act(() => render(view({ hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
-    expect(labelled(host, "Gentle close-out reminders")).toBeDefined();
+    expect(host.querySelector('[aria-label="More for today"]')).toBeNull();
+    await act(() => render(view({ hours }), host));
+    await fromMenu("Copy today’s summary");
+    expect(writeText).toHaveBeenCalledWith(`Today, ${day()}\n09:00 Draft (Learning) - planned`);
+    expect(host.textContent).toContain("Copied today’s summary.");
+    await fromMenu("Turn on close-out reminders");
+    // Still on the next time Today opens.
+    render(null, host);
+    await act(() => render(view({ hours }), host));
+    await fromMenu("Stop close-out reminders");
+    expect(localStorage.getItem("capital.reminders")).toBeNull();
   });
 
   it("keeps one primary while a close-out is open, and folds its rarer fields", async () => {
@@ -120,6 +135,6 @@ describe("Capital Today, decluttered", () => {
       { id: "h2", date: day(), startTime: "09:00", intention: "Next", category: "Learning", status: "planned" },
     ] }), host));
     const rows = [...host.querySelectorAll("article p")].map(p => p.textContent);
-    expect(rows).toEqual(["Completed · Learning", "Planned · Learning"]);
+    expect(rows).toEqual(["Closed · Learning", "Planned · Learning"]);
   });
 });

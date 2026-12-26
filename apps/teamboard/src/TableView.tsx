@@ -355,16 +355,18 @@ export function TableView(p: {
   // On a personal board every task is yours: as on its cards, an unassigned row names nobody.
   const unowned = (t: Task) => !!p.personal && !t.assignee && !t.assigneeLabel;
   const labelsOf = (t: Task) => (blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels);
+  /** The colour a column has at its head on the board. */
+  const dotOf = (id: string): string => (id === p.doneColumn ? "done" : String(Math.max(0, p.columns.findIndex((c) => c.id === id)) % 5));
   const inCell = (c: GridColumn, t: Task): ComponentChildren => {
     if (c.type === "column") return p.canWrite
-      ? <select class="inp sm tv-status" tabIndex={grid ? -1 : undefined} aria-label={`Status of ${t.title}`} value={t.column} onChange={(e) => {
+      ? <span class="tv-st" data-dot={dotOf(t.column)}><i aria-hidden="true" /><select class="inp sm tv-status" tabIndex={grid ? -1 : undefined} aria-label={`Status of ${t.title}`} value={t.column} onChange={(e) => {
           const next = e.currentTarget.value;
           e.currentTarget.value = t.column; // A selection is a request; keep showing the board's current status.
           p.onStatus(t, next);
         }}>
           {p.columns.map((x) => <option value={x.id}>{x.name}</option>)}
-        </select>
-      : <span class="ell">{colName(t.column)}</span>;
+        </select></span>
+      : <span class="tv-st" data-dot={dotOf(t.column)}><i aria-hidden="true" /><span class="ell">{colName(t.column)}</span></span>;
     if (c.type === "assignee") return unowned(t) ? none : <span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{assigneeName(t)}</span></span>;
     if (c.type === "due") return dateOf(t) ?? none;
     if (c.type === "labels") { const list = labelsOf(t); return list.length ? <span class="tv-row">{list.map((l) => <LabelPill key={l} label={l} />)}</span> : none; }

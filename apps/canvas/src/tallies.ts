@@ -29,8 +29,8 @@ export interface Tally { total: number; parts: readonly { fill: Fill; n: number 
 /** A tally as drawn: with `pulse` (0..1) while its count has just changed. */
 export interface ShownTally extends Tally { pulse: number }
 
-/** A thing counted in a frame: any box shape but a frame (counted on its own) and a text label (a caption, not an item). */
-const counts = (kind: string): boolean => kind !== "frame" && kind !== "text";
+/** A thing counted in a frame: any box shape but a frame (counted on its own), a text label (a caption, not an item) and a drawing (a word by hand is many strokes). */
+const counts = (kind: string): boolean => kind !== "frame" && kind !== "text" && kind !== "drawing";
 
 /**
  * How many things each frame in `doc` holds, inside it or inside a frame within it. Frames that hold nothing are left

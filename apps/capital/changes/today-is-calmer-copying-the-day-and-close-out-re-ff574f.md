@@ -1,0 +1,1 @@
+patch: Today is calmer: copying the day and close-out reminders are under More, and the reminders stay on. History starts at today, the hour you are working on is marked in the week, and typing stays quick with thousands of hours.

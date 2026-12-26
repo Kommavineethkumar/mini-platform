@@ -1,0 +1,2 @@
+/* A highlight that underlines (layer.ts). The rest is drawn by xterm in the letters' own colours. */
+.term .xterm-decoration.hl-under { box-sizing: border-box; border-bottom: var(--bw-strong) solid var(--hl); pointer-events: none; forced-color-adjust: none; }
