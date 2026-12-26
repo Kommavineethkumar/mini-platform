@@ -59,7 +59,7 @@ export function Shot({ src, site, big = false, kept, whole, offline }: ShotProps
   }, [near, src, offline, kept?.page, kept?.n]);
   return (
     <span ref={ref} class="shot" data-state={got ? "here" : got === null ? "none" : "coming"} data-whole={whole || got?.small ? "" : undefined} aria-hidden="true">
-      {got ? <img src={got.src} alt="" decoding="async" draggable={false} onError={() => setGot(null)} /> : got === null && <span class="shot-letter">{[...site.trim()][0] ?? ""}</span>}
+      {got ? <img src={got.src} alt="" decoding="async" draggable={false} onError={() => setGot(null)} /> : got === null && <span class="shot-letter">{[...site.trim()][0]?.toLocaleUpperCase() ?? ""}</span>}
     </span>
   );
 }

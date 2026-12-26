@@ -116,6 +116,22 @@ describe("the front page", () => {
     await press("Saved"); await press("New");
     expect(rows()).toEqual(before);
   });
+  it("gives way to the search and to the page of words, and is there again after", async () => {
+    await open("front", { width: 1400 });
+    const before = rows();
+    await key("/");
+    expect(document.querySelector(".paper")).toBeNull();
+    await key("Escape", document.body); await settle();
+    expect(rows()).toEqual(before);
+    await press("More"); await press(must(all('[role="menuitem"]').find((m) => m.textContent?.startsWith("Words to watch"))));
+    expect(document.querySelector(".words")).not.toBeNull();
+    await key("Escape", document.body);
+    expect(rows()).toEqual(before);
+  });
+  it("sets a long title in a script without spaces smaller as well", async () => {
+    await open("front", { change: only(1, () => ({ title: "潮だまりの観察日記".repeat(6) })) });
+    expect(lead().dataset.long).toBe("");
+  });
   it("goes on to the next post in the order of the page", async () => {
     await open("front");
     const order = rows();

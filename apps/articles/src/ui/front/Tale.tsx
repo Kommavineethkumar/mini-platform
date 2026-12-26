@@ -11,8 +11,9 @@ import { keyOfPost, pictureOf } from "./arrange";
 import { Shot } from "./Shot";
 
 export type Place = "lead" | "beside" | "brief" | "card";
-/** From this many letters on, a title at the top is set a size smaller, and a text without a title of its own is no headline. */
+/** From this many letters on a title is set a size smaller. A Chinese, Japanese or Korean one takes the room of two. */
 const LONG_TITLE = 90;
+const isLong = (title: string): boolean => title.length > LONG_TITLE / 2 && title.length + (title.match(/[\u1100-\u11ff\u3040-\u9fff\uac00-\ud7a3\uf900-\ufaff]/g)?.length ?? 0) > LONG_TITLE;
 
 export interface TaleProps {
   post: Post;
@@ -34,7 +35,7 @@ export function Tale({ post, place, site, store, current, bare, why, onOpen, onS
   const shot = src && (!bare || kept) ? src : undefined;
   const long = read ? (post.plays ? "Seen" : "Read") : post.partial || post.bare || post.plays ? "" : `${readingMinutes(post.words)} min`;
   return (
-    <li class="row tale" data-place={place} data-flip-key={key} data-dim={read ? "" : undefined} data-text={shot ? undefined : ""} data-long={[...post.title].length > LONG_TITLE ? "" : undefined}>
+    <li class="row tale" data-place={place} data-flip-key={key} data-dim={read ? "" : undefined} data-text={shot ? undefined : ""} data-long={isLong(post.title) ? "" : undefined}>
       {shot && <Shot key={shot} src={shot} site={site} big={place === "lead"} kept={kept} whole={post.plays?.kind === "hear"} offline={store.state.offline} />}
       <div class="row-main">
         <button type="button" class="row-hit" data-row={key} aria-current={current ? "true" : undefined} onClick={() => onOpen(post)}><span class="row-title" dir="auto">{post.title}</span></button>
