@@ -81,7 +81,9 @@ function Calendar({ ctx, client, feed, shared, me, canWrite, offline, plan, dayE
 
   // Going back past what is loaded asks for the earlier ones by itself.
   const reading = shared && asked && readTo === FEED_FIRST && !error, behind = more && dayFrom(page.from, zone) < oldest;
-  useEffect(() => { if (shared && behind && !asked && readTo < FEED_MOST) onEarlier(); }, [shared, behind, asked, readTo]);
+  // A history is told from all of them, so opening one does the same.
+  const told = !!picked && !picked.day;
+  useEffect(() => { if (shared && more && (behind || told) && !asked && readTo < FEED_MOST) onEarlier(); }, [shared, more, behind, told, asked, readTo]);
   const canBack = page.from > dayIn(oldest, zone) || (shared && readTo === FEED_FIRST), canOn = page.to < (shared ? plusDays(today, AHEAD) : today);
   const turn = (by: 1 | -1): boolean => { if (by < 0 ? !canBack : !canOn) return false; setDay(stepDay(page, by)); return true; };
 

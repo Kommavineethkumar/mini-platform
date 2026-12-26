@@ -21,7 +21,7 @@ const feed = [
 const tab = (name: string) => must([...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent === name), name);
 const calendar = async () => { await act(async () => { tab("Calendar").click(); }); await settle(); };
 /** The latest day of that name on the page. */
-const square = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>(".cal-cell")].findLast(c => c.getAttribute("aria-label")?.startsWith(label)), label);
+const square = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>(".cal-cell")].filter(c => c.getAttribute("aria-label")?.startsWith(label)).at(-1), label);
 const labels = (row: number) => [...must(root.querySelectorAll(".cal-team tbody tr")[row], "row").querySelectorAll(".cal-cell")].map(c => c.getAttribute("aria-label")?.split(": ")[1]);
 const press = async (el: HTMLElement) => { await act(async () => { el.click(); }); await settle(); };
 const key = async (name: string, more: KeyboardEventInit = {}) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...more })); }); await settle(); };

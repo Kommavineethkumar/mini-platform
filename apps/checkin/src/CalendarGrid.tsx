@@ -3,7 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Icon } from "@mini/kit";
-import { cellSays, cellWord, dayNumber, fullDay, shortWeekday, type Cell, type Kind, type Row } from "./calendar";
+import { cellSays, cellWord, dayNumber, fullDay, mondayOf, shortWeekday, type Cell, type Kind, type Row } from "./calendar";
 import { parseCheckin } from "./checkinBody";
 import type { Health } from "./core";
 
@@ -17,9 +17,8 @@ function Square({ cell, peek }: { cell: Cell; peek: boolean }) {
   const word = cellWord(cell), sign = cell.left ? undefined : cell.kind === "posted" ? MARK[cell.health ?? "on_track"] : SIGN[cell.kind];
   const parts = peek && cell.posts[0] ? parseCheckin(cell.posts[0].body) : null, said = parts && (parts.blockers[0] ?? parts.done[0] ?? parts.next[0]);
   return <span class="cal-in" aria-hidden="true">
-    <span class="cal-sign">{sign ? <Icon name={sign} size={12} /> : <span class="cal-blank" />}</span>
+    <span class="cal-top"><span class="cal-sign">{sign ? <Icon name={sign} size={12} /> : <span class="cal-blank" />}</span>{cell.blockers > 0 && <span class="cal-flag"><Icon name="flag" size={10} />{cell.blockers}</span>}</span>
     {word && <span class="cal-word">{word}</span>}
-    {cell.blockers > 0 && <span class="cal-flag"><Icon name="flag" size={10} />{cell.blockers}</span>}
     {said && <span class="cal-peek" dir="auto">{said.text}</span>}
   </span>;
 }
@@ -61,6 +60,8 @@ const pressed = (e: MouseEvent): boolean => e.detail === 0;
 
 export function TeamGrid({ rows, days, title, page, today, picked, agreed, peek, onPage, onPick, onMove }: Common & { rows: readonly (Row & { cells: Cell[] })[]; days: readonly string[]; /** The agreed days, when the project has any. */ agreed: ReadonlySet<string> | null; peek: boolean }) {
   const [all, setAll] = useState(false), shown = all ? rows : rows.slice(0, ROWS_FIRST), rest = rows.length - shown.length;
+  /** A new week begins: a line stands before it. */
+  const starts = (c: number): boolean => c > 0 && mondayOf(days[c] ?? "") !== mondayOf(days[c - 1] ?? "");
   const now = days.indexOf(today), back = (at: At): Picked | null => { const row = shown[at.r]; return row ? { who: row.id, day: days[at.c] ?? null } : null; };
   const keys = useGridKeys(shown.length, days.length, -1, { r: 0, c: now < 0 ? 0 : now }, page, onPage, at => { const p = back(at); if (p) onMove(p); }, rest ? () => setAll(true) : undefined);
   const scroll = useRef<HTMLDivElement>(null);
@@ -73,13 +74,13 @@ export function TeamGrid({ rows, days, title, page, today, picked, agreed, peek,
   }, [page]);
   return <>
     <div class="cal-scroll" ref={scroll}>
-      <table ref={keys.box} role="grid" class="cal-grid cal-team" aria-label={title} aria-rowcount={rows.length + 1} data-peek={peek ? "" : undefined}>
+      <table ref={keys.box} role="grid" class="cal-grid cal-team" aria-label={title} aria-rowcount={rows.length + 1} data-peek={peek ? "" : undefined} style={{ "--days": days.length }}>
         <thead><tr><th scope="col" class="cal-corner"><span class="sr-only">Person</span></th>
-          {days.map(d => <th key={d} scope="col" aria-current={d === today ? "date" : undefined} data-off={agreed && !agreed.has(d) ? "" : undefined} aria-label={fullDay(d, today)}><span class="cal-dow">{shortWeekday(d)}</span><span class="cal-num">{dayNumber(d)}</span></th>)}</tr></thead>
+          {days.map((d, c) => <th key={d} scope="col" aria-current={d === today ? "date" : undefined} data-off={agreed && !agreed.has(d) ? "" : undefined} data-week={starts(c) ? "" : undefined} aria-label={fullDay(d, today)}><span class="cal-dow">{shortWeekday(d)}</span><span class="cal-num">{dayNumber(d)}</span></th>)}</tr></thead>
         <tbody>{shown.map((row, r) => <tr key={row.id}>
           <th scope="row"><button type="button" class="cal-who" aria-pressed={picked?.who === row.id && picked.day === null} title={`${row.name}: what they finished and what was in the way`} aria-label={`${row.name}${row.me ? ", you" : ""}. Show the history`} {...keys.props(r, -1)} onClick={e => onPick({ who: row.id, day: null }, pressed(e))}>
             <Avatar name={row.name} size={24} /><span class="cal-name"><span dir="auto">{row.name}</span>{row.me && row.name !== "You" && <span class="muted">You</span>}</span></button></th>
-          {row.cells.map((cell, c) => <td key={cell.day}><button type="button" class="cal-cell" data-look={look(cell)} data-off={agreed && !cell.agreed ? "" : undefined} aria-pressed={picked?.who === row.id && picked.day === cell.day}
+          {row.cells.map((cell, c) => <td key={cell.day} data-week={starts(c) ? "" : undefined}><button type="button" class="cal-cell" data-look={look(cell)} data-off={agreed && !cell.agreed ? "" : undefined} aria-pressed={picked?.who === row.id && picked.day === cell.day}
             aria-label={`${row.name}, ${fullDay(cell.day, today)}: ${cellSays(cell, today)}`} title={cellSays(cell, today)} {...keys.props(r, c)} onClick={e => onPick({ who: row.id, day: cell.day }, pressed(e))}><Square cell={cell} peek={peek} /></button></td>)}
         </tr>)}</tbody>
       </table>
