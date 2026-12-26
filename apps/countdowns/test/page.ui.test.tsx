@@ -166,3 +166,18 @@ it("asks for a moment when none is ticked, and offers no reminder for a day that
   expect(dialog()?.textContent).toContain("Choose when to be reminded."); expect(shell.asked).toEqual([]); await act(async () => { render(null, root); });
   const gone = await add("Party", { date: "2026-12-01", up: false }); shell.view.params = { countdown: gone.countdown.id }; await mount(); expect(buttons().map(nameOf)).not.toContain("Remind me");
 });
+
+const menuItem = async (name: string) => { await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === name)?.click(); }); await settle(); };
+it("finds one among many, those that passed too, and adds what is not there", async () => {
+  for (const n of ["Exam", "Trip", "Wedding", "Rent", "Holiday", "Concert", "Move"]) await add(`${n} 14 March`); await mount(); expect(document.querySelector('input[type="search"]')).toBeNull();
+  await act(async () => { render(null, root); }); await add("Party", { date: "2026-12-01", up: false }); await mount();
+  const search = async (v: string) => { const el = document.querySelector<HTMLInputElement>('input[type="search"]') as HTMLInputElement; await act(async () => { el.focus(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); return el; }, names = () => [...root.querySelectorAll(".cd-name")].map((n) => n.textContent);
+  await search("part"); expect(names()).toEqual(["Party"]); const el = await search("wed"); expect(names()).toEqual(["Wedding"]); await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); }); expect((document.activeElement as HTMLElement).className).toContain("cd-row");
+  await search("Baby 5 June"); expect(text()).toContain("Nothing here fits"); await press("Add “Baby 5 June”"); await primary(); expect(names()).toContain("Baby"); expect(names()).toContain("Exam");
+});
+it("brings back what was deleted a while ago, also when nothing is left", async () => {
+  const { countdown: { id } } = await add("Exam 14 March"); await host.run(worker, "countdowns.delete.v1", { id }); await mount(); await press("Deleted countdowns"); expect(dialog()?.textContent).toContain("Deleted today");
+  await press("Bring back Exam"); expect(dialog()?.textContent).toContain("Nothing left to bring back."); await press("Close"); expect(text()).toContain("Exam"); await press("More"); expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).toEqual(["Copy all as text", "Save as a calendar file"]);
+  const saved: Blob[] = [], was = URL.createObjectURL; URL.createObjectURL = (b) => { saved.push(b as Blob); return "blob:x"; }; await menuItem("Save as a calendar file"); URL.createObjectURL = was; expect(await saved[0]?.text()).toContain("SUMMARY:Exam"); expect(text()).toContain("Saving “Countdowns 2026-12-24.ics”");
+  host.clock.advance(1000); await host.run(worker, "countdowns.delete.v1", { id }); host.clock.advance(32 * 86_400_000); expect(await host.run(worker, "countdowns.deleted.v1", {})).toEqual({ deleted: [] });
+});

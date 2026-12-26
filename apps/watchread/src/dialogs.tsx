@@ -32,6 +32,7 @@ export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; u
         <TitleFieldsBox draft={draft} usual={usual} missing={missing} autoFocus onChange={change} onEnter={() => void save()} />
         <Field label="Who made it" value={draft.by} onInput={(by) => change({ by })} placeholder="Author or director" onEnter={() => void save()} />
         {(row.state === "waiting" || row.out) && <DateField label={draft.out && draft.out <= today ? "Came out on" : "Comes out on"} value={draft.out} onInput={(out) => change({ out })} />}
+        <DateField label="You have it until" value={draft.until} onInput={(until) => change({ until })} />
         {row.state !== "waiting" && <div class="wr-pair">
           <DateField label="Started on" value={began} max={today} onInput={setBegan} />
           {row.state === "finished" && <DateField label={row.stopped ? "Stopped on" : "Finished on"} value={ended} max={today} onInput={setEnded} />}

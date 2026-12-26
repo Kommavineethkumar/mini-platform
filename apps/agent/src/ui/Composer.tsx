@@ -437,8 +437,12 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
           </div>}
           <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-05) var(--sp-1)", lineHeight: "var(--lh)" }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
+          {!s.conv?.bot && !s.session.running && s.models.length > 1 && typeof c.answers === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.answers((a) => a.openPick()); }}>
+            <span class="l"><Icon name="columns" size={14} />Compare answers…</span>
+            <span class="s">Ask two or three models at once, then keep one.</span>
+          </button>}
           {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
-            <span class="l"><Icon name="columns" size={14} />Move to another model…</span>
+            <span class="l"><Icon name="cpu" size={14} />Move to another model…</span>
             <span class="s">Try your last messages on it before you switch.</span>
           </button>}
           {!s.models.length && !s.modelsError && <button type="button" class="mrow" onClick={() => { setOpen(false); connectModel(c); }}>

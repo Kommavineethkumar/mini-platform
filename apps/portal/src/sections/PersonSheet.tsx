@@ -10,7 +10,7 @@ import { chainAbove, managerChoices } from "../orgchart";
 import { ROLE_LABEL, canOpenSection } from "../perms";
 import { mayStart } from "../answerHere";
 import { meOf } from "./answerParts";
-import type { Profile } from "../profile";
+import { TITLE_MAX, type Profile } from "../profile";
 import * as profileApi from "../profileApi";
 import { useSession } from "../session";
 import { isNow, ofPerson } from "../timeAway";
@@ -20,11 +20,11 @@ import type { OrgTask, Person } from "../types";
 import { AwayOnSheet } from "./AwayNote";
 import { BetweenYou } from "./BetweenYou";
 import { EditProfile } from "./EditProfile";
+import { GiveThanks } from "./GiveThanks";
+import { ProfileThanks, useProfileThanks } from "./ProfileThanks";
 import { ProfileCard } from "./ProfileCard";
 import { openBoard } from "./Projects";
 import { StatusSays } from "./StatusSays";
-
-export const TITLE_MAX = 80;
 
 export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, leaving, brief, joinedAt }: { person: Person; people: Person[]; onOpen: (p: Person) => void; onClose: () => void; onSaved: () => Promise<void>;
   /** What an admin sees and changes of this person's access, under who they are. Members gives it; the People page has none. */ access?: ComponentChildren;
@@ -36,7 +36,9 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
   // A guest is told nothing of others here, so nothing is asked.
   const own = useResource(() => profileApi.profile(s.account, org, person.userId), [s.account, org, person.userId], s.role === "guest" && !self, ["members"]);
   const time = useTimeAway(s, s.role !== "guest");
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(false), [thanking, setThanking] = useState(false);
+  const thanked = useProfileThanks(person, s.role !== "guest" || self);
+  const canThank = !self && !!thanked.page?.canGive && s.people.some((p) => p.userId === person.userId);
   const mayTitle = s.isAdmin || self;
   const mayManager = s.isAdmin;
   const savedTitle = person.title ?? "";
@@ -120,10 +122,11 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
       <StatusSays s={s} id={person.userId} name={person.name} people={people} cover={cover} />
       <ProfileCard profile={own.data ?? brief} self={self} loading={own.loading && !!brief?.updatedAt} away={ofPerson(time.data?.away, person.userId).some((a) => isNow(a, time.now))} />
       <AwayOnSheet s={s} id={person.userId} cover={(who) => cover({ id: bare(who.userId), name: who.name })} onOwn={(add) => leave(() => { onClose(); s.go("people", { view: "away", ...(add ? { add: "1" } : {}) }); })} />
-      {(canMessage || person.email || (self && own.data)) && (
+      {(canMessage || canThank || person.email || (self && own.data)) && (
         <div class="portal-toolbar">
           {self && own.data && <Button size="sm" icon="edit" onClick={() => setEditing(true)}>Edit your profile</Button>}
           {canMessage && <Button size="sm" icon="mail" onClick={message}>Message</Button>}
+          {canThank && <Button size="sm" icon="star" onClick={() => setThanking(true)}>Say thanks</Button>}
           {person.email && <CopyButton text={person.email} label="Copy email address" />}
         </div>
       )}
@@ -136,6 +139,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
       {access}
       {/* Your own work is on Home, and a guest is given names only. */}
       {!self && s.role !== "guest" && <BetweenYou person={person} people={people} onOpen={openTask} />}
+      <ProfileThanks list={thanked} name={person.name} self={self} />
       <Section title="Teams">
         {(person.teams ?? []).length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Not in a team you can see.</div> : (
           <ul class="portal-list" aria-label={`${person.name}'s teams`}>
@@ -165,7 +169,8 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
         </Section>
       )}
     </Sheet>
-    {editing && <EditProfile onClose={() => setEditing(false)} onSaved={async (p) => { own.set(p); await onSaved(); }} />}
+    {thanking && <GiveThanks start={{ to: [person.userId] }} onClose={() => setThanking(false)} onGiven={() => void thanked.reload()} />}
+    {editing && <EditProfile title={savedTitle} onClose={() => setEditing(false)} onSaved={async (p) => { own.set(p); await onSaved(); }} />}
     </>
   );
 }
