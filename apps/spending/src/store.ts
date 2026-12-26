@@ -136,7 +136,7 @@ export class Draft {
       if (t.set !== undefined && last?.[0]?.set === t.set) last.push(t); else deletes.push([t]);
     }
     let room = TRASH_BYTES;
-    const kept = deletes.slice(0, TRASH_MAX), end = kept.findIndex((d) => (room -= bytesOf(d)) < 0);
+    const kept = deletes.slice(0, TRASH_MAX), end = kept.findIndex((d) => { room -= bytesOf(d); return room < 0; });
     this.trash = (end < 0 ? kept : kept.slice(0, end)).flat();
     return end !== 0;
   }

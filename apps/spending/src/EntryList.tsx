@@ -49,10 +49,10 @@ export function EntryList({ desk, entries, newest, plainCategory, further = 0, o
   const drawn = new Set(shown);
   const picking = usePicking(shown.map((e) => e.id)), picked = picking.on ? entries.filter((e) => picking.has(e.id)) : [];
   const [splitting, setSplitting] = useState<EntryOut | null>(null);
-  const asked = useRef(pick), focusRow = (id: string | undefined): void => box.current?.querySelector<HTMLElement>(`[data-entry="${id}"] .mini-lr-main`)?.focus();
+  const asked = useRef(pick), focusRow = (id: string | undefined, o?: FocusOptions): void => box.current?.querySelector<HTMLElement>(`[data-entry="${id}"] .mini-lr-main`)?.focus(o);
   // Asked for in the menu: once that is closed, the keyboard goes to the list.
   useEffect(() => { if (pick === asked.current) return; asked.current = pick; picking.start(); const t = setTimeout(() => focusRow(stop), 0); return () => clearTimeout(t); }, [pick]);
-  const done = (): void => { picking.stop(); focusRow(stop); };
+  const done = (): void => { picking.stop(); focusRow(stop, { preventScroll: true }); };
   // With the keyboard elsewhere on the page, Escape ends it too.
   const last = useRef(done);
   last.current = done;
@@ -155,7 +155,7 @@ export function EntryList({ desk, entries, newest, plainCategory, further = 0, o
           <MenuItem icon="copy" onClick={() => { setMenu(null); desk.again(menu.entry); }}>Add the same today</MenuItem>
           {menu.entry.partOf === undefined ? <MenuItem icon="columns" onClick={() => { setMenu(null); setSplitting(menu.entry); }}>Split…</MenuItem>
             : menu.entry.allParts && <MenuItem icon="undo" onClick={() => { setMenu(null); void together(menu.entry); }}>Put back together</MenuItem>}
-          <MenuItem icon="check" onClick={() => { setMenu(null); picking.start(menu.entry.id); }}>Select</MenuItem>
+          <MenuItem icon="check" onClick={() => { setMenu(null); picking.start(menu.entry.id); setTimeout(() => focusRow(menu.entry.id), 0); }}>Select</MenuItem>
           <MenuItem icon="trash" danger shortcut="Delete" onClick={() => { setMenu(null); desk.remove(menu.entry); }}>Delete</MenuItem>
         </Popover>
       )}

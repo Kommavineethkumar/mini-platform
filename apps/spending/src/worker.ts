@@ -8,7 +8,7 @@ import {
   type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, findScreen, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
 } from "./answers";
 import {
-  type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, visible, withCurrency, withNew,
+  type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, withCurrency, withNew,
 } from "./book";
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { FILE_MAX, type FileChoices, type FileRead, readFile, ROWS_MAX, toCsv } from "./csv";
@@ -346,7 +346,7 @@ export default defineWorker<Actions>({
     };
   },
 
-  "spending.split.v1": (input, ctx) => splitEntry(ctx, input, today()),
+  "spending.split.v1": (input, ctx) => splitEntry(ctx, input),
   "spending.split.undo.v1": (input, ctx) => joinParts(ctx, input, today()),
   "spending.delete.many.v1": (input, ctx) => deleteMany(ctx, input?.ids),
 

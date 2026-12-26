@@ -134,6 +134,11 @@ describe("choosing several", () => {
     const files: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { files.push(this.download); });
     await press("More for Big Bazaar"); await press("Select");
+    await settle(20);
+    expect(document.activeElement).toBe(row("Big Bazaar"));
+    // Escape in the list of categories closes only that.
+    await press("Category"); await key("Escape");
+    expect([document.querySelector(".mini-menu[data-ready]") === null || bar(), bar()]).toEqual([true, "1 entry, ₹2,400"]);
     await act(async () => { row("tea").dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
     expect(picked()).toEqual(["Big Bazaar", "lunch", "tea"]);
     await press("Export selected as CSV");

@@ -85,7 +85,7 @@ export async function restoreMany(ctx: WorkerCtx, set: string): Promise<{ entry:
 
 const GONE = "That entry is not here any more.";
 
-export async function splitEntry(ctx: WorkerCtx, input: { id: string; parts: PartIn[] }, today: string): Promise<{ entries: EntryOut[]; message: string; undo: Undo }> {
+export async function splitEntry(ctx: WorkerCtx, input: { id: string; parts: PartIn[] }): Promise<{ entries: EntryOut[]; message: string; undo: Undo }> {
   const id = needId(input?.id), list: unknown = input?.parts;
   if (!Array.isArray(list) || list.length < 2) throw refuse("parts must be a list of at least two, each with an amount and a category.");
   if (list.length > PARTS_MAX) throw refuse(`An entry can have up to ${PARTS_MAX} parts.`);
