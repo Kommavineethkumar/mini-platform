@@ -216,7 +216,7 @@ import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { BlockedNote, EngineAskNote, FailedNote, LinkWarnNote, PageNote, SlowNote, StartingNote } from "./PageNotes";
 import { allowWarned, warnedTabs } from "../linkWarn";
 import { FrameRefusedNote } from "./FrameRefusedNote";
-import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused";
+import { openRefusedOutside, refusedFor, unsureFor } from "../frameRefused";
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { waitingHere } from "../sitesWait";
@@ -355,13 +355,13 @@ const activeBlocked = computed(() => { const t = activeTab.value; return t ? blo
 const activeWarned = computed(() => { const t = activeTab.value; return t && !blockedTabs.value[t.id] ? warnedTabs.value[t.id] : undefined; });
 const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
 
-// An opaque preview cannot distinguish a refusal from a working page. Offer an exit in the existing banner, never an overlay.
+// Nobody could say whether this framed page shows (frameRefused.ts). Offer an exit in the existing banner, never an overlay.
 function opaquePreviewSource() {
-  if (!frameRefusedOn.value || mode.value !== "iframe" || window.origin !== "null") return;
+  if (mode.value !== "iframe" || window.origin !== "null") return;
   const tab = activeTab.value, page = activeShellPage.value;
   if (!tab || tab.private || tab.agent || tab.profile || tab.sleeping || tab.snoozedUntil || activeReader.value || activeBlocked.value || activeWarned.value) return;
   if (!page?.loadCompletion || page.loading || page.wvId || page.failed || page.elsewhere || page.askEngine || page.starting) return;
-  if (!isWebUrl(tab.url) || iframeSrc.value[tab.id] !== tab.url || refusedFor(tab.id, tab.url) || blockFor(tab.url)) return;
+  if (!isWebUrl(tab.url) || iframeSrc.value[tab.id] !== tab.url || !unsureFor(tab.id, tab.url) || blockFor(tab.url)) return;
   return untracked(() => capturePageActionSource(tab.id));
 }
 
@@ -653,6 +653,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   // Labs, What Mini does instead of this extension: the dashed piece on a store listing (browse.html#extensions). Its panel closes
   // when the switch goes off or the tab leaves the listing.
   const offscreenTab = info?.adapter === "offscreen";
+  // A framed page whose site refused to be shown inside Mini: the note stands in its place, and the banner under it steps aside.
+  const refusedUrl = mode.value === "iframe" && web && !covered && !stopped && !offscreenTab && tab ? refusedFor(tab.id, iframeSrc.value[tab.id]) : undefined;
+  // The engine that shows pages in full where they would be framed (`mini serve`), downloaded or not.
+  const fullEngine = mode.value === "iframe" && !standalone ? engineList.value.find((e) => e.available && !e.builtIn) : undefined;
+  const toFullEngine = fullEngine && tab && (!tab.agent || tab.control === "person")
+    ? { label: usable(fullEngine) ? `Switch to ${shortName(fullEngine)}` : `Download ${shortName(fullEngine)}`, name: shortName(fullEngine), run: () => void requestEngine(tab.id, fullEngine.id).catch((e) => quietToast((e as Error).message)) }
+    : undefined;
   const preview = opaquePreviewSource();
   const previewAction = preview && (
     <Button size="sm" kind="ghost" title="If the page looks blank, try the original address in a new tab" onClick={() => {
@@ -2175,8 +2182,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               onBack={() => void navigate(tab.id, warnedInfo.from ?? "mini://newtab").catch(toastErr)}
               onOpenAnyway={() => { allowWarned(tab.id, warnedInfo.host); void navigate(tab.id, warnedInfo.url).catch(toastErr); }} />
           )}
-          {/* This site does not allow embedding (Labs, SET-39): a framed page the site refused, in place of the blank frame. */}
-          {mode.value === "iframe" && web && !covered && tab && !stopped && (() => { const url = refusedFor(tab.id, iframeSrc.value[tab.id]); return url ? <FrameRefusedNote url={url} /> : null; })()}
+          {/* SET-39: a framed page whose site refused to be shown inside Mini, in place of the blank frame. */}
+          {refusedUrl && <FrameRefusedNote url={refusedUrl} engine={toFullEngine} />}
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !stopped && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
@@ -2216,13 +2223,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {/* A job given to Mini in the address field: what it is doing, then the answer and the pages it came from. */}
       {!onlyElement && <JobStrip onOpen={openAnswerPage} onShowTab={(id) => void activate(id).catch(toastErr)} onAll={() => void openInternal("answers").catch(toastErr)} onAway={focusAddress} />}
 
-      {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && !tabsNoteOffer.value && (() => {
-        const alt = engineList.value.find((e) => e.available && !e.builtIn);
-        const engineAction = alt && tab && (!tab.agent || tab.control === "person") ? (
-          <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
-            {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
-          </Button>
-        ) : undefined;
+      {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && !tabsNoteOffer.value && !refusedUrl && (() => {
+        const alt = fullEngine;
+        const engineAction = toFullEngine && <Button size="sm" kind="ghost" onClick={toFullEngine.run}>{toFullEngine.label}</Button>;
         return (
           <Banner class="br-note" layout="bleed" role="note" onDismiss={dismissPreviewNote} action={previewAction ? <>{previewAction}{engineAction}</> : engineAction}>
             Some sites may not open fully here, and pages can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}

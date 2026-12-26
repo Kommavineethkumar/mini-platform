@@ -228,12 +228,12 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["floating widget"]).toBe(labRowId("keepwidget"));
   });
 
-  it("Molt is a core switch, off by default, just before This site does not allow embedding, and found in Settings", () => {
+  it("Molt is a core switch, off by default, just before Liquid selection bar, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "molt");
     if (!lab) throw new Error("no molt lab");
     expect(lab).toMatchObject({ name: "Update open apps in place", switch: { kind: "core", key: "labs.molt" } });
     expect(lab.defaultOn).toBeUndefined();
-    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "framerefused") - 1);
+    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "droplet") - 1);
     expect(labNeeds(lab, new Set())).toBeNull();
     expect(SECTION_KEYWORDS.labs).toContain("Molt");
     expect(ROW_IDS.labs?.["update in place"]).toBe(labRowId("molt"));
@@ -279,20 +279,6 @@ describe("labs", () => {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("fledge"));
     }
-  });
-
-  it("This site does not allow embedding lives in the Browser, off by default, and found in Settings", () => {
-    const lab = LABS.find((l) => l.id === "framerefused");
-    if (!lab) throw new Error("no framerefused lab");
-    expect(lab).toMatchObject({ name: "This site does not allow embedding", switch: { kind: "app", app: BROWSER_APP, key: "labsFrameRefused" } });
-    expect(lab.defaultOn).toBeUndefined();
-    expect(lab.alsoNeeds).toBeUndefined();
-    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "droplet") - 1);
-    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "molt") + 1);
-    expect(labNeeds(lab, new Set())).toBe("Browser");
-    expect(labNeeds(lab, new Set([BROWSER_APP]))).toBeNull();
-    expect(SECTION_KEYWORDS.labs).toContain("This site does not allow embedding");
-    expect(ROW_IDS.labs?.["this site does not allow embedding"]).toBe(labRowId("framerefused"));
   });
 
   it("Translate a page lives in the Browser, off by default, says where the text goes, and is found in Settings", () => {
