@@ -2,13 +2,17 @@
 // open holds its own copy, so it is told by one key (`BOX_KEY`) and writes the same entry itself, as if it had been typed there: the same
 // words under the same id, so doing it twice changes nothing. Personal rooms only: the worker never writes to a shared one.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { defaultTitle, LANES, LIMITS, newSessionId, roomOf, SESSION_ID, SESSIONS_ROOM, sessionProblem, type Card, type Person, type SessionInfo } from "./model";
+import { defaultTitle, LANES, LIMITS, newSessionId, roomOf, SESSION_ID, SESSIONS_ROOM, sessionProblem, type Card, type Item, type Person, type SessionInfo } from "./model";
 
 export const BOX_KEY = "creative.box.v1";
 /** A note older than this is of no use to a room that opens now: it read the store itself. */
 export const BOX_FRESH_MS = 60_000;
 /** One change to a room; `value` null takes the entry away. */
-export interface BoxWrite { room: string; id: string; value: Card | SessionInfo | null }
+export interface BoxWrite {
+  room: string; id: string; value: Item | SessionInfo | null;
+  /** A change of an entry that was there: what it held. A room that holds anything else by now keeps that. */
+  was?: Item;
+}
 export interface BoxNote { at: number; writes: BoxWrite[] }
 
 export const roomPrefix = (room: string): string => `collab/v1/p/${room}`;
@@ -22,7 +26,7 @@ export function readNote(raw: unknown, now: number): BoxNote | null {
   return { at: raw.at, writes };
 }
 
-const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
+export const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
 
 /** Writes one entry of a personal room as the SDK's own driver does (sdk/js/src/collab.ts, `personalDriver`): the record, and where the room is up to. */
 async function put(ctx: WorkerCtx, { room, id, value }: BoxWrite, at: number): Promise<void> {
@@ -31,12 +35,12 @@ async function put(ctx: WorkerCtx, { room, id, value }: BoxWrite, at: number): P
   const head = top + 1, mark = { seq: head, by: ME.id, at };
   await ctx.cap("storage.kv", "setMany", { entries: { [`${prefix}/e/${id}`]: value ? { value, ...mark } : { tomb: true, ...mark }, [`${prefix}/meta`]: { ...meta, head } } });
 }
-async function write(ctx: WorkerCtx, writes: BoxWrite[], at: number): Promise<void> {
+export async function write(ctx: WorkerCtx, writes: BoxWrite[], at: number): Promise<void> {
   for (const w of writes) await put(ctx, w, at);
   await ctx.cap("storage.kv", "set", { key: BOX_KEY, value: { at, writes } satisfies BoxNote });
 }
 
-const listed = async (ctx: WorkerCtx, session: string): Promise<SessionInfo | null> => {
+export const listed = async (ctx: WorkerCtx, session: string): Promise<SessionInfo | null> => {
   const raw = await get(ctx, `${roomPrefix(SESSIONS_ROOM)}/e/${session}`), value = isRecord(raw) && raw.tomb !== true ? raw.value : null;
   return sessionProblem(value) === null ? value as SessionInfo : null;
 };
@@ -75,12 +79,16 @@ export async function takeIdeaBack(ctx: WorkerCtx, input: Partial<Record<keyof I
   return { removed: true };
 }
 
+const plain = (v: unknown): unknown => (Array.isArray(v) ? v.map(plain) : isRecord(v) ? Object.fromEntries(Object.keys(v).sort().flatMap((k) => (v[k] === undefined ? [] : [[k, plain(v[k])]]))) : v);
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+
 /** What an open room does with a note: the entries that are its own, written or taken away as the person would. */
 export async function follow(note: BoxNote | null, name: string, room: { get(id: string): unknown; update(id: string, value: never): Promise<unknown>; remove(id: string): Promise<unknown> }): Promise<void> {
   for (const w of note?.writes ?? []) {
     if (w.room !== name) continue;
     const have = room.get(w.id) !== undefined;
-    if (w.value && !have) await room.update(w.id, w.value as never);
+    if (w.value && w.was) { if (same(room.get(w.id), w.was)) await room.update(w.id, w.value as never); }
+    else if (w.value && !have) await room.update(w.id, w.value as never);
     else if (!w.value && have) await room.remove(w.id);
   }
 }

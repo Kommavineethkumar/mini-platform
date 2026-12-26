@@ -10,7 +10,7 @@
 // Pure: SessionPicture.tsx draws it and readPictures.ts reads the rooms.
 import { breakoutOf, breakoutOn, cardTables, joinsOf } from "./breakout";
 import { calmOf, withoutCalm } from "./calm";
-import { boardOf, isLabel, oneLine, rulesOf, veil, type CardView, type Entry, type Item, type Kind, type Label, type Lane } from "./model";
+import { boardOf, isLabel, oneLine, rulesOf, veil, type CardView, type Entry, type Item, type Board, type Kind, type Label, type Lane } from "./model";
 import { arranged, placesOf } from "./places";
 import { ticketsOf, withoutParked } from "./park";
 import { roundOf, roundOn } from "./round";
@@ -37,17 +37,23 @@ const imageOf = (c: CardView): string | undefined => {
   return typeof m?.src === "string" && m.src.startsWith("data:image/") ? m.src : undefined;
 };
 
-export function pictureOf(all: readonly Entry<Item>[], kind: Kind, now: number, arrangement?: Readonly<Record<string, unknown>>): BoardPicture {
+/** A board as anyone may read it, whoever is looking: with what is hidden left out, and which of its cards lie face down. */
+export interface Readable { entries: Entry<Item>[]; board: Board; hidden: boolean; isDown: (c: CardView) => boolean; until: number }
+export function readable(all: readonly Entry<Item>[], kind: Kind, now: number, arrangement?: Readonly<Record<string, unknown>>): Readable {
   const shown = [...withoutCalm(all as Entry<Item>[], calmOf(all as Entry<Item>[]))] as Entry<Item>[];
   const entries = withoutParked(shown, ticketsOf(shown));
   const hidden = rulesOf(entries).hidden;
   const board = arranged(boardOf(entries, kind, ""), placesOf(arrangement));
-  const seen = hidden ? veil(board) : board;
   const round = roundOf(entries), writing = roundOn(round, now) ? round : null;
   const out = breakoutOf(entries), away = breakoutOn(out, now) ? out : null;
   const tables = away ? cardTables(entries, away, joinsOf(entries)) : null;
-  // Whoever wrote it: a picture cannot tell who is looking.
+  // Whoever wrote it: neither a picture nor an answer can tell who is looking.
   const isDown = (c: CardView): boolean => (!!writing && c.card.fromApp === undefined && c.card.at >= writing.starts && c.card.at < writing.ends) || !!tables?.has(c.id);
+  return { entries, board: hidden ? veil(board) : board, hidden, isDown, until: Math.min(writing?.ends ?? Infinity, away?.ends ?? Infinity) };
+}
+
+export function pictureOf(all: readonly Entry<Item>[], kind: Kind, now: number, arrangement?: Readonly<Record<string, unknown>>): BoardPicture {
+  const { board: seen, hidden, isDown, until } = readable(all, kind, now, arrangement);
   let down = 0;
   const lanes = seen.lanes.map(({ lane, cards }): PictureLane => {
     const drawn = cards.map((c): PictureCard => {
@@ -57,7 +63,6 @@ export function pictureOf(all: readonly Entry<Item>[], kind: Kind, now: number, 
     });
     return { id: lane.id, title: lane.title, ...(lane.color ? { color: lane.color } : {}), cards: drawn.slice(0, LANE_CARDS), more: Math.max(0, drawn.length - LANE_CARDS) };
   });
-  const until = Math.min(writing?.ends ?? Infinity, away?.ends ?? Infinity);
   return { lanes, cards: seen.cards, down, ...(Number.isFinite(until) ? { until } : {}) };
 }
 

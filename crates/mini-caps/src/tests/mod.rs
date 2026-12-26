@@ -14,6 +14,7 @@ mod pty_agent;
 #[cfg(unix)]
 mod pty_host;
 mod vault;
+mod vault_codes;
 mod vault_edit;
 mod vault_health;
 mod vault_kept;
