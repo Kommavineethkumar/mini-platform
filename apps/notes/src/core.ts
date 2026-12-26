@@ -375,7 +375,7 @@ export function plainLine(line: string): string {
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
     .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
-    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, (_, title: string, shown?: string) => (shown ?? title).trim())
+    .replace(/(!?)\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, (_, live: string, title: string, shown?: string) => (shown ?? (live ? title.replace("#", " › ") : title)).trim())
     .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"]*")?\)/g, "$1")
     .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, "$2")
     .replace(/(^|[^\p{L}\p{N}_*])([*_])(?=[^\s*_])([^*_]*[^\s*_])\2(?![\p{L}\p{N}_*])/gu, "$1$3")

@@ -1,6 +1,6 @@
 // A part of a note, shown in another (liveparts/): which words a line stands for, and the note with them written out.
 import { describe, expect, it } from "vitest";
-import { backlinksFor, type Note } from "../src/core";
+import { backlinksFor, previewOf, type Note } from "../src/core";
 import { buildLibrary, leftBehind, readNote, relink } from "../src/connections/model";
 import { ADD_CHOICES, asked, askedPart, editFor, showPart, type Edit } from "../src/insert/rules";
 import { embedOf, hasEmbeds, partOf, partsToPick, putHere, putOther, takeAway, writeOut } from "../src/liveparts/model";
@@ -100,4 +100,9 @@ describe("writing the line", () => {
     expect(done(t, showPart(t, 1, t.length, "Kitchen", "Costs"))).toBe("![[Kitchen#Costs]]\n\n");
     expect(done("[[Kitchen#", showPart("[[Kitchen#", 0, 10, "Kitchen"))).toBe("[[Kitchen]]");
   });
+});
+
+it("in a list, a line that shows a part reads as its name", () => {
+  expect(previewOf("# One\n\n![[Kitchen#Costs]]")).toBe("Kitchen › Costs");
+  expect(previewOf("# One\n\nSee [[Kitchen]] and ![[Two|that]]")).toBe("See Kitchen and that");
 });

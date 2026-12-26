@@ -27,6 +27,9 @@
 .notes .md .part-line > svg { flex: none; align-self: center; }
 .notes .md > .md-block:first-child > .live-part { margin-top: 0; }
 .notes .md > .md-block:last-child > .live-part { margin-bottom: 0; }
+.notes .live-part > header > :last-child:not(.part-when) { margin-inline-start: auto; }
+.notes .live-part > header > .part-when + :last-child { margin-inline-start: 0; }
 .notes.compact .live-part .part-when { display: none; }
+.notes.compact .live-part > header > :last-child { margin-inline-start: auto; }
 .notes.compact .live-part .part-words { padding-inline: var(--sp-3); }
 @media (forced-colors: active) { .notes .live-part { border-color: CanvasText; } }

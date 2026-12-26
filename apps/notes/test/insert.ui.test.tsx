@@ -95,7 +95,7 @@ describe("with the switch on", () => {
     await press("ArrowDown"); await press("ArrowDown");
     expect(lit()).toBe("To-do");
     await press("ArrowUp"); await press("ArrowUp"); await press("ArrowUp");
-    expect(lit()).toBe("Link to a note");
+    expect(lit()).toBe("Part of another note");
     await type("to");
     expect(rows()[0]).toBe("To-do");
     expect(lit()).toBe("To-do");

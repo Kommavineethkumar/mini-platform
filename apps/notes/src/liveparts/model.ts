@@ -3,7 +3,6 @@
 // place that cannot follow (paper, a web page, a page of the organisation). The line is what Obsidian and others write too, so a
 // note read elsewhere still says what it shows. Pure; no view.
 import { targetOf } from "../connections/peek";
-import { linksIn } from "../connections/model";
 import { scanLines, titleOf, titleSpan, type Note } from "../core";
 import { footnotesOf } from "../facts/footnotes";
 import { headingsOf } from "../outline/headings";
@@ -175,6 +174,3 @@ export function partsToPick(text: string): { heading: string; depth: number }[] 
   const least = Math.min(...heads.map((h) => h.depth));
   return heads.map((h) => ({ ...h, depth: h.depth - least }));
 }
-
-/** The notes this one shows a part of, by the titles their lines name: for the words of a window. */
-export const shownIn = (text: string): string[] => linksIn(text).filter((l) => text[l.start - 1] === "!").map((l) => l.title);
