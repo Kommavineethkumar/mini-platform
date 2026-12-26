@@ -1,9 +1,9 @@
-// "By label" in "Where the week went" (labelWeek.ts): a bar for each label, against the hours a week the person wants to give it, which
+// "By label" in "Where the week went" (labelHours.ts): a bar for each label, against the hours a week the person wants to give it, which
 // are set from here.
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, IconButton } from "@mini/kit";
 import { changeLabel, paint, type Label } from "./labels";
-import { barOf, goalFrom, goalSaid, goalText, labelWeek, timeSaid } from "./labelWeek";
+import { barOf, goalFrom, goalSaid, goalText, labelWeek, timeSaid } from "./labelHours";
 import { LabelDot } from "./LabelViews";
 import type { Labels } from "./useLabels";
 import type { WeekState, WentArgs } from "./weekWent";

@@ -1,7 +1,7 @@
 // The person's labels: what is kept, what a change does, and that nothing stored is lost.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { barOf, goalFrom, goalSaid, goalText, labelWeek, timeSaid } from "../src/labelWeek";
+import { barOf, goalFrom, goalSaid, goalText, labelWeek, timeSaid } from "../src/labelHours";
 import { expandEvents, type ScheduleEvent } from "../src/model";
 import { COLOR_IDS, LABELLED_MAX, LABELS_MAX, LABEL_COLORS, NO_LABELS, SHOW_ALL, addLabel, changeLabel, countLabels, follow, labelNamed, labelOf, nameProblem, nextColor, onlySaid, passes, putBack, readLabels, relabel, removeLabel, setLabel, stillThere, toggled, writeLabels, type Kept } from "../src/labels";
 
