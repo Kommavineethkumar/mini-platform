@@ -8,6 +8,7 @@ import type { Clock } from "../finder/dates";
 import { kindOf, type Kind } from "../finder/model";
 import { fold } from "../finder/words";
 import type { CountState } from "./count";
+import { itemData } from "./Hold";
 import { byDay, kindInfo, leafOf, placeWords, plural, sortFacts, type Fact, type FilesBy } from "./model";
 import { Peek } from "./Peek";
 import { FileLine, Name, type PageHost } from "./StartPage";
@@ -22,7 +23,7 @@ export function KindPage({ host, of, state, clock, heading }: { host: PageHost; 
   const words = fold(typed).split(/\s+/).filter(Boolean);
   const fits = useMemo(() => sortFacts(words.length ? mine.filter((f) => { const path = fold(f.path); return words.every((w) => path.includes(w)); }) : mine, by), [mine, typed, by]);
   const shown = fits.slice(0, most), size = mine.reduce((n, f) => n + f.size, 0), looking = !state.whole && !state.failed;
-  const line = (f: Fact, day: boolean) => <FileLine key={f.path} path={f.path} onOpen={() => host.open(f.path, "file")} end={<><span>{formatBytes(f.size)}</span><span>{day ? new Date(f.mtime).toLocaleTimeString(clock.locale, { hour: "numeric", minute: "2-digit" }) : relativeTime(f.mtime, clock.now)}</span></>} />;
+  const line = (f: Fact, day: boolean) => <FileLine key={f.path} path={f.path} fact={f} onOpen={() => host.open(f.path, "file")} end={<><span>{formatBytes(f.size)}</span><span>{day ? new Date(f.mtime).toLocaleTimeString(clock.locale, { hour: "numeric", minute: "2-digit" }) : relativeTime(f.mtime, clock.now)}</span></>} />;
   return <div class="start-in">
     <LinkButton class="start-back" icon="left" onClick={host.back}>Start page</LinkButton>
     <header class="start-top">
@@ -35,7 +36,7 @@ export function KindPage({ host, of, state, clock, heading }: { host: PageHost; 
       </div>
     </header>
     {shown.length ? of === "picture"
-      ? <ul class="start-pictures">{shown.map((f) => <li key={f.path}><button type="button" class="start-file" title={f.path} onClick={() => host.open(f.path, "file")}><Peek file={f} plain /><span class="start-file-words"><Name path={f.path} /><span>{by === "size" ? formatBytes(f.size) : relativeTime(f.mtime, clock.now)} · {placeWords(f.path)}</span></span></button></li>)}</ul>
+      ? <ul class="start-pictures">{shown.map((f) => <li key={f.path}><button type="button" class="start-file" title={f.path} {...itemData(f.path, "file", f)} onClick={() => host.open(f.path, "file")}><Peek file={f} plain /><span class="start-file-words"><Name path={f.path} /><span>{by === "size" ? formatBytes(f.size) : relativeTime(f.mtime, clock.now)} · {placeWords(f.path)}</span></span></button></li>)}</ul>
       : by === "date" ? <div class="start-card">{byDay(shown, clock).map((day) => <div key={day.key} class="start-day"><h3>{day.label}</h3>{day.files.map((f) => line(f, true))}</div>)}</div>
       : <div class="start-card" data-by={by}>{shown.map((f) => line(f, false))}</div>
       : !looking && <div class="start-card"><EmptyPanel size="compact" kind={state.failed ? "error" : "empty"} icon="search" title={state.failed ? "Files could not look through this workspace" : typed ? "No file fits what you typed" : "None here any more"}

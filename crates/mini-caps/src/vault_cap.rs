@@ -44,6 +44,8 @@ impl Capability for VaultCap {
             "earlier",
             "putBack",
             "forgetEarlier",
+            "totpCodes",
+            "setTotp",
             "update",
             "organise",
             "renameTag",
@@ -53,8 +55,8 @@ impl Capability for VaultCap {
         match op {
             "status" | "list" | "health" | "deleted" | "earlier" | "generatePassword" | "checkPassword" => SideEffect::None,
             "create" | "saveLogin" | "restore" | "putBack" | "organise" | "renameTag" => SideEffect::Local,
-            "update" | "delete" | "purge" | "forgetEarlier" => SideEffect::Destructive,
-            "fill" | "use" | "totpCode" => SideEffect::External,
+            "update" | "setTotp" | "delete" | "purge" | "forgetEarlier" => SideEffect::Destructive,
+            "fill" | "use" | "totpCode" | "totpCodes" => SideEffect::External,
             _ => SideEffect::External,
         }
     }
@@ -196,6 +198,7 @@ impl Capability for VaultCap {
                     }).await.map(json)?
                 }
                 "deleted" | "restore" | "purge" | "earlier" | "putBack" | "forgetEarlier" => crate::vault_kept::call(call).await,
+                "totpCodes" | "setTotp" => crate::vault_codes::call(call).await,
                 "update" => crate::vault_edit::call(call).await,
                 "organise" | "renameTag" => crate::vault_order::call(call).await,
                 "fill" => {
