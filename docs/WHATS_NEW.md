@@ -769,6 +769,7 @@ New app. Add it from the Library.
 - **Year ahead:** See the next twelve months with each day you count to in its colour, and press an empty day to add one.
 - **Remind me:** Be reminded a month, a week or a day before, on the day, or for a step or the next round number. Birthdays come again every year.
 - **One countdown on the Dashboard:** Choose the one to keep in view, and tick the steps on the way right there.
+- **Find, save, bring back:** Search a long list, save the days ahead as a file for any calendar, and bring back what you deleted in the last 30 days.
 - **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
 
 ### Watch and read
