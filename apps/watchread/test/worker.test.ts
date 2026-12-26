@@ -6,6 +6,8 @@ import { launcherActionAllowed, launcherCommandsOf, type LauncherAction, type La
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker, { type Actions, type Undo } from "../src/worker";
+import { listCsv, readList } from "../src/listFile";
+import { listText } from "../src/rows";
 import { misfit, type Schema } from "./schema";
 
 const NOW = new Date(2026, 11, 24, 20, 0), TODAY = "2026-12-24";
@@ -246,5 +248,17 @@ describe("the year and its goals", () => {
     const next = await run("watchread.next.v1", { id }); expect(next.title.left).toBe("Last episode"); await expect(run("watchread.next.v1", { id })).rejects.toThrow("Go on to the next season");
     expect((await run("watchread.widget.underway.v1", {})).items?.[0]).toMatchObject({ action: { label: "Finished" } });
     const season = await run("watchread.next.v1", { id, season: true }); expect(season.title.line).toBe("Season 2, episode 1"); await undo(season.undo); expect((await all())[0]?.line).toBe("Season 1, episode 2 of 2");
+  });
+});
+
+describe("the day it comes out", () => {
+  it("is kept with its year, given back by a file and by text, listed by itself, and no idea for tonight", async () => {
+    const t = await add("Hamnet film, out 9 Jan 2027"); expect(t).toMatchObject({ out: "2027-01-09", year: 2027, soon: true, line: "Film · out 9 Jan 2027" });
+    expect((await run("watchread.pick.v1", {})).title).toBeNull(); expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ kind: "empty" }); expect((await run("watchread.list.v1", {})).summary).toBe("1 not out yet");
+    await add("Heat film"); expect(await names({ soon: true })).toEqual(["Hamnet"]); expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ items: [{ title: "Heat" }] });
+    const r = await run("watchread.update.v1", { id: t.id, out: "" }); expect(r.title.soon).toBeUndefined(); await undo(r.undo); expect(await names({ soon: true })).toEqual(["Hamnet"]);
+    await expect(run("watchread.update.v1", { id: t.id, out: "soon" })).rejects.toThrow("as a date");
+    const rows = await all(), back = readList(listCsv(rows), "Watch and read.csv", {}, TODAY); expect("items" in back && back.items.find((x) => x.name === "Hamnet")).toMatchObject({ out: "2027-01-09", state: "waiting" });
+    expect(listText(rows, TODAY)).toContain("Hamnet, film, out 9 Jan 2027");
   });
 });

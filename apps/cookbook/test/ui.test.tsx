@@ -417,6 +417,19 @@ async function moving(work: () => Promise<void>): Promise<Element[]> {
   return seen;
 }
 
+describe("what was cooked", () => {
+  it("keeps the day once a dish is finished, asks how it was, and shows it with the others", async () => {
+    const id = await add("Khichdi"); await add("Pie");
+    await open({ dish: id, cook: true }); await press("All steps"); await press("Finish");
+    expect(text()).toContain("You cooked this today. How was it?"); await press("Loved it"); expect(text()).not.toContain("How was it?"); expect(text()).toContain("Cooked once, today");
+    await press("Cooked once, today"); expect(document.querySelector(".made-days")?.textContent).toContain("Loved it");
+    await press("More"); await press("I cooked this"); await write("Day", "2026-12-20"); await press("Good"); await press("Save"); expect(text()).toContain("Cooked 2 times, last today");
+    await press("All dishes"); expect(text()).toContain("Loved it"); await press("More"); await press("What you cooked");
+    expect(h1()).toBe("You cooked twice this month"); expect(text()).toContain("You make these most"); expect(document.querySelectorAll(".rows li")).toHaveLength(2);
+    await press("More for Khichdi, today"); await press("Remove this day"); expect(document.querySelectorAll(".rows li")).toHaveLength(1); await press("Undo"); expect(document.querySelectorAll(".rows li")).toHaveLength(2);
+  });
+});
+
 describe("at home", () => {
   it("says what can be cooked from what is there, and buys only what is missing", async () => {
     await add("Khichdi", ["200 g rice", "100 g lentils", "Salt"]); await add("Saag", ["400 g spinach", "1 onion"]);

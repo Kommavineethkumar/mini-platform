@@ -51,6 +51,7 @@ import { useFrameHidden, useLiveDoor, useLiveDoorLab } from "./LiveDoorBand";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
 import { copyLanes, copySettings } from "./duplicate";
+import { shapeWrites } from "./laneShape";
 import { NEXT_NO_RULES, nextSession, nextTitle } from "./nextSession";
 import { cardAsked } from "./landing";
 import { UNDO_MS } from "./undo";
@@ -550,6 +551,7 @@ export function App() {
       const made = carriedCards(cards, info.kind, by, at, (c) => `${came.carry.id}-${came.carry.cards.indexOf(c)}`);
       const ops = made.map((m) => ({ op: "set" as const, id: m.id, value: m.card as Item }));
       if (!have && rules && (rules.votes !== FREE_VOTES.votes || rules.hidden !== FREE_VOTES.hidden)) ops.push({ op: "set", id: RULES_ID, value: { t: "rules", votes: rules.votes, hidden: rules.hidden, by, at } });
+      if (!have) ops.push(...shapeWrites(info.kind, came.carry.lanes, by, at).map((w) => ({ op: "set" as const, ...w })));
       if (ops.length > 0) await inSession(collab, came.scope, session, (o) => o.batch(ops));
       if (!have) await room.update(session, info);
       if (!here()) return;
