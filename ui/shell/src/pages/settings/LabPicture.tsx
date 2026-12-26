@@ -1,7 +1,7 @@
-// A lab's picture (labPicture.ts): a small Mini, drawn plainly, with the part that the lab changes lit. It says where to look, not what
+// A lab's picture (labScenes.ts): a small Mini, drawn plainly, with the part that the lab changes lit. It says where to look, not what
 // the screen looks like to the letter, so it holds no words and is hidden from a screen reader, which hears "Where" in the text instead.
 import type { VNode } from "preact";
-import type { LabScene, LabSpot } from "./labPicture";
+import type { LabScene, LabSpot } from "./labScenes";
 
 type Box = readonly [x: number, y: number, w: number, h: number, r?: number];
 const box = (b: Box, c: string, k?: number) => <rect key={k} class={c} x={b[0]} y={b[1]} width={b[2]} height={b[3]} rx={b[4] ?? 3} />;

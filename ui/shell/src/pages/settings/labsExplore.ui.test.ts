@@ -11,7 +11,7 @@ import { must } from "../../testSupport";
 import { Labs, labRowId } from "./Labs";
 import { labsAt } from "./LabsExplore";
 import { labApps, labKnow, labWay } from "./labFacts";
-import { labPicture } from "./labPicture";
+import { labPicture } from "./labScenes";
 import { labGroupId, labGroups } from "./labsGroups";
 import { focusSettingSoon } from "./SettingsUi";
 

@@ -68,7 +68,7 @@ file describes. Both use the same switches, queue, words and Undo from `pages/se
 * A lab has a page: its picture, its full sentence, a button to where it shows, its switch with everything the list's row says, what to know
   first, the apps it touches, its set, and others like it. Escape goes back to the card it was opened from. A link or a Settings search pick
   for a lab opens this page.
-* **The picture is made, not drawn by hand** (`labPicture.ts`): the lab's group says which screen, and the first place its `where` names (command bar,
+* **The picture is made, not drawn by hand** (`labScenes.ts`): the lab's group says which screen, and the first place its `where` names (command bar,
   sidebar, menu, toolbar, foot, side) says which part is lit. So write `where` with the place a person looks at first in front.
 * "Know first" comes from `state/labAsks.ts`, and the apps from the lab's group, its words and `alsoNeeds` (`labFacts.ts`). A new lab needs nothing more.
 

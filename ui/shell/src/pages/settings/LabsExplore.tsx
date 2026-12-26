@@ -15,7 +15,7 @@ import type { PageProps } from "../common/shell";
 import { AppMissing, appIsOff } from "./AppMissing";
 import { LabPicture } from "./LabPicture";
 import { labApps, labKnow, labSetNames, labWay } from "./labFacts";
-import { labPicture } from "./labPicture";
+import { labPicture } from "./labScenes";
 import { labGroupId, labRowId, type LabGroup } from "./labsGroups";
 import { labWords } from "./labWords";
 import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";

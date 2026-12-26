@@ -1,9 +1,9 @@
 /* Settings › Labs as cards (LabsExplore.tsx, LabPicture.tsx). Tokens only; each app's tint is a turn of the accent colour. */
-.lab-explore { display: flex; flex-direction: column; gap: var(--sp-6); }
+.lab-explore { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-6); }
 .lab-explore :is(h2, h3, h4, p, dl, dd) { margin: 0; }
 .lab-explore [data-lab-name]:focus { outline: none; }
 .lab-card, .lab-tile, .lab-hero { --lab-c: var(--sys-accent); }
-@supports (color: oklch(from red l c h)) { .lab-card, .lab-tile, .lab-hero { --lab-c: oklch(from var(--sys-accent) l c calc(h + var(--lab-turn, 0))); } }
+@supports (color: oklch(from red l c h)) { /* style-ok: asks whether the browser can turn a colour; nothing is drawn in it */ .lab-card, .lab-tile, .lab-hero { --lab-c: oklch(from var(--sys-accent) l c calc(h + var(--lab-turn, 0))); } }
 
 /* A shelf: its name, one line, a few cards. */
 .lab-shelf-c { display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -12,7 +12,7 @@
 .lab-shelf-h h3 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .lab-shelf-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); }
 .lab-shelf-a { display: flex; align-items: center; gap: var(--sp-1); }
-.lab-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr)); gap: var(--sp-3); }
+.lab-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
 
 .lab-card { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: var(--c-group-r, var(--r-xl)); background: var(--c-group-c, var(--raised)); box-shadow: var(--c-group-sh, var(--card-shadow)); transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); content-visibility: auto; contain-intrinsic-size: auto 270px; }
 .lab-card-pic, .lab-hero-pic { position: relative; overflow: hidden; background: linear-gradient(150deg, color-mix(in srgb, var(--lab-c) 13%, var(--raised)), color-mix(in srgb, var(--lab-c) 26%, var(--raised))); }
@@ -38,7 +38,7 @@
 .lab-card[data-on] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--lab-c) 55%, transparent), var(--c-group-sh, var(--card-shadow)); }
 
 /* An app or a part of Mini, to open its page. */
-.lab-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr)); gap: var(--sp-2); }
+.lab-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr)); gap: var(--sp-2); }
 .set-disc > .lab-tiles { margin-top: var(--sp-2); }
 .lab-tile { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; min-height: calc(var(--row) + var(--sp-5)); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-group-r, var(--r-xl)); background: var(--c-group-c, var(--raised)); box-shadow: var(--c-group-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: default; transition: box-shadow var(--dur-fast) var(--ease); }
 .lab-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -96,7 +96,8 @@
 /* Ink is light in the dark, where a shadow of it would glow. */
 :root[data-theme="dark"] :is(.lab-pic, .lp-pop) { filter: none; }
 
-@container (max-width: 560px) { .lab-hero-pic { flex-basis: 100%; min-height: 0; } .lab-hero-tx { padding: var(--sp-4); } }
+@container (max-width: 560px) { .lab-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lab-hero-pic { flex-basis: 100%; min-height: 0; } .lab-hero-tx { padding: var(--sp-4); } }
+@container (max-width: 330px) { .lab-cards { grid-template-columns: minmax(0, 1fr); } .lab-fact { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); } }
 @media (forced-colors: active) {
   .lab-card, .lab-tile, .lab-hero { border: 1px solid ButtonText; }
   .lab-card[data-on] { border-color: Highlight; }
