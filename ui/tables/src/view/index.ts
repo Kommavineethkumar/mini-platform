@@ -13,6 +13,6 @@ export { TidyList, type TidyListProps } from "./TidyList";
 export { forms, pasted } from "./gridMath";
 export { type Headline, headline } from "./headline";
 export { answerNote, answerWords, isAnswerLine, type NoteFrom } from "./noteWords";
-export { answerTable, answerTitle, figureTitle } from "./words";
+export { answerTable, answerTitle, figureTitle, leftWords } from "./words";
 export { foundWords, matchNotes } from "./matchWords";
 export { CompareSentence, MatchSentence, type OtherTable } from "./Pressed";

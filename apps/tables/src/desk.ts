@@ -602,6 +602,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
       this.counted(f, v);
     } else this.tell();
   }
+  /** A line that goes by itself, with the way back from what a view did. */
+  said(words: string, label: string, act: () => void): void { this.d.toast(words, label, act); }
   /** What is said about the question being worked out. */
   say(talk: Talk, v = this.view()): void { if (v) { v.talk = talk; this.tell(); } }
 

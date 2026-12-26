@@ -4,6 +4,7 @@ import type { ComponentType, VNode } from "preact";
 import type { Desk, OpenFile, SheetView } from "../desk";
 import { calendarSketch, CalendarView } from "./calendar";
 import type { Choices } from "./look";
+import { summarySketch, SummaryView } from "./summary";
 
 export interface ViewProps {
   desk: Desk; file: OpenFile;
@@ -38,6 +39,7 @@ export interface ViewKind {
 const EVERY: ViewKind[] = [
   // sorted:begin
   { id: "calendar", name: "Calendar", says: "Rows on their days", icon: "cal", place: 2, sketch: calendarSketch, View: CalendarView },
+  { id: "summary", name: "Summary", says: "Figures for each kind, two ways", icon: "columns", place: 5, sketch: summarySketch, View: SummaryView },
   // sorted:end
 ];
 export const VIEWS: readonly ViewKind[] = EVERY.sort((a, b) => a.place - b.place);
