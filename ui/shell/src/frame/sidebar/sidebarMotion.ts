@@ -60,14 +60,26 @@ function heading(t: EventTarget | null): HTMLElement | null {
   return b.closest<HTMLElement>(".sb-item, .sw") ?? b;
 }
 
-/** What comes up from below starts outside a list that has already become shorter: one that fits takes no scroll bar for that moment. */
-function noPassingBar(from: HTMLElement, root: HTMLElement): void {
-  const ms = msOf(getComputedStyle(root), "--dur-settle", 320) + 100;
+/** The boxes from `from` up to `root` that take a scroll bar when they need one, and do not need one now. */
+function fitting(from: HTMLElement, root: HTMLElement): Set<HTMLElement> {
+  const out = new Set<HTMLElement>();
   for (let n: HTMLElement | null = from; n && n !== root; n = n.parentElement) {
-    if (n.style.overflowY || n.scrollHeight > n.clientHeight + 1 || getComputedStyle(n).overflowY !== "auto") continue;
-    const box = n;
-    box.style.overflowY = "hidden";
-    setTimeout(() => { box.style.overflowY = ""; }, ms);
+    if (!n.style.overflowY && n.scrollHeight <= n.clientHeight + 1 && getComputedStyle(n).overflowY === "auto") out.add(n);
+  }
+  return out;
+}
+
+/**
+ * What comes up from below starts outside a list that has already become shorter: one that fits takes no scroll bar for that moment,
+ * and one that fitted before (`before`) does not cut its rows off at its new edge.
+ */
+function noPassingBar(from: HTMLElement, root: HTMLElement, before: ReadonlySet<HTMLElement>): void {
+  const ms = msOf(getComputedStyle(root), "--dur-settle", 320) + 100;
+  for (const box of fitting(from, root)) {
+    const { style } = box, open = before.has(box);
+    if (open) style.overflowX = "visible";
+    style.overflowY = open ? "visible" : "hidden";
+    setTimeout(() => { style.overflowX = ""; style.overflowY = ""; }, ms);
   }
 }
 
@@ -94,11 +106,11 @@ export function useFoldsMotion(root: RefObject<HTMLElement>, view: string): void
   useEffect(() => {
     const el = root.current;
     if (!el || typeof MutationObserver !== "function") return;
-    let was: { from: Unfold; view: string } | null = null;
+    let was: { from: Unfold; view: string; fit: Set<HTMLElement> } | null = null;
     let raf = 0;
     const answer = (records: readonly MutationRecord[]) => {
       if (!was || !records.length) return;
-      const { from, view: before } = was;
+      const { from, view: before, fit } = was;
       was = null;
       if (before !== shown.current) return;
       const card = from.fold.classList.contains("sw"), stood = from.stood.get(from.fold);
@@ -114,7 +126,7 @@ export function useFoldsMotion(root: RefObject<HTMLElement>, view: string): void
       if (!n || n > FOLD_MOST) return;
       const parts = [...added].filter((a) => { for (let p = a.parentElement; p && p !== el; p = p.parentElement) if (added.has(p)) return false; return true; });
       for (const p of parts) from.stood.delete(p);
-      noPassingBar(from.fold, el);
+      noPassingBar(from.fold, el, fit);
       if (rose && stood) carryCard(from.fold, stood);
       afterUnfold({ ...from, open: parts.length > 0 }, parts);
     };
@@ -128,7 +140,7 @@ export function useFoldsMotion(root: RefObject<HTMLElement>, view: string): void
       // What a press closes can stand above it (another group, open until now): the heading goes up with what it holds.
       const r = at.getBoundingClientRect();
       if (motionLevel() === "full") from.stood.set(at, { x: r.left, y: r.top, h: r.height });
-      was = { from, view: shown.current };
+      was = { from, view: shown.current, fit: fitting(at, el) };
       seen.observe(el, { childList: true, subtree: true });
       // Only what this press draws at once is its answer: a row that comes later came by itself, or is the list's to move.
       cancelAnimationFrame(raf);

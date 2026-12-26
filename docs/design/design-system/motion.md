@@ -1,7 +1,7 @@
 # Motion
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
-`flip.ts`, `listMotion.ts`, `unfold.ts`, `dialogRoom.ts`, `turn.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
+`flip.ts`, `listMotion.ts`, `lift.ts`, `unfold.ts`, `dialogRoom.ts`, `turn.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
 `frame/glowOpen.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
@@ -216,12 +216,12 @@ What stands around the list goes with it, with nothing to add: a heading, a foot
 card, the next section, at every level of the page up to a surface that is out of the flow (`ui/kit/src/neighbours.ts`, shared with
 folds). A group that only changed place travels as a whole, its rows in it. Another `view` leaves the page around the list alone. All lists and folds that
 one press changed are worked out together, so a list inside something that is pushed does not go its way twice. A scrolled box that
-lost its overflow shows no scroll bar for rows still coming up from below (do not write this in an app), and `useScrollEdges`
-measures once the rows came to rest. A row held at its right edge that changes width does not drift sideways.
+lost its overflow shows no scroll bar for rows still coming up from below (do not write this in an app), nor does it cut them off at its new edge when all of them were
+seen in it before, and `useScrollEdges` measures once the rows came to rest. A row held at its right edge that changes width does not drift sideways.
 
 A list that is its own scroll box can scroll to the row it is about in the same frame (a new tab at its end): the places read before
 go with the scroll, so the others do not slide the way it went. On a plane that is not a plain fill, set `--list-ground` on the list to
-the colour that stands for it: a row that travels over others covers their words with it.
+the colour that stands for it: a row that travels over others, or a heading that makes room for what opens above it, covers their words with it.
 
 Two options keep it still: `ready: false` until the rows have been read (a page opens on a press, so its first rows would arrive as
 if they had been added), and `still` for one change that came by itself.

@@ -184,12 +184,12 @@ function barless(c: Change): HTMLElement[] {
 }
 
 /**
- * Whether the upper edge of `box` came down with this change (a list at the foot of a column gives up room there) and every row was
- * seen in it before. Its rows then start above it, in the room it gave up, and would be cut off at its new edge.
+ * Whether an edge of `box` came in with this change and every row was seen in it before. Its rows then start outside it, in the room
+ * it gave up (under it, or over a list that stands at the foot of a column), and would be cut off at its new edge.
  */
-function gaveRoomAbove(box: HTMLElement, c: Change): boolean {
-  const old = c.above.get(box);
-  if (!old || old.y > placeOf(box).y - 0.5) return false;
+function gaveRoom(box: HTMLElement, c: Change): boolean {
+  const old = c.above.get(box), now = placeOf(box);
+  if (!old || (old.y > now.y - 0.5 && old.y + old.h < now.y + now.h + 0.5)) return false;
   return [...c.was.values()].every((r) => r.y >= old.y - 0.5 && r.y + r.h <= old.y + old.h + 0.5);
 }
 
@@ -244,7 +244,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
     const left = wasKeys.filter((k) => !after.has(k)), came = keys.filter((k) => !was.has(k));
     const kept = keptOrder(wasKeys, keys);
     const crossed = keys.filter((k) => was.has(k) && !kept.has(k));
-    for (const box of barless(c)) bars.set(box, gaveRoomAbove(box, c));
+    for (const box of barless(c)) bars.set(box, gaveRoom(box, c));
     for (const [el, at] of c.outside) around.push({ el, was: at, of: c, outside: true });
     if (left.length > LIST_FEW || came.length > LIST_FEW || crossed.length > LIST_CROSS) { settle(root, SETTLE_SM); continue; }
 
