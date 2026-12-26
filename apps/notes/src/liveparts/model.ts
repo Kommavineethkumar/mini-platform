@@ -1,4 +1,4 @@
-// "Part of a note, shown in another" (labs, `labsLiveParts`): a line `![[Title]]` or `![[Title#Heading]]` stands for the words of
+// A part of a note, shown in another: a line `![[Title]]` or `![[Title#Heading]]` stands for the words of
 // that note, or of the part under that heading, as they are now. Which words those are, and the note with them written out for a
 // place that cannot follow (paper, a web page, a page of the organisation). The line is what Obsidian and others write too, so a
 // note read elsewhere still says what it shows. Pure; no view.
@@ -100,16 +100,16 @@ export function writeOut(text: string, notes: readonly Note[], openId?: string |
   const run = (body: string, over: number, trail: readonly string[]): string => {
     let level = over;
     return scanLines(body).map(({ text: line, code }) => {
-      const e = code ? null : embedOf(line);
+      const marks = line.includes("![[") ? marksOf(line) : "", e = code ? null : embedOf(line.slice(marks.length));
       if (!e) { const h = code ? undefined : LEVEL.exec(line)?.[1]?.length; if (h) level = h; return line; }
       const p = partOf(notes, e.link), name = e.label ?? nameOf(p, e.link);
-      if (!p || p.lost !== undefined || trail.includes(keyOfPart(p)) || trail.length > DEEPEST) return `[[${e.link}${name === e.link ? "" : `|${name}`}]]`;
+      if (!p || p.lost !== undefined || trail.includes(keyOfPart(p)) || trail.length > DEEPEST) return `${marks}[[${e.link}${name === e.link ? "" : `|${name}`}]]`;
       from.set(p.note.id, p.title);
       const n = ++count, words = withFootnotes(p.text, p.note.text, (x) => `${x}-p${n}`), head = Math.min(6, level + 1);
       // Its shallowest heading stands right under its name, however deep it was in its own note.
       const least = Math.min(...scanLines(words).map((l) => (l.code ? 7 : LEVEL.exec(l.text)?.[1]?.length ?? 7)));
       const moved = least > 6 ? words : scanLines(words).map((l) => (l.code ? l.text : shift(l.text, head + 1 - least))).join("\n");
-      return `${"#".repeat(head)} ${e.label ?? p.heading ?? p.title}\n\n${run(moved, head, [...trail, keyOfPart(p)])}`.trimEnd();
+      return under(marks, `${"#".repeat(head)} ${e.label ?? p.heading ?? p.title}\n\n${run(moved, head, [...trail, keyOfPart(p)])}`.trimEnd());
     }).join("\n");
   };
   return { text: run(text, 1, openId ? [wholeKey(openId)] : []), from: [...from.values()] };
@@ -123,8 +123,9 @@ export function putHere(text: string, n: number, raw: string, notes: readonly No
   const at = lineAt(text, n, raw), lines = text.split("\n"), e = at < 0 ? null : embedOf(raw), p = e && partOf(notes, e.link);
   if (!p || p.empty || p.lost !== undefined) return null;
   const taken = new Set([...text.matchAll(/\[\^([A-Za-z0-9_-]{1,60})\]/g)].map((m) => m[1] ?? "")), clash = (x: string) => (taken.has(x) ? `${x}-${p.note.id.replace(/[^A-Za-z0-9]/g, "").slice(-6)}` : x);
-  lines[at] = withFootnotes(p.text, p.note.text, clash);
-  return spaced(lines, at);
+  const marks = marksOf(lines[at] ?? "");
+  lines[at] = under(marks, withFootnotes(p.text, p.note.text, clash));
+  return marks ? lines.join("\n") : spaced(lines, at);
 }
 
 /** Another part in place of the one at `n`, its own name kept off: it was for the other. */
@@ -132,7 +133,7 @@ export function putOther(text: string, n: number, raw: string, title: string, he
   const at = lineAt(text, n, raw);
   if (at < 0) return null;
   const lines = text.split("\n");
-  lines[at] = embedLine(title, heading);
+  lines[at] = marksOf(lines[at] ?? "") + embedLine(title, heading);
   return lines.join("\n");
 }
 export function takeAway(text: string, n: number, raw: string): string | null {
@@ -144,7 +145,10 @@ export function takeAway(text: string, n: number, raw: string): string | null {
   return lines.join("\n");
 }
 
-const same = (a: string | undefined, b: string) => a?.replace(/\r$/, "") === b;
+/** What stands before a line in a quote or a box: its ">" marks. */
+const marksOf = (line: string): string => /^(?:\s{0,3}>\s?)*/.exec(line)?.[0] ?? "";
+const under = (marks: string, words: string): string => (marks ? words.split("\n").map((l) => (marks + l).trimEnd()).join("\n") : words);
+const same = (a: string | undefined, b: string) => a !== undefined && a.replace(/\r$/, "").slice(b.trimStart().startsWith(">") ? 0 : marksOf(a).length) === b;
 /** The line that was pressed: at the place it was drawn from, or, when the note moved meanwhile, the one line that says the same. */
 function lineAt(text: string, n: number, raw: string): number {
   const lines = text.split("\n");

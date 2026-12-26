@@ -1,19 +1,16 @@
-// "Part of a note, shown in another" (labs, setting `labsLiveParts`): what the cards in Preview draw from and can do, and the note
-// with its parts written out for the ways it leaves Notes. Off, nothing is read and a line `![[…]]` reads as it always did.
+// A part of a note, shown in another: what the cards in Preview draw from and can do, and the note with its parts written out for
+// the ways it leaves Notes.
 import { useCallback, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import type { NotesRoom } from "../collab";
 import { useWriter } from "../connections/write";
 import { targetOf } from "../connections/peek";
 import { LISTED, TASK_LINE, plainLine, type NoteView } from "../core";
-import { useLabSwitch } from "../labSwitch";
 import { lineStart, showSpot } from "../placeView";
 import { setTodo } from "../todos/model";
 import type { Announce, NotesRefs, Ref, Sel } from "../ui/types";
 import type { PartActs } from "./LivePart";
 import { hasEmbeds, putHere, putOther, takeAway, writeOut, type Written } from "./model";
-
-export const LIVE_PARTS_LAB = "labsLiveParts";
 
 export interface LivePartsUse {
   notes: readonly NoteView[] | null;
@@ -45,8 +42,8 @@ export function useLiveParts(refs: NotesRefs, { sel, draft, notes, readOnly, fix
   /** Change the open note in one step that the toast's Undo takes back. */
   change: (id: string, before: string, after: string, said: string) => boolean;
   announce: Announce; fail: (words: string) => void;
-}): LivePartsUse | undefined {
-  const on = useLabSwitch(LIVE_PARTS_LAB), used = on && draft.includes("![[") && hasEmbeds(draft);
+}): LivePartsUse {
+  const used = draft.includes("![[") && hasEmbeds(draft);
   const { draftRef, workspace, selRef } = refs, room = !!roomRef.current;
   const writer = useWriter(refs, { roomRef, composing, upsert, onInput, flush, leaveNote, dropped });
   // Notes that are older than the listed ones, once a card asked for them. The note that is open is drawn as it is on screen.
@@ -60,7 +57,7 @@ export function useLiveParts(refs: NotesRefs, { sel, draft, notes, readOnly, fix
   }, [used, notes, older, own, openId, room]);
 
   const live = useRef({ openLinked, make, change, announce, fail, writer, all }); live.current = { openLinked, make, change, announce, fail, writer, all };
-  const far = on && !room && (notes?.length ?? 0) >= LISTED;
+  const far = !room && (notes?.length ?? 0) >= LISTED;
   const acts = useMemo((): PartActs => {
     const line = (make: (text: string) => string | null, said: string) => {
       const s = selRef.current, before = draftRef.current, after = make(before);
@@ -99,5 +96,5 @@ export function useLiveParts(refs: NotesRefs, { sel, draft, notes, readOnly, fix
     };
   }, [readOnly, fixed, far, openId]);
   const written = useCallback((text: string): Written => writeOut(text, live.current.all ?? [], openId), [openId, all]);
-  return useMemo(() => (on ? { notes: all, acts, written } : undefined), [on, all, acts, written]);
+  return useMemo(() => ({ notes: all, acts, written }), [all, acts, written]);
 }

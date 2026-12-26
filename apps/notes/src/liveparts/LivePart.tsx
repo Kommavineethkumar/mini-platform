@@ -1,4 +1,4 @@
-// "Part of a note, shown in another" (labs): the card a line `![[Title#Heading]]` is drawn as in Preview, with the words of that
+// A part of a note, shown in another: the card a line `![[Title#Heading]]` is drawn as in Preview, with the words of that
 // note as they are now. Its to-dos are ticked in the note they are from. What it draws from comes through a context, so a change in
 // another note draws the cards again and not the whole note, and the line itself never changes under the person's hands.
 import { createContext, type ComponentChildren } from "preact";
