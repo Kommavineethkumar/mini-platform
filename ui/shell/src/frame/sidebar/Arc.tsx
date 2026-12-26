@@ -12,7 +12,7 @@ import { sidebarCommand } from "./commands";
 import { GroupMenuHost } from "./GroupMenu";
 import { topPhase, withoutCarriedRuns } from "../../state/agentRow";
 import { openRows } from "../../state/openApps";
-import { OPEN_SECTION, OpenAppRows, type AppItems } from "./OpenApps";
+import { OPEN_SECTION, OpenAppRows, OpenAppsHead, type AppItems } from "./OpenApps";
 import { dropOnFolder, dropOnPin, endDrag, leave, overFolder, overPin, pinKeyMove, restoreRowFocus, sbDrag, sbDragAll, sbDrop, startDrag } from "./dnd";
 import { isRowMenuKey } from "../palette/pins";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
@@ -102,7 +102,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       <PlacesSection />
       {open.length > 0 && (
         <>
-          <SectionHead id={OPEN_SECTION} title="Open apps" count={sectionOpen ? undefined : open.length} />
+          <OpenAppsHead count={sectionOpen ? undefined : open.length} />
           {sectionOpen && <OpenAppRows itemsOf={itemsOf} />}
         </>
       )}

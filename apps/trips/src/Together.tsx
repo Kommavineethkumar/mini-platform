@@ -64,7 +64,7 @@ export function NotGoing({ trip, theirs, sharing, onDone, onClose }: { trip: Tri
       <div class="tr-form">
         <p>{`You said that you do ${one ? "this" : "these"} for the trip:`}</p>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        <ul role="list" class="tr-card tr-theirs">{theirs.map((t) => <li key={t.id}><span class="muted">{t.does}</span> <span>{t.what}</span></li>)}</ul>
+        <ul role="list" class="tr-card mini-home-list tr-theirs">{theirs.map((t) => <li key={t.id}><span class="muted">{t.does}</span> <span>{t.what}</span></li>)}</ul>
         <Checkbox checked={leave} onChange={setLeave} label={one ? "Leave it to the others" : "Leave them to the others"} sub={leave ? `They see that nobody does ${one ? "it" : "them"} yet.` : `The others still count on you for ${one ? "it" : "them"}.`} />
         <ErrorNote error={error} />
       </div>

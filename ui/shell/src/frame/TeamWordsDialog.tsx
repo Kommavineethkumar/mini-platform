@@ -3,7 +3,7 @@
 // team has elsewhere is pasted in one go.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, Skeleton, TextArea, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, Skeleton, TextArea, Waiting, ago } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { SaidWhenSettled } from "../pages/common/said";
 import { connection, toast } from "../state/store";
@@ -46,7 +46,7 @@ function Words({ scope, find, explain }: { scope: CollabScope; find: string; exp
     </>}>
       {all ? <List scope={scope} all={all} q={q} onQ={setQ} onWrite={(of, word) => setMode({ at: "write", of, word })} onPaste={() => setMode({ at: "paste" })} />
         : wordsFailed.value || connection.value !== "online" ? <Empty icon="warn" title="Mini could not read this list" sub="Check your connection, then try again." action={<Button onClick={() => { wordsFailed.value = false; void lookWords(true); }}>Try again</Button>} />
-          : <div class="team-words-wait" role="status" aria-label={`Reading the words of ${place}`}><Skeleton width="40%" /><Skeleton /><Skeleton width="70%" /></div>}
+          : <Waiting class="team-words-wait" role="status" aria-label={`Reading the words of ${place}`}><Skeleton width="40%" /><Skeleton /><Skeleton width="70%" /></Waiting>}
     </Dialog>
   );
 }

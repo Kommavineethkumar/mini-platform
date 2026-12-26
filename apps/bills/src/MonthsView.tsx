@@ -22,14 +22,14 @@ export function MonthBars({ months, today, note, onOpen }: { months: readonly Mo
   return (
     <>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul class="bi-bars" role="list">{months.map((x, i) => {
+      <ul class="bi-bars mini-home-card" role="list">{months.map((x, i) => {
         const isOpen = open === x.month, full = monthName(x.month, today);
         // The year is said once, where it begins.
         const name = i === 0 || x.month.endsWith("-01") ? full : full.replace(/ \d+$/, "");
         return (
           <MonthRow key={x.month} open={isOpen} line={(press) => <BarRow name={name} note={i === 0 ? note : undefined} strong={x.month === most?.month.month} value={x.amount} of={of} estimated={x.estimated} expanded={isOpen} controls={`bi-m-${x.month}`} onClick={() => { press(); setOpen(isOpen ? null : x.month); }} />}>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            {isOpen && (x.bills.length ? <ul role="list" id={`bi-m-${x.month}`} class="bi-card bi-inside" aria-label={`Bills in ${full}`}>{x.bills.map((b) => (
+            {isOpen && (x.bills.length ? <ul role="list" id={`bi-m-${x.month}`} class="bi-card mini-home-list bi-inside" aria-label={`Bills in ${full}`}>{x.bills.map((b) => (
               <li key={b.id}><ListRow data-col="open" title={b.name} sub={b.times > 1 ? `${b.times} payments` : dateText(b.date, today)} trail={<Amount value={b.amount} of={x.bills.map((y) => y.amount)} estimated={b.estimated} />} onClick={() => onOpen(b.id)} /></li>
             ))}</ul> : <p id={`bi-m-${x.month}`} class="muted bi-inside">Nothing comes out this month.</p>)}
           </MonthRow>

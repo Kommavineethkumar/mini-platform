@@ -76,3 +76,26 @@ it("Shift+ArrowLeft from the compact detent collapses to the rail when enabled",
   expect(root.querySelector(".sb-grip")).toBeNull(); expect(root.querySelector(".sidebar.rail")).not.toBeNull();
   expect(sidebarDetent.value).toBeNull();
 });
+
+it("Escape puts the width back: in the middle of a drag, a hide on its way included, and after steps from the keyboard", () => {
+  act(() => { pointer(grip(), "pointerdown", 274); pointer(grip(), "pointermove", 230); });
+  act(() => { vi.advanceTimersToNextFrame(); });
+  expect(sidebarWidth.value).toBe(230);
+  act(() => pointer(grip(), "pointermove", 120));
+  act(() => { vi.advanceTimersToNextFrame(); });
+  expect(grip().getAttribute("data-release")).toBe("hide");
+  act(() => key(document.body, "Escape"));
+  expect(sidebarWidth.value).toBe(274); expect(sidebarResizing.value).toBe(false); expect(grip().hasAttribute("data-release")).toBe(false);
+  act(() => pointer(grip(), "pointerup", 120)); // letting go of the button afterwards does nothing
+  expect(sidebarHidden.value).toBe(false); expect(sidebarWidth.value).toBe(274);
+
+  act(() => grip().focus());
+  act(() => key(grip(), "ArrowLeft")); act(() => key(grip(), "ArrowLeft"));
+  expect(sidebarWidth.value).toBe(242);
+  act(() => key(grip(), "Escape"));
+  expect(sidebarWidth.value).toBe(274);
+  // Nothing to put back: Escape is for whoever else listens.
+  const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  act(() => { grip().dispatchEvent(ev); });
+  expect(ev.defaultPrevented).toBe(false);
+});

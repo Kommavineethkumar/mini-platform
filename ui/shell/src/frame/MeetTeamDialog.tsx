@@ -2,7 +2,7 @@
 // how things are with them, their usual hours in the reader's own time, and a message to them. The person writes their own words here
 // too. Nothing is kept until "Save", and the notice takes it back.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Skeleton, TextArea, markWords } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Skeleton, TextArea, Waiting, markWords, useMakesRoom } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { SaidWhenSettled } from "../pages/common/said";
 import { LINE_MAX, NOTE_MAX, fieldOf, findMates, hoursSaid, minuteOf, myZone, nowSaid, sameSaid, saysNothing, teammates, zoneName, type About, type Hours, type Said, type Teammate } from "../state/aboutPeople";
@@ -49,7 +49,7 @@ function Team({ scope, who, write }: { scope: CollabScope; who?: string; write: 
         )}
         <Mates scope={scope} people={people} all={all} me={me} who={back} onMeet={may && starterAppHere(STARTER_APPS.event.id) ? setMeets : undefined} />
       </> : aboutFailed.value || connection.value !== "online" ? <Empty icon="warn" title="Mini could not read your team" sub="Check your connection, then try again." action={<Button onClick={() => { aboutFailed.value = false; void lookAbout(true); }}>Try again</Button>} />
-        : <div class="meet-team-wait" role="status" aria-label={`Reading who is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>}
+        : <Waiting class="meet-team-wait" role="status" aria-label={`Reading who is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>}
     </Dialog>
   );
 }
@@ -78,6 +78,8 @@ function Mates({ scope, people, all, me, who, onMeet }: { scope: CollabScope; pe
 
 function Mate({ m, scope, now, open, asks: about, onOpen, onMeet }: { m: Teammate; scope: CollabScope; now: number; open: boolean; asks: string; onOpen: () => void; onMeet?: (m: Teammate) => void }) {
   const a = m.about, says = statusOf(m.id), here = peopleHere.value.some((p) => p.id === m.id), hours = a?.hours && hoursSaid(a.hours, now);
+  const row = useRef<HTMLLIElement>(null);
+  useMakesRoom(row, open ? "open" : "", ":scope > dl");
   const mark = (text: string) => markWords(text, wordsIn(scope), (w) => { closeTeam(); openWord(w); });
   const how = [says ? statusWords(says, now) : here ? "Here now" : "", nowSaid(a?.hours, now)].filter(Boolean);
   const rows: [string, preact.ComponentChildren][] = [
@@ -87,7 +89,7 @@ function Mate({ m, scope, now, open, asks: about, onOpen, onMeet }: { m: Teammat
     ...(a?.note ? [["Good to know", mark(a.note)] as [string, preact.ComponentChildren]] : []),
   ];
   return (
-    <li data-mate={m.id}>
+    <li ref={row} data-mate={m.id}>
       <Avatar name={m.name} size={28} />
       <div class="meet-team-text">
         <strong>{m.name}</strong>

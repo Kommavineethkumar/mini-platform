@@ -124,7 +124,8 @@ function Card({ w, index, count, one, together }: { w: SidebarWidget; index: num
   );
   return (
     <section class={`sw sw-${size} wg-themed${theme.class ? ` ${theme.class}` : ""}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}
-      data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}>
+      data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}
+      onContextMenu={(e) => { if (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], .mini-menu, [role=dialog]")) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}>
       <header class="sw-h">
         <div class="sw-main">
           {one ? <div class="sw-title sw-title-one">{heading}</div> : canChoose(w) ? (

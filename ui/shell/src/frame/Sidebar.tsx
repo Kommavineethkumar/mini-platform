@@ -289,7 +289,12 @@ const RAIL_PINS = 12;
 /** The layouts with keys of their own over their rows; in the others the arrows walk the list (rows.tsx onListKey). */
 const OWN_KEYS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["rooms", "journal", "tape"]);
 
-/** The header's "Sidebar layout" menu button. */
+/**
+ * What has a menu of its own, or none on purpose: a right press there is not one on the sidebar's empty ground. The header is title bar,
+ * whose right press Windows answers with the window's menu (windowDrag.ts).
+ */
+const NOT_GROUND = "button, a, input, textarea, [contenteditable], [role=slider], [role=separator], .sb-item, [data-entry], .sb-inbox-row, .drag, .sb-panel, .sw, .sb-pieces, .card-offer, .mini-menu, [role=dialog]";
+
 /** What putting the sidebar away does here (Settings, Appearance): one name for it, on the button and in the menu. */
 const hideWords = () => (hideSidebarOnCollapse.value ? "Hide sidebar" : "Show only icons");
 
@@ -469,6 +474,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     // The floating copy goes with this press: the keyboard stays on the button that took its place.
     if (hadFocus) requestAnimationFrame(() => document.querySelector<HTMLElement>(".sidebar:not(.sheet) .sb-hide button")?.focus({ preventScroll: true }));
   };
+  // A right press where there is nothing opens what ⋯ opens, under the pointer.
+  const onGround = (ev: MouseEvent) => {
+    if (rail || locked || !(ev.target instanceof Element) || ev.target.closest(NOT_GROUND)) return;
+    ev.preventDefault();
+    setMenu({ kind: "layout", x: ev.clientX, y: ev.clientY });
+  };
   const railLanes = rail && !!currentLanes.value;
   const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
@@ -477,7 +488,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     </button>
   );
   return (
-    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" {...swipe} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} onKeyDown={projectRowKey} aria-label="Sidebar" role={modal ? "dialog" : undefined} aria-modal={modal ? "true" : undefined}
+    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" {...swipe} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} onKeyDown={projectRowKey} onContextMenu={onGround} aria-label="Sidebar" role={modal ? "dialog" : undefined} aria-modal={modal ? "true" : undefined}
       data-covered={rail && sidebarSheet.value ? "" : undefined}
       data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={(locked && !setupIsIn.value) || undefined} data-locked={locked ? "" : undefined}>
       <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header" data-rest-scope>

@@ -7,7 +7,7 @@ import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
 import "../common/techDetails.css";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { FEW_ACTIONS, REVOKED_RESTORABLE, actionWords, actionsByApp, agentUse, andList, heldLines, heldSince, lastUsedByAgent, namedActions, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
+import { FEW_ACTIONS, REVOKED_RESTORABLE, actionWords, actionsByApp, agentUse, andList, endedWords, heldLines, heldSince, lastUsedByAgent, namedActions, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -103,17 +103,19 @@ export function AppSettings(props: {
   const revokeRow = async (r: AccessRow) => {
     const done = await revoke.run(async () => {
       let kept = r.held.length > 0;
+      let ended: string | undefined;
+      const heard = (answer: unknown) => { ended = endedWords(r.id, answer) ?? ended; };
       for (const g of r.held) {
-        if (labTouch.peek()) kept = Boolean(await revokeOneGrant(api, g)) && kept;
-        else { await api.revokeGrant(g.id); kept = false; }
+        if (labTouch.peek()) kept = Boolean(await revokeOneGrant(api, g, heard)) && kept;
+        else { heard(await api.revokeGrant(g.id)); kept = false; }
       }
-      return { kept };
+      return { kept, ended };
     });
     void app.reload();
     if (done === undefined) return;
     // The app's open views hear it at once, as they do when an area is revoked on the map.
     const told = tellAccess(props.appId, [r.id]);
-    props.toast(withTold(done.kept ? REVOKED_RESTORABLE : "Permission revoked", a?.manifest.name ?? "The app", told ? await told : false));
+    props.toast(withTold(done.kept ? REVOKED_RESTORABLE : done.ended ? `Permission revoked. ${done.ended}` : "Permission revoked", a?.manifest.name ?? "The app", told ? await told : false));
   };
   // An access the person declined in a review, or revoked: Allow asks once, with the review's own words (AllowAccess.tsx).
   const [allowing, setAllowing] = useState<string>();

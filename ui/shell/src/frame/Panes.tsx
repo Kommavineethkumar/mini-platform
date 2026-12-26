@@ -97,6 +97,8 @@ const dropHover = signal<string | null>(null);
 export const resizing = signal(false);
 /** Where the "New window" chip sits while the pointer is on the tear rim. */
 const tearChip = signal<{ x: number; y: number } | null>(null);
+/** Where the pointer is while a pane is being moved, for the words beside it (`MoveWords`). */
+const moveAt = signal<{ x: number; y: number } | null>(null);
 /** The detent ticks shown while a grip is dragged: positions in px inside `.panes`. */
 interface Ticks { axis: "x" | "y"; at: { f: number; pos: number }[]; on: number | null }
 const ticks = signal<Ticks | null>(null);
@@ -276,6 +278,7 @@ function beginPaneMove(item: ViewItem, el: HTMLElement, sx: number, sy: number):
       const key = hit?.dataset.drop ?? (isOutside(x, y) ? "tear" : null);
       dropHover.value = key;
       paperHot.value = paperDropRoom(key);
+      moveAt.value = { x, y };
       tearChip.value = key === "tear" ? { x: Math.max(64, Math.min(window.innerWidth - 64, x)), y: Math.max(18, Math.min(window.innerHeight - 18, y)) } : null;
     },
     finish(at, cancel) {
@@ -293,6 +296,7 @@ function beginPaneMove(item: ViewItem, el: HTMLElement, sx: number, sy: number):
       dropHover.value = null;
       paperHot.value = null;
       tearChip.value = null;
+      moveAt.value = null;
       if (drop) {
         if (drop.kind === "insert") insertItem(item.id, drop.index);
         else if (drop.kind === "swap") moveItem(item.id, { slot: "pane", index: drop.index });
@@ -1014,9 +1018,9 @@ export function Panes() {
         const full = allCols.length >= 3;
         const canTransfer = Boolean(drag && item && item.appId === drag.appId && item.id !== drag.sourceInstance);
         return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
-          <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New window" : "Left split"} />
+          <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New window" : "Open on the left"} />
           {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : takes(item) ? <PageDropZone item={item} /> : <div class="tab-drop-spacer" />}
-          <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New window" : "Right split"} />
+          <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New window" : "Open on the right"} />
         </div>;
       })}
 
@@ -1044,7 +1048,7 @@ export function Panes() {
             const before = filled && insertOk(i), after = filled && insertOk(i + 1);
             const out = [];
             if (self !== i) out.push(
-              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={before || after ? undefined : colPos(i)} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true">{names[i]}</div>,
+              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={before || after ? undefined : colPos(i)} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true" />,
             );
             if (before) out.push(
               <div key={`il${i}`} class="zone-hit" data-drop={`insert:${i}`} style={{ ...place(i), justifySelf: "start", width: "26%" }} aria-hidden="true">
@@ -1067,6 +1071,7 @@ export function Panes() {
               {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
             </div>
           )}
+          <MoveWords item={dragItem} />
           {canTear && dropHover.value === "tear" && tearChip.value && (
             <div class="tear-chip" aria-hidden="true" style={{ left: `${tearChip.value.x}px`, top: `${tearChip.value.y}px` }}><Icon name="popout" size={12} />New window</div>
           )}
@@ -1075,9 +1080,9 @@ export function Panes() {
 
       {ext && extApp && (
         <>
-          {cols.length === 0 && n === 1 && <div class={`zone xz${xh("stage")}`} data-drop="stage" style={{ gridColumn: "1 / -1", gridRow: "1 / -1" }} aria-hidden="true">Open in Stage</div>}
+          {cols.length === 0 && n === 1 && <div class={`zone xz${xh("stage")}`} data-drop="stage" style={{ gridColumn: "1 / -1", gridRow: "1 / -1" }} aria-hidden="true">{paneDropHint("stage")}</div>}
           {Array.from({ length: vis }, (_, i) => i).flatMap((i) => {
-            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">Place in slot {i + 1}</div>];
+            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">{paneDropHint(`slot:${i}`)}</div>];
             const last = i === vis - 1;
             const into = takes(slots[i]) ? pageTakers.value.get(slots[i]?.id ?? "") : undefined;
             const out = [
@@ -1106,6 +1111,39 @@ export function Panes() {
       )}
     </div>
     </>
+  );
+}
+
+/**
+ * What letting a moved pane go over `key` does, in words: the pane's place alone ("Right pane") did not say that the one there
+ * changes places with it. Null where a drop changes nothing, or where the window's edge says it already.
+ */
+export function moveWords(l: ShellLayout, item: ViewItem, key: string | null, max: number): string | null {
+  const to = parseDrop(key);
+  if (!to || to.kind === "tear") return null;
+  const swap = (other: ViewItem) => {
+    if (slotsOf(other).includes(item.slot)) return `Swap with ${itemTitle(other).app}`;
+    return `${itemTitle(other).app} can’t go ${item.slot === "dock" ? "in the dock" : "in the side panel"}`;
+  };
+  if (to.kind === "dock" || to.kind === "side") {
+    const there = l.items.find((i) => i.slot === (to.kind === "dock" ? "dock" : "sidebar-panel"));
+    return there ? swap(there) : to.kind === "dock" ? "Dock at the bottom" : "Move to the side panel";
+  }
+  if (to.kind === "swap") { const there = columnSlots(l, l.mode)[to.index]; return there ? swap(there) : "Move here"; }
+  const cols = columns(l);
+  // With no room for one more column, a view from the dock or the side panel changes places with the nearest one (layout.ts insertView).
+  const near = item.slot !== "pane" && cols.length >= Math.min(3, max) ? cols[Math.min(cols.length - 1, to.index)] : undefined;
+  if (near) return swap(near);
+  return to.index === 0 ? "Move to the left" : to.index >= cols.length ? "Move to the right" : "Move in between";
+}
+
+/** The words beside the pointer while a pane is moved. On its own, so following the pointer never draws <Panes> again. */
+function MoveWords({ item }: { item: ViewItem }) {
+  const at = moveAt.value;
+  const words = at && moveWords(layout.value, item, dropHover.value, maxPanes.value);
+  if (!at || !words) return null;
+  return (
+    <div class="sb-drag-ghost move-words" aria-hidden="true" style={{ "--gx": `${at.x}px`, left: `${at.x}px`, top: `${at.y}px` }}><span class="hint">{words}</span></div>
   );
 }
 

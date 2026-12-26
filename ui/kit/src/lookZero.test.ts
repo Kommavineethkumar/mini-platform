@@ -288,6 +288,10 @@ const ADDED_RULES: readonly string[] = [
   // A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts, motion.css).
   ".mini-menu[data-menu-ground]{pointer-events: none;animation: none;z-index: 69;}",
   ".mini-menu[data-ground-lent]{background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
+  // A dialog that takes another size: the same, and its foot rides on the edge (dialogRoom.ts).
+  ".mini-dialog[data-dialog-ground]{pointer-events: none;animation: none !important;z-index: var(--z-dialog-scrim);}",
+  ".mini-dialog[data-ground-lent]{overflow: visible;background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
+  ".mini-dialog[data-ground-lent] > .df{border-radius: 0 0 var(--r-2xl) var(--r-2xl);}",
   // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
   ":root{--dur-settle: 320ms;--ease-settle: cubic-bezier(.22,1,.36,1);--motion-settle: .97;--motion-settle-sm: .985;}",
   ':root[data-motion="reduced"]{--dur-settle: 90ms;}',
@@ -583,6 +587,22 @@ const ADDED_RULES: readonly string[] = [
   ".btn.ghost.sm.flush{margin-inline-start:-9px}",
   // A window's group with a name is as tall as what it holds, on Linux too (controls.css).
   ":where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))){max-height: max-content;}",
+  // The heading over a group of rows in a side list (parts/sideHead.css).
+  ".mini-sh{display: flex;flex: none;align-items: center;gap: var(--sp-15);box-sizing: border-box;width: 100%;min-width: 0;min-height: var(--hit-sm);margin: var(--sp-25) 0 0;padding: 0 var(--sp-2);border: 0;border-radius: var(--r-md);background: transparent;color: var(--muted);font: inherit;font-size: var(--fs-meta);font-weight: var(--fw-semibold);line-height: var(--lh-tight);letter-spacing: .01em;text-align: start;cursor: default;user-select: none;-webkit-user-select: none;}",
+  ".mini-sh:first-child{margin-top: 0;}",
+  ".mini-sh-t{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-sh-icon{display: flex;flex: none;}",
+  ".mini-sh-n{margin-inline-start: auto;font-weight: var(--fw-medium);font-variant-numeric: tabular-nums;}",
+  ".mini-sh-chev{display: flex;flex: none;margin-inline-start: calc(-1 * var(--sp-05));transition: transform var(--dur-base) var(--ease), opacity var(--dur-fast) var(--ease);}",
+  '[dir="rtl"] .mini-sh-chev{transform: scaleX(-1);}',
+  '.mini-sh[aria-expanded="true"] .mini-sh-chev{transform: rotate(90deg);}',
+  '@media (hover: hover) and (pointer: fine){.mini-sh[aria-expanded="true"]:not(:hover, :focus-visible) .mini-sh-chev{opacity: 0;}}',
+  "button.mini-sh:hover{background: var(--hover);color: var(--ink2);}",
+  "button.mini-sh:active{background: var(--press);}",
+  "button.mini-sh:focus-visible{outline-offset: calc(-1 * var(--bw-strong));}",
+  '.mini-sh[data-tone="attention"]{color: var(--agent-ink);}',
+  ':root[data-motion="reduced"] .mini-sh-chev{transition: none;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-sh-chev{transition: none;}}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

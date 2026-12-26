@@ -1,11 +1,12 @@
 // The Dishes tab. In a team workspace there are two cookbooks: the person's own, and one that everyone there adds dishes to. One's
 // own dishes stay on this device until they are shared, and a shared one is a copy: one's own keeps its notes and its tags.
-import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, SearchField, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
+import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, KindTile, SearchField, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
 import { type Desk, words } from "./api";
 import { type DishRow, findDishes } from "./dish";
+import { dishPicture } from "./dishPicture";
 import { type Look, useShownBefore } from "./look";
 import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
@@ -73,7 +74,7 @@ function TeamList({ rows, mayWrite, acts, onShare, look }: { look?: Look; rows: 
   return (
     <>
       <header class="head">
-        <h1>{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
+        <h1 class="mini-home-figure">{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
         {mayWrite && onShare && <Button kind="primary" icon="share" onClick={onShare}>Share your dishes</Button>}
       </header>
       {(rows.length >= SEARCH_FROM || query) && <div class="finders" ref={search}><SearchField label="Search by name or ingredient" value={query} onInput={setQuery} /></div>}
@@ -81,10 +82,10 @@ function TeamList({ rows, mayWrite, acts, onShare, look }: { look?: Look; rows: 
       <p class="sr-only" role="status">{query.trim() && found.length > 0 ? `${counted(found.length, "dish", "dishes")} found` : ""}</p>
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul ref={list} class="rows" role="list" aria-label="Shared dishes" onKeyDown={moveRows}>
+      <ul ref={list} class="rows mini-home-list" role="list" aria-label="Shared dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots text={[aboutRow(d), `From ${d.from}`, d.lately].filter(Boolean).join(" · ")} /><Wished row={d} /></>} data-dish={d.id} data-col="open" onClick={() => acts.open(d)}
+            <ListRow size="lg" wrap lead={<KindTile {...dishPicture(d.name)} />} title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots text={[aboutRow(d), `From ${d.from}`, d.lately].filter(Boolean).join(" · ")} /><Wished row={d} /></>} data-dish={d.id} data-col="open" onClick={() => acts.open(d)}
               actions={<>
                 {mayWrite && !d.planned && <span data-col="wish"><WishButton row={d} acts={acts} /></span>}
                 <span data-col="menu"><More label={`More for ${d.name}`} items={[...(acts.plan && mayWrite ? [{ label: "Plan for a day", icon: "cal" as const, onSelect: () => acts.plan?.(d) }] : []), ...teamMenu(d, acts, mayWrite)]} /></span>

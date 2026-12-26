@@ -7,6 +7,7 @@ import { ICONS, type IconName, type IconOf } from "./icons";
 import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
+import { useDialogRoom } from "./dialogRoom";
 import { useExit } from "./exit";
 import { useFreeOfArrivals } from "./freeOverlay";
 import { useFootClear } from "./keepClear";
@@ -1212,7 +1213,7 @@ function useTells(ref: RefObject<HTMLElement>, id: string, sub: boolean): string
 }
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, still, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** It takes another size without being seen to: for buttons that must be pressed where they are drawn. */ still?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   stacksMarkThemselves();
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
@@ -1221,9 +1222,11 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, typ
   useFocusScope(ref, { onEscape: leave, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
-  useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
+  // Before the exit: a dialog that closes on its way to another size leaves with its own ground.
+  useDialogRoom(ref, body, typeof title === "string" ? title : undefined, still);
+  useExit(ref);
   useScrollEdges(body);
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   useScrollStop(body, name);
@@ -1302,6 +1305,8 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   useOverlayHold("sheet");
   useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useFreeOfArrivals(ref);
+  // A sheet is as tall as its place, so only its steps are followed.
+  useDialogRoom(ref, body, typeof title === "string" ? title : undefined, true);
   useExit(ref);
   useExit(scrimRef);
   return (

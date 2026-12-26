@@ -19,7 +19,7 @@ const show = (convs: Partial<UiState["convs"][number]>[]) => {
   return act(() => render(<ConvList c={c} s={s} />, root));
 };
 /** Each heading with the titles under it, as read down the list. */
-const read = () => [...root.querySelectorAll(".list-head, .conv-open .t")].map((n) => (n.classList.contains("list-head") ? `# ${n.textContent}` : n.textContent));
+const read = () => [...root.querySelectorAll(".list-head, .conv-open .t")].map((n) => (n.classList.contains("list-head") ? `# ${n.querySelector(".mini-sh-t")?.textContent}` : n.textContent));
 const status = (title: string) => root.querySelector(`.conv-open:has([title="${title}"]) .status`);
 
 it("puts chats under days in words, counted by the calendar", () => {
@@ -48,9 +48,9 @@ it("lists a chat that waits on the person first, however old, and once", async (
   expect(status("Trip")?.className).not.toContain("visually-hidden");
 });
 
-it("keeps a project's chats under its name", async () => {
+it("keeps a project's chats under its name, after the day it was last used", async () => {
   await show([{ id: "a", title: "Plan", updatedAt: noon(), project: "Garden" }, { id: "b", title: "Trip", updatedAt: noon() }]);
-  expect(read()).toEqual(["# Garden", "Plan", "# Today", "Trip"]);
+  expect(read()).toEqual(["# Today", "Trip", "# Garden", "Plan"]);
 });
 
 it("says in a word that a chat failed, with one mark and not two", async () => {

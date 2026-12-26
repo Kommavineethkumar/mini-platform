@@ -186,6 +186,12 @@ export function closeOpenApp(appId: string): void {
   });
 }
 
+/** The open apps that can go together: not on screen, not at work, nothing new in them and nothing unsaved. */
+export const idleApps = computed<readonly string[]>(() => {
+  const unsaved = new Set(parked.value.filter((p) => unsavedViews.value.has(p.item.id)).map((p) => p.item.appId));
+  return openRows.value.filter((r) => !r.shown && !r.calls && !r.working && !unsaved.has(r.appId)).map((r) => r.appId);
+});
+
 /**
  * Close several apps nobody is looking at, as closing each from its row does, with one Undo for all of them: their rows come back
  * where they were, and a press opens the app again.
