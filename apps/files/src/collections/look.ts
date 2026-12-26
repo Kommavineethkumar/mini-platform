@@ -4,13 +4,17 @@ import type { Mark } from "../flags/model";
 import { lookAt, type Seen } from "../flags/seek";
 import type { FileFact } from "../finder/model";
 import type { List } from "./gather";
+import { TRASH_DIR } from "../core";
 import { inTrash, leaf, type Collection, type Item, type Row } from "./model";
 
 export interface Now { state: "here" | "gone" | "unknown"; size?: number; mtime?: number; /** The same file in other letters. */ renamed?: string }
 /** An item as marks' search takes it: only its place, kind and size are looked at. */
 export const asMark = (i: Pick<Item, "path" | "kind" | "size" | "at">): Mark => ({ path: i.path, kind: i.kind, mark: "grey", at: i.at, ...(i.size === undefined ? {} : { size: i.size }) });
 
-export async function lookAtItems(items: readonly Item[], list: List, stopped: () => boolean, found: (part: Map<string, Now>) => void): Promise<void> {
+/** `trash`: the ids of what Trash holds. Its folder is not listed like the others. */
+export async function lookAtItems(every: readonly Item[], list: List, trash: () => Promise<ReadonlySet<string>>, stopped: () => boolean, found: (part: Map<string, Now>) => void): Promise<void> {
+  const items = every.filter((i) => !inTrash(i.path)), away = every.filter((i) => inTrash(i.path));
+  if (away.length) void trash().then((ids) => { if (!stopped()) found(new Map(away.map((i) => [i.path, { state: ids.has(i.path.slice(TRASH_DIR.length + 1).split("/")[0] ?? "") ? "here" : "gone" }]))); }, () => {});
   const times = new Map<string, number>();
   const now = (path: string, seen: Seen): Now => seen.at === "renamed" ? { state: "here", renamed: seen.path, size: seen.size, mtime: times.get(seen.path) }
     : seen.at === "here" ? { state: "here", ...(seen.size === undefined ? {} : { size: seen.size }), mtime: times.get(path) } : { state: seen.at };

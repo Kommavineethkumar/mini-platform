@@ -18,9 +18,9 @@
 .coll-sheet { top: 5%; left: 23%; width: 54%; aspect-ratio: 4 / 5; transform: rotate(-3deg); }
 .coll-sheets[data-n="2"] > :nth-child(1) { left: 8%; transform: rotate(-7deg); }
 .coll-sheets[data-n="2"] > :nth-child(2) { left: 38%; transform: translateY(3%) rotate(5deg); }
-.coll-sheets[data-n="3"] > :nth-child(1) { left: 22%; transform: rotate(1deg); }
-.coll-sheets[data-n="3"] > :nth-child(2) { left: 3%; transform: translateY(8%) rotate(-9deg); }
-.coll-sheets[data-n="3"] > :nth-child(3) { left: 42%; transform: translateY(9%) rotate(8deg); }
+.coll-sheets[data-n="3"] > :nth-child(1) { left: 3%; transform: rotate(-9deg); }
+.coll-sheets[data-n="3"] > :nth-child(2) { left: 43%; transform: rotate(8deg); }
+.coll-sheets[data-n="3"] > :nth-child(3) { left: 23%; transform: translateY(13%) rotate(-1deg); }
 .coll-sheet > * { width: 100%; height: 100%; box-sizing: border-box; border-radius: var(--r-md); box-shadow: var(--card-shadow); }
 .coll-picture { display: block; object-fit: cover; background: var(--ground-solid); }
 .coll-paper { --tone: var(--muted); display: flex; flex-direction: column; gap: 5%; padding: 9% 9% 0; overflow: hidden; background: linear-gradient(var(--raised2), var(--raised2)), var(--ground-solid); color: var(--ink2); text-align: start; }
@@ -55,8 +55,9 @@
   :root:not([data-motion="reduced"]) :is(.coll-card-open:is(:hover, :focus-visible), .coll-start:is(:hover, :focus-visible), .coll-pocket[data-over], .coll-choice:is(:hover, :focus-visible)) .coll-sheets > :nth-child(1) { transform: translateY(-9%) rotate(-1deg); }
   :root:not([data-motion="reduced"]) :is(.coll-card-open:is(:hover, :focus-visible), .coll-start:is(:hover, :focus-visible), .coll-pocket[data-over], .coll-choice:is(:hover, :focus-visible)) .coll-sheets[data-n="2"] > :nth-child(1) { transform: translate(-4%, -7%) rotate(-10deg); }
   :root:not([data-motion="reduced"]) :is(.coll-card-open:is(:hover, :focus-visible), .coll-start:is(:hover, :focus-visible), .coll-pocket[data-over], .coll-choice:is(:hover, :focus-visible)) .coll-sheets[data-n="2"] > :nth-child(2) { transform: translate(4%, -5%) rotate(8deg); }
-  :root:not([data-motion="reduced"]) :is(.coll-card-open:is(:hover, :focus-visible), .coll-start:is(:hover, :focus-visible), .coll-pocket[data-over], .coll-choice:is(:hover, :focus-visible)) .coll-sheets[data-n="3"] > :nth-child(2) { transform: translate(-5%, 0) rotate(-13deg); }
-  :root:not([data-motion="reduced"]) :is(.coll-card-open:is(:hover, :focus-visible), .coll-start:is(:hover, :focus-visible), .coll-pocket[data-over], .coll-choice:is(:hover, :focus-visible)) .coll-sheets[data-n="3"] > :nth-child(3) { transform: translate(5%, 0) rotate(12deg); }
+  :root:not([data-motion="reduced"]) :is(.coll-card-open:is(:hover, :focus-visible), .coll-start:is(:hover, :focus-visible), .coll-pocket[data-over], .coll-choice:is(:hover, :focus-visible)) .coll-sheets[data-n="3"] > :nth-child(1) { transform: translate(-6%, -5%) rotate(-13deg); }
+  :root:not([data-motion="reduced"]) :is(.coll-card-open:is(:hover, :focus-visible), .coll-start:is(:hover, :focus-visible), .coll-pocket[data-over], .coll-choice:is(:hover, :focus-visible)) .coll-sheets[data-n="3"] > :nth-child(2) { transform: translate(6%, -5%) rotate(12deg); }
+  :root:not([data-motion="reduced"]) :is(.coll-card-open:is(:hover, :focus-visible), .coll-start:is(:hover, :focus-visible), .coll-pocket[data-over], .coll-choice:is(:hover, :focus-visible)) .coll-sheets[data-n="3"] > :nth-child(3) { transform: translateY(2%) rotate(0deg); }
   :root:not([data-motion="reduced"]) .coll-body { animation: mini-fade var(--dur-base) var(--ease); }
   :root:not([data-motion="reduced"]) .coll-dock { animation: mini-line-in var(--dur-enter) var(--ease); }
 }
@@ -190,7 +191,7 @@
 .coll-choice:is(:hover, :focus-visible) .coll-in-is { display: none; }
 .coll-find button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; min-height: 40px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .coll-find button:disabled { color: var(--muted); cursor: default; }
-.coll-find button[aria-checked="true"]:not(:disabled) { background: var(--sel); }
+.coll-find button[aria-pressed="true"]:not(:disabled) { background: var(--sel); }
 .coll-find button:disabled .coll-tick { opacity: var(--op-dim, .5); }
 
 /* ---- how one looks and what fills it */

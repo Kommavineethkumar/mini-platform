@@ -292,7 +292,7 @@ export function useCollections(needs: CollectNeeds): Collections {
   const home: HomeHost | undefined = open && !id ? { list, faceOf, clock, names: marked.names, files, looking, failed: !!own?.failed, covered: needs.covered, acts, open: (c) => setShown({ at: here, id: c.id }), again: () => void read(), close } : undefined;
   const page: PageHost | undefined = open && current ? {
     c: current, held: heldPage(current.id), clock, names: marked.names, found: found.get(current.id), files, looking, partial: !!known && known.ended !== "all", listed: needs.entries, narrow: needs.narrow, covered: needs.covered, selection: needs.selection, folder, workspace, acts,
-    list: listNow, wired: () => wired.current, want: () => setAsked((n) => n + 1), lift,
+    list: listNow, wired: () => wired.current, want: (again) => { if (again) looked.current = 0; setAsked((n) => n + 1); }, lift,
     open: (r) => { if (r.kind === "dir") setShown(undefined); now.current.open(r.path, r.kind); },
     show: (path) => { setShown(undefined); now.current.show(path); }, openTrash: () => now.current.openTrash(), back: goHome,
   } : undefined;

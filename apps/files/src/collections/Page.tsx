@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Field, Icon, IconButton, Popover, Segmented, Select, Spinner, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { explain } from "../api";
+import { api, explain } from "../api";
 import { fileIcon, fileTone, formatBytes, relativeTime } from "../core";
 import type { Clock } from "../finder/dates";
 import { kindOf, kindWord, type FileFact } from "../finder/model";
@@ -46,7 +46,7 @@ export interface PageHost {
   list: List;
   wired: () => Wired | undefined;
   /** Look through the workspace again, or for the first time. */
-  want: () => void;
+  want: (now?: boolean) => void;
   /** These are being dragged: the pockets of the other collections come up. */
   lift: (items: readonly Adding[]) => void;
   open: (row: Pick<Row, "path" | "kind">) => void;
@@ -72,7 +72,7 @@ export function Page({ host }: { host: PageHost }) {
     let stopped = false;
     const fresh = Date.now() - lookedAt.current > STALE_MS || turn > 0, todo = now.current.c.items.filter((i) => !i.auto && (fresh || !known.current.has(i.path)));
     if (fresh) lookedAt.current = Date.now();
-    void lookAtItems(todo, now.current.list, () => stopped, (part) => {
+    void lookAtItems(todo, now.current.list, async () => new Set((await api.trash()).items.map((t) => t.id)), () => stopped, (part) => {
       for (const [path, one] of part) known.current.set(path, one);
       setSeen(new Map(known.current));
       // Quietly kept right: how big a file is now, and a name that only changed its capital letters.
@@ -207,7 +207,7 @@ export function Page({ host }: { host: PageHost }) {
   };
   const pickAll: MoreRow[] = shown.length > 1 ? [{ key: "pick-all", label: "Pick all shown", icon: "check", onSelect: () => { setPicked(new Set(shown.map((r) => r.path))); } }] : [];
   const actions: MoreRow[][] = [
-    [{ key: "edit", label: "Edit collection…", icon: "edit", onSelect: () => acts.edit(c) }, ...pickAll, { key: "again", label: "Look again now", icon: "refresh", onSelect: () => { setTurn((n) => n + 1); lookedAt.current = 0; host.want(); } }],
+    [{ key: "edit", label: "Edit collection…", icon: "edit", onSelect: () => acts.edit(c) }, ...pickAll, { key: "again", label: "Look again now", icon: "refresh", onSelect: () => { setTurn((n) => n + 1); lookedAt.current = 0; host.want(true); } }],
     [{ key: "copy-all", label: "Copy files to a folder…", icon: "copy", disabled: nothing, onSelect: () => { if (ready()) setCopying(everything); } }, { key: "zip-all", label: "Make a zip", icon: "box", disabled: nothing, onSelect: () => { const w = ready(); if (w) zipAll(w.jobs, c, rows, host.folder, host.show); } },
       { key: "list-page", label: "Save a list as a page", icon: "doc", disabled: !rows.length, onSelect: () => void save("page") }, { key: "list-table", label: "Save a list as a table", icon: "grid", disabled: !rows.length, onSelect: () => void save("table") }],
     [{ key: "delete", label: "Delete collection", sub: "Its files stay", icon: "trash", onSelect: () => acts.remove(c) }],
@@ -226,7 +226,7 @@ export function Page({ host }: { host: PageHost }) {
           <Button size="sm" label={`Take out ${r.name}`} onClick={() => takeOut([r])}>Take out</Button></div></div>
     </li>;
     return <li key={r.path} class={`coll-row${host.selection === r.path ? " open" : ""}${on ? " picked" : ""}`} data-flip-key={r.path} data-drop={drop === r.path ? "" : undefined} {...drag(r)}>
-      <button type="button" class="coll-pick" role="checkbox" aria-checked={on} aria-label={`Pick ${r.name}`} tabIndex={-1} onClick={() => tick(r.path)}><span class="coll-tick" data-on={on ? "" : undefined} aria-hidden="true">{on && <Icon name="check" size={11} />}</span></button>
+      <button type="button" class="coll-pick" aria-pressed={on} aria-label={`Pick ${r.name}`} tabIndex={-1} onClick={() => tick(r.path)}><span class="coll-tick" data-on={on ? "" : undefined} aria-hidden="true">{on && <Icon name="check" size={11} />}</span></button>
       <button type="button" class="coll-open" title={r.path} tabIndex={r.path === at ? 0 : -1} aria-current={host.selection === r.path ? "true" : undefined} aria-keyshortcuts={byHand ? "Alt+ArrowUp Alt+ArrowDown Delete" : "Delete"} onFocus={() => setCursor(r.path)}
         onClick={(e) => { if (e.metaKey || e.ctrlKey) tick(r.path); else if (e.shiftKey && at) { const a = shown.findIndex((x) => x.path === at), b = shown.indexOf(r); setPicked(new Set([...picked, ...shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.path)])); } else host.open(r); }}>
         {tiles ? <span class="coll-tile-face" aria-hidden="true"><Leaf of={r} /></span> : <span class={`ficon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={14} /></span>}
@@ -245,6 +245,7 @@ export function Page({ host }: { host: PageHost }) {
       <Select<SortId> ariaLabel="Order" value={by} onChange={(sort) => void acts.change(c.id, (now1) => ({ ...now1, sort }))} options={SORTS.filter((s) => s.id !== "hand" || !c.rules).map((s) => ({ value: s.id, label: s.label }))} />
       <Segmented label="Show as" kind="choice" value={tiles ? "tiles" : "list"} onChange={(v) => void acts.change(c.id, ({ view: _view, ...rest }) => v === "tiles" ? { ...rest, view: "tiles" } : rest)} items={[{ value: "list", label: <><Icon name="list" size={14} /><span class="sr-only">List</span></> }, { value: "tiles", label: <><Icon name="grid" size={14} /><span class="sr-only">Pictures</span></> }]} /></div>}
     {lost.length > 1 && <div class="coll-gone"><span>{plural(lost.length, "item is", "items are")} no longer where {lost.length === 1 ? "it was" : "they were"}.</span><Button size="sm" disabled={seeking.length > 0} onClick={() => void find(lost)}>Find them</Button></div>}
+    {/* biome-ignore lint/a11y/noStaticElementInteractions: a row let go below the last one goes to the end; the keyboard has Alt with the arrows, and the menu Move up and Move down. */}
     <div class="coll-body mini-scroll-fade" onContextMenu={menu.onMenu} onDragOver={(e) => { if (!dragged.current.length || !byHand) return; const to = dropAt(e); if (to === undefined && !(e.target instanceof Element && e.target.closest(".coll-rows"))) { setDrop(undefined); return; } e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; if (to !== undefined) setDrop(to); }} onDrop={onDrop}>
       {!rows.length ? waiting ? <div class="loading"><Spinner /> Looking through your files</div>
         : <EmptyPanel size="compact" fill art={<Cover colour={c.colour} icon={c.icon} shown={[]} art />} title={c.rules ? "Nothing fits right now" : "Nothing in it yet"} body={c.rules ? "Files that fit come in by themselves. You can add others too." : "Add files from any folder. They stay where they are."} action={{ label: "Add files", icon: "plus", onClick: choose }} secondary={c.rules ? { label: "Change what fits", onClick: () => acts.edit(c) } : undefined} />

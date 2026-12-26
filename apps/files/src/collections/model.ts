@@ -13,7 +13,7 @@ export const MAX_COLLECTIONS = 200, MAX_ITEMS = 1000, MAX_NAME = 60, MAX_WORDS =
 /** The id is what is kept; the name is said, so a colour is never the only thing that tells two apart. */
 export const COLOURS = [
   { id: "blue", name: "Blue" }, { id: "violet", name: "Violet" }, { id: "pink", name: "Pink" }, { id: "orange", name: "Orange" },
-  { id: "amber", name: "Yellow" }, { id: "green", name: "Green" }, { id: "teal", name: "Teal" }, { id: "grey", name: "Grey" },
+  { id: "amber", name: "Gold" }, { id: "green", name: "Green" }, { id: "teal", name: "Teal" }, { id: "grey", name: "Grey" },
 ] as const;
 export type ColourId = (typeof COLOURS)[number]["id"];
 export const isColour = (v: unknown): v is ColourId => COLOURS.some((c) => c.id === v);

@@ -34,7 +34,7 @@ export function AddFiles({ name, files, folders, looking, has, onAdd, onClose }:
       {files && !shown.length && <p class="coll-quiet" role="status">{words.length ? "Nothing fits. Try a shorter word." : "There are no files here yet."}</p>}
       <ul ref={list} class="coll-find">{shown.map((f) => {
         const entry = { kind: f.kind, name: f.fact.name }, inIt = has(f.path), on = picked.has(f.path);
-        return <li key={f.path}><button type="button" role="checkbox" aria-checked={on || inIt} disabled={inIt} title={f.path} onClick={() => toggle(f)}>
+        return <li key={f.path}><button type="button" aria-pressed={on || inIt} disabled={inIt} title={f.path} onClick={() => toggle(f)}>
           <span class="coll-tick" data-on={on || inIt ? "" : undefined} aria-hidden="true">{(on || inIt) && <Icon name="check" size={11} />}</span>
           <span class={`ficon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={14} /></span>
           <span class="coll-row-what"><bdi class="coll-name">{f.fact.name}</bdi><span class="coll-sub"><span>{inIt ? "In it already" : placeOf(f)}</span></span></span></button></li>;

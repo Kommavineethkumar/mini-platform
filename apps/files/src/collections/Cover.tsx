@@ -6,6 +6,9 @@ import { MAX_PICTURE_BYTES } from "../previews/pictures";
 import { usePicture } from "../previews/usePicture";
 import { leaf, type ColourId, type IconId } from "./model";
 
+/** The one that says most stands in front, so it is drawn last. */
+const fan = <T,>(all: readonly T[]): T[] => all.length === 3 ? [...all.slice(1), ...all.slice(0, 1)] : [...all];
+
 export interface Shown { path: string; kind: string; size: number }
 const pictured = (s: Shown) => s.kind !== "dir" && s.size <= MAX_PICTURE_BYTES && isImage(s.path);
 /** Pictures say most, so they come first; then the order they stand in. At most three look out. */
@@ -27,7 +30,7 @@ export function Cover({ colour, icon, shown, size = "card", art }: { colour: Col
   return <span class="coll-cover" data-size={size} data-colour={colour} aria-hidden="true">
     <span class="coll-back" />
     {!sheets.length && size !== "chip" && <span class="coll-sheets" data-n={art ? 3 : 1}>{(art ? [0, 1, 2] : [0]).map((n) => <span key={n} class="coll-sheet"><span class="coll-paper coll-blank"><i /><i /><i /></span></span>)}</span>}
-    {sheets.length > 0 && <span class="coll-sheets" data-n={sheets.length}>{sheets.map((s) => <span key={s.path} class="coll-sheet"><Leaf of={s} /></span>)}</span>}
+    {sheets.length > 0 && <span class="coll-sheets" data-n={sheets.length}>{fan(sheets).map((s) => <span key={s.path} class="coll-sheet"><Leaf of={s} /></span>)}</span>}
     <span class="coll-front"><Icon name={icon} size={size === "card" ? 20 : size === "tile" ? 14 : 12} /></span>
   </span>;
 }

@@ -18,10 +18,10 @@ export function listOf(c: Collection, rows: readonly Row[], kind: ListKind, up =
     const facts = [placeOf(r) === "Workspace" ? "" : plain(placeOf(r)), r.kind === "dir" ? "folder" : r.size ? formatBytes(r.size) : "", missing(r).toLowerCase()].filter(Boolean).join(", ");
     return `- ${r.state === "here" || r.state === "unknown" ? `[${plain(r.name)}](${up}${address(r.path)})` : plain(r.name)}${facts ? ` (${facts})` : ""}${r.note ? `: ${plain(r.note)}` : ""}`;
   };
-  return [`# ${plain(c.name)}`, ...(c.words ? [plain(c.words)] : []), rows.map(line).join("\n")].join("\n\n") + "\n";
+  return `${[`# ${plain(c.name)}`, ...(c.words ? [plain(c.words)] : []), rows.map(line).join("\n")].join("\n\n")}\n`;
 }
 /** What a file or folder named after a collection may be called on every computer. */
 export function fileName(name: string, ending = ""): string {
-  const safe = name.replace(/[\\/:*?"<>|]/g, " ").replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().replace(/^\.+|[. ]+$/g, "");
+  const safe = [...name].filter((c) => c >= " " && c !== "\u007f").join("").replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+|[. ]+$/g, "");
   return `${/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(safe) ? `${safe} files` : safe || "Collection"}${ending}`;
 }
