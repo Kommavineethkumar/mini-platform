@@ -236,15 +236,6 @@ type WorkSide = "app" | "chat";
 /** The version of the app a draft shows, by its turn; undefined while there is no app. */
 const versionOf = (d: Draft | null): string | undefined => (d?.app ? `${d.projectId ?? ""}:${d.app.turns[d.app.head]?.id ?? ""}` : undefined);
 const NO_VIEWS: Views = { names: [], at: -1 };
-const CHAT_KEY = "builder:chat-open";
-/** App first: whether the person keeps the chat beside the app, remembered on this device. */
-function savedChatOpen(): boolean {
-  try { return localStorage.getItem(CHAT_KEY) === "1"; } catch { return false; }
-}
-function keepChatOpen(on: boolean) {
-  try { localStorage.setItem(CHAT_KEY, on ? "1" : "0"); } catch { /* it still holds until Builder closes */ }
-}
-
 /** Whether the window is narrower than NARROW_PX, kept up to date as it is resized. */
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_PX);
@@ -382,6 +373,10 @@ export interface Host extends TeamHost {
   typedWords?: TypedStore;
   /** How wide the person made the chat (core/chatWidth.ts). Absent outside Mini, where it lasts as long as Builder is open. */
   chatWidth?: ChatWidthStore;
+  /** App first: whether the person keeps the chat beside the app. Read before the first frame, like the width. */
+  chatOpen?: { kept: unknown; set(on: boolean): Promise<void> };
+  /** Whether there was no model when Start was last here: without one it is another page, and asking takes a moment, so it opens as it was. */
+  noModel?: { kept: unknown; set(none: boolean): Promise<void> };
   /** Trail (Labs, core/trail.ts): the trails this device keeps of the apps made from a hand-off. Absent outside Mini. */
   trails?: { get(): Promise<unknown>; set(book: TrailEntry[]): Promise<void> };
   /**
@@ -437,7 +432,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const hasRows = keptRows.sample !== undefined;
   useEffect(() => { if (hasRows) setStageData("sample"); }, [hasRows, draft.projectId]);
   const [startPrefs, changeStartPrefs] = useStartPrefs(host.startPrefs, atStart);
-  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(() => (host.model && host.noModel?.kept === true ? { access: "none" } : null));
+  const noModelKept = useRef(host.noModel?.kept === true);
+  const keepNoModel = (none: boolean) => { if (none !== noModelKept.current) { noModelKept.current = none; void host.noModel?.set(none).catch(() => { /* Start waits for the answer next time, as it did */ }); } };
   const modelAccess = useRef<ModelStatus["access"]>();
   modelAccess.current = modelStatus?.access;
   // The working screen (plan §2): the chat beside the live app, for an html app inside Mini. A deep link opens the studio instead.
@@ -968,7 +965,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => {
     if (!(atStart || working) || !host.model) return;
     let live = true;
-    const ask = () => { host.model?.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); }); };
+    const ask = () => { host.model?.catalog().then((st) => { if (live) { setModelStatus(st); keepNoModel(st.access === "none"); } }, () => { if (live) setModelStatus({ access: "none" }); }); };
     ask();
     // The notice sends the person to Settings; it goes by itself when they come back with a model chosen.
     const back = () => { if (modelAccess.current !== "ready") ask(); };
@@ -2506,8 +2503,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // App first (docs/design/builder-no-code.md): in the no-code view the app has the window, with the box to ask under it, its
   // screens down the side and on a map, and the chat a press away. A narrow window keeps one thing at a time.
   const appFirst = noCode && !narrow;
-  const [chatOpen, setChatOpenState] = useState(savedChatOpen);
-  const setChatOpen = (on: boolean) => { setChatOpenState(on); keepChatOpen(on); };
+  const [chatOpen, setChatOpenState] = useState(host.chatOpen?.kept === true);
+  const setChatOpen = (on: boolean) => { setChatOpenState(on); void host.chatOpen?.set(on).catch(() => { /* it still holds until Builder closes */ }); };
   const [modeSlot, setModeSlot] = useState<HTMLElement | null>(null);
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
   const [views, setViews] = useState<Views>(NO_VIEWS);
