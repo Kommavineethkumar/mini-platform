@@ -19,6 +19,10 @@ pub trait VaultApi: Send + Sync {
     fn create(&self, item: Value) -> MiniResult<Value>;
     fn update(&self, id: &str, patch: Value) -> MiniResult<Value>;
     fn delete(&self, id: &str) -> MiniResult<()>;
+    /// To Recently deleted, where the person can bring it back (`mini_caps::vault::Vault::trash`).
+    fn trash(&self, id: &str) -> MiniResult<()> {
+        self.delete(id)
+    }
     fn reveal(&self, id: &str) -> MiniResult<Value>;
     fn secret(&self, id: &str, field: &str) -> MiniResult<String>;
     /// Every item with its secrets, for an encrypted backup. Needs the vault unlocked.

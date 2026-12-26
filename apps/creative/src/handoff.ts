@@ -127,10 +127,10 @@ export function sessionPrefill(s: SessionBack, board: Board, veiled: boolean): s
   return cap(out.join("\n"));
 }
 
-/** "Make an app from this" for one card: the card's words, and the session it came from. */
-export function cardPrefill(s: SessionBack, c: CardView): string {
+/** "Make an app from this" for one card: the card's words, its notes and checklist (`more`, cardDetails.ts), and the session it came from. */
+export function cardPrefill(s: SessionBack, c: CardView, more = ""): string {
   const label = isLabel(c.card.label) ? ` (${LABEL_TEXT[c.card.label].toLowerCase()})` : "";
-  return cap(`Make an app for this idea${label} from the session "${oneLine(s.title, LIMITS.title)}":\n${c.card.text.trim()}`);
+  return cap(`Make an app for this idea${label} from the session "${oneLine(s.title, LIMITS.title)}":\n${c.card.text.trim()}${more ? `\n\n${more}` : ""}`);
 }
 
 export function toBuilder(s: SessionBack, prefill: string, id: string, at: number): ToBuilder {

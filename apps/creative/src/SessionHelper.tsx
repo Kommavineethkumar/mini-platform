@@ -210,7 +210,7 @@ export function SessionHelper(p: SessionHelperProps) {
     let body: Pick<HelperNote, "text" | "card" | "groups" | "asks">;
     if (what === "groups") {
       const groups = groupsOf(b, st?.under);
-      body = { text: groupsText(groups, laneNames(k)), groups };
+      body = { text: groupsText(groups, laneNames(b)), groups };
     } else if (what === "sum") {
       body = { text: sumText({ board: b, kind: k, veiled: v, groups: groupsOf(b, st?.under) }) };
     } else if (what === "other") {

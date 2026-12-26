@@ -129,7 +129,7 @@ async function textFacts(item: LookItem, sort: string, workspace: string | undef
   const { lines, words, letters } = counter.done();
   if (table) {
     const rows = parseDelimited(whole.replace(/^\ufeff/, ""), endingOf(item.path) === "tsv" ? "\t" : ",", Number.MAX_SAFE_INTEGER), columns = rows.reduce((n, row) => Math.max(n, row.length), 0);
-    return say("table", "Table", [{ key: "rows", label: "Rows", value: count(rows.length), ...(rows.length > 1 ? { sub: "The heading row too" } : {}) }, { key: "columns", label: "Columns", value: count(columns), sub: rows[0]?.slice(0, 4).filter(Boolean).join(", ") || undefined }]);
+    return say("table", "Table", [{ key: "rows", label: "Rows", value: count(rows.length), ...(rows.length > 1 ? { sub: "With the heading row" } : {}) }, { key: "columns", label: "Columns", value: count(columns), sub: rows[0]?.some(Boolean) ? `${rows[0].slice(0, 4).filter(Boolean).join(", ")}${rows[0].length > 4 ? "…" : ""}` : undefined }]);
   }
   return say("text", "Text", [
     { key: "words", label: "Words", value: count(words) }, { key: "lines", label: "Lines", value: count(lines) }, { key: "letters", label: "Characters", value: count(letters) },

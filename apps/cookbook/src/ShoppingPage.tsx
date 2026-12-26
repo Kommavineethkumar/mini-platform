@@ -1,13 +1,14 @@
 // The shopping list, one's own or the team's: a line to type on, then the things in their groups. A thing is ticked with one press
 // on its name; the arrow beside it opens what it is for, and the ways to change it.
-import { BusyButton, Button, Checkbox, Chip, Dialog, ErrorNote, Field, Icon, LinkButton, Select, useFieldId, useListMotion } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, Icon, LinkButton, Select, useFieldId, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toBuyText } from "./answers";
+import { BasicsDialog } from "./BasicsDialog";
 import { call, copyText, type Desk, type Done, type ShopList, words } from "./api";
 import { type GroupId, GROUPS } from "./food";
 import { focusSoon, More, type MoreItem, Words } from "./parts";
-import { capital, type ItemOut, THING_MAX } from "./shopping";
+import { type ItemOut, THING_MAX } from "./shopping";
 import { listNote } from "./note";
 import { youGet } from "./shared";
 import { counted } from "./sentences";
@@ -114,7 +115,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
         <div class="head-text">
           <h1 class="mini-home-figure">{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
           {/* There from the start: the first tick must not push the list down under the pointer. */}
-          {(list.ticked > 0 || yours > 0 || (list.left > 0 && mayWrite)) && <p class="muted ticks-line">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ") || "Tick what you have."}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
+          {(list.ticked > 0 || yours > 0 || (list.left > 0 && mayWrite)) && <p class="muted ticks-line">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ") || "Tick what you have."}{mayWrite && list.ticked > 0 && <>{basics && <LinkButton onClick={() => void run(() => call("cookbook.pantry.add.v1", { ticked: true })).then(() => entry.current?.focus())}>Put them away at home</LinkButton>}<LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton></>}</p>}
         </div>
         {(list.left > 0 || menu.length > 0) && <span class="top-acts">{list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
           {menu.length > 0 && <More label="More" items={menu} />}</span>}
@@ -180,32 +181,6 @@ function ItemDialog({ item, shop, desk, basics, onClose }: { item: ItemOut; shop
         <Select label="Group" value={group} options={GROUPS.map((g) => ({ value: g.id, label: g.name }))} onChange={setGroup} hint={group === item.group || !basics ? undefined : "Remembered for next time."} />
         <ErrorNote id={errorId} error={error} />
         <button type="submit" hidden>Save</button>
-      </form>
-    </Dialog>
-  );
-}
-
-/** What the person always has: each change is saved as it is made. */
-function BasicsDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
-  const [items, setItems] = useState<string[] | null>(null), [text, setText] = useState(""), [error, setError] = useState("");
-  /** For a screen reader only: the names below show it. */
-  const [said, setSaid] = useState("");
-  const form = useRef<HTMLFormElement>(null), chips = useRef<HTMLDivElement>(null);
-  useListMotion(chips, items ?? [], { selector: ":scope > *", ready: !!items });
-  useLayoutEffect(() => { call("cookbook.basics.get.v1", {}).then((r) => setItems(r.items), (e: unknown) => setError(words(e))); }, []);
-  const focusField = (): void => focusSoon(() => form.current?.querySelector("input"));
-  async function save(next: string[], done: string): Promise<void> {
-    try { setItems((await call("cookbook.basics.set.v1", { items: next })).items); setError(""); setSaid(done); await desk.refresh(); } catch (e) { setError(words(e)); }
-    focusField();
-  }
-  const typed = text.split(",").map((t) => capital(t.trim())).filter(Boolean);
-  return (
-    <Dialog title="Always at home" sub="These are left out when dishes are added to shopping. You can still type one onto the list." width={420} typed={typed} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
-      <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); if (items && typed.length) void save([...items, ...typed], `Added: ${typed.join(", ")}`).then(() => setText("")); }}>
-        <div class="add-line"><Field ariaLabel="Add something you always have" placeholder="Black pepper" value={text} onInput={setText} /><Button type="submit">Add</Button></div>
-        {items && (items.length ? <div ref={chips} class="chips">{items.map((i) => <Chip key={i} onRemove={() => void save(items.filter((x) => x !== i), `Removed: ${i}`)} removeLabel={`Remove ${i}`}>{i}</Chip>)}</div> : <p class="muted">Nothing here, so everything a dish needs goes on the list.</p>)}
-        <p class="sr-only" role="status">{said}</p>
-        <ErrorNote error={error} />
       </form>
     </Dialog>
   );

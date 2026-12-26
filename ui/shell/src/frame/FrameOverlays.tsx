@@ -11,6 +11,7 @@ import { appReview } from "../state/inbox";
 import { walkOpen } from "../state/inboxWalk";
 import { switchSheet } from "../state/islandSwitch";
 import { launcher, launcherOpen } from "../state/launcher";
+import { closeSwitcher, switcherOpen } from "../state/switcher";
 import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
@@ -81,6 +82,8 @@ import { carrySheet } from "../state/projectsStore";
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
 import { setAsk } from "../state/mySetsStore"; // a set of sidebar widgets: its name and its times
+import { TileGhost } from "./sidebar/Spaces"; // an app, a folder or a space of the sidebar while it is carried
+import { spaceAsk } from "../state/spaces"; // a space or a folder of the sidebar: its name, look and apps
 import { choiceAsk } from "../state/widgetOptions"; // what a placed widget shows
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
@@ -95,6 +98,7 @@ import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
+const SpaceDialogs = lazyComponent(() => import("./sidebar/SpaceDialogs").then((m) => m.SpaceDialogs));
 const WidgetChoices = lazyComponent(() => import("./WidgetChoices").then((m) => m.WidgetChoices));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
 const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
@@ -147,6 +151,7 @@ const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
 const KeptWidgetsMount = lazyComponent(() => import("./KeptWidgets").then((m) => m.KeptWidgetsMount));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
+const Switcher = lazyComponent(() => import("./switcher/Switcher").then((m) => m.Switcher));
 
 /** A shared item's discussion, in any window that shows one. What the team has said is read once the window is quiet. */
 function DiscussionMount() {
@@ -211,6 +216,7 @@ export function Overlays() {
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <OverlayGuard name="All apps" close={launcher.hide}><Launcher /></OverlayGuard>}
+      {switcherOpen.value && <OverlayGuard name="Switch apps" close={closeSwitcher}><Switcher /></OverlayGuard>}
       {widgetGlanceOpen.value && <OverlayGuard name="Widgets at a glance" close={closeWidgetGlance}><WidgetGlance /></OverlayGuard>}
       <DiscussionMount />
       <ShelfMount />
@@ -261,6 +267,8 @@ export function Overlays() {
       {carrySheet.value && <CarryProjectMount />}
       <RenameTabMount />
       {setAsk.value && <WidgetSetDialogs />}
+      <TileGhost />
+      {spaceAsk.value && <SpaceDialogs />}
       {choiceAsk.value && <WidgetChoices />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       {recipeSaveOpen.value && <RecipeSaveDialog />}

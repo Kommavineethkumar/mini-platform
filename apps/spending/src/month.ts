@@ -9,7 +9,7 @@ export type Say = (minor: number) => string;
 
 export interface CategorySum { id: string; name: string; total: number; count: number; limit: number | null }
 
-/** Each category with entries (or with a limit, this month), the largest first. */
+/** Each category with entries (or with a budget, this month), the largest first. */
 export function byCategory(entries: readonly Entry[], book: Book, withLimits = false): CategorySum[] {
   const sums = new Map<string, { total: number; count: number }>();
   for (const e of entries) {
@@ -67,10 +67,6 @@ export function limitWords(total: number, limit: number, month: string, today: s
   const days = daysInMonth(month) - dayNumber(today) + 1;
   return days === 1 ? `${start} for today` : `${start}, about ${say(roughly(Math.floor(left / days), cash))} a day`;
 }
-
-/** The short form beside a category's bar: "₹400 left" or "₹400 over". */
-export const limitShort = (total: number, limit: number, say: Say): string =>
-  total > limit ? `${say(total - limit)} over` : total === limit ? "Nothing left" : `${say(limit - total)} left`;
 
 /** A test for entries: every word looked for is in the description, the note, the category or the name of the app that wrote it, or is the amount. */
 export function matcher(query: string, book: Book): (e: Entry) => boolean {

@@ -57,6 +57,21 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * A lab that comes with a later Mini starts off, also while the switch is on: the row then offers "Turn on the other 3".
 * A lab whose app is too old for it is listed first under the switch, with the update on its row.
 
+## Cards and list
+
+The page has two ways to look, kept on this device (`mini.labs.view`): **Cards**, which it opens on, and **List**, which the rest of this
+file describes. Both use the same switches, queue, words and Undo from `pages/settings/Labs.tsx`; `LabsExplore.tsx` only draws the cards.
+
+* The first page has the switch for all of Labs, the find field with an app to look in and three chips (Turned on, New, Not on yet), then
+  shelves of three cards (Good ones to try first, New, Turned on with **Turn all off** and its Undo), then every app and part of Mini, and the sets.
+* An app or a part has a page: its labs in the named parts of `labShelves.ts`. The find field and the chips look only there.
+* A lab has a page: its picture, its full sentence, a button to where it shows, its switch with everything the list's row says, what to know
+  first, the apps it touches, its set, and others like it. Escape goes back to the card it was opened from. A link or a Settings search pick
+  for a lab opens this page.
+* **The picture is made, not drawn by hand** (`labScenes.ts`): the lab's group says which screen, and the first place its `where` names (command bar,
+  sidebar, menu, toolbar, foot, side) says which part is lit. So write `where` with the place a person looks at first in front.
+* "Know first" comes from `state/labAsks.ts`, and the apps from the lab's group, its words and `alsoNeeds` (`labFacts.ts`). A new lab needs nothing more.
+
 ## How the page works
 
 * It opens with the switch for all of Labs, then three things: **Find a switch**, three labs to try first, and a **Turned on** card with every switch that is on, the
@@ -66,7 +81,7 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * Open a group and its name stays at the top while its switches scroll. The name is filled as its card is, so the rows never show
   through it. Groups a person opened stay open while the window lives.
 * A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files, Notes, Schedule, Browser,
-  Reader and Editor today. A lab with no part shows last, under More. Give a group parts when it passes fifteen labs, and give a new lab in one
+  Reader, Editor, Terminal and Board today. A lab with no part shows last, under More. Give a group parts when it passes fifteen labs, and give a new lab in one
   of these groups its part in the same change. A test speaks up when a long group has no parts, or when More holds more than six.
 * **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps, named by
   the job a person does with them:

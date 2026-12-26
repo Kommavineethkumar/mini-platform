@@ -71,6 +71,34 @@ function modOf(part: string): Mod | null {
  * Enter, Esc, Tab, Backspace, Delete, Space, arrows, Backslash, Slash, Comma, Period, or the character (`Mod+\\`).
  */
 export function formatShortcut(shortcut: string, p: PlatformKind = platformKind()): string {
+  const now = p === platformKind() ? movedTo(shortcut, p) : undefined;
+  return now === null ? "no key" : writeShortcut(now ?? shortcut, p);
+}
+
+/** One spelling of a shortcut on `p`, so "Mod+Alt+Up" and "Alt+Mod+ArrowUp" are the same key. */
+function sameKey(shortcut: string, p: PlatformKind): string {
+  const written = writeShortcut(shortcut, p);
+  return isApplePlatform(p) ? written : written.toLowerCase();
+}
+
+/**
+ * The key a person moved `shortcut` to in Settings, null when they took it away, undefined when it is where it was. The SDK's
+ * runtime leaves this app's moved keys on the window (sdk/js/src/appKeys.ts); Mini's own window has none, its keys follow another way.
+ */
+function movedTo(shortcut: string, p: PlatformKind): string | null | undefined {
+  const moves = (globalThis as { __miniMovedKeys?: readonly (readonly [was: string, now: string | null])[] }).__miniMovedKeys;
+  if (!moves?.length) return undefined;
+  const key = sameKey(shortcut, p);
+  return moves.find(([was]) => sameKey(was, p) === key)?.[1];
+}
+
+/** A key this app draws by itself ("C", "Shift+M", "⌘⇧D"), as the person has it now. Unchanged, it comes back as it was given. */
+export function keyNow(shown: string, p: PlatformKind = platformKind()): string {
+  const now = movedTo(shown.replace("↩", "Enter").replace(/^([⌃⌥⇧⌘]+)(.+)$/u, (_, mods: string, key: string) => [...mods, key].join("+")), p);
+  return now === undefined ? shown : now === null ? "no key" : writeShortcut(now, p);
+}
+
+function writeShortcut(shortcut: string, p: PlatformKind): string {
   const apple = isApplePlatform(p);
   const names = apple ? APPLE_MODS : otherMods(p);
   // "Mod++" is Mod and the plus key; split on "+" that is not the last character.
