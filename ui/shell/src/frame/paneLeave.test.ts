@@ -3,6 +3,7 @@
 // and leaves nothing behind. With motion off, or in a window nobody has used, there is no picture at all.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyMotion, clearGhosts } from "@mini/kit";
+import { must } from "../testSupport";
 import { STAGE_MARKS, frameLeaves, landFrame, leaveFrame, leaveMarks, leavePanes, mayLeave, readStage } from "./paneLeave";
 import { pushPanes, setPaneMotionTouched } from "./paneSettle";
 
@@ -45,7 +46,7 @@ describe("a pane that is closed", () => {
     b.remove();
     leavePanes(stage, before);
     expect(pictures()).toHaveLength(1);
-    const copy = pictures()[0]!;
+    const copy = must(pictures()[0]);
     expect(copy.dataset.pane).toBeUndefined();
     expect(copy.id).toBe("");
     expect(copy.hasAttribute("inert")).toBe(true);
@@ -80,7 +81,7 @@ describe("its frame", () => {
     expect(frameLeaves(frame, then)).toBe(false);
     leaveFrame("a");
     expect(frameLeaves(frame, then)).toBe(true);
-    played.at(-1)!.anim.onfinish?.();
+    must(played.at(-1)).anim.onfinish?.();
     expect(then).toHaveBeenCalledTimes(1);
     expect(frameLeaves(frame, then)).toBe(false);
     vi.advanceTimersByTime(600);
@@ -91,7 +92,7 @@ describe("its frame", () => {
     leaveFrame("a");
     landFrame(frame);
     expect(frame.dataset.leaving).toBeUndefined();
-    expect(played.at(-1)!.anim.cancel).toHaveBeenCalled();
+    expect(must(played.at(-1)).anim.cancel).toHaveBeenCalled();
   });
   it("one that is parked already does not show itself again", () => {
     host("a").dataset.hidden = "1";
