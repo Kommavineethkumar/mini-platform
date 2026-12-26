@@ -759,7 +759,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A card on its way to another lane (laneFlight.ts): a copy makes the trip above the lanes, the card itself waits unseen in
    its place. Only made at full motion; `both` covers the frame between its end and its removal. */
 .creative-app .card[data-flying] { opacity: 0; }
-.creative-app .card.card-fly[data-in] { position: absolute; z-index: 3; margin: 0; box-sizing: border-box; overflow: hidden; pointer-events: none; box-shadow: var(--hover-shadow); animation: creative-card-fly var(--dur-settle) var(--ease-settle) both; }
+.creative-app .card.card-fly[data-in] { position: absolute; margin: 0; box-sizing: border-box; overflow: hidden; pointer-events: none; box-shadow: var(--hover-shadow); animation: creative-card-fly var(--dur-settle) var(--ease-settle) both; }
 .creative-app .card.card-fly.away[data-in] { animation-name: creative-card-fly-away; }
 @keyframes creative-card-fly { from { transform: translate(var(--fly-x), var(--fly-y)); } }
 @keyframes creative-card-fly-away { from { transform: translate(var(--fly-x), var(--fly-y)); } 60% { opacity: 1; } to { opacity: 0; } }
