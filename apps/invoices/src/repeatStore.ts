@@ -35,10 +35,10 @@ export class Repeats {
     if (!this.now.has(r.id) && this.stored.size >= REPEATS_MAX) throw refuse(`There can be up to ${REPEATS_MAX} repeating invoices. Delete one that ended first.`, "conflict");
     this.now.set(r.id, kept);
     this.changed.add(r.id);
-    this.d.beside.set(key, was ? over(this.stored.get(key), was, kept) : kept);
+    this.d.beside.entries[key] = was ? over(this.stored.get(key), was, kept) : kept;
     return kept;
   }
-  drop(r: Repeat): void { this.now.delete(r.id); this.changed.add(r.id); this.d.beside.set(REPEAT + r.id, null); }
+  drop(r: Repeat): void { this.now.delete(r.id); this.changed.add(r.id); delete this.d.beside.entries[REPEAT + r.id]; this.d.beside.deleteKeys.push(REPEAT + r.id); }
 
   /** What `Draft.remember` keeps, so that this change can be taken back. */
   undoing(): Pick<Undoable, "repeats"> {

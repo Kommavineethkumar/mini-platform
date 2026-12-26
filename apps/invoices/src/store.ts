@@ -117,8 +117,8 @@ export class Draft {
   private readonly bookWas: Book;
   private undo: { token: string; value: unknown } | null = null;
   spent: string | null = null;
-  /** Other records that change in the same step, by key: null takes one away. */
-  readonly beside = new Map<string, unknown>();
+  /** What else is written in the same step: records with keys of their own, as repeating invoices have. */
+  readonly beside: { entries: Record<string, unknown>; deleteKeys: string[] } = { entries: {}, deleteKeys: [] };
 
   constructor(private readonly ctx: WorkerCtx, private readonly before: Record<string, unknown>, years: readonly Pair[], today: string) {
     this.book = readBook(wholeBook(before[BOOK]), today);
@@ -187,12 +187,11 @@ export class Draft {
   }
 
   async batch(): Promise<Record<string, unknown>> {
-    const entries: Record<string, unknown> = { [BOOK]: { ...over(this.before[BOOK], this.bookWas, this.book), rev: this.rev } }, deleteKeys: string[] = [];
+    const entries: Record<string, unknown> = { [BOOK]: { ...over(this.before[BOOK], this.bookWas, this.book), rev: this.rev }, ...this.beside.entries }, deleteKeys: string[] = [...this.beside.deleteKeys];
     const list = { v: 1, list: [...this.clients, ...oddIn(this.before[CLIENTS], "list", readClients)] };
     if (this.clients.length || this.before[CLIENTS]) entries[CLIENTS] = list;
     for (const key of this.touched) { const rows = [...(this.years.get(key) ?? []), ...(this.oddRows.get(key) ?? [])]; if (rows.length) entries[key] = { v: 1, rows }; else deleteKeys.push(key); }
     for (const [id, inv] of this.now) if (inv) entries[INVOICE + id] = invoiceOver(this.kept.get(id), inv); else deleteKeys.push(INVOICE + id);
-    for (const [key, value] of this.beside) if (value === null) deleteKeys.push(key); else entries[key] = value;
     if (this.spent) deleteKeys.push(UNDO + this.spent);
     if (this.undo) {
       entries[UNDO + this.undo.token] = this.undo.value;
