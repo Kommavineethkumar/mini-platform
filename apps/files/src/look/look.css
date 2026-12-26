@@ -31,25 +31,17 @@
 .look-title > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .look-title > h2 { margin: 0; font-family: inherit; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .look-title > span { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; line-height: var(--lh-tight); }
-.look-count { flex: none; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.look-pager { flex: none; display: flex; align-items: center; border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); }
+.look-pager .mini-ib { border-radius: var(--r-pill); }
+.look-count { min-width: 44px; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .look-count > small { font-size: inherit; }
 
 .look-body { flex: 1; display: flex; min-width: 0; min-height: 0; }
-.look-stage { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; outline: 0; }
-.look-stage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.look-stage { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; outline: 0; } /* it has the keyboard whenever nothing in it does, so a frame would say nothing */
 .look-stage > :is(.csv-wrap, .text-preview, .json-tree, .look-pack, .look-inside, .look-pages) { flex: 1; min-height: 0; box-sizing: border-box; overflow: auto; }
 .look-stage > :is(.look-pack, .look-inside, .look-pages, .json-tree):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .look-line { flex: none; margin: 0; padding: var(--sp-25) var(--sp-5); color: var(--muted); font-size: var(--fs-sm); }
 p.look-line:has(+ .text-preview) { border-bottom: 1px solid var(--hair); }
-
-/* To the next and back. Over the page, and quiet until the pointer is near. */
-.look-step { position: absolute; top: 50%; z-index: 1; /* style-ok: over the page inside this window */ display: grid; place-items: center; width: 36px; height: 52px; margin-top: calc(-1 * var(--sp-6)); padding: 0; border: 0; border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--card-shadow); opacity: 0; transition: opacity var(--dur-base) var(--ease); cursor: pointer; }
-.look-step.prev { inset-inline-start: var(--sp-3); }
-.look-step.next { inset-inline-end: var(--sp-3); }
-.look-stage:hover > .look-step, .look-step:focus-visible { opacity: .94; }
-.look-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-@media (hover: none) { .look-step { opacity: .86; } }
-@media (forced-colors: active) { .look-step { border: 1px solid CanvasText; } }
 
 /* A picture. */
 .look-pic { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; margin: var(--sp-4) var(--sp-4) 0; overflow: hidden; touch-action: none; }
@@ -96,6 +88,9 @@ p.look-line:has(+ .text-preview) { border-bottom: 1px solid var(--hair); }
 .look-inside li > button:hover { background: var(--hover); }
 .look-inside li > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .look-inside li span:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; line-height: var(--lh-tight); text-align: center; overflow-wrap: anywhere; }
+
+/* The line over a player says what the name's own line says already. */
+.look-stage:is([data-sort="sound"], [data-sort="video"]) .preview-meta { display: none; }
 
 /* What can't be shown: its facts, large and in the middle. */
 .look-cannot { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--sp-1); min-height: 0; overflow: auto; padding: var(--sp-6); text-align: center; }
@@ -200,6 +195,6 @@ dl[aria-busy] .look-value { color: var(--ink2); }
   .look-side { flex: 1; width: 100%; border-inline-start: 0; }
   .look-pic { margin: var(--sp-2) var(--sp-2) 0; }
 }
-@container look (max-width: 379px) { .look-count { display: none; } }
+@container look (max-width: 459px) { .look-count { display: none; } }
 /* A low pane keeps its room for the page. */
 @container look (max-height: 419px) { .look-strip { display: none; } }

@@ -295,7 +295,7 @@ it("deletes the copy once the login has the password, and only then", async () =
   expect(text()).toContain(`a copy is in Vault: “${KEPT}”`);
   await press("Save new password");
   expect(mock.cap).toHaveBeenLastCalledWith("vault", "saveLogin", { site: "pear.example", username: "ava", password });
-  expect(mock.remove.mock.calls).toEqual([["n1"]]);
+  expect(mock.remove.mock.calls).toEqual([["n1", { forever: true }]]);
   expect(must(mock.cap.mock.invocationCallOrder.at(-1))).toBeLessThan(must(mock.remove.mock.invocationCallOrder[0]));
   expect(text()).toContain("Password changed");
   expect(names()).not.toContain(KEPT);
@@ -478,7 +478,7 @@ it("keeps an earlier copy through a second change, gives the new one its own nam
   const second = clip;
   expect(notes).toEqual({ [KEPT]: first, [KEPT2]: second });
   await press("Save new password");
-  expect(mock.remove.mock.calls).toEqual([["n2"]]);
+  expect(mock.remove.mock.calls).toEqual([["n2", { forever: true }]]);
   expect(names()).toContain(KEPT);
   expect(text()).toContain(`Vault also has a new password from an earlier try: “${KEPT}”. If you can sign in at pear.example with the one you just saved, you do not need it.`);
   mock.remove.mockRejectedValueOnce(denied());
@@ -508,7 +508,7 @@ it("deletes the copy of a login saved in Settings only when that login was chang
   must(mock.items.find(i => i.id === "v2")).updatedAt = Date.now() + 1000;
   await press("I saved it there");
   expect(text()).toContain("Garden was changed in Settings.");
-  expect(mock.remove.mock.calls).toEqual([["n1"]]);
+  expect(mock.remove.mock.calls).toEqual([["n1", { forever: true }]]);
 });
 
 it("keeps the new password out of messages, titles, params, storage and the page until Show is pressed", async () => {
@@ -552,12 +552,12 @@ it("sorts from the More menu, and shows the logins not changed in a year when th
   expect(names().at(-1)).toBe("Pear Mail");
   await press("More"); await press("Sort: oldest first");
   expect(names()[0]).toBe("Pear Mail");
-  await act(async () => must([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Not changed in a year"))).click()); await flush();
+  await act(async () => must([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Old passwords"))).click()); await flush();
   expect(names()).toEqual(["Pear Mail"]);
   act(() => render(null, host));
   mock.items = mock.items.slice(1);
   await start();
-  expect(text()).not.toContain("Not changed in a year");
+  expect(text()).not.toContain("Old passwords");
 });
 
 it("keeps the order that was chosen for the next time", async () => {

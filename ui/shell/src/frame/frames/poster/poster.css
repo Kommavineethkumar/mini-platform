@@ -99,14 +99,13 @@
   padding: 0 var(--sp-1); text-align: left; font-size: var(--fs-body); font-weight: var(--fw-medium);
 }
 /* a run that waits or has stopped: its sign takes a column of its own, in place of the square */
-:root[data-frame="poster"] .po-field .po-pick:has(.sb-run) { grid-template-columns: 3ch minmax(0, 1fr) auto; }
+:root[data-frame="poster"] .po-field .po-pick:has(.sb-run) { --po-mark: none; grid-template-columns: 3ch minmax(0, 1fr) auto; }
 :root[data-frame="poster"] .po-pick b { font-weight: 800; font-variant-numeric: tabular-nums; }
 :root[data-frame="poster"] .po-pick > span:not(.frame-run) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="poster"] .po-field .po-pick[aria-current="true"] { background: var(--k); color: var(--c); }
 :root[data-frame="poster"] :is(.po-row[data-st="working"], .po-row[data-st="new"]) .po-pick > span:not(.frame-run)::after {
-  content: ""; display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-2); background: currentColor; animation: po-blink 1s steps(1) infinite;
+  content: var(--po-mark, ""); display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-2); background: currentColor; animation: po-blink 1s steps(1) infinite;
 }
-:root[data-frame="poster"] .po-row[data-st] .po-pick:has(.sb-run) > span:not(.frame-run)::after { content: none; }
 /* The close button: the mock's 32px square, shown on hover, focus, the current row and wherever there is no hover. */
 :root[data-frame="poster"] .po-field .po-x { --hit: 32px; --draw: 32px; opacity: 0; }
 :root[data-frame="poster"][data-pointer="coarse"] .po-field .po-x { --hit: 44px; --draw: 44px; }

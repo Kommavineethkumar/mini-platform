@@ -36,9 +36,9 @@ it("names what the team has, with only the person's own answer, and says how old
       { ask: "Closed one?", by: "Asha", open: false, answers: ["Thai", "Pizza"], outcome: "Pizza, 1 of 1", answered: false },
     ],
     goals: [
-      { title: "Customers", at: "4 of 12 calls", reached: false, percent: 33, due: "2026-01-31" },
-      { title: "Release", at: "3 of 4 tasks", reached: false, percent: 75, countsTasks: true },
-      { title: "Tasks unknown", at: "No number to show", reached: false, countsTasks: true },
+      { goal: "1", title: "Customers", at: "4 of 12 calls", reached: false, percent: 33, due: "2026-01-31" },
+      { goal: "2", title: "Release", at: "3 of 4 tasks", reached: false, percent: 75, countsTasks: true },
+      { goal: "3", title: "Tasks unknown", at: "No number to show", reached: false, countsTasks: true },
     ],
     duties: [{ title: "Support", who: "you", yours: true, until: "2026-01-19", next: "Asha" }],
     dates: [{ title: "Release", day: "2026-01-23", inDays: 9 }],

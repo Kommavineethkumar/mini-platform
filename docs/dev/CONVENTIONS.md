@@ -86,7 +86,8 @@ Mini runs other people's code next to a person's data. These are not optional.
 
 **CSP and sandbox.**
 
-* App UIs run in an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"` and **never** `allow-same-origin`. The same sandbox is sent as a header on app assets. The shell leaves `allow-popups` out for an app that did not come with Mini (`frameSandbox`), so its websites go through `open.url`, which asks.
+* App UIs run in an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"` and **never** `allow-same-origin`. The same sandbox is sent as a header on app assets. The shell leaves `allow-popups` out for an app that did not come with Mini (`frameSandbox`), so its websites go through `open.url`, which asks, and gives it no `fullscreen`
+  (`frameAllow`), so it can't draw over Mini's own bars.
 * A link that leaves Mini is `<a href target="_blank" rel="noopener noreferrer">`: a web link opens in the system browser, and
   `mailto:`, `tel:` and `sms:` in the app the system keeps for them (`validate_contact_url` in `crates/mini-desktop/src/ops.rs`: no
   attachments, no dial codes, not from another computer's shell). `@mini/types/newWindowLinks` opens it with `window.open` on a real

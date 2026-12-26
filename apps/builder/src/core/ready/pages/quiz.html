@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz night</title>
+<style>
+body { --night: #1e1538; --night-2: #2c2050; --chalk: #f7f3ff; --dim: #b9add6; --lamp: #ffd166; --a1: #2f5fd0; --a2: #b3401f; --a3: #1f7a57; --a4: #8a5a00; --a5: #8d3a9a; --a6: #52606f; --wrong: #ff9b93; --line: rgba(247, 243, 255, .2); --badge: rgba(0, 0, 0, .25); }
+:root.dark body, :root[data-theme="dark"] body { --night: #17102b; --night-2: #261b45; }
+section[data-tab], #write { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+
+/* The next quiz, as a lit stage. */
+.marquee { position: relative; display: grid; gap: 14px; padding: 28px; border-radius: 20px; background: radial-gradient(120% 140% at 85% -20%, var(--night-2), var(--night) 60%); color: var(--chalk); overflow: hidden; }
+.marquee > * { position: relative; }
+.marquee h2 { font-size: clamp(28px, 6vw, 42px); line-height: 1.1; max-width: 14ch; overflow-wrap: anywhere; }
+.marquee p { max-width: 46ch; color: var(--dim); }
+.marquee > svg { position: absolute; right: -14px; top: -6px; width: 190px; height: 190px; opacity: .9; }
+.night-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--chalk); font: inherit; font-weight: 600; cursor: pointer; }
+.night-button:hover { background: var(--night-2); }
+.night-button.lit { background: var(--lamp); border-color: var(--lamp); color: var(--night); }
+.night-button.lit:hover { filter: brightness(1.06); }
+.night-button:focus-visible, .answer:focus-visible, .team:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; }
+.ticket { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px 14px 0; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.ticket + .ticket { margin-top: 10px; }
+.stub { display: grid; justify-items: center; align-self: stretch; align-content: center; border-inline-end: 2px dashed var(--border); color: var(--muted); font-size: 11px; }
+.stub strong { color: var(--accent); font-size: 26px; line-height: 1.1; }
+.ticket h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.ticket .toolbar { flex-wrap: nowrap; }
+.resume { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); }
+.resume p { flex: 1 1 200px; }
+
+/* Writing. */
+#write > .button:first-child { justify-self: start; margin-inline-start: -10px; }
+.question { padding: 0; overflow: hidden; }
+.question-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 10px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.question-row:focus-visible { outline-offset: -3px; }
+.question-row b { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
+.question-row span { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.question-body { display: grid; gap: 14px; padding: 4px 16px 16px; }
+.choices { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.choices legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+.choice { display: flex; align-items: center; gap: 10px; }
+.choice .field { flex: 1; }
+.choice:has(:checked) .field { border-color: var(--accent); }
+
+/* On stage: one question, full size. */
+#stage { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: radial-gradient(90% 70% at 50% -10%, var(--night-2), var(--night) 70%); color: var(--chalk); overflow: auto; }
+#stage::backdrop { background: var(--night); }
+#stage button { transition: background-color 150ms, border-color 150ms, transform 150ms; }
+.show { display: grid; grid-template-rows: auto 1fr auto; gap: 20px; min-height: 100%; max-width: 1080px; margin: 0 auto; padding: 20px clamp(16px, 4vw, 40px) 24px; }
+.show-top { display: flex; align-items: center; gap: 14px; }
+.steps { flex: 1; display: flex; gap: 4px; min-width: 0; }
+.steps i { flex: 1; max-width: 48px; height: 6px; border-radius: 3px; background: var(--line); }
+.steps i[data-now] { background: var(--lamp); }
+.steps i[data-past] { background: var(--dim); }
+.clock { position: relative; flex: none; width: 52px; height: 52px; display: grid; place-items: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.clock svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.clock circle { fill: none; stroke: var(--line); stroke-width: 4; }
+.clock .left { stroke: var(--lamp); stroke-linecap: round; }
+.show-main { display: grid; align-content: center; gap: clamp(20px, 4vh, 40px); }
+#ask { margin: 0; font-size: clamp(26px, 5.2vw, 52px); line-height: 1.15; letter-spacing: -.01em; text-align: center; text-wrap: balance; overflow-wrap: anywhere; outline: none; }
+.answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.answer { display: flex; align-items: center; gap: 14px; min-height: clamp(60px, 11vh, 104px); padding: 12px 18px; border: 2px solid var(--c); border-radius: 16px; background: var(--c); color: var(--chalk); font: inherit; font-size: clamp(17px, 2.4vw, 25px); font-weight: 600; text-align: start; cursor: pointer; }
+.answer:not([aria-disabled]):hover { transform: translateY(-2px); }
+.answer b { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--badge); font-size: 17px; }
+.answer span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.answer small { font-size: 13px; font-weight: 600; }
+.answer[aria-disabled] { cursor: default; border-color: var(--line); background: transparent; color: var(--dim); }
+.answer[data-right] { border-color: var(--lamp); background: var(--c); color: var(--chalk); box-shadow: 0 0 0 4px var(--night), 0 0 0 7px var(--lamp); }
+.answer[data-picked]:not([data-right]) { border-color: var(--wrong); color: var(--wrong); }
+.why { min-height: 28px; color: var(--chalk); font-size: clamp(16px, 2vw, 20px); text-align: center; text-wrap: balance; }
+.show-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.teams { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 300px; }
+.team { display: flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 0 14px 0 8px; border: 2px solid var(--line); border-radius: 22px; background: transparent; color: var(--chalk); font: inherit; font-weight: 600; cursor: pointer; }
+.team[aria-disabled] { cursor: default; }
+.team b { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 14px; background: var(--c); }
+.team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 20ch; }
+.team[aria-pressed="true"] { border-color: var(--lamp); background: var(--night-2); }
+.team small { color: var(--dim); }
+
+/* How it went. */
+.finale { display: grid; justify-items: center; align-content: center; gap: 24px; text-align: center; }
+.podium { display: flex; align-items: flex-end; justify-content: center; gap: 10px; width: min(620px, 100%); height: 260px; }
+.podium div { flex: 1; min-width: 0; max-width: 130px; display: grid; gap: 6px; align-content: end; height: 100%; }
+.podium i { display: grid; place-items: start center; padding-top: 8px; border-radius: 12px 12px 4px 4px; background: var(--c); font-style: normal; font-size: 22px; font-weight: 700; }
+.podium span { font-weight: 600; overflow-wrap: anywhere; font-size: 14px; }
+.ring { position: relative; width: 200px; height: 200px; display: grid; place-items: center; }
+.ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke: var(--line); stroke-width: 10; }
+.ring .left { stroke: var(--lamp); stroke-linecap: round; }
+.ring strong { display: block; font-size: 56px; line-height: 1; }
+.ring span { color: var(--dim); }
+.missed { width: min(620px, 100%); display: grid; gap: 8px; text-align: start; }
+.missed li { padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.missed p { color: var(--dim); }
+.finale .toolbar { justify-content: center; }
+
+.either { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.either label { position: relative; display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.either input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.either label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.either label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.either strong { font-weight: 600; }
+.team-names { display: grid; gap: 8px; }
+.team-names div { display: flex; align-items: center; gap: 8px; }
+.team-names i { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
+.check { display: flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; }
+.score { min-width: 64px; text-align: end; font-size: 18px; font-weight: 650; }
+.item > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .marquee { padding: 22px 20px; }
+  .marquee > svg { width: 130px; height: 130px; opacity: .45; }
+  .ticket { grid-template-columns: 56px minmax(0, 1fr); }
+  .ticket .toolbar { grid-column: 2; }
+  .show-end > .night-button.lit { flex: 1 1 100%; min-height: 48px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Quiz night</h1><p class="sub">Write a quiz, play it with teams, or practise alone</p></div><button class="button" type="button" id="new">Write a quiz</button></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="quizzes" aria-selected="true">Quizzes</button>
+    <button type="button" role="tab" data-view="results" aria-selected="false">Results</button>
+  </nav>
+  <section data-tab="quizzes" id="quizzes">
+    <div class="resume" id="resume" hidden><p id="resume-words"></p><button class="button quiet" type="button" id="resume-drop">End it</button><button class="button" type="button" id="resume-go">Go on</button></div>
+    <div id="hero"></div>
+    <div id="shelf"></div>
+    <div class="panel empty" id="quizzes-empty" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H10l-4 4v-4H4z"></path><path d="M10 9a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9M12 13.6v.1"></path></svg>
+      <h2>No quizzes yet</h2><p>Write your own, or begin with two short ones that are ready to play.</p>
+      <div class="toolbar"><button class="button primary" type="button" id="empty-new">Write a quiz</button><button class="button" type="button" id="empty-ready">Add the two short ones</button></div>
+    </div>
+  </section>
+  <section id="write" hidden aria-label="Write a quiz">
+    <button class="button quiet" type="button" id="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg>All quizzes</button>
+    <div class="form-grid"><label class="label">Name of the quiz<input class="field" id="quiz-name" maxlength="60" autocomplete="off" placeholder="Our first quiz"></label><label class="label">What it is about<input class="field" id="quiz-about" maxlength="120" autocomplete="off" placeholder="One line, if you like"></label></div>
+    <div id="questions" style="display:grid;gap:10px"></div>
+    <div class="toolbar"><button class="button" type="button" id="add-question">Add a question</button><button class="button primary" type="button" id="write-play">Play this quiz</button><span class="grow"></span><button class="button quiet" type="button" id="copy-quiz">Copy</button><button class="button quiet danger" type="button" id="remove-quiz">Remove quiz</button></div>
+    <p class="sub">Everything is saved as you type.</p>
+  </section>
+  <section data-tab="results" id="results" hidden>
+    <div class="panel" id="results-panel"><ul class="list" id="results-list"></ul></div>
+    <div class="panel empty" id="results-empty" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-7h4v7M10 20V6h4v14M15 20v-9h4v9M3 20h18"></path></svg>
+      <h2>No results yet</h2><p>Play a quiz to the end and how it went is kept here.</p><button class="button primary" type="button" id="results-go">See the quizzes</button>
+    </div>
+  </section>
+</main>
+
+<dialog class="dialog" id="start" aria-labelledby="start-title">
+  <form id="start-form" autocomplete="off">
+    <div><h2 id="start-title"></h2><p class="sub" id="start-sub"></p></div>
+    <div class="either" role="radiogroup" aria-label="How to play">
+      <label><input type="radio" name="mode" value="teams" id="mode-teams"><strong>With teams</strong><span class="sub">You ask, they answer</span></label>
+      <label><input type="radio" name="mode" value="alone" id="mode-alone"><strong>On my own</strong><span class="sub">Practise, with a score</span></label>
+    </div>
+    <div id="start-teams" class="team-names"></div>
+    <button class="button" type="button" id="add-team">Add a team</button>
+    <label class="label">Time for each question<select class="field" id="seconds"><option value="0">As long as you like</option><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option></select></label>
+    <label class="check"><input type="checkbox" id="shuffle">Mix the questions and the answers</label>
+    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="start-cancel">Cancel</button><button class="button primary">Start</button></div>
+  </form>
+</dialog>
+
+<dialog id="stage" aria-label="Quiz">
+  <div class="show">
+    <div class="show-top"><span id="where" class="digits"></span><div class="steps" id="steps" aria-hidden="true"></div>
+      <div class="clock" id="clock" role="timer" aria-label="Seconds left" hidden><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="23"></circle><circle class="left" cx="26" cy="26" r="23" pathLength="100" stroke-dasharray="100 100"></circle></svg><span id="clock-now"></span></div>
+      <button class="night-button" type="button" id="leave">Leave</button></div>
+    <div class="show-main" id="show-main"></div>
+    <div class="show-end" id="show-end"></div>
+  </div>
+</dialog>
+
+<script>
+const READY_QUIZZES = [
+  { name: "Around the world", about: "Oceans, capitals and mountains", questions: [
+    ["Which is the largest ocean?", ["Atlantic", "Pacific", "Indian", "Arctic"], 1, "It covers about a third of the Earth."],
+    ["What is the capital of Australia?", ["Sydney", "Melbourne", "Canberra", "Perth"], 2, "It was planned as the capital, between Sydney and Melbourne."],
+    ["Which river runs through Paris?", ["Seine", "Danube", "Thames", "Tiber"], 0, "The Danube runs through Vienna, the Thames through London and the Tiber through Rome."],
+    ["On which continent is the Sahara?", ["Asia", "Australia", "South America", "Africa"], 3, "It is the largest hot desert in the world."],
+    ["Which of these countries is an island?", ["Portugal", "Iceland", "Nepal", "Chile"], 1, "Nepal has no coast at all."],
+    ["Which mountain is the highest above the sea?", ["Mount Everest", "Kilimanjaro", "Mont Blanc", "K2"], 0, "It is about 8,849 metres high. K2 is second."],
+    ["Which line runs around the middle of the Earth?", ["The equator", "The Arctic Circle", "The Tropic of Cancer"], 0, "It is just as far from the North Pole as from the South Pole."],
+  ] },
+  { name: "Everyday science", about: "Small things worth knowing", questions: [
+    ["Which planet is closest to the Sun?", ["Venus", "Mars", "Mercury", "Earth"], 2, "A year there takes only 88 of our days."],
+    ["How many legs does a spider have?", ["Six", "Eight", "Ten", "Twelve"], 1, "Insects have six, so a spider is not an insect."],
+    ["Does ice sink or float in water?", ["It sinks", "It floats"], 1, "Water takes up more room when it freezes, so ice is lighter for its size."],
+    ["Which gas do plants take in to make their food?", ["Oxygen", "Helium", "Carbon dioxide", "Hydrogen"], 2, "With sunlight and water they turn it into sugar, and give off oxygen."],
+    ["What reaches you first in a thunderstorm far away?", ["The flash", "The thunder", "Both at once"], 0, "Light travels far faster than sound."],
+    ["How many bones does an adult usually have?", ["106", "206", "306", "406"], 1, "Babies have more. Some of them grow together."],
+  ] },
+];
+const TICK = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg>';
+const CROSS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
+const MOST_TEAMS = 6;
+const $ = (id) => document.getElementById(id);
+
+let quizzes = load("quizzes", null);
+let results = load("results", []);
+let run = load("run", null);
+let last = load("setup", { mode: "teams", teams: ["", ""], seconds: 0, shuffle: false });
+let view = load("view", "quizzes");
+let writing = null, openQuestion = null, starting = null, timer = 0, ends = 0;
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+function drawn(tag, attrs, svg) { const n = el(tag, attrs); n.innerHTML = svg; return n; }
+const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const dateWords = (ms) => new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(ms));
+
+// ---- Quizzes ---------------------------------------------------------------------------------
+
+const readyMade = () => READY_QUIZZES.map((z, i) => ({ id: uid(), name: z.name, about: z.about, used: 2 - i, questions: z.questions.map(([q, answers, right, why]) => ({ id: uid(), q, answers: [...answers], right, why })) }));
+if (!Array.isArray(quizzes)) { quizzes = load("seeded", null) ? [] : readyMade(); save("quizzes", quizzes); }
+/** A question can be played with its words, two answers or more, and the right one among them. */
+const complete = (q) => q.q.trim() !== "" && q.answers.filter((a) => a.trim()).length > 1 && (q.answers[q.right] || "").trim() !== "";
+const playable = (z) => z.questions.filter(complete);
+const nameOf = (z) => z.name.trim() || "Quiz without a name";
+const keepQuizzes = () => save("quizzes", quizzes);
+
+function tellMini() {
+  const r = results[0];
+  if (!r) { save("widget", null); return; }
+  if (r.mode === "alone") save("widget", { label: r.name, progress: { value: r.right, max: r.total }, caption: "Your last practice" });
+  else save("widget", { label: r.name, caption: winners(r.teams), items: ranked(r.teams).map((t) => ({ title: t.name, badge: String(t.points) })) });
+}
+const ranked = (teams) => [...teams].sort((a, b) => b.points - a.points);
+function winners(teams) {
+  const top = Math.max(...teams.map((t) => t.points)), best = teams.filter((t) => t.points === top).map((t) => t.name);
+  if (top === 0) return "Nobody took a point";
+  return best.length === 1 ? `${best[0]} won` : `${best.slice(0, -1).join(", ")} and ${best[best.length - 1]} share the win`;
+}
+function bestWords(z) {
+  const mine = results.filter((r) => r.quiz === z.id && r.mode === "alone").sort((a, b) => b.right / b.total - a.right / a.total)[0];
+  return mine ? `Your best is ${mine.right} of ${mine.total}` : "";
+}
+function drawQuizzes() {
+  const all = [...quizzes].sort((a, b) => (b.used || 0) - (a.used || 0)), first = all[0];
+  $("quizzes-empty").hidden = all.length > 0;
+  $("new").hidden = all.length === 0;
+  $("resume").hidden = !run;
+  if (run) $("resume-words").textContent = `${run.name} is not finished. You are at question ${run.at + 1} of ${run.items.length}.`;
+  $("hero").replaceChildren(...(first ? [hero(first)] : []));
+  $("shelf").replaceChildren(...all.slice(1).map((z) => {
+    const n = playable(z).length, open = z.questions.length - n;
+    return el("article", { class: "ticket" },
+      el("div", { class: "stub" }, el("strong", null, String(n)), n === 1 ? "question" : "questions"),
+      el("div", null, el("h3", null, nameOf(z)), el("p", { class: "sub" }, [z.about, open && `${open} not finished`, bestWords(z)].filter(Boolean).join(" \u00b7 "))),
+      el("div", { class: "toolbar" }, el("button", { class: "button quiet", type: "button", "aria-label": `Change ${nameOf(z)}`, onclick: () => openWriting(z.id) }, "Change"), n > 0 && el("button", { class: "button", type: "button", "aria-label": `Play ${nameOf(z)}`, onclick: () => openStart(z.id) }, "Play")));
+  }));
+}
+function hero(z) {
+  const n = playable(z).length;
+  const box = drawn("section", { class: "marquee", "aria-label": nameOf(z) }, '<svg viewBox="0 0 190 190" aria-hidden="true"><g transform="rotate(14 95 95)"><rect x="42" y="30" width="50" height="50" rx="13" style="fill:var(--a1)"></rect><rect x="100" y="30" width="50" height="50" rx="13" style="fill:var(--a2)"></rect><rect x="42" y="88" width="50" height="50" rx="13" style="fill:var(--a3)"></rect><rect x="100" y="88" width="50" height="50" rx="13" style="fill:var(--lamp)"></rect><path d="m113 113 8 8 16-17" fill="none" style="stroke:var(--night)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"></path></g></svg>');
+  const open = z.questions.length - n;
+  box.append(el("p", null, [count(n, "question"), open && `${open} not finished`, bestWords(z)].filter(Boolean).join(" \u00b7 ")), el("h2", null, nameOf(z)), el("p", null, z.about || (n ? "Ready to play" : "It needs a question before you can play it.")),
+    el("div", { class: "toolbar" }, n > 0 && el("button", { class: "night-button lit", type: "button", onclick: () => openStart(z.id) }, "Play"), el("button", { class: n ? "night-button" : "night-button lit", type: "button", "aria-label": `Change ${nameOf(z)}`, onclick: () => openWriting(z.id) }, n ? "Change" : "Write the questions")));
+  return box;
+}
+
+// ---- Writing ---------------------------------------------------------------------------------
+
+const freshQuestion = () => ({ id: uid(), q: "", answers: ["", ""], right: 0, why: "" });
+const written = () => quizzes.find((z) => z.id === writing);
+function newQuiz() {
+  const z = { id: uid(), name: "", about: "", used: Date.now(), questions: [freshQuestion()] };
+  quizzes.push(z);
+  keepQuizzes();
+  openWriting(z.id);
+  $("quiz-name").focus();
+}
+function openWriting(id) {
+  writing = id;
+  const z = written();
+  openQuestion = (z.questions.find((q) => !complete(q)) || {}).id || null;
+  $("quiz-name").value = z.name;
+  $("quiz-about").value = z.about;
+  drawWriting();
+  openView("quizzes");
+  $("back").focus();
+}
+function closeWriting() {
+  const z = written();
+  writing = null;
+  // One that was opened and left empty is not worth a place in the list.
+  if (z && !z.name.trim() && !z.questions.some((q) => q.q.trim() || q.answers.some((a) => a.trim()))) { quizzes = quizzes.filter((x) => x !== z); keepQuizzes(); }
+  drawQuizzes();
+  openView("quizzes");
+}
+function drawWriting() {
+  const z = written();
+  if (!z) return;
+  $("write-play").disabled = playable(z).length === 0;
+  $("questions").replaceChildren(...z.questions.map((q, i) => questionCard(z, q, i)));
+}
+function questionCard(z, q, i) {
+  const open = q.id === openQuestion, words = el("span", null, q.q.trim() || "New question"), state = el("em", { class: "sub", style: "font-style:normal" });
+  const card = el("article", { class: "panel question", "data-id": q.id });
+  const check = () => {
+    words.textContent = q.q.trim() || "New question";
+    state.textContent = complete(q) ? "" : !q.q.trim() ? "Needs a question" : q.answers.filter((a) => a.trim()).length < 2 ? "Needs two answers" : "Mark the right answer";
+    $("write-play").disabled = playable(z).length === 0;
+  };
+  const changed = () => { keepQuizzes(); check(); };
+  card.append(el("button", { class: "question-row", type: "button", "aria-expanded": String(open), onclick: () => { openQuestion = open ? null : q.id; drawWriting(); focusCard(q.id); } }, el("b", null, String(i + 1)), words, state));
+  check();
+  if (!open) return card;
+  const ask = el("textarea", { class: "field", rows: 1, maxlength: 240, value: q.q, oninput: (e) => { q.q = e.target.value.replace(/\n/g, " "); changed(); } });
+  const choices = el("fieldset", { class: "choices" }, el("legend", null, "Answers. Mark the right one."), q.answers.map((a, n) => el("div", { class: "choice" },
+    el("input", { type: "radio", name: `right-${q.id}`, checked: q.right === n, "aria-label": `Answer ${n + 1} is right`, onchange: () => { q.right = n; changed(); } }),
+    el("input", { class: "field", value: a, maxlength: 120, placeholder: `Answer ${n + 1}`, "aria-label": `Answer ${n + 1}`, oninput: (e) => { q.answers[n] = e.target.value; changed(); }, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); if (n + 1 < q.answers.length) card.querySelectorAll(".choice .field")[n + 1].focus(); else if (q.answers.length < 4) addAnswer(z, q); } } }),
+    q.answers.length > 2 && drawnButton(`Take out answer ${n + 1}`, () => { q.answers.splice(n, 1); if (q.right > n || q.right >= q.answers.length) q.right = Math.max(0, q.right - 1); changed(); drawWriting(); focusCard(q.id); }))));
+  card.append(el("div", { class: "question-body" }, el("label", { class: "label" }, "Question", ask), choices,
+    q.answers.length < 4 && el("button", { class: "button", type: "button", style: "justify-self:start", onclick: () => addAnswer(z, q) }, "Add an answer"),
+    el("label", { class: "label" }, "Why, shown with the answer (if you like)", el("input", { class: "field", value: q.why, maxlength: 240, oninput: (e) => { q.why = e.target.value; changed(); } })),
+    el("div", { class: "toolbar" }, i > 0 && el("button", { class: "button quiet", type: "button", onclick: () => move(z, i, -1) }, "Move up"), i < z.questions.length - 1 && el("button", { class: "button quiet", type: "button", onclick: () => move(z, i, 1) }, "Move down"), el("span", { class: "grow" }), el("button", { class: "button quiet danger", type: "button", onclick: () => {
+      z.questions.splice(i, 1);
+      openQuestion = null;
+      keepQuizzes();
+      drawWriting();
+      undoToast("Question removed", () => { z.questions.splice(i, 0, q); openQuestion = q.id; keepQuizzes(); drawWriting(); drawQuizzes(); });
+    } }, "Remove question"))));
+  return card;
+}
+function drawnButton(label, act) { const b = drawn("button", { class: "button quiet icon", type: "button", "aria-label": label, title: "Take out" }, CROSS); b.addEventListener("click", act); return b; }
+const focusCard = (id) => { const b = $("questions").querySelector(`[data-id="${id}"] .question-row`); if (b) b.focus(); };
+function addAnswer(z, q) { q.answers.push(""); keepQuizzes(); drawWriting(); const all = $("questions").querySelectorAll(`[data-id="${q.id}"] .choice .field`); all[all.length - 1].focus(); }
+function move(z, i, by) { const [q] = z.questions.splice(i, 1); z.questions.splice(i + by, 0, q); keepQuizzes(); drawWriting(); focusCard(q.id); }
+$("quiz-name").addEventListener("input", (e) => { written().name = e.target.value; keepQuizzes(); });
+$("quiz-about").addEventListener("input", (e) => { written().about = e.target.value; keepQuizzes(); });
+$("add-question").addEventListener("click", () => {
+  const z = written(), q = freshQuestion();
+  z.questions.push(q);
+  openQuestion = q.id;
+  keepQuizzes();
+  drawWriting();
+  $("questions").querySelector(`[data-id="${q.id}"] textarea`).focus();
+});
+$("write-play").addEventListener("click", () => openStart(writing));
+$("copy-quiz").addEventListener("click", () => {
+  const twin = JSON.parse(JSON.stringify(written()));
+  Object.assign(twin, { id: uid(), name: `${nameOf(twin)}, copy`, used: Date.now() });
+  quizzes.push(twin);
+  keepQuizzes();
+  openWriting(twin.id);
+  $("quiz-name").focus();
+});
+$("remove-quiz").addEventListener("click", () => {
+  const z = written(), at = quizzes.indexOf(z);
+  quizzes.splice(at, 1);
+  keepQuizzes();
+  closeWriting();
+  undoToast(`${nameOf(z)} removed`, () => { quizzes.splice(at, 0, z); keepQuizzes(); drawQuizzes(); });
+});
+$("back").addEventListener("click", closeWriting);
+$("new").addEventListener("click", newQuiz);
+$("empty-new").addEventListener("click", newQuiz);
+$("empty-ready").addEventListener("click", () => { quizzes = readyMade(); keepQuizzes(); drawQuizzes(); });
+
+// ---- Before it starts ------------------------------------------------------------------------
+
+function openStart(id) {
+  const z = quizzes.find((x) => x.id === id), n = playable(z).length;
+  starting = { id, teams: [...last.teams] };
+  $("start-title").textContent = nameOf(z);
+  $("start-sub").textContent = count(n, "question") + (run ? `. ${run.name}, which is not finished, ends here.` : "");
+  $("mode-teams").checked = last.mode !== "alone";
+  $("mode-alone").checked = last.mode === "alone";
+  $("seconds").value = String(last.seconds);
+  $("shuffle").checked = !!last.shuffle;
+  drawTeams();
+  $("start").showModal();
+}
+function drawTeams() {
+  const alone = $("mode-alone").checked;
+  $("start-teams").hidden = alone;
+  $("add-team").hidden = alone || starting.teams.length >= MOST_TEAMS;
+  $("start-teams").replaceChildren(...starting.teams.map((t, i) => el("div", { style: `--c:var(--a${i + 1})` }, el("i"), el("input", { class: "field", value: t, maxlength: 30, placeholder: `Team ${i + 1}`, "aria-label": `Name of team ${i + 1}`, oninput: (e) => { starting.teams[i] = e.target.value; } }),
+    starting.teams.length > 1 && drawnButton(`Take out team ${i + 1}`, () => { starting.teams.splice(i, 1); drawTeams(); }))));
+}
+$("mode-teams").addEventListener("change", drawTeams);
+$("mode-alone").addEventListener("change", drawTeams);
+$("add-team").addEventListener("click", () => { starting.teams.push(""); drawTeams(); $("start-teams").querySelector("div:last-child input").focus(); });
+$("start-cancel").addEventListener("click", () => $("start").close());
+$("start-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!starting) return;
+  last = { mode: $("mode-alone").checked ? "alone" : "teams", teams: starting.teams.map((t, i) => t.trim() || `Team ${i + 1}`), seconds: Number($("seconds").value) || 0, shuffle: $("shuffle").checked };
+  save("setup", last);
+  $("start").close();
+  const z = quizzes.find((x) => x.id === starting.id);
+  z.used = Date.now();
+  keepQuizzes();
+  begin(z.id, nameOf(z), playable(z), false);
+});
+
+// ---- On stage --------------------------------------------------------------------------------
+
+function mixed(list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+/** The questions are copied, so a quiz can be changed while a game waits. */
+function begin(quiz, name, questions, again) {
+  const items = (last.shuffle ? mixed(questions) : questions).map((q) => {
+    const full = q.answers.map((text, i) => ({ text: text.trim(), right: i === q.right })).filter((a) => a.text);
+    const answers = last.shuffle ? mixed(full) : full;
+    return { q: q.q, why: q.why || "", answers: answers.map((a) => a.text), right: answers.findIndex((a) => a.right), picked: null, shown: false, got: [] };
+  });
+  run = { quiz, name, mode: last.mode, seconds: last.seconds, again, teams: last.teams, at: 0, items };
+  save("run", run);
+  if (!$("stage").open) $("stage").showModal();
+  drawStage(true);
+}
+const pointsOf = (r) => r.teams.map((name, i) => ({ name, c: i + 1, points: r.items.filter((q) => q.got.includes(i)).length }));
+function stopClock() { window.clearInterval(timer); timer = 0; }
+function startClock() {
+  stopClock();
+  const q = run.items[run.at], on = run.seconds > 0 && !q.shown;
+  $("clock").hidden = !on;
+  if (!on) return;
+  ends = Date.now() + run.seconds * 1000;
+  const tick = () => {
+    const left = Math.max(0, ends - Date.now());
+    $("clock-now").textContent = String(Math.ceil(left / 1000));
+    $("clock").querySelector(".left").setAttribute("stroke-dasharray", `${left / (run.seconds * 10)} 100`);
+    if (left > 0) return;
+    stopClock();
+    if (run.mode === "alone") reveal(null, "Time is up. ");
+    else $("why").textContent = "Time is up. Show the answer when everyone has written theirs.";
+  };
+  tick();
+  timer = window.setInterval(tick, 200);
+}
+function drawStage(fresh) {
+  const q = run.items[run.at], alone = run.mode === "alone", final = run.at === run.items.length - 1;
+  $("where").textContent = `${run.at + 1} of ${run.items.length}`;
+  $("steps").replaceChildren(...run.items.map((_, i) => el("i", { "data-now": i === run.at, "data-past": i < run.at })));
+  $("steps").hidden = false;
+  $("leave").textContent = "Leave";
+  $("show-main").className = "show-main";
+  $("show-main").replaceChildren(
+    el("h2", { id: "ask", tabindex: -1 }, q.q),
+    el("div", { class: "answers" }, q.answers.map((a, i) => {
+      const right = q.shown && i === q.right, picked = q.shown && i === q.picked;
+      const b = el("button", { class: "answer", type: "button", style: `--c:var(--a${i + 1})`, "aria-disabled": q.shown && "true", "data-right": right, "data-picked": picked, onclick: () => reveal(i) }, el("b", null, String(i + 1)), el("span", null, a));
+      if (right) b.append(drawn("small", { style: "display:grid", role: "img", "aria-label": "Right answer" }, TICK));
+      else if (picked) b.append(el("small", null, alone ? "Your answer" : "Not this one"));
+      return b;
+    })),
+    el("p", { class: "why", id: "why", role: "status" }, q.shown ? q.why : ""));
+  const next = q.shown
+    ? el("button", { class: "night-button lit", type: "button", id: "go-on", onclick: forward }, final ? "See how it went" : "Next question")
+    : !alone && el("button", { class: "night-button lit", type: "button", id: "go-on", onclick: () => reveal(null) }, "Show the answer");
+  const back = run.at > 0 && !alone && el("button", { class: "night-button", type: "button", onclick: () => { run.at -= 1; save("run", run); drawStage(true); } }, "Back");
+  $("show-end").replaceChildren(...[alone ? el("p", { class: "teams", style: "color:var(--dim)" }, q.shown ? "Press Enter to go on" : `Press 1 to ${q.answers.length}, or an answer`) : el("div", { class: "teams", role: "group", "aria-label": "Teams" }, pointsOf(run).map((t, i) => el("button", { class: "team", type: "button", style: `--c:var(--a${t.c})`, "aria-pressed": String(q.got.includes(i)), "aria-disabled": !q.shown && "true", title: q.shown ? "Give or take the point" : "Points are given once the answer shows", onclick: () => give(i) }, el("b", null, String(t.points)), el("span", null, t.name), q.shown && el("small", null, q.got.includes(i) ? "right" : `key ${i + 1}`)))), back, next].filter(Boolean));
+  if (fresh) { startClock(); $("ask").focus(); $("stage").scrollTop = 0; }
+}
+function reveal(i, before = "") {
+  const q = run && run.items[run.at];
+  if (!q || q.shown) return;
+  stopClock();
+  $("clock").hidden = true;
+  q.shown = true;
+  q.picked = i;
+  save("run", run);
+  drawStage(false);
+  if (run.mode === "alone") $("why").textContent = `${before || (i === q.right ? "That is right. " : "Not quite. ")}${q.why}`;
+  $("go-on").focus();
+}
+function give(i) {
+  const q = run && run.items[run.at];
+  if (!q || !q.shown || i >= run.teams.length || run.mode === "alone") return;
+  q.got = q.got.includes(i) ? q.got.filter((x) => x !== i) : [...q.got, i];
+  save("run", run);
+  const held = [...$("show-end").querySelectorAll(".team")].indexOf(document.activeElement);
+  drawStage(false);
+  (held >= 0 ? $("show-end").querySelectorAll(".team")[held] : $("go-on")).focus();
+}
+function forward() {
+  if (!run) return;
+  if (run.at < run.items.length - 1) { run.at += 1; save("run", run); drawStage(true); return; }
+  const r = run, alone = r.mode === "alone", right = r.items.filter((q) => q.picked === q.right).length;
+  run = null;
+  save("run", null);
+  // A second try at the missed ones is practice, and is not kept as a result.
+  if (!r.again) {
+    results.unshift({ id: uid(), quiz: r.quiz, name: r.name, at: Date.now(), mode: r.mode, right, total: r.items.length, teams: alone ? [] : pointsOf(r) });
+    results = results.slice(0, 200);
+    save("results", results);
+    tellMini();
+  }
+  drawEnd(r, right);
+  drawQuizzes();
+  drawResults();
+}
+function drawEnd(r, right) {
+  stopClock();
+  const alone = r.mode === "alone", total = r.items.length, missed = r.items.filter((q) => q.picked !== q.right);
+  $("where").textContent = r.name;
+  $("steps").replaceChildren();
+  $("clock").hidden = true;
+  $("leave").textContent = "Close";
+  $("show-main").className = "show-main finale";
+  $("show-end").replaceChildren();
+  const asked = missed.map((q) => ({ q: q.q, why: q.why, answers: q.answers, right: q.right }));
+  const all = r.items.map((q) => ({ q: q.q, why: q.why, answers: q.answers, right: q.right }));
+  const again = el("button", { class: alone && missed.length ? "night-button" : "night-button lit", type: "button", onclick: () => begin(r.quiz, r.name, all, r.again) }, "Play again");
+  if (alone) {
+    const ring = drawn("div", { class: "ring" }, `<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="92"></circle>${right ? `<circle class="left" cx="100" cy="100" r="92" pathLength="100" stroke-dasharray="${right / total * 100} 100"></circle>` : ""}</svg>`);
+    ring.append(el("div", null, el("strong", { class: "digits" }, String(right)), el("span", null, `of ${total}`)));
+    const words = right === total ? "All of them right" : right / total >= 0.7 ? "Most of them right" : right > 0 ? "A good start" : "None yet";
+    $("show-main").replaceChildren(...[el("h2", { id: "ask", tabindex: -1 }, words), ring,
+      el("div", { class: "toolbar" }, missed.length > 0 && el("button", { class: "night-button lit", type: "button", onclick: () => begin(r.quiz, r.name, asked, true) }, missed.length === 1 ? "Try the one you missed" : `Try the ${missed.length} you missed`), again),
+      missed.length > 0 && el("ul", { class: "list missed", "aria-label": "The ones you missed" }, missed.map((q) => el("li", null, el("strong", null, q.q), el("p", null, `${q.answers[q.right]}. ${q.why}`))))].filter(Boolean));
+  } else {
+    const teams = ranked(pointsOf(r)), top = Math.max(1, teams[0].points);
+    $("show-main").replaceChildren(el("h2", { id: "ask", tabindex: -1 }, winners(teams)),
+      el("div", { class: "podium" }, teams.map((t) => el("div", { style: `--c:var(--a${t.c})` }, el("span", null, t.name), el("i", { style: `height:${44 + (t.points / top) * 150}px` }, String(t.points))))),
+      el("p", { style: "color:var(--dim)" }, `Points out of ${total}`), el("div", { class: "toolbar" }, again));
+  }
+  $("ask").focus();
+  $("stage").scrollTop = 0;
+}
+function leave() { stopClock(); if ($("stage").open) $("stage").close(); drawQuizzes(); }
+$("leave").addEventListener("click", leave);
+$("stage").addEventListener("cancel", (e) => { e.preventDefault(); leave(); });
+$("stage").addEventListener("keydown", (e) => {
+  if (!run || e.ctrlKey || e.metaKey || e.altKey) return;
+  const q = run.items[run.at], n = Number(e.key);
+  if (n >= 1 && n <= 9) { e.preventDefault(); if (!q.shown) { if (n <= q.answers.length) reveal(n - 1); } else give(n - 1); }
+  // A button under focus answers Enter by itself.
+  else if (e.key === "Enter" && !(e.target.closest && e.target.closest("button")) && $("go-on")) { e.preventDefault(); $("go-on").click(); }
+});
+$("resume-go").addEventListener("click", () => { if (!run) return; $("stage").showModal(); drawStage(true); });
+$("resume-drop").addEventListener("click", () => {
+  const was = run;
+  run = null;
+  save("run", null);
+  drawQuizzes();
+  undoToast("Game ended", () => { run = was; save("run", run); drawQuizzes(); });
+});
+
+// ---- Results and views -----------------------------------------------------------------------
+
+function drawResults() {
+  $("results-panel").hidden = results.length === 0;
+  $("results-empty").hidden = results.length > 0;
+  $("results-list").replaceChildren(...results.map((r) => el("li", { class: "item" },
+    el("div", null, el("strong", null, r.name), el("p", { class: "sub" }, `${dateWords(r.at)} \u00b7 ${r.mode === "alone" ? "on your own" : winners(r.teams)}`), r.mode !== "alone" && el("p", { class: "sub" }, ranked(r.teams).map((t) => `${t.name} ${t.points}`).join(", "))),
+    r.mode === "alone" && el("span", { class: "score digits" }, `${r.right} of ${r.total}`),
+    drawnButton(`Remove the result of ${r.name}, ${dateWords(r.at)}`, () => {
+      const was = results;
+      results = results.filter((x) => x.id !== r.id);
+      const put = () => { save("results", results); tellMini(); drawResults(); drawQuizzes(); };
+      put();
+      undoToast("Result removed", () => { results = was; put(); });
+    }))));
+}
+$("results-go").addEventListener("click", () => openView("quizzes"));
+function openView(name) {
+  view = name === "results" ? "results" : "quizzes";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  $("quizzes").hidden = view !== "quizzes" || !!writing;
+  $("write").hidden = view !== "quizzes" || !writing;
+  $("results").hidden = view !== "results";
+  $("new").hidden = !!writing || quizzes.length === 0;
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => { if (writing && tab.dataset.view === "quizzes" && view === "quizzes") closeWriting(); else openView(tab.dataset.view); });
+  tab.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    openView(view === "quizzes" ? "results" : "quizzes");
+    document.querySelector(`[data-view="${view}"]`).focus();
+  });
+}
+drawQuizzes();
+drawResults();
+openView(view);
+</script>
+</body>
+</html>
