@@ -59,7 +59,7 @@ export function OverSheet({ workspace, count, open, onClose }: OverHost) {
   const grew = c?.folders.filter((f) => f.by > 0) ?? [], shrank = c?.folders.filter((f) => f.by < 0).reverse() ?? [], most = grew[0]?.by || 1, wide = files?.[0]?.by || 1;
   const quick = BACKS.map((b) => ({ ...b, day: to && all.length > 1 ? countBefore(all.slice(0, -1), to.at, b.back) : undefined })).filter((b, i, list) => b.day && (to as Day).at - b.day.at >= b.back * 0.8 * DAY_MS && list.findIndex((x) => x.day === b.day) === i);
   const near = scaleOf(points.map((p) => p.value)), notes = [
-    near.from > 0 && `The line is drawn from nearer, so it begins at ${tickWords(near.from, (near.ticks[1] as number) - near.from)} and not at nothing.`,
+    near.from > 0 && `The scale begins at ${tickWords(near.from, (near.ticks[1] as number) - near.from)}, not at 0, so that a small change can be seen.`,
     points.some((p) => p.partly) && "A ring is a count that did not reach everything, so there was at least that much.",
     all.length < 3 && "Between two counts the line is only a guess.",
   ].filter(Boolean);

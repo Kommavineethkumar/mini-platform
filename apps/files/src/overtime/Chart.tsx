@@ -6,7 +6,7 @@ import type { HomeTone } from "@mini/kit";
 import type { Clock } from "../finder/dates";
 import { dayWords, nearest, plural, scaleOf, signed, sizeWords, tickWords, type Point } from "./model";
 
-const HIGH = 216, TOP = 14, LOW = 26, LEFT = 58, RIGHT = 18;
+const HIGH = 216, TOP = 14, LOW = 26, RIGHT = 18;
 
 /** The width a chart has to draw in. */
 export function useWidth(first: number) {
@@ -29,6 +29,9 @@ export function Chart({ points, name, tone, since, clock, onSince }: { points: r
   const { box, wide } = useWidth(720), [at, setAt] = useState<number>(), [keys, setKeys] = useState(false);
   const last = points.length - 1, scale = useMemo(() => scaleOf(points.map((p) => p.value)), [points]);
   useEffect(() => { setAt(undefined); }, [points.length]);
+  const ticks = scale.ticks.map((v) => ({ v, words: tickWords(v, (scale.ticks[1] as number) - (scale.ticks[0] as number)) }));
+  // As much room as the longest of them takes.
+  const LEFT = Math.max(...ticks.map((t) => t.words.length)) * 6.8 + 16;
   const from = points[0]?.at ?? 0, to = points[last]?.at ?? 1, room = Math.max(40, wide - LEFT - RIGHT), base = HIGH - LOW;
   const x = (t: number) => LEFT + ((t - from) / Math.max(1, to - from)) * room, y = (v: number) => base - ((v - scale.from) / (scale.to - scale.from)) * (base - TOP);
   const spots = points.map((p): [number, number] => [x(p.at), y(p.value)]), path = line(spots);
@@ -38,7 +41,7 @@ export function Chart({ points, name, tone, since, clock, onSince }: { points: r
     points.forEach((p, i) => { const px = x(p.at), before = out.length ? x((points[out.at(-1) as number] as Point).at) : Number.NEGATIVE_INFINITY; if (px - before >= gap && (i === last || x(to) - px >= gap)) out.push(i); });
     if (out.at(-1) !== last) out.push(last);
     return out;
-  }, [points, wide]);
+  }, [points, wide, LEFT]);
   const start = points[since] as Point, here = at ?? (keys ? last : undefined), read = here === undefined ? undefined : points[here], spot = here === undefined ? undefined : spots[here];
   const dots = points.length <= 1 || room / points.length >= 14;
   const find = (e: { clientX: number; currentTarget: EventTarget | null }) => {
@@ -57,7 +60,7 @@ export function Chart({ points, name, tone, since, clock, onSince }: { points: r
       onKeyDown={step} onFocus={(e) => setKeys((e.currentTarget as HTMLElement).matches(":focus-visible"))} onBlur={() => { setKeys(false); setAt(undefined); }}
       onPointerMove={(e) => { setKeys(false); setAt(find(e)); }} onPointerLeave={() => setAt(undefined)} onClick={(e) => { const i = find(e); if (i < last) onSince(i); }}>
       <svg width={wide} height={HIGH} aria-hidden="true">
-        {scale.ticks.map((v) => <g key={v}><line class="over-grid" x1={LEFT} x2={wide - RIGHT} y1={y(v)} y2={y(v)} /><text class="over-tick" x={LEFT - 10} y={y(v)} dy=".32em" text-anchor="end">{tickWords(v, (scale.ticks[1] as number) - (scale.ticks[0] as number))}</text></g>)}
+        {ticks.map(({ v, words }) => <g key={v}><line class="over-grid" x1={LEFT} x2={wide - RIGHT} y1={y(v)} y2={y(v)} /><text class="over-tick" x={LEFT - 10} y={y(v)} dy=".32em" text-anchor="end">{words}</text></g>)}
         {last > 0 && since < last && <rect class="over-span" x={x(start.at)} y={TOP} width={Math.max(0, x(to) - x(start.at))} height={base - TOP} />}
         {scale.from === 0 && last > 0 && <path class="over-area" d={`${path}L${x(to)} ${base}L${x(from)} ${base}Z`} />}
         <path class="over-line" d={path} />
