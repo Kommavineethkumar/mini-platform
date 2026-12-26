@@ -29,6 +29,8 @@
 .cmd-starter { display: grid; align-content: start; justify-items: start; gap: var(--sp-1); padding: var(--sp-4); border: 0; color: var(--ink); font: inherit; text-align: start; transition: background var(--dur-fast) var(--ease), transform var(--dur-base) var(--ease); }
 .cmd-starter:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
 .cmd-starter:active { transform: scale(var(--press-scale)); }
+:root[data-motion="reduced"] .cmd-starter { transition: background var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .cmd-starter { transition: background var(--dur-fast) var(--ease); } }
 .cmd-starter-icon { width: 36px; height: 36px; margin-bottom: var(--sp-15); border-radius: var(--r-lg); }
 .cmd-starter-title { font-weight: var(--fw-semibold); }
 .cmd-starter > .muted { font-size: var(--fs-sm); }
