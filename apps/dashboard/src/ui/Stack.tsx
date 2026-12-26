@@ -196,6 +196,12 @@ const isGreeting = (i: Instance) => i.ref.t === "builtin" && i.ref.id === "greet
 /** Whether a tile can share a spot at all: the greeting is the top of the page, not a widget among others. */
 export const canStack = (store: Store, inst: Instance): boolean => !store.fixed.value && !isGreeting(inst) && (store.doc.value?.items.length ?? 0) > 1;
 
+/** The widgets `inst` can move onto the spot of: on screen, not the greeting, not in its own stack, and with room. */
+export function stackChoices(store: Store, inst: Instance): Instance[] {
+  const items = store.doc.value?.items ?? [], aside = store.aside.value;
+  return items.filter((i) => i.id !== inst.id && !isGreeting(i) && !(inst.stack && i.stack === inst.stack) && !aside.has(i.id) && (stackOf(items, i.id)?.length ?? 1) < MAX_STACK);
+}
+
 export function StackField({ store, inst, title }: { store: Store; inst: Instance; title: string }) {
   const items = store.doc.value?.items ?? [];
   const members = stackOf(items, inst.id);

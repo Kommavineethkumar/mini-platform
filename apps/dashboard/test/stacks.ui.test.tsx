@@ -130,4 +130,24 @@ describe("Widget stacks", () => {
     await press("Next widget in this spot");
     expect(shown()).toEqual(["due"]);
   });
+
+  it("shares a spot from a tile's own menu, without Edit widget", async () => {
+    const { store } = await mountLab(root, { host: host(), items: [app("due", "due"), app("done", "done"), app("notes", "notes")] });
+    await settle();
+    await press("More for Due soon");
+    await press("Share a spot with…");
+    await press("Done lately");
+    expect(store.doc.value?.items.map((i) => [i.id, !!i.stack])).toEqual([["done", true], ["due", true], ["notes", false]]);
+    expect(store.toastText.value).toBe("Due soon shares a spot with Done lately.");
+    expect(shown()).toEqual(["due", "notes"]);
+    // Each widget in the spot has its own settings: Edit widget picks which one, and brings it forward.
+    await act(async () => { openEdit("due", { x: 0, y: 0 }); });
+    await settle();
+    const which = [...document.querySelectorAll("select")].find((s) => s.value === "due") as HTMLSelectElement;
+    await act(async () => { which.value = "done"; which.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    expect(editing.value?.id).toBe("done");
+    expect(shown()).toEqual(["done", "notes"]);
+    expect(document.querySelector('[data-testid="edit-widget"] .ew-h')?.textContent).toContain("Done lately");
+  });
 });

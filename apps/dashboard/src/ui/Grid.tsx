@@ -19,7 +19,7 @@ import { ProjectHead, onlyInWords } from "./ProjectTiles";
 import { TILE_MENU_WIDTH, TileMenu, openTileMenu, sendable } from "./TileMenu";
 import { isPin, pinOf } from "../core/pins";
 import { GridCtl } from "./gridctl";
-import { StackBar, StackEmpty, arrival, drawnItems, flipTo, holdFront, membersOf, stackFronts, useStackGestures } from "./Stack";
+import { StackBar, StackEmpty, canStack, arrival, drawnItems, flipTo, holdFront, membersOf, stackFronts, useStackGestures } from "./Stack";
 import type { Why } from "../core/stacks";
 import { AudienceView, audience, redact } from "./Redacted";
 import { canChooseTile, ChoiceLine, chosenTitle } from "./tileChoice";
@@ -131,7 +131,7 @@ const Card = pure(function Card({ inst, ctl, index, total, why, auto = inst.id, 
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const count = pin ? pinCount(store, inst) : undefined;
   // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here and in a project.
-  const hasMenu = !editing && !bare && (pin || !!members || !!sendable(store, inst) || canChooseTile(store, inst) || (!!store.projectTiles.offered.value && !alwaysShown(inst.ref)));
+  const hasMenu = !editing && !bare && (pin || !!members || canStack(store, inst) || !!sendable(store, inst) || canChooseTile(store, inst) || (!!store.projectTiles.offered.value && !alwaysShown(inst.ref)));
   // Every widget in the spot is empty: the stack says so once. A tile flipped to by hand, or pinned, shows its own words.
   const own = tileView(store, inst, st, act);
   const view = members && all === "empty" && why !== "chosen" && why !== "pinned" && !editing ? { body: <StackEmpty store={store} members={members} /> } : own;
