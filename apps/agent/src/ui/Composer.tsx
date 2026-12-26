@@ -958,7 +958,7 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
   );
 }
 
-type AddView = "main" | "files" | "context" | "image" | "project";
+type AddView = "main" | "files" | "context" | "context-more" | "image" | "project";
 
 /** The project folder of the chat on screen, when a coding agent is chosen for it: only such an agent works in one. */
 function shownProject(s: UiState): string | undefined {
@@ -1114,20 +1114,35 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 {row("file", "From this computer…", "PDF, Word, Excel, PowerPoint or text", () => { close(); onPickDocuments(); })}
               </>
             )}
-            {view === "context" && (
+            {view === "context" && (() => {
+              const items = [
+                ...context.map((src) => ({ key: `src:${src.action}:${src.label}`, el: row(src.icon, src.label, src.hint, () => { void c.attach(src); close(); }) })),
+                ...(onInsert ? [
+                  { key: "at", el: row("agent", "Mention a bot or skill", "Type @ to hand the message to a bot, or attach a skill or memory", () => { close(); onInsert("@"); }) },
+                  ...(notesAction(s.actions ?? [], "search") ? [{ key: "note", el: row("note", "A note…", "Find one of your notes by its title", () => { close(); onInsert("@note:"); }) }] : []),
+                  ...(canPick(c, "task") ? [{ key: "task", el: row("kanban", "A task…", "Find one on your board by its title", () => { close(); onInsert("@task:"); }) }] : []),
+                  ...(canPick(c, "event") ? [{ key: "event", el: row("cal", "An event…", "Find one of the next 30 days by its title", () => { close(); onInsert("@event:"); }) }] : []),
+                  ...(canPick(c, "app") ? [{ key: "app", el: row("box", "An app in Builder…", "Find one you are making by its name", () => { close(); onInsert("@app:"); }) }] : []),
+                  ...(canPick(c, "session") ? [{ key: "session", el: row("users", "A session in Creative…", "Find a brainstorm, meeting or review by its title", () => { close(); onInsert("@session:"); }) }] : []),
+                  { key: "slash", el: row("layers", "Commands and templates", "Type / for commands, prompt templates and skills", () => { close(); onInsert("/"); }) },
+                ] : []),
+              ];
+              // Keep Add context within 10 rows (including Back): fold extra rows behind More…
+              const overflow = items.length > 9;
+              const shown = overflow ? items.slice(0, 8) : items;
+              return (
+                <>
+                  {back}
+                  {shown.map((x) => <span key={x.key} style={{ display: "contents" }}>{x.el}</span>)}
+                  {overflow && row("more", "More…", "Sessions and commands", () => setView("context-more"))}
+                </>
+              );
+            })()}
+            {view === "context-more" && (
               <>
-                {back}
-                {context.map((src) => row(src.icon, src.label, src.hint, () => { void c.attach(src); close(); }))}
-                {onInsert && (
-                  <>
-                    {row("agent", "Mention a bot or skill", "Type @ to hand the message to a bot, or attach a skill or memory", () => { close(); onInsert("@"); })}
-                    {!!notesAction(s.actions ?? [], "search") && row("note", "A note…", "Find one of your notes by its title", () => { close(); onInsert("@note:"); })}
-                    {canPick(c, "task") && row("kanban", "A task…", "Find one on your board by its title", () => { close(); onInsert("@task:"); })}
-                    {canPick(c, "event") && row("cal", "An event…", "Find one of the next 30 days by its title", () => { close(); onInsert("@event:"); })}
-                    {canPick(c, "app") && row("box", "An app in Builder…", "Find one you are making by its name", () => { close(); onInsert("@app:"); })}
-                    {row("layers", "Commands and templates", "Type / for commands, prompt templates and skills", () => { close(); onInsert("/"); })}
-                  </>
-                )}
+                <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("context")}><span class="l"><Icon name="left" size={14} />Back</span></button>
+                {onInsert && canPick(c, "session") && row("users", "A session in Creative…", "Find a brainstorm, meeting or review by its title", () => { close(); onInsert("@session:"); })}
+                {onInsert && row("layers", "Commands and templates", "Type / for commands, prompt templates and skills", () => { close(); onInsert("/"); })}
               </>
             )}
             {view === "image" && (

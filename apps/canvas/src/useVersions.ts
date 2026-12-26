@@ -75,6 +75,9 @@ export async function askForVersion(call: (action: string, input: unknown) => Pr
     const r = parseProposal(out.text, brief, read());
     return "problem" in r ? { frame: brief.frame, status: "problem", problem: r.problem } : { frame: brief.frame, status: "ready", proposal: r.proposal };
   } catch (e) {
+    if ((e as { code?: unknown } | null)?.code === "not_found") {
+      return { frame: brief.frame, status: "problem", problem: "Agent is not installed here. Install it from the Library, then try again." };
+    }
     return { frame: brief.frame, status: "problem", problem: `Mini's agent could not be asked: ${explain(e)}` };
   }
 }

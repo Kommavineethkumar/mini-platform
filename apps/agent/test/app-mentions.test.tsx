@@ -276,7 +276,7 @@ describe("the message box", () => {
     c.set({ attachments: full });
     await attachPick(c, pick);
     expect(c.state.attachments).toEqual(full);
-    expect(c.state.error).toBe(`A message can carry up to ${MAX_ATTACHMENTS} tasks, events and apps.`);
+    expect(c.state.error).toBe(`A message can carry up to ${MAX_ATTACHMENTS} tasks, events, apps and sessions.`);
   });
 
   it("has a row for each kind under Add, only for the apps that are there, and no more than ten", async () => {
@@ -320,7 +320,15 @@ describe("what the model gets", () => {
   });
 
   it("is told what the ids are for in a chat where one of those things is attached", () => {
-    expect(attachedRules([{ role: "user", content: '<context kind="doc" label="Call the plumber" task-id="t1">\nCall\n</context>\n\nDo it' }])).toContain("task-id, event-id or app-id");
+    expect(attachedRules([{ role: "user", content: '<context kind="doc" label="Call the plumber" task-id="t1">\nCall\n</context>\n\nDo it' }])).toContain("task-id, event-id, app-id or session-id");
+    expect(attachedRules([{ role: "user", content: '<context kind="doc" label="Offsite" session-id="s1">\nDecided: Launch\n</context>\n\nPlan it' }])).toContain("session-id");
     expect(attachedRules([{ role: "user", content: "Do it" }])).toBe("");
+  });
+
+  it("supports @session: picks from Creative and degrades cleanly when Creative is absent", () => {
+    expect(parseAtMentions("@session:offsite")[0]?.kind).toBe("session");
+    expect(pickAction(ACTIONS as never, "session")).toBeUndefined();
+    const creative = { id: "creative.sessions.find.v1", appId: "dev.mini.creative", sideEffect: "none" };
+    expect(pickAction([...ACTIONS, creative] as never, "session")).toBe("creative.sessions.find.v1");
   });
 });

@@ -11,7 +11,7 @@ import { installedRows, type InstalledRow } from "./core/installedRows";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ORIGINS_KEY } from "./core/seed";
 import { ASKS_KEY } from "./core/ask";
-import { canvasShelf } from "./core/kitShelf";
+import { canvasShelf, localKitShelf, resilientKitShelf } from "./core/kitShelf";
 import { CHAT_OPEN_KEY, CHAT_WIDTH_KEY, NO_MODEL_KEY } from "./core/chatWidth";
 import { type TypedBook, TYPED_KEY } from "./core/typedWords";
 import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
@@ -151,7 +151,7 @@ async function boot() {
           new Promise<string>((_, no) => setTimeout(() => no(new Error("The agent took too long.")), 45000)),
         ])
       : null,
-    kits: inside ? canvasShelf((action, input) => mini.call(action, input)) : null,
+    kits: inside ? resilientKitShelf(canvasShelf((action, input) => mini.call(action, input)), localKitShelf(mini.kv)) : null,
     ...(inside ? { kitTeam: () => import("./core/kitTeam").then((m) => m.openKitTeam(mini.collab)) } : {}),
     // Apps shown to the team while they are being made (core/teamApps.ts), and the open one as a shared item.
     ...(inside ? {

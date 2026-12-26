@@ -11,7 +11,7 @@ import { panelLine, signsNow, STANDS, wayTo, type Seen } from "../../core/harnes
 import type { RequestCheck } from "../../core/harness/request";
 import { TIMES, timeWords } from "../../core/harness/time";
 import type { Fill, Indicator, PanelPart, Sign, Target, Tone, WorkNote, WorkSpec, WorkState } from "../../core/harness/types";
-import { openView } from "../common";
+import { openAppView } from "../common";
 import type { Setup } from "../../core/setups";
 import type { Controller, UiState } from "../controller";
 import { workSpec } from "./panelActions";
@@ -239,7 +239,7 @@ export function WorkPanel({ c, s, setup, request, onSay }: { c: Controller; s: U
         <div class="wp-body">
           <p class="muted wp-small">{w.picked ? `Chosen because ${w.picked}. ` : ""}{spec.about}{" "}
             {!s.session.running && !s.conv?.bot && <LinkButton tone="muted" onClick={() => void c.setups.choose(undefined)}>Take it off</LinkButton>}
-            {app && <>{" "}<LinkButton onClick={() => openView(c, { app: app.id, view: "main", slot: "pane" })}>Open {app.name}</LinkButton></>}</p>
+            {app && <>{" "}<LinkButton onClick={() => { void openAppView(c, { id: app.id, name: app.name }, { view: "main", slot: "pane" }); }}>Open {app.name}</LinkButton></>}</p>
           <div class="wp-time">
             <span class="lbl" id="wp-time">Your time for questions</span>
             <Segmented kind="choice" label="Your time for questions" items={TIME_ITEMS} value={timeKey(w.minutes)} onChange={(v) => void c.workPanel.minutes(v === ANY ? null : Number(v))} />

@@ -820,11 +820,24 @@ describe("What next, at the foot of the recap", () => {
   it("keeps one primary button and the jobs in one menu", async () => {
     await foot();
     expect([...root.querySelectorAll(".recap-foot button")].map((b) => b.textContent?.trim())).toEqual(["Copy summary", "Send or save", "What next"]);
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan on a timeline", "Plan a follow-up", "Put on a board", "Make an app from this", "Add to a task…"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan on a timeline", "Plan a follow-up", "Put on a board", "Make an app from this", "Ask the Agent about this", "Add to a task…"]);
     // The words themselves, out of here: beside Copy summary, and not in What next as well.
     await whatNext();
     await whatNext("Send or save");
     expect(items().map((i) => i.textContent?.trim())).toEqual(["Make a report…", "Send to…", "Make a note", "Save as file"]);
+  });
+
+  it("asks the Agent with the recap, and tells the person in plain words if Agent is not installed", async () => {
+    await foot();
+    await press("Ask the Agent about this");
+    expect(last()).toMatchObject({ intent: "ask.agent", data: { back } });
+    expect(String(last().data.prompt)).toContain("Offsite ideas");
+    expect(JSON.stringify(last())).not.toMatch(/Rico|Amy|"me"|amy/);
+
+    fx.send.mockResolvedValueOnce({ ok: false, handler: null, status: "none" });
+    await whatNext();
+    await press("Ask the Agent about this");
+    expect(root.textContent).toContain("Agent is not installed here");
   });
 
   it("sends the recap as Markdown, with a way back that is the session's id alone", async () => {

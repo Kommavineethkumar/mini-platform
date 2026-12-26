@@ -16,6 +16,7 @@ import type { ContextRow } from "./BoardContextMenu";
 import { contextNow, LIST_MAX, LIST_TASKS, offered, onScreen, openTask, taskPlace } from "./boardTasks";
 import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
+import { appProblem } from "./handoff";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { cardMeasureFor } from "./cards";
 import { isLocked } from "./layerFlags";
@@ -239,7 +240,17 @@ export function useThings(host: ThingsHost): Things {
     if (state?.is === "gone") { try { mini.ui.openView({ app, view: "main", params: {} }); } catch { say(`${appName} could not be opened.`, false); } return; }
     if (t.kind === "task") { const why = openTask(board, t.id); if (why) say(why, false); return; }
     const is = t.kind === "event" && state?.is === "known" && state.day ? { ...t, day: state.day } : t;
-    const go = (known: Offered) => { try { mini.ui.openView(openThing(is, known)); } catch { say(`${opensIn(is, known) ?? "That file"} could not be opened.`, false); } };
+    const go = (known: Offered) => {
+      const target = openThing(is, known);
+      if (is.kind === "item" && typeof mini.request === "function") {
+        void appProblem({ id: target.app, name: appName }, mini).then((why) => {
+          if (why) { say(why, false); return; }
+          try { mini.ui.openView(target); } catch { say(`${appName} could not be opened.`, false); }
+        });
+        return;
+      }
+      try { mini.ui.openView(target); } catch { say(`${opensIn(is, known) ?? "That file"} could not be opened.`, false); }
+    };
     // Which app a file opens in depends on what is installed: asked on the press when it is not known yet.
     if (t.kind === "file" && !acts) void offered().then(go); else go(acts);
   };

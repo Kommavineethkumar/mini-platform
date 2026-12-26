@@ -81,7 +81,8 @@ const MAKERS: readonly (readonly [app: string, icon: string, untitled: string, a
     return things([output.task], "task", "title").map((t) => (project ? { ...t, project } : t));
   }],
   ["dev.mini.schedule", "cal", "An event", /^schedule\.event\.create\.v\d+$/, event],
-  ["dev.mini.builder", "box", "An app", /^builder\.(draft\.create|starter\.use|app\.change)\.v\d+$/, (_input, output) => things([{ id: output.draftId, name: output.name }], "project", "name")],
+  ["dev.mini.builder", "box", "An app", /^builder\.(draft\.create|starter\.use|app\.(?:change|fix))\.v\d+$/, (_input, output) => things([{ id: output.draftId, name: output.name }], "project", "name")],
+  ["dev.mini.creative", "users", "A session", /^creative\.(session\.start|cards\.add|card\.change)\.v\d+$/, holds("session", "session", "title")],
   ["dev.mini.recipes", "wand", "A recipe", /^recipes\.save\.v\d+$/, holds("recipe", "recipeId", "title")],
   ["dev.mini.recipes", "clock", "A routine", /^recipes\.routine\.create\.v\d+$/, (_input, output) => things([output.routine], "routineId", "label").map((t) => ({ ...t, params: { tab: "routines", ...t.params } }))],
   [FILES, "file", "A file", /^files\.(write|create|picture\.keep)\.v\d+$/, (_input, output) => file(output.path)],

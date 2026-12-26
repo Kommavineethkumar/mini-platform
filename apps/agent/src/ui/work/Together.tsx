@@ -11,7 +11,7 @@ import type { Tone } from "../../core/harness/types";
 import { agoInline } from "../agoInline";
 import { askParts } from "../../core/harness/deck";
 import { answerQuestion, reviewRequest } from "../askBridge";
-import { openView } from "../common";
+import { openAppView } from "../common";
 import { turnTo } from "./deck/side";
 import type { Controller, UiState } from "../controller";
 import "./work.css";
@@ -200,4 +200,6 @@ export function Together({ c, s, onOpenChat }: { c: Controller; s: UiState; onOp
 }
 
 /** Canvas lays the same cards out on a board of the person's own and keeps them live there. */
-export const layOnBoard = (c: Controller): void => openView(c, { app: "dev.mini.canvas", view: "main", params: { layWork: "all" } });
+export const layOnBoard = (c: Controller): void => {
+  void openAppView(c, { id: "dev.mini.canvas", name: "Canvas" }, { view: "main", params: { layWork: "all" } });
+};

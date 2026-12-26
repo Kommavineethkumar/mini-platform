@@ -38,6 +38,34 @@ export function openView(c: Pick<Controller, "mini">, spec: { app?: string; view
   }
 }
 
+/**
+ * Open another app's view after checking whether it is installed and turned on. Because `openView` does not say when an app
+ * is absent or switched off, checking the app list first gives the person a plain sentence instead of silence; when the list
+ * cannot be read the view is still opened as before.
+ */
+export async function openAppView(
+  c: Pick<Controller, "mini">,
+  target: { id: string; name: string },
+  spec: { view: string; params?: unknown; slot?: "pane" | "full-page"; undoName?: string; context?: { workspace: string; project?: string } },
+): Promise<boolean> {
+  try {
+    const req = (c.mini as { request?: (method: string, path: string) => Promise<unknown> }).request;
+    if (typeof req === "function") {
+      const apps = await req("GET", "/api/v1/apps?context=current").catch(() => null);
+      if (Array.isArray(apps)) {
+        const found = apps.find((a) => a && typeof a === "object" && (a as { id?: unknown }).id === target.id) as { enabled?: unknown } | undefined;
+        if (!found) { toastError(c, `${target.name} is not installed here. Install it from the Library, then try again.`); return false; }
+        if (found.enabled === false) { toastError(c, `${target.name} is turned off. Turn it on in the Library, then try again.`); return false; }
+      }
+    }
+    c.mini.ui.openView({ app: target.id, ...spec } as never);
+    return true;
+  } catch {
+    toastError(c, `${target.name} could not be opened. Try again.`);
+    return false;
+  }
+}
+
 /** A toast through the shell for something that did not work: the failure icon and colour, not the neutral check mark. */
 export function toastError(c: Pick<Controller, "mini">, text: string) {
   try {
@@ -238,8 +266,8 @@ export function kTokens(n: number): string {
 }
 
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");
-/** The same for a chip: a picked task, event or app shows as its own app does. */
-export const chipIcon = (a: Pick<ContextAttachment, "from"> & { kind: string }): string => (a.from?.kind === "task" || a.from?.kind === "event" || a.from?.kind === "app" ? REF_ICON[a.from.kind] : attIcon(a.kind));
+/** The same for a chip: a picked task, event, app or session shows as its own app does. */
+export const chipIcon = (a: Pick<ContextAttachment, "from"> & { kind: string }): string => (a.from?.kind === "task" || a.from?.kind === "event" || a.from?.kind === "app" || a.from?.kind === "session" ? REF_ICON[a.from.kind] : attIcon(a.kind));
 /** The small lock at the end of a chip whose words only the person can see, as props for its `Chip`. */
 export const chipLock = (a: Pick<ContextAttachment, "private">) => (a.private ? { count: <span class="ag-chip-lock" role="img" aria-label="Private"><Icon name="lock" size={11} /></span> } : {});
 /** Its line in the tooltip. A chat is shared with a team only when every run in it may share (`shareRefusal`), and one given this may not. */

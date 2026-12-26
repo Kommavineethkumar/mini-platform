@@ -10,6 +10,7 @@ import {
   MAX_ANNOTATION, MAX_QUEUE, enqueue, keyAction, launchChat, launchNow, launchQueued, readQueue, removeIds, renumber, storedQueue, toggle,
   type Action, type AgentLaunch, type Annotation, type Picture, type Target,
 } from "./annotate";
+import { appProblem } from "./handoff";
 import type { ShapeId } from "./model";
 import type { Viewport } from "./tools";
 
@@ -109,12 +110,26 @@ async function editAnnotation(storage: AnnotateStorage, reviewed: Annotation, ed
 type QueueAppend = { item: Annotation; text: string; composerRevision: number };
 
 
-/** Hand a launch to the Agent. False (and the reason shown) when Mini would not open it: no grant, no Agent, no host. */
-function handOff(launch: AgentLaunch, done: string, onError: (msg: string) => void): boolean {
+/** Hand a launch to the Agent. Checks app availability first when the host exposes `request`, so an absent or disabled Agent keeps the draft intact and skips polling. */
+function handOffNow(launch: AgentLaunch, done: string, onError: (msg: string) => void): boolean {
   try { mini.ui.openView(launch); }
   catch (e) { onError(`Could not open the Agent: ${explain(e)}`); return false; }
   try { mini.ui.toast(done); } catch { /* a host without toasts: the Agent opening says enough */ }
   return true;
+}
+
+function handOffChecked(launch: AgentLaunch, done: string, onError: (msg: string) => void, onDone: (ok: boolean) => void): void {
+  const req = (mini as { request?: (method: string, path: string) => Promise<unknown> }).request;
+  if (typeof req !== "function") {
+    onDone(handOffNow(launch, done, onError));
+    return;
+  }
+  void appProblem({ id: "dev.mini.agent", name: "Agent" }, { request: (m, p) => req(m, p) }).then((why) => {
+    if (why) { onError(why); onDone(false); return; }
+    onDone(handOffNow(launch, done, onError));
+  }, () => {
+    onDone(handOffNow(launch, done, onError));
+  });
 }
 
 const RETRY_QUEUE = "Retry loading annotations", RETRY_SENT = "Retry loading saved Agent answers";
@@ -299,7 +314,12 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     setAnswerFor(answerFor === shape ? null : shape);
   };
   const openAgent = () => {
-    try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }); } catch (e) { onError(`Could not open the Agent: ${explain(e)}`); }
+    const go = () => { try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }); } catch (e) { onError(`Could not open the Agent: ${explain(e)}`); } };
+    const req = (mini as { request?: (method: string, path: string) => Promise<unknown> }).request;
+    if (typeof req !== "function") { go(); return; }
+    void appProblem({ id: "dev.mini.agent", name: "Agent" }, { request: (m, p) => req(m, p) }).then((why) => {
+      if (why) onError(why); else go();
+    }, go);
   };
   useEffect(() => { if (!queue.length) setTrayOpen(false); }, [queue.length]);
 
@@ -382,12 +402,17 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     } else {
       const launch = (action === "now" ? launchNow : launchChat)(t, text, picture?.([{ n: 1, shape: t.shape }]));
       consumed.current = true;
-      if (!handOff(launch, action === "now" ? "Sent to the Agent" : "Added to the Agent chat", onError)) {
-        consumed.current = false; // The comment stays in the composer and can be retried.
-        return;
-      }
-      // Sent now: its pin stays and brings the Agent's answer back. Added to the chat, nothing was sent yet.
-      if (launch.params.prompt) replies.add({ id: newId(), items: [{ shape: t.shape, label: t.label, text }], prompt: launch.params.prompt, sentAt: Date.now() });
+      handOffChecked(launch, action === "now" ? "Sent to the Agent" : "Added to the Agent chat", onError, (ok) => {
+        if (!ok) {
+          consumed.current = false; // The comment stays in the composer and can be retried.
+          return;
+        }
+        // Sent now: its pin stays and brings the Agent's answer back. Added to the chat, nothing was sent yet.
+        if (launch.params.prompt) replies.add({ id: newId(), items: [{ shape: t.shape, label: t.label, text }], prompt: launch.params.prompt, sentAt: Date.now() });
+        setDraft("");
+        onComposeClose();
+      });
+      return;
     }
     setDraft("");
     onComposeClose();
@@ -406,9 +431,11 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     // The picture's numbers are the message's: 1, 2, 3 in the order sent, whatever the pins said.
     const image = picture?.(items.map((a, i) => ({ n: i + 1, shape: a.shape })));
     const launch = launchQueued(items, image);
-    if (!handOff(launch, `Sent ${n} ${n === 1 ? "comment" : "comments"} to the Agent`, onError)) return;
-    setQueue(removeIds(queueRef.current, picked.map((a) => a.id)));
-    if (launch.params.prompt) replies.add({ id: newId(), items: items.map((a) => ({ shape: a.shape, label: a.label, text: a.text })), prompt: launch.params.prompt, sentAt: Date.now() });
+    handOffChecked(launch, `Sent ${n} ${n === 1 ? "comment" : "comments"} to the Agent`, onError, (ok) => {
+      if (!ok) return;
+      setQueue(removeIds(queueRef.current, picked.map((a) => a.id)));
+      if (launch.params.prompt) replies.add({ id: newId(), items: items.map((a) => ({ shape: a.shape, label: a.label, text: a.text })), prompt: launch.params.prompt, sentAt: Date.now() });
+    });
   };
 
   // A comment taken out of the tray, or sent, leaves it and the rest close up; a card or the whole tray fades as it goes.

@@ -6,6 +6,7 @@ import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft, SentTo } from "../core/types";
+import type { MakeKind } from "../core/kinds";
 import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
 import { keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
@@ -588,6 +589,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [fanSaid, setFanSaid] = useState("");
   // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
   const [starting, setStarting] = useState(false);
+  const [startingKind, setStartingKind] = useState<MakeKind | null>(null);
   const fromStart = useRef(false);
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
   const [pointLab, setPointLab] = useState(() => { try { return pointOn(labs()); } catch { return false; } });
@@ -2070,7 +2072,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   onParams.current = async (params: unknown) => {
     // The view another Builder that is building asked for (ui/useSideRows.ts): Start, with nothing made until the person asks.
     if (startParam(params)) {
-      if (!host.model) return;
+      if (!host.model) {
+        if (setupStartParam(params)) {
+          setAtStart(false);
+          setWorking(false);
+          setPane("compose");
+          setStartingKind("agentsetup");
+          setStarting(true);
+          fromStart.current = false;
+        }
+        return;
+      }
       const project = forProjectParam(params);
       if (runCtl.current) { if (project) host.another?.({ start: true, forProject: project }); return; }
       setStartedFor(project);
@@ -2439,12 +2451,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setAtStart(false);
     setWorking(false);
     setPane("compose");
+    setStartingKind(null);
     setStarting(true);
     fromStart.current = true;
   };
   // Cancelling the sheet goes back to where it was opened from: Start, or the Compose page.
   const closeStarting = () => {
     setStarting(false);
+    setStartingKind(null);
     if (fromStart.current) setAtStart(true);
     fromStart.current = false;
   };
@@ -3119,7 +3133,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                 </>
               ) : <div class="panel"><Loading what="Loading composer…" /></div>}
-              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={closeStarting} model={host.model} themeNow={theme} onTheme={host.onTheme} {...(liveCards && host.openView ? { liveCard: (t) => host.openView?.(t) } : {})} {...(kitLab || host.kits ? { boardKits: { shelf: host.kits ?? null, ...(host.kitTeam ? { team: host.kitTeam } : {}), ...(kitLab ? {} : { off: true }) } } : {})} />}
+              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={closeStarting} model={host.model} themeNow={theme} onTheme={host.onTheme} initialKind={startingKind} {...(liveCards && host.openView ? { liveCard: (t) => host.openView?.(t) } : {})} {...(kitLab || host.kits ? { boardKits: { shelf: host.kits ?? null, ...(host.kitTeam ? { team: host.kitTeam } : {}), ...(kitLab ? {} : { off: true }) } } : {})} />}
             </section>
           )}
 

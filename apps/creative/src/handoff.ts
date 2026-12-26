@@ -16,9 +16,9 @@ export const HANDOFF_MAX_AGE_MS = 10 * 60_000;
 export const HANDOFF_SEEN_KEY = "mini.creative.handoffs.v1";
 export const HANDOFF_SEEN_MAX = 20;
 
-export const APP_ID = { canvas: "dev.mini.canvas", creative: "dev.mini.creative", builder: "dev.mini.builder" } as const;
+export const APP_ID = { canvas: "dev.mini.canvas", creative: "dev.mini.creative", builder: "dev.mini.builder", agent: "dev.mini.agent" } as const;
 export type AppKey = keyof typeof APP_ID;
-export const APP_NAME: Record<AppKey, string> = { canvas: "Canvas", creative: "Creative", builder: "Builder" };
+export const APP_NAME: Record<AppKey, string> = { canvas: "Canvas", creative: "Creative", builder: "Builder", agent: "Agent" };
 
 /** What Creative sends at most: Canvas takes 40 notes a group, 150 in all; Builder's prompt box 2000 characters. */
 export const SEND_LIMITS = { title: 120, about: 600, groupItems: 40, total: 150, item: 600, prefill: 2000, lines: 40 } as const;
@@ -143,8 +143,11 @@ export function toBuilder(s: SessionBack, prefill: string, id: string, at: numbe
 
 // ------------------------------------------------------------------ a new session from another app (arriving)
 
-/** View params that open the source again: a Canvas link (`go`, maybe `board`), or a Builder app (`project`). */
-export type Back = { app: "canvas"; params: { go: string; board?: string } } | { app: "builder"; params: { project: string } };
+/** View params that open the source again: a Canvas link (`go`, maybe `board`), a Builder app (`project`), or an Agent chat (`conversationId`). */
+export type Back =
+  | { app: "canvas"; params: { go: string; board?: string } }
+  | { app: "builder"; params: { project: string } }
+  | { app: "agent"; params: { conversationId: string } };
 
 const GO = /^[a-z0-9]{1,16}:\d{1,9}(,[a-z0-9]{1,16}:\d{1,9}){0,23}$/;
 const BOARD = /^[A-Za-z0-9._-]{1,64}$/;
@@ -157,6 +160,7 @@ export function readBack(from: AppKey, v: unknown): Back | undefined {
     return { app: "canvas", params: { go: b.go, ...(typeof b.board === "string" ? { board: b.board } : {}) } };
   }
   if (from === "builder" && typeof b.project === "string" && PROJECT.test(b.project)) return { app: "builder", params: { project: b.project } };
+  if (from === "agent" && typeof b.conversationId === "string" && PROJECT.test(b.conversationId)) return { app: "agent", params: { conversationId: b.conversationId } };
   return undefined;
 }
 
@@ -171,7 +175,7 @@ export function readSessionArrival(params: unknown, now: number): Read<SessionAr
   const p = rec(params);
   if (!p || !(HANDOFF_KEY in p)) return null;
   const h = rec(p[HANDOFF_KEY]);
-  const from = h && (h.from === "canvas" || h.from === "builder") ? h.from : null;
+  const from = h && (h.from === "canvas" || h.from === "builder" || h.from === "agent") ? h.from : null;
   const refuse = (why: string): Read<SessionArrival> => ({ ok: false, reason: `${why} Try again from ${from ? APP_NAME[from] : "the other app"}.` });
   if (!h || !from || h.v !== HANDOFF_V || typeof h.id !== "string" || !ID.test(h.id)) return refuse("Creative could not read what was sent.");
   if (typeof h.at !== "number" || !Number.isFinite(h.at) || Math.abs(now - h.at) > HANDOFF_MAX_AGE_MS) return refuse("That was sent a while ago, so Creative did not offer it.");

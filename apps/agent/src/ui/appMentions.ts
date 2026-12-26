@@ -144,6 +144,54 @@ export function appsFrom(raw: unknown): AppPick[] | undefined {
   });
 }
 
+const SESSION_KIND: Readonly<Record<string, string>> = { meeting: "Meeting", brainstorm: "Brainstorm", build: "Build session", review: "Review" };
+
+/** Personal sessions in Creative, as `creative.sessions.find.v1` answers them (only when the person turned on Agent access in Creative). */
+export function sessionsFrom(raw: unknown, now: Date): AppPick[] | undefined {
+  const out = rec(raw);
+  if (!Array.isArray(out.sessions)) return undefined;
+  return out.sessions.map(rec).flatMap((s): AppPick[] => {
+    const title = tabText(s.title, 120), from = parseSource({ kind: "session", id: s.id, title });
+    if (from?.kind !== "session" || !title) return [];
+    const kindWord = SESSION_KIND[String(s.kind ?? "")] ?? "Session";
+    const day = typeof s.date === "string" && /^\d{4}-\d\d-\d\d$/.test(s.date) ? dayWords(s.date, now) : "";
+    const cameTo = tabText(s.cameTo, 160), group = tabText(s.group, 60);
+    return [{
+      title: tabText(title, MAX_TITLE), from, words: searchWords(title),
+      sub: [kindWord, cameTo || day].filter(Boolean).join(" · "),
+      text: lines([["Creative session", title], ["Kind", kindWord], ["Date", typeof s.date === "string" ? s.date : ""], ["Group", group], ["Summary", cameTo]]),
+    }];
+  });
+}
+
+/** One Creative session read in full via `creative.session.read.v1`: its lanes and readable cards. */
+export function sessionDetailFrom(raw: unknown, now: Date): AppPick[] | undefined {
+  const out = rec(raw), s = rec(out.session);
+  const title = tabText(s.title, 120), from = parseSource({ kind: "session", id: s.id, title });
+  if (from?.kind !== "session" || !title) return undefined;
+  const kindWord = SESSION_KIND[String(s.kind ?? "")] ?? "Session";
+  const day = typeof s.date === "string" && /^\d{4}-\d\d-\d\d$/.test(s.date) ? dayWords(s.date, now) : "";
+  const cameTo = tabText(s.cameTo, 160), group = tabText(s.group, 60);
+  const lanes = list(out.lanes).map(rec).flatMap((l) => {
+    const lt = tabText(l.title, 60);
+    const cards = list(l.cards).map(rec).flatMap((c) => {
+      const words = long(c.text, 500);
+      if (!words) return [];
+      const label = tabText(c.label, 20), votes = typeof c.votes === "number" && c.votes > 0 ? ` (${c.votes} ${c.votes === 1 ? "vote" : "votes"})` : "";
+      const answers = texts(c.answers, 5);
+      return [`- ${label ? `[${label}] ` : ""}${words}${votes}${answers.length ? ` | Answers: ${answers.join("; ")}` : ""}`];
+    });
+    return lt && cards.length ? [`${lt}:\n${cards.join("\n")}`] : [];
+  });
+  const body = lanes.length ? `\n\n${lanes.join("\n\n").slice(0, MAX_NOTES)}` : "";
+  const note = out.incomplete === true ? "\n\n(Only the first cards are shown here. Read the session in Creative for all of them.)" : "";
+  return [{
+    title: tabText(title, MAX_TITLE), from,
+    sub: [kindWord, cameTo || day].filter(Boolean).join(" · "),
+    text: `${lines([["Creative session", title], ["Kind", kindWord], ["Date", typeof s.date === "string" ? s.date : ""], ["Group", group], ["Summary", cameTo]])}${body}${note}`,
+  }];
+}
+
 // ---------------------------------------------------------------- the table
 
 interface AppKind {
@@ -155,6 +203,8 @@ interface AppKind {
   once?: true;
   /** Read again when it is picked: it may have changed since the row was drawn. */
   fresh?: true;
+  /** Read one item in full on pick, when a detail action exists (`ONE[kind]`). */
+  detailOnPick?: true;
   /** What the list says when it has none to show: for the words typed, and for none. */
   none: (q: string) => string;
   /** The app by its name, for when it did not answer. */
@@ -176,6 +226,11 @@ const KINDS: Record<PickedKind, AppKind> = {
     app: "dev.mini.builder", action: /^builder\.apps\.list\.v\d+$/, name: "Builder", read: appsFrom,
     input: (q) => (q ? { find: q } : {}),
     none: (q) => (q ? `No apps in Builder match “${q}”.` : "No apps in Builder yet."),
+  },
+  session: {
+    app: "dev.mini.creative", action: /^creative\.sessions\.find\.v\d+$/, name: "Creative", detailOnPick: true, read: sessionsFrom,
+    input: (q) => ({ ...(q ? { query: q } : {}), limit: 20 }),
+    none: (q) => `${q ? `No sessions in Creative match “${q}”.` : "No sessions in Creative yet."} Personal sessions appear here when “Let Mini’s Agent work with my sessions” is on in Creative’s settings.`,
   },
 };
 const ALL = Object.keys(KINDS) as PickedKind[];
@@ -230,10 +285,19 @@ export const MAX_SHARED = 3;
 export const pickChip = (p: AppPick, context: unknown): ContextAttachment =>
   ({ kind: "doc", label: tabText(p.title, 40), refId: pickedRefId(p.from), text: p.text, untrusted: true, from: placedSource(p.from, context), ...(p.private ? { private: true as const } : {}) });
 
-/** What `attachRead` puts on the message for a pick. A task is read again first, and one that is gone is said to be. */
+/** What `attachRead` puts on the message for a pick. A task is read again first, a session reads its cards, and one that is gone is said to be. */
 async function readPick(c: Pick<Controller, "mini" | "state">, p: AppPick): Promise<ContextAttachment> {
-  const { fresh, read, input, name } = KINDS[p.from.kind], action = pickAction(c.state.actions, p.from.kind), context = c.mini.context, now = new Date();
+  const { app, fresh, detailOnPick, read, input, name } = KINDS[p.from.kind], context = c.mini.context, now = new Date();
+  if (detailOnPick) {
+    const one = ONE[p.from.kind], detailAction = readOnly(c.state.actions, app, one.action);
+    if (!detailAction) return pickChip(p, context);
+    const res = await c.mini.invoke(detailAction, one.input(p.from)).catch(() => null);
+    if (res?.status === "pending") throw new Error(`Waiting for an answer to read “${p.title}”.`);
+    const detailed = res?.status === "ok" ? one.read(res.output, now)?.[0] : undefined;
+    return pickChip(detailed ?? p, context);
+  }
   if (!fresh) return pickChip(p, context);
+  const action = pickAction(c.state.actions, p.from.kind);
   const res = action ? await c.mini.invoke(action, input(p.words ?? p.title, now)).catch(() => null) : null;
   if (res?.status === "pending") throw new Error(`Waiting for an answer to read “${p.title}”.`);
   const rows = res?.status === "ok" ? read(res.output, now) : undefined;
@@ -247,7 +311,7 @@ async function readPick(c: Pick<Controller, "mini" | "state">, p: AppPick): Prom
 function roomFor(c: Controller, from: PickedSource): boolean {
   const id = pickedRefId(from), have = c.state.attachments.filter((a) => isPickedRef(a.refId));
   if (have.length < MAX_ATTACHMENTS || have.some((a) => a.refId === id)) return true;
-  c.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} tasks, events and apps.` });
+  c.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} tasks, events, apps and sessions.` });
   return false;
 }
 
@@ -262,6 +326,7 @@ const ONE: Record<PickedKind, { action: RegExp; input: (from: PickedSource) => R
   // It answers with the id as a recipe names it, the day at its end (`e1@2026-12-28`).
   event: { action: /^schedule\.event\.get\.v\d+$/, input: (f) => ({ id: f.kind === "event" ? `${f.id}@${f.day}` : f.id }), read: (raw, now) => { const e = rec(raw); return eventsFrom({ events: [{ ...e, id: String(e.id).replace(/@\d{4}-\d\d-\d\d$/, "") }] }, now); } },
   app: { action: KINDS.app.action, input: () => ({}), read: appsFrom },
+  session: { action: /^creative\.session\.read\.v\d+$/, input: (f) => ({ session: f.id }), read: sessionDetailFrom },
 };
 
 /** A thing known by its id and title, on the message as if it had been picked: read now, and said in one sentence when it can't be. */

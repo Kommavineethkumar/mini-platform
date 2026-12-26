@@ -452,7 +452,7 @@ export function App() {
     offerReturnPress.current = press;
     setOfferReturnProblem(undefined);
     // Leave as one motion (Labs, Trail): the send-off on the press. No session is open here yet, so the way back names no place.
-    const leaving = trailOnNow.current ? trailSendOff(back.app) : null;
+    const leaving = trailOnNow.current && back.app !== "agent" ? trailSendOff(back.app) : null;
     const sent = await sendTo(back.app, back.params, sendHost);
     if (!sent.ok) leaving?.cancel();
     if (forOffer && offerReturnPress.current === press && !sent.ok) setOfferReturnProblem({ offer: forOffer, message: sent.message });

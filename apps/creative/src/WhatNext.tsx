@@ -30,6 +30,8 @@ export interface NextJobs {
   /** Add to a task…: a link to this session, kept on a task (addToTask.ts). */
   link?: () => void;
   app?: () => void;
+  /** Ask the Agent about this: attaches the session recap to a draft chat in Agent (askAgent.ts). */
+  agent?: () => void;
 }
 /** The recap as words, out of here. */
 export interface ShareJobs {
@@ -77,7 +79,7 @@ function JobMenu({ name, primary = false, foot = false, groups }: { name: string
 export function WhatNext({ jobs, foot = false }: { jobs: NextJobs; foot?: boolean }) {
   return <JobMenu name="What next" primary foot={foot} groups={[
     [rowOf("play", jobs.nextOne?.label ?? "", jobs.nextOne?.run), rowOf("check", "Make tasks…", jobs.tasks), rowOf("cal", ON_A_TIMELINE, jobs.timeline), rowOf("cal", jobs.followUp?.label ?? "", jobs.followUp?.run)],
-    [rowOf("doc", MAKE_A_REPORT, foot ? undefined : jobs.report), rowOf("grid", "Put on a board", jobs.board), rowOf("puzzle", "Make an app from this", jobs.app), rowOf(TASK_ICON, ADD_TO_TASK, jobs.link)],
+    [rowOf("doc", MAKE_A_REPORT, foot ? undefined : jobs.report), rowOf("grid", "Put on a board", jobs.board), rowOf("puzzle", "Make an app from this", jobs.app), rowOf("agent", "Ask the Agent about this", jobs.agent), rowOf(TASK_ICON, ADD_TO_TASK, jobs.link)],
   ]} />;
 }
 

@@ -22,6 +22,15 @@ const addBroken = (to: BrokenKit[], k: unknown): void => {
 };
 type Call = (action: string, input: Record<string, unknown>) => Promise<unknown>;
 
+export const BUILDER_KITS_KEY = "builder.kits.v1";
+export const BUILDER_KITS_USING_KEY = "builder.kits.using.v1";
+const MAX_LOCAL_KITS = 40;
+
+export interface KitKv {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+}
+
 export function canvasShelf(call: Call): KitShelf {
   return {
     async list() {
@@ -38,5 +47,115 @@ export function canvasShelf(call: Call): KitShelf {
     },
     async use(id) { await call("canvas.kit.use.v1", { id }); },
     async remove(id) { await call("canvas.kit.remove.v1", { id }); },
+  };
+}
+
+/**
+ * Local kit shelf kept in Builder's own KV so board kits and Agent setups work cleanly even when Canvas is not
+ * installed, turned off, or unreachable.
+ */
+export function localKitShelf(kv: KitKv): KitShelf {
+  const readRaw = async (): Promise<unknown[]> => {
+    const stored = await kv.get(BUILDER_KITS_KEY).catch(() => null);
+    return Array.isArray(stored) ? stored : [];
+  };
+  const readUsing = async (): Promise<string | undefined> => {
+    const u = await kv.get(BUILDER_KITS_USING_KEY).catch(() => null);
+    return typeof u === "string" && u ? u : undefined;
+  };
+  return {
+    async list() {
+      const [{ checkKit }, raw, using] = await Promise.all([import("@mini/boardkit"), readRaw(), readUsing()]);
+      const kits: BoardKit[] = [], broken: BrokenKit[] = [];
+      for (const k of raw) {
+        const c = checkKit(k, { kept: true });
+        if ("kit" in c) kits.push(c.kit);
+        else addBroken(broken, k);
+      }
+      const active = using && kits.some((k) => k.id === using) ? using : undefined;
+      return { kits, ...(active ? { using: active } : {}), ...(broken.length ? { broken } : {}) };
+    },
+    async inUse() {
+      return (await readUsing()) !== undefined;
+    },
+    async save(kit, use) {
+      const { checkKit } = await import("@mini/boardkit");
+      const checked = checkKit(kit);
+      if (!("kit" in checked)) throw new Error(["This kit could not be kept.", ...checked.wrong.slice(0, 3)].join(" "));
+      const raw = await readRaw();
+      const next = [
+        ...raw.filter((k) => (k as { id?: unknown } | null)?.id !== checked.kit.id),
+        checked.kit,
+      ].slice(-MAX_LOCAL_KITS);
+      await kv.set(BUILDER_KITS_KEY, next);
+      if (use) await kv.set(BUILDER_KITS_USING_KEY, checked.kit.id);
+    },
+    async use(id) {
+      await kv.set(BUILDER_KITS_USING_KEY, id ?? null);
+    },
+    async remove(id) {
+      const [raw, using] = await Promise.all([readRaw(), readUsing()]);
+      await kv.set(BUILDER_KITS_KEY, raw.filter((k) => (k as { id?: unknown } | null)?.id !== id));
+      if (using === id) await kv.set(BUILDER_KITS_USING_KEY, null);
+    },
+  };
+}
+
+/**
+ * Prefers Canvas's shelf when Canvas is installed and reachable, while keeping a local Builder copy and falling back
+ * smoothly whenever Canvas is absent, turned off, or declines the call.
+ */
+export function resilientKitShelf(primary: KitShelf, fallback: KitShelf): KitShelf {
+  return {
+    async list() {
+      const empty: { kits: BoardKit[]; using?: string; broken?: BrokenKit[] } = { kits: [] };
+      const [p, f] = await Promise.all([
+        primary.list().catch(() => null),
+        fallback.list().catch(() => empty),
+      ]);
+      if (!p) return f;
+      const byId = new Map<string, BoardKit>();
+      for (const k of f.kits) byId.set(k.id, k);
+      for (const k of p.kits) byId.set(k.id, k);
+      const brokenIds = new Set<string>();
+      const broken: BrokenKit[] = [];
+      for (const b of [...(p.broken ?? []), ...(f.broken ?? [])]) {
+        if (!brokenIds.has(b.id) && !byId.has(b.id)) {
+          brokenIds.add(b.id);
+          broken.push(b);
+        }
+      }
+      const using = p.using ?? f.using;
+      return { kits: [...byId.values()], ...(using ? { using } : {}), ...(broken.length ? { broken } : {}) };
+    },
+    async inUse() {
+      const p = await primary.inUse().catch(() => false);
+      if (p) return true;
+      return fallback.inUse().catch(() => false);
+    },
+    async save(kit, use) {
+      await fallback.save(kit, use);
+      try {
+        await primary.save(kit, use);
+      } catch {
+        // Canvas may be absent, turned off, or unavailable; the kit is safely kept locally in Builder.
+      }
+    },
+    async use(id) {
+      await fallback.use(id);
+      try {
+        await primary.use(id);
+      } catch {
+        // Canvas unavailable; local selection is kept.
+      }
+    },
+    async remove(id) {
+      await fallback.remove(id);
+      try {
+        await primary.remove(id);
+      } catch {
+        // Canvas unavailable; local kit removed.
+      }
+    },
   };
 }

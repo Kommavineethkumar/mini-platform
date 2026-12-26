@@ -98,6 +98,7 @@ import { mayPass } from "./tryAgain";
 import { appOfHandler, keepCame, readCame, type Came } from "./cameOf";
 import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
 import { APP_ID, APP_NAME, cardPrefill, handoffId, pickedToCanvas, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
+import { pickedAskAgent, sendAskAgent, sessionAskAgent } from "./askAgent";
 import { toNotes } from "./recapNote";
 import { outlineText, partText, recapGroups, recapParts, recapText, type RecapGroup, type Says } from "./recapOrder";
 import { useLaneFlight } from "./laneFlight";
@@ -4450,6 +4451,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   const extras = () => (awardsNow.current ? awardsText(awardsNow.current) : "") + themesText(themesNow.current, veiled);
   const sendRecap = () => sendNext(recapShare(sessionBack(), readBoard(), veiled, recapDay(opening.starts ?? Date.now()), recapSays(false)), true, { what: "sent" });
+  const sendToAgentNow = async (req: ReturnType<typeof sessionAskAgent> | null) => {
+    if (!req || !room || !canCopy()) return false;
+    const epoch = addEpoch.current;
+    const res = await sendAskAgent(req, { send: (r) => mini.intents.send(r) });
+    if (res.ok) {
+      if (ctxRef.current.room === room) cameOf({ what: "sent" }, appOfHandler(res.handler) ?? APP_ID.agent);
+      return true;
+    }
+    if (!res.cancelled && res.message && addEpoch.current === epoch && ctxRef.current.room === room) {
+      setNotice({ tone: "error", text: res.message });
+    }
+    return false;
+  };
+  const askAgentSession = () => sendToAgentNow(sessionAskAgent(sessionBack(), readBoard(), veiled, recapDay(opening.starts ?? Date.now()), recapSays(false)));
   const sendTasks = (picked: readonly NextCard[]) => sendNext(tasksShare(sessionBack(), picked), true, { what: "tasks", n: picked.length });
   // Not a "Send to…": an app the person always uses for events is used without asking.
   const planFollowUp = async () => {
@@ -4478,9 +4493,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!lane || !now) return Promise.resolve(false);
     return sendNext(cardShare(sessionBack(), lane.lane.title, now, detailWords(card.id)));
   };
-  // Send to, for the cards selected on the board (PickedBar.tsx): stickies or slides in Canvas, a note, or a list for any app.
+  // Send to, for the cards selected on the board (PickedBar.tsx): stickies or slides in Canvas, a note, the Agent, or a list for any app.
   const sendPicked = async (to: SendPicked) => {
     const ids = new Set(pickedNow.current.map((c) => c.id)), read = readBoard(), shown = veiled ? veil(read) : read;
+    if (to === "agent") { await sendToAgentNow(pickedAskAgent(sessionBack(), shown, ids, veiled)); return; }
     const share = pickedShare(sessionBack(), shown, ids);
     if (!share) return;
     if (to === "app") { await sendNext(share, true, { what: "sent" }); return; }
@@ -4503,9 +4519,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const addToTask = () => sendFromSession("board", () => toTask(sessionBack(), Date.now()));
   // The tasks it is on already (OnTasks.tsx), asked for with the way back exactly as that link holds it.
   const onTasks = useOnTasks(room && canCopy() ? toTask(sessionBack(), 0, "").addWork.back : null, room?.scope.key ?? "");
-  const handoffNow = useRef({ putOnBoard, makeApp, makeNote, addToTask, sendRecap, planFollowUp, sendCard, sendPicked, copy });
-  handoffNow.current = { putOnBoard, makeApp, makeNote, addToTask, sendRecap, planFollowUp, sendCard, sendPicked, copy };
+  const handoffNow = useRef({ putOnBoard, makeApp, makeNote, addToTask, sendRecap, askAgentSession, planFollowUp, sendCard, sendPicked, copy });
+  handoffNow.current = { putOnBoard, makeApp, makeNote, addToTask, sendRecap, askAgentSession, planFollowUp, sendCard, sendPicked, copy };
   const onRecapSend = useCallback(() => { void handoffNow.current.sendRecap(); }, []);
+  const onRecapAgent = useCallback(() => { void handoffNow.current.askAgentSession(); }, []);
   // Make tasks… (MakeTasks.tsx): on the session's own Board where there is one, or sent as words to any app.
   const makeTasks = useMakeTasks({
     room, making: cardTasks.many, all: nextTasks, pick: (ids) => pickedTaskCards(board, ids, veiled), send: sendTasks,
@@ -4535,7 +4552,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const onRecapTimeline = useCallback(() => timelineOpen.current(), []);
   const next = useMemo<NextJobs>(() => ({
     ...nextOne, ...(copyable ? { report: onReport } : {}),
-    ...(hasTasks ? { tasks: onRecapTasks } : {}), timeline: onRecapTimeline, followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, ...(mayTask ? { link: onRecapTask } : {}),
+    ...(hasTasks ? { tasks: onRecapTasks } : {}), timeline: onRecapTimeline, followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, agent: onRecapAgent, ...(mayTask ? { link: onRecapTask } : {}),
   }), [hasTasks, mayTask, nextOne, planned, copyable]);
   const onRecapLaunch = useCallback(() => setLaunchOpen(true), []);
   const share = useMemo<ShareJobs>(() => ({ send: onRecapSend, note: onRecapNote, report: onReport }), []);

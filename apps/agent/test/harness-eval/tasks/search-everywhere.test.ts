@@ -22,11 +22,12 @@ const MADE: Record<string, Step> = {
   "Week reviews": ["capital.review.save.v1", { from: "2026-03-09", well: "Zebra stories" }],
   Invoices: ["invoices.create.v1", { client: "Zebra Design", lines: [{ what: "Logo", price: 50 }] }], Countdowns: ["countdowns.add.v1", { name: "Zebra launch", date: "2026-04-10" }], "Watch and read": ["watchread.add.v1", { name: "Zebra stories", kind: "book" }],
   Workouts: ["workouts.log.v1", { name: "Monday", text: "Zebra walk 3x5" }], "Workout plans": ["workouts.plan.save.v1", { name: "Zebra plan", exercises: [{ name: "Squat" }] }], "QR codes": ["qrcodes.save.v1", { name: "Zebra site", text: "https://example.com" }],
+  Creative: ["creative.session.start.v1", { title: "Zebra brainstorm", kind: "brainstorm", cards: [{ text: "Zebra idea" }] }],
 };
 
 it("a search across apps finds what is in every one of them", async () => {
-  // The person let Chat read their own events; by default it only sees that they are busy.
-  const w = new WholeMini({ settings: { schedule: { chatReadsPrivate: true } } }), close = await w.open();
+  // The person let Chat read their own events and sessions; by default they stay closed.
+  const w = new WholeMini({ settings: { schedule: { chatReadsPrivate: true }, creative: { agentSessions: true } } }), close = await w.open();
   try {
     for (const step of Object.values(MADE)) await w.asAgent(...step);
     await w.asAgent("vehicles.vehicle.v1", { name: "Swift", kind: "car" });

@@ -12,7 +12,7 @@ import type { SessionArrival } from "./handoff";
 
 /** The arrival the moment plays for the session a hand-off started or opened again; only with Creative's Trail lab on. */
 export function sessionArrived(h: Pick<SessionArrival, "id" | "from" | "title"> | null | undefined, on: boolean): TrailArrival | null {
-  return on && h ? { key: `session:${h.id}`, from: h.from, place: h.title } : null;
+  return on && h && h.from !== "agent" ? { key: `session:${h.id}`, from: h.from, place: h.title } : null;
 }
 
 /** The session's screen, where the work arrived. */

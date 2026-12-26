@@ -10,8 +10,8 @@ import { cardsText, pickedSaid } from "./picked";
 import "./picked.css";
 
 const MENU_WIDTH = 200, SESSIONS_WIDTH = 280, TAKE_WIDTH = 232;
-/** What the selected cards become: stickies on a board, slides there, a page in Notes, or a list for any other app. */
-export type SendPicked = "board" | "slides" | "note" | "app";
+/** What the selected cards become: stickies on a board, slides there, a page in Notes, a draft chat with the Agent, or a list for any other app. */
+export type SendPicked = "board" | "slides" | "note" | "agent" | "app";
 export const COPY_TO = "Copy to another session";
 const COPIED_MS = 1500;
 
@@ -159,6 +159,7 @@ export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, 
               <MenuItem icon="lay1" sub="A sticky note each, in Canvas" onClick={pick(() => onSend?.("board"))}>A board</MenuItem>
               <MenuItem icon="play" sub="A frame each, to present from Canvas" onClick={pick(() => onSend?.("slides"))}>Slides</MenuItem>
               <MenuItem icon="note" sub="One list, in Notes" onClick={pick(() => onSend?.("note"))}>A note</MenuItem>
+              <MenuItem icon="agent" sub="Attach these cards to a chat" onClick={pick(() => onSend?.("agent"))}>The Agent</MenuItem>
               <MenuSep />
               <MenuItem icon="send" onClick={pick(() => onSend?.("app"))}>Another app…</MenuItem>
             </> : menu.of === "sessions" ? <>

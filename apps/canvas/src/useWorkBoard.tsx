@@ -8,6 +8,7 @@ import { mini, type Kv } from "@mini/sdk";
 import { AGENT_OVERVIEW, readOverview, type AgentOverview, type WorkRow } from "@mini/types/agentWork";
 import { contextNow } from "./boardTasks";
 import { COORDS, type CanvasOp } from "./collab";
+import { appProblem } from "./handoff";
 import { openedWith } from "./layAsk";
 import { newClientId, type Doc, type DocOp, type ShapeId } from "./model";
 import type { ProjectOffer } from "./useProjectBoard";
@@ -70,11 +71,17 @@ export function useWorkBoard(host: WorkBoardHost): ProjectOffer | null {
     if (!on) { say(WORK_OFF, false); return; }
     if (!kv || busy.current) return;
     busy.current = true;
-    const failed = () => live.current.say("The Agent’s work could not be laid out. Try again in a moment.", false);
+    const failed = async (err?: unknown) => {
+      const code = (err as { code?: unknown } | null)?.code;
+      const why = typeof mini.request === "function" ? await appProblem({ id: "dev.mini.agent", name: "Agent" }, mini).catch(() => null) : null;
+      if (why) { live.current.say(why, false); return; }
+      if (code === "not_found") { live.current.say("Agent is not installed here. Install it from the Library, then try again.", false); return; }
+      live.current.say("The Agent’s work could not be laid out. Try again in a moment.", false);
+    };
     try {
       const had = await kv.get<unknown>(BOARD_KEY).catch(() => undefined);
-      if (typeof had === "string" && had) open(had, () => { void make(kv).catch(failed); }); else await make(kv);
-    } catch { failed(); } finally { busy.current = false; }
+      if (typeof had === "string" && had) open(had, () => { void make(kv).catch((e) => { void failed(e); }); }); else await make(kv);
+    } catch (e) { await failed(e); } finally { busy.current = false; }
   };
   // Storage and the switch are there a moment after the view opens.
   const first = useRef((() => { try { return wantsWork(mini.view.params); } catch { return false; /* not hosted yet */ } })());

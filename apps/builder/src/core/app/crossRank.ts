@@ -86,6 +86,8 @@ const KINDS: readonly Kind[] = [
   kind("focus, pomodoro, concentration, concentrate, deep work", "focus"),
   kind("bookmark, link, browser, tab, website, browsing, history", "bookmark tab history browser"),
   kind("chat, conversation, bot, agent", "conversation chat bot agent"),
+  kind("canvas, whiteboard, diagram, sketch, sticky note, board kit", "canvas board kit sketch"),
+  kind("creative, brainstorm, retro, retrospective, workshop, voting, session, review session", "creative session brainstorm outcome"),
   kind("team, teammate, colleague, coworker, check in", "team checkin"),
   kind("cpu, memory, disk, processor, resource", "sysmon monitor"),
   kind("biggest, largest, big file, large file, disk space, taking up space", "large"),

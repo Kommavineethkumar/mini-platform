@@ -18,7 +18,7 @@ import type { KitTeam } from "../core/kitTeam";
 
 const ICON: Record<MakeKind, string> = { app: "window", addon: "puzzle", theme: "star", widget: "layers", agentsetup: "sliders", boardkit: "grid", livecard: "eye" };
 
-export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, boardKits, liveCard }: {
+export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, boardKits, liveCard, initialKind = null }: {
   draft: Draft;
   /** Opens the new draft (App's applyDrafted). False when it could not, because the project changed meanwhile. */
   onCreate: (next: Draft, base: Draft) => Promise<boolean>;
@@ -31,8 +31,10 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
   boardKits?: { shelf: KitShelf | null; team?: () => Promise<KitTeam | null>; off?: boolean };
   /** Labs, Live cards for websites: opens the Browser to make one. Absent while the switch is off. */
   liveCard?: (target: ReturnType<typeof liveCardTarget>) => void;
+  /** Optional kind to open directly on (e.g. "agentsetup" when launched from Agent without an AI model). */
+  initialKind?: MakeKind | null;
 }) {
-  const [kind, setKind] = useState<MakeKind | null>(null);
+  const [kind, setKind] = useState<MakeKind | null>(initialKind);
   const [name, setName] = useState("");
   /** The template picked here; until then the one that fits the project open now. */
   const [template, setTemplate] = useState<string | null>(null);

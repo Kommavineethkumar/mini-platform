@@ -3444,7 +3444,11 @@ export function App() {
     film: liveboard.film, board: chatBoardOn, blocked: filmBlocked, stage: stageRef, vp, bounds: (id) => store.current.bounds(id), title: cardTitle, picked: pickedCard, path: (id) => store.current.path(id), ...(past.available ? { lookBack: past.show } : {}),
     call: (action, input) => mini.call(action, input), shell: shellAsk, newId: boardId, leave: () => canvasRef.current?.focus({ preventScroll: true }),
     // In the sidebar's panel, so that the board stays in view.
-    openChat: (conversationId) => { try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { conversationId } }); } catch (e) { setToast(`The chat could not be opened: ${e instanceof Error ? e.message : String(e)}`); } },
+    openChat: (conversationId) => {
+      void sendTo("agent", { conversationId }, { request: (m, p) => mini.request(m, p), openView: (o) => mini.ui.openView(o as never) }, { view: "panel", slot: "sidebar-panel" }).then((r) => {
+        if (!r.ok) setToast(r.message);
+      });
+    },
   });
   const filmView = useFilm({
     run: runView,

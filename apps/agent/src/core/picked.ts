@@ -3,11 +3,11 @@
 import { parseSource, sourceKey, type SourceRef } from "@mini/sdk";
 import type { ContextAttachment } from "./types";
 
-export type PickedKind = "task" | "event" | "app";
+export type PickedKind = "task" | "event" | "app" | "session";
 export type PickedSource = Extract<SourceRef, { kind: PickedKind }>;
 
 const PREFIX = "pick:";
-const isPicked = (from: SourceRef | null | undefined): from is PickedSource => from?.kind === "task" || from?.kind === "event" || from?.kind === "app";
+const isPicked = (from: SourceRef | null | undefined): from is PickedSource => from?.kind === "task" || from?.kind === "event" || from?.kind === "app" || from?.kind === "session";
 
 /** The chip identity of a picked thing, the same however it was found, so one thing is on a message once. */
 export const pickedRefId = (from: PickedSource): string => `${PREFIX}${sourceKey(from)}`;
