@@ -67,7 +67,7 @@ r.odd="data";return undefined};
 var AUTO=/^(?:accept-language|user-agent|content-length|cookie|host|origin|referer|connection|sec-.*|baggage|sentry-trace|traceparent|tracestate|x-datadog-.*|x-newrelic-.*|newrelic)$/i;
 var open=function(method,url,headers,b,cred,from){
 var u;try{u=new URL(url,D.baseURI)}catch(e){return null}
-if(!/^https?:$/.test(u.protocol)||S.calls.length>400)return null;
+if(!/^https?:$/.test(u.protocol)||S.off||S.calls.length>400)return null;
 var type="";headers.forEach(function(h){if(/^content-type$/i.test(h[0]))type=h[1]});
 var now=Date.now(),r={n:++S.n,t:now,from:from,places:{},hid:[],method:String(method||"GET").toUpperCase(),origin:u.origin,cookies:cred};
 if(pwd(u.href))return null;
@@ -92,6 +92,7 @@ if(q&&!(o&&o.body)&&i.body&&!i.bodyUsed){var k=i.clone();k.text().then(function(
 var fin=function(res){var t=res.headers.get("content-type")||"";if(!READABLE.test(t)||+res.headers.get("content-length")>1500000){close(r,res.status,t,res.url);return}res.text().then(function(x){close(r,res.status,t,res.url,x)},function(){})}}catch(e){}
 p=F.apply(this,arguments);try{if(r||k)p.then(function(res){try{var c=READABLE.test(res.headers.get("content-type")||"")?res.clone():res;if(r)fin(c);else k.res=c}catch(e){}},function(){if(r){r.done=1;r.status=0}})}catch(e){}
 return p};
+S.mine=W.fetch;
 var X=W.XMLHttpRequest&&W.XMLHttpRequest.prototype;if(X){var xo=X.open,xs=X.send,xh=X.setRequestHeader;
 X.open=function(m,u){try{Object.defineProperty(this,K,{value:{m:m,u:u,h:[]},configurable:true})}catch(e){}return xo.apply(this,arguments)};
 X.setRequestHeader=function(k,v){try{this[K].h.push([k,v])}catch(e){}return xh.apply(this,arguments)};
@@ -127,7 +128,7 @@ var o={name:e.name,label:label(e),type:e.tagName==="SELECT"?"select":e.type==="r
 if(e.type==="checkbox")o.on=e.value;if(o.type==="select")o.choices=[].slice.call(e.options,0,60).map(function(x){return x.value});if(o.type==="radio"){o.choices=[e.value];if(!e.checked)o.value=""}names[e.name]=o;fs.push(o)});
 var b=f.querySelector("button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]");
 return {to:u.href,method:(f.getAttribute("method")||"get").toUpperCase(),multi:/multipart/i.test(f.enctype),fields:fs,places:r.places,odd:odd,button:b?said(b):"",submit:b&&b.name?[b.name,b.value]:undefined,label:String(f.getAttribute("aria-label")||(f.querySelector("legend,h1,h2,h3")||{}).innerText||"").replace(/\s+/g," ").trim().slice(0,60)}}).filter(Boolean)}
-if(OP==="off"){try{delete W[K]}catch(e){}return "off"}
+if(OP==="off"){S.off=1;S.calls=[];if(W.fetch===S.mine)W.fetch=S.fetch;try{delete W[K]}catch(e){}return "off"}
 return null;
 `;
 

@@ -129,7 +129,10 @@ it("tells another app to go through the host, and gives the host no more than an
   expect(list).toContain("cancel_order");
   for (const hidden of ["csrf", "/api/v1", "account"]) expect(list).not.toContain(hidden);
   expect(await host({ op: "find", api, call: "cancel_order", input: { order_number: "1042", reason: "x" } }, w.host)).toMatchObject({ api: { id: api }, call: { effect: "change", says: "Order number: 1042 · Reason: x" } });
-  expect(await host({ op: "call", appId: "dev.test.app", api, call: "orders" }, w.host)).toMatchObject({ call: "orders", data: { page: 1 } });
+  const { how } = ((await host({ op: "find", api, call: "orders" }, w.host)) as { call: { how: string } }).call;
+  // What was said yes to is this call as it was then.
+  expect(await says(host({ op: "call", appId: "dev.test.app", api, call: "orders", how: `${how} ` }, w.host))).toMatchObject({ code: "conflict", reason: "changed_meanwhile" });
+  expect(await host({ op: "call", appId: "dev.test.app", api, call: "orders", how }, w.host)).toMatchObject({ call: "orders", data: { page: 1 } });
   expect((await acts["browser.siteapi.list.v1"](undefined, w.person)).apis[0]?.used?.at(-1)).toMatchObject({ by: "dev.test.app", call: "orders", how: "ok" });
 });
 
