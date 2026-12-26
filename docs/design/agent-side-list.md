@@ -29,7 +29,7 @@ A row is a name. It adds only what is true now:
   A screen reader hears it on every row.
 
 Colour is for what is going on. Orange is work and what waits on the person; only a chat that waits has a coloured ground. What
-is open is raised, everything else is flat. Bots keep their faces, because a bot is somebody.
+is open is filled as in every Mini list, everything else is flat. Bots keep their faces, because a bot is somebody.
 
 ## Where the ideas came from
 

@@ -1,5 +1,5 @@
 /* The Agent's side list (ChatList.tsx). Three parts, from the top: how to start or find a chat, the places beside the chats,
-   and the chats. What can be pressed first is raised, what is open is raised, and everything else lies flat on the column.
+   and the chats. What can be pressed first is raised, what is open is filled as in every Mini list, and everything else lies flat.
    Colour is kept for what is going on: the agent's own for work and for what waits on the person. Drawer: agent.css. */
 .ag-list { width: 256px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
 .ag-list-top { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-2) var(--sp-1); }
@@ -53,7 +53,7 @@
 .ag-list .row { position: relative; flex: none; padding: 0; border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; text-align: start; }
 /* The kit's row hover loses to the transparent rule above, so it is said again, before the open row's own fill. */
 .ag-list .row:hover { background: var(--c-row-hov-c, var(--hover)); }
-.ag-list .row[aria-current="page"] { background: var(--c-row-sel-c, var(--pill)); box-shadow: var(--canvas-shadow); }
+.ag-list .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)); }
 .conv-open {
   flex: 1; min-width: 0; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-2);
   border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: start;
@@ -73,6 +73,7 @@
 /* What waits on the person: the only rows with a colour of their own, so they are found first. */
 .ag-list .row.wants { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); }
 .ag-list .row.wants:hover { background: linear-gradient(var(--hover), var(--hover)), var(--agent-wash); }
+.ag-list .row.wants[aria-current="page"] { background: linear-gradient(var(--sel), var(--sel)), var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent); }
 .ag-list .row.wants + .row.wants { margin-top: var(--sp-05); }
 .ag-list .row.wants .t { font-weight: var(--fw-semibold); }
 .ag-list .row.wants .conv-line { color: var(--agent-ink); }
