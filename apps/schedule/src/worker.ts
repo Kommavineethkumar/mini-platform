@@ -16,7 +16,10 @@ import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
 import { type AwayNamed, byRecipes, chatReadsPrivate, listEvents, localStamp, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { dayWords, withText } from "./eventsText";
-import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
+import { type EventAsk, type OneEvent, findEvent, oneEvent } from "./oneEvent";
+import { labelAsked, labelNames, mayTellLabels, type LabelAnswer, type LabelAsk } from "./labelAction";
+import { LABELS_KEY } from "./labels";
+import { daysOfEvent } from "./weekdays";
 import { gatherBrief, meetingAsked, notesTextOf, peopleOn, type BriefAsk, type BriefClient, type MeetingBrief } from "./meetingBrief";
 import { offerSteps, type StepsAnswer } from "./meetingSteps";
 import { readLeft } from "./cameOfIt";
@@ -65,6 +68,7 @@ export type ScheduleActions = {
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string; ids?: boolean; unattended?: boolean } | undefined; output: ReturnType<typeof withText> & Pick<ReturnType<typeof listEvents>, "onlyMe"> };
   "schedule.event.get.v1": { input: EventAsk; output: OneEvent };
+  "schedule.event.label.v1": { input: LabelAsk; output: LabelAnswer };
   "schedule.blocks.list.v1": { input: { from?: string; to?: string } | undefined; output: BlockList };
   "schedule.with.person.v1": { input: { who: string[]; from: string; to: string }; output: WithPerson };
   "schedule.day.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: DayList };
@@ -488,7 +492,7 @@ export default defineWorker<ScheduleActions>({
       const [{ events, capped, keys }, told, self, last] = await Promise.all([readEvents(ctx), readMe(ctx).catch((): string[] => []), ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input) ? personHere(ctx).catch(() => null) : null, isPersonalContext(ctx.context) ? null : readKv(ctx, liveKey(sharedKey(ctx))).catch(() => null)]);
       // Reminders remember who the person is only while they are on. The person themselves is told which events are theirs without them; the Agent hears what it did.
       const me = self && !told.includes(self.id) ? [...told, self.id] : told;
-      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, unopened: neverOpened(keys, ctx.context), live: readLive(last, Date.now()), me }];
+      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, unopened: neverOpened(keys, ctx.context), live: readLive(last, Date.now()), me, labels: mayTellLabels(ctx, input) ? labelNames(await readKv(ctx, LABELS_KEY).catch(() => null)) : undefined }];
       const list = listEvents(events, input, now, opts);
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
@@ -505,6 +509,15 @@ export default defineWorker<ScheduleActions>({
       // Nothing is shown from before the lock.
       return withText({ ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: readProblem(e) });
     }
+  },
+
+  // Putting one of the person's own labels on an event, or taking it off (labelAction.ts). Nothing is written into the event.
+  async "schedule.event.label.v1"(input, ctx) {
+    if (!mayTellLabels(ctx, input)) throw Object.assign(new Error("Labels are only the person's own, so another app cannot read or change them."), { code: "forbidden" });
+    const { events, onlyMe } = await readEvents(ctx, { cap: ALL_CAP });
+    const { s } = findEvent(events, input?.id, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me: [], onlyMe });
+    return labelAsked(input ?? {}, { id: s.id, title: clean(s.value.title, 120) || "An event", events: daysOfEvent(events, s).map((d) => d.id) },
+      { get: (key) => readKv(ctx, key), set: (key, value) => writeKv(ctx, key, value) }, `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`); // a worker has no crypto
   },
 
   // The day with its titles, for Mini's own screens on this device and nobody else (day.ts). Who asks is settled before anything is read.
@@ -533,7 +546,7 @@ export default defineWorker<ScheduleActions>({
     // Reminders remember who the person is only while they are on, so the one who opened Schedule here counts too.
     const [{ events, onlyMe }, told, self] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch((): string[] => []), personHere(ctx).catch(() => null)]);
     const me = self ? [...told, self.id] : told;
-    return oneEvent(events, input, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me, onlyMe });
+    return oneEvent(events, input, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me, onlyMe, labels: mayTellLabels(ctx, input) ? labelNames(await readKv(ctx, LABELS_KEY).catch(() => null)) : undefined });
   },
 
   // Where the person's tasks would go on a day (dayPlan.ts), for the Agent. It writes nothing: schedule.day.save.v1 does, once they agree.

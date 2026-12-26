@@ -150,6 +150,8 @@ export interface EventDialogProps {
   onToTask?: ((value: ScheduleEvent) => void) | undefined;
   /** "Add to project…" (Labs): Mini asks which project of the sidebar, in its own picker. */
   onToProject?: (() => void) | undefined;
+  /** The person's own label for it (LabelViews.tsx), which is kept beside the event and at once. */
+  label?: ComponentChildren;
 }
 /** What an event leads to. */
 export interface Doing {
@@ -199,7 +201,7 @@ const sameDraft = (a: Draft, b: Draft): boolean => [...new Set([...Object.keys(a
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -676,6 +678,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
               ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
               : <Segmented kind="choice" label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
           </div>
+          {label}
           {readOnly && selectedOccurrence && <section aria-label="This date" class="when-said" role="status">
             {selectedOccurrence === "unavailable" ? "This date’s time can’t be confirmed here." :
               <>This date: <SavedTimeRange value={selectedOccurrence} hour12={hour12} /></>}

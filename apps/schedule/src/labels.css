@@ -1,0 +1,57 @@
+/* Labels (labels.ts): `--label` is the colour the person picked. It takes the place of the kind's colour on a card, a row and a bar,
+   which draw their stripe, their wash and their words from --k; the kind keeps its icon and its word. */
+.schedule-app .labelled { --k: var(--label); --k-wash: color-mix(in srgb, var(--label) 15%, var(--ground)); --k-ink: color-mix(in srgb, var(--label) 34%, var(--ink)); }
+.label-dot { flex: none; box-sizing: border-box; width: 10px; height: 10px; border-radius: var(--r-round); background: var(--label); }
+.label-dot.none { border: 1.5px dashed var(--muted); background: none; }
+.label-item { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.label-tag { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; padding: 1px var(--sp-2) 1px var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--label) 15%, var(--ground)); color: color-mix(in srgb, var(--label) 34%, var(--ink)); font-size: var(--fs-sm); font-weight: var(--fw-regular, 400); }
+.label-tag .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label-tag .label-dot { width: 8px; height: 8px; }
+/* The line under the header: the key to the colours, and what to show. */
+.schedule-app .label-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); }
+.schedule-app .label-chip { min-width: 0; max-width: 100%; line-height: var(--lh-tight); }
+.schedule-app .label-chip .mini-chip-t { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .label-chip.labelled[aria-pressed="true"], .schedule-app .label-chip.labelled[aria-pressed="true"]:hover { background: var(--k-wash); color: var(--k-ink); box-shadow: inset 0 0 0 1.5px var(--k, var(--muted)); /* style-ok: the edge of the pressed one, in its own colour */ }
+.schedule-app .label-chip[aria-pressed="true"]:not(.labelled) { box-shadow: inset 0 0 0 1.5px var(--muted); /* style-ok: as above */ }
+@container sched-app (max-width: 420px) {
+  /* A phone has one line for it: it scrolls sideways, and the button that edits stays at its end. */
+  .schedule-app .label-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-inline: var(--sp-25) 0; }
+  .schedule-app .label-bar > * { flex: none; }
+  .schedule-app .label-bar > .grow { flex: 1; }
+  .schedule-app .label-bar > .mini-ib { position: sticky; inset-inline-end: 0; background: var(--ground); }
+}
+
+/* In the event form. */
+.label-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
+.label-button { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
+.label-button.labelled { background: color-mix(in srgb, var(--label) 15%, var(--ground)); color: color-mix(in srgb, var(--label) 34%, var(--ink)); }
+.label-button .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label-button svg { flex: none; }
+.label-hint, .label-used { color: var(--muted); font-size: var(--fs-sm); }
+
+.label-form { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
+.label-form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.label-form-foot .grow { flex: 1; }
+.label-form-foot .label-tag { max-width: 14ch; }
+.label-note { margin: 0; padding: 0 var(--sp-2) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.label-colors { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.label-color { display: grid; place-items: center; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r-round); background: radial-gradient(circle at center, var(--label) 0 10px, transparent 10.5px); color: var(--on-accent, #fff); cursor: pointer; }
+.label-color[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--label); /* style-ok: a ring round the chosen colour */ }
+.label-color:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.labels-dialog { display: flex; flex-direction: column; gap: var(--sp-3); }
+.labels-dialog p { margin: 0; }
+.label-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.label-list > li { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; border-bottom: 1px solid var(--hair); }
+.label-list > li:last-child { border-bottom: 0; }
+.label-list > li > .label-form { flex: 1; min-width: 0; padding: var(--sp-3) 0; }
+.label-list .label-dot { width: 12px; height: 12px; }
+.label-list .label-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.label-list .mini-ib { margin-inline-start: calc(-1 * var(--sp-15)); }
+.label-back { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--hover); font-size: var(--fs-sm); }
+.label-back .btn { flex: none; }
+@media (forced-colors: active) {
+  .label-dot, .label-color { forced-color-adjust: none; }
+  .label-dot { outline: 1px solid CanvasText; }
+  .label-color[aria-checked="true"], .schedule-app .label-chip[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
