@@ -4,7 +4,7 @@
   "name": "Remote",
   "version": "1.28.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and connect a phone to control Mini from anywhere.",
+  "description": "Buttons for the app you are using, in a bar under your work: run its quick actions, make pages of your own buttons, answer what needs you, follow live activity, and connect a phone to control Mini from anywhere.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -54,6 +54,19 @@
       "handler": "worker"
     },
     {
+      "id": "remote.pages.list.v1",
+      "title": "List my button pages in Remote",
+      "description": "Lists the pages of buttons the person made in Remote: each page's name, the app it comes up with, and each button's name and steps. Use this when they ask which buttons they have or what one does. What they filled in is left out. It runs nothing.",
+      "input": { "type": "object", "properties": {} },
+      "output": {
+        "type": "object",
+        "properties": { "pages": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "appId": { "type": "string" }, "buttons": { "type": "array", "items": { "type": "object" } } } } } },
+        "required": ["pages"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "remote.status.v1",
       "title": "Remote status line",
       "description": "The short line Remote shows in the top bar or sidebar footer: what needs you, or which app Remote is following.",
@@ -77,7 +90,7 @@
     }
   ],
   "capabilities": [
-    { "id": "storage.kv", "reason": "Remember your pinned remote actions and focus preferences" },
+    { "id": "storage.kv", "reason": "Remember your pinned remote actions, your pages of buttons and focus preferences" },
     { "id": "actions.invoke", "reason": "Run quick actions and read status from your focused apps" },
     { "id": "activity.read", "reason": "Show pending approval requests and recent app activity" },
     { "id": "shell.views", "reason": "Focus or open apps on your desktop from Remote" },
