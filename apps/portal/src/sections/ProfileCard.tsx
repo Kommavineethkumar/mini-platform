@@ -21,7 +21,8 @@ function DayLine({ t, hours }: { t: TimeThere; hours: Profile["hours"] }) {
 }
 
 /** The time where somebody is, and whether they are usually here at it. */
-export function TimePanel({ t, hours }: { t: TimeThere; hours: Profile["hours"] }) {
+export function TimePanel({ t: at, hours, away }: { t: TimeThere; hours: Profile["hours"]; /** They have entered time away over this moment, which goes before their usual hours. */ away?: boolean }) {
+  const t: TimeThere = away ? { ...at, inside: false, off: true, state: "Away now" } : at;
   const night = t.sky === "night" || t.sky === "dusk";
   return (
     <div class="pt-prof-time" data-sky={t.sky}>
@@ -46,13 +47,13 @@ const Tags = ({ label, items, quiet }: { label: string; items: readonly string[]
   </div>
 );
 
-export function ProfileCard({ profile: p, self, loading }: { profile: Profile | null | undefined; self: boolean; /** Their own words are still on the way. */ loading?: boolean }) {
+export function ProfileCard({ profile: p, self, loading, away }: { away?: boolean; profile: Profile | null | undefined; self: boolean; /** Their own words are still on the way. */ loading?: boolean }) {
   const now = useNow(15_000);
   const t = p ? timeThere(p, now, self) : null;
   if (!p || (!saysSomething(p) && !t)) return null;
   return (
     <div class="pt-prof">
-      {t && <TimePanel t={t} hours={p.hours} />}
+      {t && <TimePanel t={t} hours={p.hours} away={away} />}
       {p.about ? <p class="pt-prof-about">{p.about}</p> : loading && <Skeleton height={34} />}
       {p.help.length > 0 && <Tags label="Can help with" items={p.help} />}
       {p.languages.length > 0 && <Tags label="Speaks" items={p.languages} quiet />}
@@ -61,13 +62,13 @@ export function ProfileCard({ profile: p, self, loading }: { profile: Profile | 
 }
 
 /** Their time in a table's row: what the clock says there, and in words whether they are usually here. */
-export function TimeCell({ profile, now, self }: { profile: Profile | undefined; now: number; self: boolean }) {
+export function TimeCell({ profile, now, self, away }: { away?: boolean; profile: Profile | undefined; now: number; self: boolean }) {
   const t = profile && timeThere(profile, now, self);
   if (!t) return <span class="faint">—</span>;
   return (
-    <span class="pt-prof-cell" title={`${t.place}${t.apart ? ` · ${t.apart}` : ""}${t.state ? `. ${t.state}` : ""}`}>
+    <span class="pt-prof-cell" title={`${t.place}${t.apart ? ` · ${t.apart}` : ""}${away ? ". Away now" : t.state ? `. ${t.state}` : ""}`}>
       <span class="num">{t.time}</span>
-      {t.inside !== undefined && <span class="pt-prof-dot" data-in={t.inside ? "" : undefined}>{t.inside ? "Working hours" : "Off hours"}</span>}
+      {(away || t.inside !== undefined) && <span class="pt-prof-dot" data-in={t.inside && !away ? "" : undefined}>{away ? "Away" : t.inside ? "Working hours" : "Off hours"}</span>}
     </span>
   );
 }
