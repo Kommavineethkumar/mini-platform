@@ -71,11 +71,13 @@ export function SpacePage({ live, actions, openLibrary, onBack }: { live: Live; 
     setSaid(ALL);
   };
 
-  const count = () => {
+  const count = async () => {
     if (live.busy || now?.scanning) return;
-    if (disk?.scannedAt && live.snap && live.snap.t - disk.scannedAt < 30_000) { setSaid("Mini counted a moment ago. These sizes are up to date."); return; }
+    const was = disk?.scannedAt;
     setSaid("Counting again.");
-    void live.refreshDisk();
+    await live.refreshDisk();
+    // Mini limits how often it goes through its folders, and then answers with the sizes it has.
+    if (!live.error) setSaid(live.snap?.disk.scanning || live.snap?.disk.scannedAt !== was ? "" : "Mini counted a moment ago. These sizes are up to date.");
   };
   const measure = async () => {
     if (actions.measureDisk) return actions.measureDisk();
@@ -93,7 +95,7 @@ export function SpacePage({ live, actions, openLibrary, onBack }: { live: Live; 
           <Button size="sm" kind="ghost" icon="left" class="sp-back" onClick={onBack} disabled={busy}>Diagnostics</Button>
           <h1 ref={title} tabIndex={-1}>Space map</h1>
           {disk && <p class="sp-total"><b class="num">{bytes(disk.totalBytes)}</b> <span>used by Mini on this computer</span></p>}
-          {disk && <p class="muted">{disk.scannedAt && live.snap ? `Counted ${ago(disk.scannedAt, live.snap.t)}` : "Counted"}{disk.partial ? ". There are very many files, so the real size is larger" : ""}. {!taken && !review && <LinkButton onClick={count} busy={counting}>{counting ? "Counting…" : "Count again"}</LinkButton>}</p>}
+          {disk && <p class="muted">{disk.scannedAt && live.snap ? `Counted ${ago(disk.scannedAt, live.snap.t)}` : "Counted"}{disk.partial ? ". There are very many files, so the real size is larger" : ""}. {!taken && !review && <LinkButton onClick={() => void count()} busy={counting}>{counting ? "Counting…" : "Count again"}</LinkButton>}</p>}
           {disk && parts.length > 0 && !taken && !review && free === 0 && <p class="muted">Nothing to free right now: the copies Mini could clear are gone or in use.</p>}
         </div>
         {disk && !taken && !review && free > 0 && <Button kind="primary" onClick={() => setReview(true)}>Free up {bytes(free)}…</Button>}

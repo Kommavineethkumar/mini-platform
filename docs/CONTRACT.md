@@ -1289,7 +1289,7 @@ Read-only numbers about **Mini itself**: its processes, its folders and its heal
 | --- | --- | --- |
 | `snapshot` | `{wait?}` (`wait: true` also waits up to 10 s for a first disk count) | `MetricsSnapshot` |
 | `history` | `{since?}` (ms; only newer samples) | `{intervalMs, capacity, samples: [{t, cpu, rssBytes, g: {groupId: [cpu, rssBytes]}}]}`, at most 150 samples, oldest first |
-| `disk` | `{refresh?, wait?}` | the `disk` object below (`refresh: true` counts again now, at most every 30 s) |
+| `disk` | `{refresh?, wait?}` | the `disk` object below (`refresh: true` counts again now, at most every 3 to 30 s, by how long a count takes on this disk) |
 | `reveal` | `{category: "caches"}`, needs `manage` | `{opened: true}`. Shows the cache folder in the file manager (the host builds the path itself); `unsupported_role` on a headless `mini serve` |
 | `clearCache` | `{category: "caches", kinds?}`, needs `manage` | `{freedBytes, folders, skippedRunning: string[]}`. Deletes only caches Mini can rebuild: all of them, or only the `kinds` named (`pages`, `scripts`, `graphics`; anything else is `invalid_input`). An older host clears all of them whatever `kinds` says, so name kinds only where the category has `parts` |
 

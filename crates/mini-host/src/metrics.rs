@@ -9,7 +9,7 @@
 //! children), and between scans a refresh of only the pids already found (a few dozen `/proc` reads), never more often than
 //! once a second whatever the callers do. CPU is the change in each process's accumulated CPU time over the wall time between
 //! two samples (100 % = one core), so it needs no global clock and is the same on every OS. Disk sizes come from a walk of
-//! the profile that runs at most every 30 s on request and otherwise is at most two minutes old; calls never wait for it.
+//! the profile that runs at most every 3 to 30 s on request (by what a walk takes) and otherwise is at most two minutes old; calls never wait for it.
 //! The three layers (sampling, classification, disk) are separate and pure where they can be, so they are tested without
 //! processes (`ProcTable` fakes the process table).
 //!
@@ -38,9 +38,12 @@ pub const POLL_HINT_MS: u64 = 2000;
 const TOPOLOGY_EVERY: Duration = Duration::from_secs(5);
 /// Points kept for charts: five minutes at the poll hint.
 pub const HISTORY_CAP: usize = 150;
-/// A disk walk older than this is started again by the next call; a requested refresh is honoured at most this often.
+/// A disk walk older than this is started again by the next call; a requested refresh is honoured at most this often, sooner
+/// where a walk is quick (`refresh_gap`).
 const DISK_TTL: Duration = Duration::from_secs(120);
 const DISK_MIN_REFRESH: Duration = Duration::from_secs(30);
+/// Never more often than this, however quick a walk is.
+const DISK_LEAST_REFRESH: Duration = Duration::from_secs(3);
 const DISK_BUDGET: Duration = Duration::from_secs(8);
 const DISK_MAX_ENTRIES: usize = 400_000;
 /// Calls per app inside the window; above it a call is `conflict` with `detail.reason: "rate_limited"`.
@@ -847,6 +850,12 @@ fn dir_size(p: &Path) -> u64 {
     total
 }
 
+/// How long after the start of one walk a requested one may start: twenty times what the last took, so walking stays a small part of
+/// the time on any disk, and a person who counts, clears and counts again gets real sizes and not old ones.
+fn refresh_gap(took: Duration) -> Duration {
+    (took * 20).clamp(DISK_LEAST_REFRESH, DISK_MIN_REFRESH)
+}
+
 /// The `disk` object of an answer. `parts` are the plain kinds inside a category that have anything in them. `beforeAt` and `beforeBytes`
 /// are there when an earlier whole count of this run can be compared with a whole count now: half a count would show as a change.
 fn disk_result_json(r: &DiskResult, first: Option<&DiskResult>, scanning: bool, running: &HashSet<String>) -> Value {
@@ -905,6 +914,8 @@ struct DiskCache {
     last_started: Option<Instant>,
     /// The first whole count since Mini started, to say what grew since. Kept in memory only.
     first: Option<DiskResult>,
+    /// How long the last walk took.
+    took: Duration,
     /// How many times caches were cleared, so a count that was running then is not taken for the sizes after it.
     cleared: usize,
 }
@@ -1101,7 +1112,7 @@ impl Inner {
         }
         let now = Instant::now();
         let stale = d.result.as_ref().is_none_or(|(at, _)| now.saturating_duration_since(*at) >= DISK_TTL);
-        let allowed = d.last_started.is_none_or(|t| now.saturating_duration_since(t) >= DISK_MIN_REFRESH);
+        let allowed = d.last_started.is_none_or(|t| now.saturating_duration_since(t) >= refresh_gap(d.took));
         if !((stale && allowed) || (force && allowed) || d.result.is_none()) {
             return;
         }
@@ -1113,10 +1124,12 @@ impl Inner {
         std::thread::spawn(move || {
             // Caches cleared while it counted: what it counted is gone, so it counts again rather than answer with old sizes.
             let (res, mut d) = loop {
+                let started = Instant::now();
                 let cleared = cache.lock().unwrap().cleared;
                 let res = scan(&profile, DISK_BUDGET, DISK_MAX_ENTRIES);
-                let d = cache.lock().unwrap();
+                let mut d = cache.lock().unwrap();
                 if d.cleared == cleared {
+                    d.took = started.elapsed();
                     break (res, d);
                 }
             };
@@ -1634,6 +1647,13 @@ mod tests {
         assert!(disk_result_json(&now, Some(&now), false, &none).get("beforeAt").is_none(), "nothing to compare a count with itself");
         let half = DiskResult { partial: true, ..now };
         assert!(disk_result_json(&half, Some(&first), false, &none).get("beforeAt").is_none());
+    }
+
+    #[test]
+    fn a_quick_disk_may_be_counted_again_sooner_than_a_slow_one() {
+        assert_eq!(refresh_gap(Duration::from_millis(5)), DISK_LEAST_REFRESH);
+        assert_eq!(refresh_gap(Duration::from_millis(500)), Duration::from_secs(10));
+        assert_eq!(refresh_gap(DISK_BUDGET), DISK_MIN_REFRESH);
     }
 
     #[test]

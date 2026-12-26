@@ -43,14 +43,14 @@ export function aboutPart(part: Part): Advice | null {
     return a && part.id === "caches" ? { ...a, help: part.freeable > 0 ? "Mini builds them again as you browse, so you can clear them." : "Mini builds them again as you browse. None can be cleared while they are in use." } : a;
   }
   if (!Object.hasOwn(KINDS, part.id)) return null;
-  return { what: KINDS[part.id], help: part.id === "browser/profile" ? folderAdvice("browser")?.help ?? "" : part.freeable > 0 ? CLEARING[part.id.slice(part.folder.length + 1)]?.after ?? "" : "", ...(part.id === "browser/profile" ? { go: folderAdvice("browser")?.go } : {}) };
+  return { what: KINDS[part.id], help: part.id === "browser/profile" ? folderAdvice("browser")?.help ?? "" : part.freeable > 0 ? `Mini can clear this. ${CLEARING[part.id.slice(part.folder.length + 1)]?.after ?? ""}`.trim() : "", ...(part.id === "browser/profile" ? { go: folderAdvice("browser")?.go } : {}) };
 }
 
 /** On the review step: what it is, and what a person will notice after clearing it. */
 export const CLEARING: Record<string, { what: string; after: string }> = {
-  pages: { what: KINDS["caches/pages"], after: "Pages load from the web again, so the first visit is a little slower." },
-  scripts: { what: KINDS["caches/scripts"], after: "Mini prepares it again the next time you open a page." },
-  graphics: { what: KINDS["caches/graphics"], after: "It is made again while you browse." },
+  pages: { what: KINDS["caches/pages"], after: "Pages then load from the web again, so the first visit is a little slower." },
+  scripts: { what: KINDS["caches/scripts"], after: "Mini then prepares it again the next time you open a page." },
+  graphics: { what: KINDS["caches/graphics"], after: "It is then made again while you browse." },
 };
 /** An older Mini tells no kinds apart. */
 export const CLEARING_ALL = { what: "Copies Mini keeps so pages open faster.", after: "Mini builds them again as you browse, so the first visits are a little slower." };

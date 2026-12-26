@@ -41,7 +41,7 @@ html.dark .sp { --sp-tint: 17%; --sp-in: 31%; --sp-line: 46%; }
 .sp-go { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-2); color: var(--muted); display: flex; }
 .sp-tile:hover .sp-go { color: var(--ink); }
 /* What can be freed: stripes from the foot of a tile, as tall as their share of it. */
-.sp-free, .sp-key { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--sp-free-c) 24%, transparent) 0 2px, color-mix(in srgb, var(--sp-free-c) 9%, transparent) 2px 8px); }
+.sp-free, .sp-key { --st: color-mix(in srgb, var(--sp-free-c) 24%, transparent); --sb: color-mix(in srgb, var(--sp-free-c) 9%, transparent); background: linear-gradient(135deg, var(--st) 0 12.5%, var(--sb) 12.5% 50%, var(--st) 50% 62.5%, var(--sb) 62.5%) 0 0 / 11px 11px; } /* a small tile: WebKit draws one long repeating gradient with broken bands */
 .sp-free { position: absolute; inset: auto 0 0; }
 .sp-can { position: absolute; bottom: var(--sp-2); inset-inline-start: var(--sp-2); max-width: calc(100% - var(--sp-4)); box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--raised); color: var(--ok-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .sp-in { position: absolute; overflow: hidden; border-radius: var(--r-sm); background: color-mix(in srgb, var(--hue) var(--sp-in), var(--raised)); }
