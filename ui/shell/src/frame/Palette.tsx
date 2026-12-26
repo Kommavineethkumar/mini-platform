@@ -1862,11 +1862,20 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text);
     },
     notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction, words: () => wordMenu,
-    steps: (job) => {
+    steps: (job, show) => {
       const pick = { kind: "steps", ...job };
       if (standalone && !paletteFits(pick)) return "That is too much to send from here. Open Mini and run it from the command bar there.";
-      close();
-      if (standalone) dispatchPalettePayload(pick); else void import("./picker/stepsRun").then((m) => m.runSteps(job, host.open), failToast);
+      if (standalone) { close(); dispatchPalettePayload(pick); return null; }
+      // Several with something to wait for are shown as they go; one, or some that only open things, is over as soon as it is seen.
+      const seen = job.steps.length > 1 && job.steps.some((s) => s.do === "run");
+      if (!seen) close();
+      void import("./picker/stepsRun").then((m) => {
+        if (!seen) return m.runSteps(job, host.open);
+        // What opens meanwhile leaves the keyboard here; StepsPlace gives it over when the launcher closes.
+        const run = m.startLiveRun(job, (appId, viewId, params) => { openView({ appId, viewId, ...(params ? { params } : {}) }); onStage(); });
+        if (!mounted.current) { run.watch(false); return; }
+        setPlaces((l) => [...l.filter((x) => x.kind !== "form" && x.kind !== "ask" && x.kind !== "steps"), { kind: "steps", title: job.title, run, ...show }]);
+      }, failToast);
       return null;
     },
   });

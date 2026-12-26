@@ -262,6 +262,7 @@ Because a person's alias, pin and choice to hide are kept under a command's `id`
 ```
 
 - 2 to 8 steps, each one of the four things a command can do. Steps hold no steps, and `ask` can only be the last.
+- People watch the steps as they are done, can stop after the one that is going, and can take all of it back when every action that changed something answered with its `undo`. When a step asks for permission, the run waits and goes on by itself once they allow it. When one fails, they can try again from that step.
 - Every `{input}` is the one text the person types. Every step may use the answers to `asks`.
 - `{step1.id}` is what the first step's action answered under `id`, so a later step can use what an earlier one made. Answer with an `id` and a `title`, and describe them in your action's `output`, and people can pick them for the next step by name.
 - Answer with an `undo` and Undo takes your step back with the rest.
