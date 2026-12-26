@@ -19,37 +19,37 @@ type Step = (state: Int32Array, w: Int32Array) => void;
 
 const sha256: Step = (s, w) => {
   for (let i = 16; i < 64; i++) {
-    const x = w[i - 15]!, y = w[i - 2]!;
-    w[i] = (w[i - 16]! + (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) + w[i - 7]! + (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10))) | 0;
+    const x = w[i - 15], y = w[i - 2];
+    w[i] = (w[i - 16] + (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) + w[i - 7] + (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10))) | 0;
   }
-  let a = s[0]!, b = s[1]!, c = s[2]!, d = s[3]!, e = s[4]!, f = s[5]!, g = s[6]!, h = s[7]!;
+  let a = s[0], b = s[1], c = s[2], d = s[3], e = s[4], f = s[5], g = s[6], h = s[7];
   for (let i = 0; i < 64; i++) {
-    const t = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K256[i]! + w[i]!) | 0;
+    const t = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) | 0;
     const u = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
     h = g; g = f; f = e; e = (d + t) | 0; d = c; c = b; b = a; a = (t + u) | 0;
   }
-  s[0]! += a; s[1]! += b; s[2]! += c; s[3]! += d; s[4]! += e; s[5]! += f; s[6]! += g; s[7]! += h;
+  s[0] += a; s[1] += b; s[2] += c; s[3] += d; s[4] += e; s[5] += f; s[6] += g; s[7] += h;
 };
 const sha1: Step = (s, w) => {
-  for (let i = 16; i < 80; i++) { const x = w[i - 3]! ^ w[i - 8]! ^ w[i - 14]! ^ w[i - 16]!; w[i] = (x << 1) | (x >>> 31); }
-  let a = s[0]!, b = s[1]!, c = s[2]!, d = s[3]!, e = s[4]!;
+  for (let i = 16; i < 80; i++) { const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]; w[i] = (x << 1) | (x >>> 31); }
+  let a = s[0], b = s[1], c = s[2], d = s[3], e = s[4];
   for (let i = 0; i < 80; i++) {
     const [f, k] = i < 20 ? [(b & c) | (~b & d), 0x5a827999] : i < 40 ? [b ^ c ^ d, 0x6ed9eba1] : i < 60 ? [(b & c) | (b & d) | (c & d), 0x8f1bbcdc] : [b ^ c ^ d, 0xca62c1d6];
-    const t = (((a << 5) | (a >>> 27)) + f + e + k + w[i]!) | 0;
+    const t = (((a << 5) | (a >>> 27)) + f + e + k + w[i]) | 0;
     e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = t;
   }
-  s[0]! += a; s[1]! += b; s[2]! += c; s[3]! += d; s[4]! += e;
+  s[0] += a; s[1] += b; s[2] += c; s[3] += d; s[4] += e;
 };
 const md5: Step = (s, w) => {
-  let a = s[0]!, b = s[1]!, c = s[2]!, d = s[3]!;
+  let a = s[0], b = s[1], c = s[2], d = s[3];
   for (let i = 0; i < 64; i++) {
     const turn = i >> 4;
     const f = turn === 0 ? (b & c) | (~b & d) : turn === 1 ? (d & b) | (~d & c) : turn === 2 ? b ^ c ^ d : c ^ (b | ~d);
     const g = turn === 0 ? i : turn === 1 ? (5 * i + 1) & 15 : turn === 2 ? (3 * i + 5) & 15 : (7 * i) & 15;
-    const t = (a + f + KMD5[i]! + w[g]!) | 0, by = SMD5[turn * 4 + (i & 3)]!;
+    const t = (a + f + KMD5[i] + w[g]) | 0, by = SMD5[turn * 4 + (i & 3)];
     a = d; d = c; c = b; b = (b + ((t << by) | (t >>> (32 - by)))) | 0;
   }
-  s[0]! += a; s[1]! += b; s[2]! += c; s[3]! += d;
+  s[0] += a; s[1] += b; s[2] += c; s[3] += d;
 };
 
 const START = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
@@ -63,7 +63,7 @@ export function startSum(kind: SumKind): Summing {
   const { step, start, words, little } = HOW[kind], state = Int32Array.from(start, (n) => n | 0), w = new Int32Array(words), rest = new Uint8Array(64);
   let held = 0, length = 0;
   const block = (b: Uint8Array, at: number) => {
-    for (let i = 0, p = at; i < 16; i++, p += 4) w[i] = little ? b[p]! | (b[p + 1]! << 8) | (b[p + 2]! << 16) | (b[p + 3]! << 24) : (b[p]! << 24) | (b[p + 1]! << 16) | (b[p + 2]! << 8) | b[p + 3]!;
+    for (let i = 0, p = at; i < 16; i++, p += 4) w[i] = little ? b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24) : (b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3];
     step(state, w);
   };
   const add = (bytes: Uint8Array) => {

@@ -70,21 +70,21 @@ function wav(b: Uint8Array, size: number): Media {
 }
 function flac(b: Uint8Array): Media {
   if (b.length < 26) return {};
-  const rate = (b[18]! << 12) | (b[19]! << 4) | (b[20]! >> 4), total = (b[21]! & 15) * 0x100000000 + viewOf(b).getUint32(22);
-  return rate ? { rate, channels: ((b[20]! >> 1) & 7) + 1, ...(total ? { seconds: total / rate } : {}) } : {};
+  const rate = (b[18] << 12) | (b[19] << 4) | (b[20] >> 4), total = (b[21] & 15) * 0x100000000 + viewOf(b).getUint32(22);
+  return rate ? { rate, channels: ((b[20] >> 1) & 7) + 1, ...(total ? { seconds: total / rate } : {}) } : {};
 }
 
 const RATES = [44100, 48000, 32000], LAYER3 = [[0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]];
 /** The first frame says the rate; a count of frames after it, where the maker wrote one, says the length. Else it is worked out from the size. */
 async function mp3(read: Range, size: number, first: Uint8Array): Promise<Media> {
   let start = 0;
-  if (word(first, 0, 3) === "ID3" && first.length >= 10) start = 10 + ((first[6]! & 127) << 21) + ((first[7]! & 127) << 14) + ((first[8]! & 127) << 7) + (first[9]! & 127);
+  if (word(first, 0, 3) === "ID3" && first.length >= 10) start = 10 + ((first[6] & 127) << 21) + ((first[7] & 127) << 14) + ((first[8] & 127) << 7) + (first[9] & 127);
   const b = start ? await read(start, 8192) : first, v = viewOf(b);
   for (let at = 0; at + 4 < b.length; at++) {
-    if (b[at] !== 0xff || (b[at + 1]! & 0xe0) !== 0xe0) continue;
-    const version = (b[at + 1]! >> 3) & 3, layer = (b[at + 1]! >> 1) & 3, kbps = LAYER3[version === 3 ? 0 : 1]![b[at + 2]! >> 4], base = RATES[(b[at + 2]! >> 2) & 3];
+    if (b[at] !== 0xff || (b[at + 1] & 0xe0) !== 0xe0) continue;
+    const version = (b[at + 1] >> 3) & 3, layer = (b[at + 1] >> 1) & 3, kbps = LAYER3[version === 3 ? 0 : 1][b[at + 2] >> 4], base = RATES[(b[at + 2] >> 2) & 3];
     if (version === 1 || layer !== 1 || !kbps || !base) continue;
-    const rate = base / (version === 3 ? 1 : version === 2 ? 2 : 4), mono = b[at + 3]! >> 6 === 3, each = version === 3 ? 1152 : 576;
+    const rate = base / (version === 3 ? 1 : version === 2 ? 2 : 4), mono = b[at + 3] >> 6 === 3, each = version === 3 ? 1152 : 576;
     const m: Media = { rate, channels: mono ? 1 : 2 }, note = at + 4 + (version === 3 ? (mono ? 17 : 32) : mono ? 9 : 17);
     if (/^(Xing|Info)$/.test(word(b, note)) && note + 12 <= b.length && v.getUint32(note + 4) & 1) return { ...m, seconds: (v.getUint32(note + 8) * each) / rate };
     if (word(b, at + 36) === "VBRI" && at + 54 <= b.length) return { ...m, seconds: (v.getUint32(at + 50) * each) / rate };
@@ -108,7 +108,7 @@ function webm(b: Uint8Array): Media {
     const lead = b[at] ?? 0, n = lead ? Math.clz32(lead) - 23 : 9;
     if (n > 8 || at + n > b.length) return [-1, b.length];
     let value = keep ? lead : lead & (0xff >> n), all = value === 0xff >> n && !keep;
-    for (let i = 1; i < n; i++) { value = value * 256 + b[at + i]!; all &&= b[at + i] === 0xff; }
+    for (let i = 1; i < n; i++) { value = value * 256 + b[at + i]; all &&= b[at + i] === 0xff; }
     return [all ? Number.POSITIVE_INFINITY : value, at + n];
   };
   const uint = (at: number, n: number) => { let out = 0; for (let i = 0; i < n; i++) out = out * 256 + (b[at + i] ?? 0); return out; };

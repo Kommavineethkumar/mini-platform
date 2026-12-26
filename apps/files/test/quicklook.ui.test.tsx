@@ -43,7 +43,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
 const text = (words: string) => new TextEncoder().encode(words), par = (words: string) => `<w:p><w:r><w:t>${words}</w:t></w:r></w:p>`;
-const PHOTO = jpeg([exifSeg(tiff({ main: PHONE, exif: { 0x9003: "2026:05:03 17:42:10" } }))]);
+const PHOTO = jpeg([exifSeg(tiff({ main: PHONE, exif: { 36867: "2026:05:03 17:42:10" } }))]);
 let root: HTMLDivElement;
 beforeEach(() => {
   h.settings = { labsLook: true }; h.workspace = "one"; h.kv.clear(); h.copied = ""; h.reads = 0; h.gate = undefined; h.send.mockClear();

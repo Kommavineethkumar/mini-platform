@@ -37,7 +37,7 @@ function scrollerIn(stage: HTMLElement | null): HTMLElement | undefined {
 export function QuickLook(p: QuickLookProps): JSX.Element {
   const { items, workspace } = p, at = Math.min(p.at, items.length - 1);
   const [beside, setBeside] = useState<{ item: LookItem; from: LookItem }>(), here = items[at] as LookItem, item = beside?.item ?? here;
-  const root = useRef<HTMLElement>(null), back = useRef<HTMLDivElement>(null), stage = useRef<HTMLElement>(null), strip = useRef<HTMLDivElement>(null), zoomer = useRef<Zoomer>(null);
+  const root = useRef<HTMLElement>(null), back = useRef<HTMLDivElement>(null), stage = useRef<HTMLElement>(null), strip = useRef<HTMLElement>(null), zoomer = useRef<Zoomer>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;
   useFocusScope(root, { trap: true, onEscape: () => close.current(), first: [".look-stage"], mayRestore: p.mayRestore });
@@ -108,9 +108,9 @@ export function QuickLook(p: QuickLookProps): JSX.Element {
         </section>
         {p.details && <aside class="look-side mini-scroll-fade" aria-label={`Details of ${name}`}><h3 class="look-side-head">Details</h3><Details target={{ kind: "one", item }} workspace={workspace} show={p.onShow} about={about} plain /></aside>}
       </div>
-      {many && <div ref={strip} class="look-strip" role="group" aria-label={p.several ? "The ones you picked" : "Everything in the list"}>
+      {many && <nav ref={strip} class="look-strip" aria-label={p.several ? "The ones you picked" : "Everything in the list"}>
         {items.slice(from, at + STRIP + 1).map((one, i) => <button key={one.path} type="button" tabIndex={-1} aria-current={from + i === at ? "true" : undefined} aria-label={nameOf(one.path)} title={nameOf(one.path)} onClick={press(() => go(from + i))}><Mark item={one} size={44} draw={Math.abs(from + i - at) < 14} /></button>)}
-      </div>}
+      </nav>}
     </section>
   </div>;
 }

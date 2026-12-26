@@ -42,7 +42,7 @@ export function Checksum({ item, workspace }: { item: LookItem; workspace: strin
       <ProgressLine value={(work as { share: number }).share} label="Reading the file" color="var(--ink2)" /></div>}
     {work && "wrong" in work && <div class="look-sum-wrong" role="alert"><p>{work.wrong}</p><Button size="sm" onClick={() => start(work.kind)}>Try again</Button></div>}
     {hex && shown && <div class="look-sum-code"><span class="look-sum-kind">{SUM_NAMES[shown]}</span>
-      <code aria-label={`${SUM_NAMES[shown]} checksum`}>{inGroups(hex).map((part, i) => <span key={i}>{part}</span>)}</code>
+      <code>{inGroups(hex).map((part, i) => <span key={i}>{part}</span>)}</code>
       <IconSwapButton icon="copy" activeIcon="check" label="Copy checksum" activeLabel="Copied checksum" size={14} onClick={() => copyText(hex)} /></div>}
     {asked && <label class="look-sum-field"><span>Compare with</span>
       <input class="inp" value={pasted} placeholder="Paste a checksum" spellcheck={false} autocomplete="off" aria-invalid={read && "wrong" in read ? true : undefined} onInput={(e) => setPasted(e.currentTarget.value)}

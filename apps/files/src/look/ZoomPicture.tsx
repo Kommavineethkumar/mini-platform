@@ -74,10 +74,10 @@ export function ZoomPicture({ item, hand }: { item: LookItem; hand: Ref<Zoomer> 
         }}
         onPointerCancel={() => { drag.current = undefined; }}
         onClick={(e) => { const far = drag.current?.far; drag.current = undefined; if (!far) flip(e); }} />}
-    {own && !failed && <div class="look-zoom" role="group" aria-label="Zoom">
+    {own && !failed && <fieldset class="look-zoom" aria-label="Zoom">
       <IconButton icon="minus" label="Smaller" shortcut="-" disabled={!close} onClick={() => by(1 / STEP)} />
       <button type="button" class="look-percent" aria-label={`${pic.kind === "ready" && pic.measured ? `${Math.round(scale * 100)}%. ` : ""}${close ? "Show the whole picture" : "Look closer"}`} title={close ? "Whole picture (0)" : "Look closer"} onClick={() => flip()}>{pic.kind === "ready" && pic.measured ? `${Math.round(scale * 100)}%` : close ? "Close" : "Whole"}</button>
       <IconButton icon="plus" label="Larger" shortcut="+" disabled={scale >= 7.99} onClick={() => by(STEP)} />
-    </div>}
+    </fieldset>}
   </div>;
 }

@@ -33,7 +33,7 @@ it("finds the checksum in what was pasted, and says which kind it is", () => {
 });
 
 it("reads what the camera wrote, and never trips over bytes that are not a photo", () => {
-  const block = tiff({ main: PHONE, exif: { 0x9003: "2026:05:03 17:42:10", 0x829a: [[1, 250]], 0x829d: [[17, 10]], 0x920a: [[69, 10]] }, gps: HOME }), exif = exifIn(jpeg([exifSeg(block)]));
+  const block = tiff({ main: PHONE, exif: { 36867: "2026:05:03 17:42:10", 33434: [[1, 250]], 33437: [[17, 10]], 37386: [[69, 10]] }, gps: HOME }), exif = exifIn(jpeg([exifSeg(block)]));
   if (!exif) throw new Error("no notes");
   const facts = Object.fromEntries(cameraFacts(exif).map((fact) => [fact.key, fact]));
   expect(facts.camera?.value).toBe("Google Pixel 8");

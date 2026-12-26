@@ -36,7 +36,7 @@
 
 .look-body { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .look-stage { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; outline: 0; }
-.look-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.look-stage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .look-stage > :is(.csv-wrap, .text-preview, .json-tree, .look-pack, .look-inside, .look-pages) { flex: 1; min-height: 0; box-sizing: border-box; overflow: auto; }
 .look-stage > :is(.look-pack, .look-inside, .look-pages, .json-tree):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .look-line { flex: none; margin: 0; padding: var(--sp-25) var(--sp-5); color: var(--muted); font-size: var(--fs-sm); }
@@ -61,7 +61,7 @@ p.look-line:has(+ .text-preview) { border-bottom: 1px solid var(--hair); }
 .look-pic.close > img:active { cursor: grabbing; }
 .look-wait { position: absolute; inset: 0; display: grid; place-items: center; }
 .look-zoom, .look-pill { position: absolute; bottom: var(--sp-3); left: 50%; transform: translateX(-50%); display: flex; align-items: center; border-radius: var(--r-pill); background: var(--pop); color: var(--ink); box-shadow: var(--card-shadow); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.look-zoom { padding: var(--sp-05); }
+.look-zoom { margin: 0; padding: var(--sp-05); border: 0; }
 .look-zoom .mini-ib { border-radius: var(--r-pill); }
 .look-percent { min-width: 52px; height: 26px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .look-percent:hover { background: var(--hover); }
@@ -73,7 +73,7 @@ p.look-line:has(+ .text-preview) { border-bottom: 1px solid var(--hair); }
 .look-page { position: relative; width: var(--page); max-width: calc(100% - var(--sp-12)); margin: 0 auto var(--sp-4); background: white; /* style-ok: paper is white in the dark too, as a PDF is in Reader */ box-shadow: var(--canvas-shadow); border-radius: var(--r-2xs); overflow: hidden; }
 .look-paper { position: absolute; inset: 0; }
 .look-paper > canvas { display: block; width: 100%; height: 100%; }
-.look-page > p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #545663; /* style-ok: on white paper in both looks */ }
+.look-page > p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; background: var(--ground-solid, var(--ground)); color: var(--muted); }
 
 /* A table, a zip, a folder. */
 .look-cells { padding: 0 var(--sp-3) var(--sp-4); }
@@ -82,7 +82,7 @@ p.look-line:has(+ .text-preview) { border-bottom: 1px solid var(--hair); }
 .look-pack ul { margin: 0; padding: 0; list-style: none; }
 .look-pack li { padding-inline-start: calc(var(--depth) * var(--sp-5)); content-visibility: auto; contain-intrinsic-size: auto 30px; }
 .look-pack li > * { display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; height: 30px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; }
-.look-pack li > div { padding-inline-start: calc(var(--sp-2) + 12px + var(--sp-2)); }
+.look-pack li > div { padding-inline-start: calc(var(--sp-2) + var(--sp-3) + var(--sp-2)); }
 .look-pack button { cursor: pointer; }
 .look-pack button:hover { background: var(--hover); }
 .look-pack button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -110,9 +110,9 @@ p.look-line:has(+ .text-preview) { border-bottom: 1px solid var(--hair); }
 .look-strip { position: relative; flex: none; display: flex; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-top: 1px solid var(--hair); overflow: auto hidden; scrollbar-width: none; background: var(--side); }
 .look-strip::-webkit-scrollbar { display: none; }
 .look-strip::before, .look-strip::after { content: ""; margin: auto; }
-.look-strip > button { flex: none; padding: 2px; border: 0; border-radius: var(--r-xl); background: transparent; cursor: pointer; opacity: .62; transition: opacity var(--dur-fast) var(--ease); }
+.look-strip > button { flex: none; padding: var(--sp-05); border: 0; border-radius: var(--r-xl); background: transparent; cursor: pointer; opacity: .62; transition: opacity var(--dur-fast) var(--ease); }
 .look-strip > button:hover { opacity: 1; }
-.look-strip > button[aria-current] { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
+.look-strip > button[aria-current] { opacity: 1; outline: 2px solid var(--accent); }
 
 /* ---- Details: beside the large view, and as a panel beside the preview. */
 .look-side { flex: none; width: 300px; box-sizing: border-box; padding: var(--sp-3) var(--sp-4) var(--sp-5); border-inline-start: 1px solid var(--hair); background: var(--side); overflow: hidden auto; }
@@ -132,7 +132,7 @@ p.look-line:has(+ .text-preview) { border-bottom: 1px solid var(--hair); }
 .look-top strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .look-top > div > span { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .look-pile { position: relative; flex: none; width: 60px; height: 56px; }
-.look-pile > .look-mark { position: absolute; inset-inline-start: 0; top: 0; box-shadow: 0 0 0 2px var(--side), inset 0 0 0 1px color-mix(in srgb, var(--tone) 24%, transparent); }
+.look-pile > .look-mark { position: absolute; inset-inline-start: 0; top: 0; outline: 2px solid var(--side); }
 .look-pile > .look-mark:nth-child(2) { inset-inline-start: 8px; top: 6px; }
 .look-pile > .look-mark:nth-child(3) { inset-inline-start: 16px; top: 12px; }
 
@@ -152,7 +152,7 @@ dl[aria-busy] .look-value { color: var(--ink2); }
 .look-go:hover { text-decoration: underline; }
 .look-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 
-.look-bar { display: flex; gap: 2px; height: 10px; margin: var(--sp-2) 0 var(--sp-2); }
+.look-bar { display: flex; gap: var(--sp-05); height: 10px; margin: var(--sp-2) 0 var(--sp-2); }
 .look-bar > i { flex: 1 1 0; min-width: 4px; border-radius: var(--r-2xs); background: var(--tone); }
 .look-bar > i:first-child { border-start-start-radius: var(--r-xs); border-end-start-radius: var(--r-xs); }
 .look-bar > i:last-child { border-start-end-radius: var(--r-xs); border-end-end-radius: var(--r-xs); }
