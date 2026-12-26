@@ -7,6 +7,7 @@ import { between, validPos } from "./fractional";
 import type { TextSize } from "./textLayout";
 import { sizedTable } from "./table";
 import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
+import type { TextMarks } from "./wordStyle";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
 /** Kinds that are a box: placed at x, y with a size and a turn. */
@@ -34,6 +35,15 @@ export interface BoxShape {
    * does not know is the usual size, and the shape stands. A build that does not know the field keeps it and draws the usual size.
    */
   textSize?: TextSize;
+  /**
+   * How the shape's words look beside their size (wordStyle.ts): bold, italic, underlined, struck through or coloured, on all of them or on
+   * chosen ones; the side and the end of the shape they stand at; their face. Absent: the usual look. Each is read leniently, so a value
+   * this build does not know is the usual look and the shape stands. A build that does not know the fields keeps them and draws plain words.
+   */
+  textMarks?: TextMarks;
+  textAlign?: "left" | "center" | "right";
+  textPlace?: "top" | "middle" | "bottom";
+  textFont?: "serif" | "hand" | "mono";
   /**
    * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
    * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
@@ -156,7 +166,23 @@ export interface BoxShape {
    */
   locked?: boolean;
   hidden?: boolean;
+  /**
+   * How the shape is drawn when that is not plain (drawStyle.ts): the width and the dash of its outline, its corners, a fill what is
+   * under it shows through, and a soft shadow. Each is absent when it is plain. Read leniently: a value this build does not know is
+   * the plain one, and the shape stands. A build that does not know them keeps them and draws the shape plainly.
+   */
+  weight?: Weight;
+  dash?: "dashed" | "dotted";
+  corners?: Corners;
+  sheer?: boolean;
+  shadow?: boolean;
 }
+
+/** The width of a line or an outline, by name (drawStyle.ts says how wide each is). */
+export type Weight = "thin" | "regular" | "thick" | "heavy";
+export type Corners = "soft" | "round";
+/** What stands at an end of a line that has something there. */
+export type Mark = "arrow" | "open" | "hollow" | "dot" | "diamond" | "bar" | "cross";
 
 /** The talk a made frame was talked over in: its key and nothing else. */
 export interface FrameTalk { key: string }
@@ -234,7 +260,7 @@ export const LINES: readonly Line[] = ["dashed", "thick"];
 /** The mark of a part's frame (parts.ts): which part of the library, and whether this is a linked copy of it or the original. `name` is the part's name as the original last had it. */
 export interface PartMark { v: 1; key: string; copy?: boolean; name?: string }
 /** What a copy may have of its own, as the original had it when the copy last followed it; a field that is not there was not set. */
-export interface PieceLook { text?: string; textSize?: TextSize; fill?: Fill; stroke?: Fill; hidden?: boolean }
+export type PieceLook = Partial<Pick<BoxShape, "text" | "textSize" | "textMarks" | "textAlign" | "textPlace" | "textFont" | "fill" | "stroke" | "weight" | "dash" | "corners" | "sheer" | "shadow" | "hidden">>;
 export interface PieceMark { of: ShapeId; b?: PieceLook }
 
 export interface Connector {
@@ -262,6 +288,16 @@ export interface Connector {
   piece?: PieceMark;
   locked?: boolean;
   hidden?: boolean;
+  /**
+   * What an older Canvas has no word for (drawStyle.ts), each beside the nearest thing it does know, which is stored too: `curve` beside
+   * the elbow route, a mark beside an arrow head, `weight` beside a plain or thick `line`, `dash` beside a dashed one. Absent when the
+   * other field says it all, and read leniently as on a box. A build that does not know them keeps them and draws that nearest thing.
+   */
+  curve?: boolean;
+  fromMark?: Mark;
+  toMark?: Mark;
+  weight?: Weight;
+  dash?: "dashed" | "dotted";
 }
 export type Shape = BoxShape | Connector | OpaqueShape;
 export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
@@ -310,10 +346,10 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden", "piece"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden", "curve", "fromMark", "toMark", "weight", "dash", "piece"]);
 /** A shape inside a linked copy of a part, or the copy's own frame: nothing is dropped into it, as its original says what it holds (parts.ts). */
 const inCopy = (s: BoxShape): boolean => typeof s.piece === "object" && s.piece !== null && typeof s.piece.b === "object";
-const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via"]);
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via", "curve", "fromMark", "toMark"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
 const own = (o: object) => Object.keys(o).sort().join();

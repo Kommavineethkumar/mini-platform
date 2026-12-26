@@ -1099,6 +1099,26 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(beforeDelete + 1);
   });
 
+  it("recovers a list typed in the field that shows each look, when a teammate removes the shape", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const asha = await teammate(), id = "asha1:1";
+    await asha.update(id, rect({ text: "- one\n- two" }));
+    await mount(teamScope("member"));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const editor = () => host.querySelector<HTMLElement>(".words-field");
+    const field = must(editor());
+    field.focus();
+    await act(async () => {
+      field.dispatchEvent(Object.assign(new Event("beforeinput", { bubbles: true, cancelable: true }), { inputType: "insertText", data: " more" }));
+      await asha.remove(id);
+    });
+    await waitFor(() => expect(editor()).toBeNull());
+    // Typed where the press fell, with nothing that was there replaced.
+    const kept = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]')?.value ?? "";
+    expect([kept.includes(" more"), kept.replace(" more", "")]).toEqual([true, "- one\n- two"]);
+  });
+
   it("keeps the words being typed on a shape to be copied when their writer may only view from then on", async () => {
     const asha = await teammate();
     const id = "asha1:1";

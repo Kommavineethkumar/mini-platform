@@ -122,6 +122,7 @@ import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANE
 import { LINKED_COMMAND, linkedPaletteCommands, runLinkedCommand } from "./LinkedButton";
 import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
+import { NOW_COMMANDS, NOW_PALETTE_COMMANDS } from "./nowCommands";
 import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { TEAM_PREFIX, runTeamCommand } from "./teamFindCommands";
@@ -333,6 +334,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...DISCUSSION_COMMANDS,
   ...SHELF_COMMANDS,
   ...ACTIVITY_COMMANDS,
+  ...NOW_COMMANDS,
   ...STARTER_COMMANDS,
   ...RESUME_FOCUS_COMMANDS,
   ...TOOLS_COMMANDS,
@@ -422,7 +424,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // Handled by the palette itself (it switches to the Apps scope and stays open), not a window command.
   { name: "openApps", title: "Open app…", sub: "Every installed app, with search", keywords: ["apps", "app", "launch", "open", "launcher", "all apps", "application", "switch"], icon: "grid", available: () => launcherApps.value.length > 0 },
   // Handled by the palette too: it shows the form (frame/picker/customize.ts).
-  { name: "launcher.newCommand", title: "New command…", sub: "Make your own: ask the agent something, or open a link", keywords: ["create", "quicklink", "prompt", "launcher", "custom", "add command"], icon: "plus", available: () => true },
+  { name: "launcher.newCommand", title: "New command…", sub: "Do one thing or several, with a word or a shortcut of your own", keywords: ["create", "quicklink", "prompt", "launcher", "custom", "add command", "chain", "steps", "macro", "automate"], icon: "plus", available: () => true },
   // Handled by the palette too: it types "?" (frame/palette/typeSheet.ts).
   { name: "launcher.whatToType", title: "What you can type", sub: "Examples to try in this field", keywords: ["help", "examples", "calculator", "calculate", "how to", "what can i do", "what can i type", "tips", "guide"], icon: "info", available: () => true },
   { name: "openAgentsInbox", title: "Agents", sub: "What your agents need, are doing and have finished", keywords: ["agents", "attention", "needs you", "working", "finished", "approvals", "requests", "inbox"], icon: "bell", available: () => true },
@@ -503,6 +505,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...DISCUSSION_PALETTE_COMMANDS,
   ...SHELF_PALETTE_COMMANDS,
   ...ACTIVITY_PALETTE_COMMANDS,
+  ...NOW_PALETTE_COMMANDS,
   ...STARTER_PALETTE_COMMANDS,
   ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,

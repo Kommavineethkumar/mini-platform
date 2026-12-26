@@ -84,30 +84,36 @@ export function partsOn(doc: Doc): Map<string, { originals: ShapeId[]; copies: S
 
 // ------------------------------------------------------------------ how a shape looks
 
-const LOOKS = ["text", "textSize", "fill", "stroke", "hidden"] as const satisfies readonly (keyof PieceLook)[];
+const LOOKS = ["text", "textSize", "textMarks", "textAlign", "textPlace", "textFont", "fill", "stroke", "weight", "dash", "corners", "sheer", "shadow", "hidden"] as const satisfies readonly (keyof PieceLook)[];
 type LookKey = (typeof LOOKS)[number];
 /** Two values of a field that mean the same: no words and empty words, shown and not hidden. */
-const plain = (k: LookKey, v: unknown): unknown => (k === "text" ? v || null : k === "hidden" ? v === true : v ?? null);
-const lookKeys = (s: Shape): readonly LookKey[] => (isConnector(s) ? LOOKS.filter((k) => k !== "fill") : LOOKS);
+const plain = (k: LookKey, v: unknown): unknown => (k === "text" ? v || null : k === "hidden" || k === "sheer" || k === "shadow" ? v === true : v ?? null);
+/** A line may have words and a colour of its own; how it is drawn and what stands at its ends belong together, so they follow the original. */
+const LINE_LOOKS: readonly LookKey[] = ["text", "textSize", "stroke", "hidden"];
+const lookKeys = (s: Shape): readonly LookKey[] => (isConnector(s) ? LINE_LOOKS : LOOKS);
+const differ = (k: LookKey, a: unknown, b: unknown): boolean => !same(plain(k, a), plain(k, b));
 export function lookOf(s: Shape): PieceLook {
   const out: Fields = {};
-  for (const k of lookKeys(s)) { const v = raw(s)[k]; if (plain(k, v) !== plain(k, undefined)) out[k] = v; }
+  for (const k of lookKeys(s)) { const v = raw(s)[k]; if (differ(k, v, undefined)) out[k] = v; }
   return out as PieceLook;
 }
-const own = (s: Shape, b: PieceLook): LookKey[] => lookKeys(s).filter((k) => plain(k, raw(s)[k]) !== plain(k, b[k]));
+const own = (s: Shape, b: PieceLook): LookKey[] => lookKeys(s).filter((k) => differ(k, raw(s)[k], b[k]));
 
-export type PieceChange = "words" | "colour" | "outline" | "size" | "hidden" | "shown";
+export type PieceChange = "words" | "colour" | "outline" | "size" | "style" | "shadow" | "hidden" | "shown";
 export interface Changed { id: ShapeId; what: PieceChange[] }
+const SAID: Record<Exclude<LookKey, "hidden">, PieceChange> = {
+  text: "words", textSize: "size", textMarks: "style", textAlign: "style", textPlace: "style", textFont: "style", fill: "colour", sheer: "colour", stroke: "outline", weight: "outline", dash: "outline", corners: "outline", shadow: "shadow",
+};
 /** What a copy has of its own, front first as Layers has it. */
 export function changesOf(w: World, root: ShapeId): Changed[] {
   return piecesOf(w, root).flatMap((id): Changed[] => {
     const s = w.doc.get(id), b = pieceOf(s)?.b;
     if (!s || !b) return [];
-    const what = own(s, b).map((k): PieceChange => (k === "text" ? "words" : k === "textSize" ? "size" : k === "fill" ? "colour" : k === "stroke" ? (isConnector(s) ? "colour" : "outline") : raw(s).hidden === true ? "hidden" : "shown"));
+    const what = [...new Set(own(s, b).map((k): PieceChange => (k === "hidden" ? (raw(s).hidden === true ? "hidden" : "shown") : k === "stroke" && isConnector(s) ? "colour" : SAID[k])))];
     return what.length ? [{ id, what }] : [];
   });
 }
-const CHANGE_WORDS: Record<PieceChange, string> = { words: "Words", colour: "Colour", outline: "Outline", size: "Text size", hidden: "Hidden", shown: "Shown" };
+const CHANGE_WORDS: Record<PieceChange, string> = { words: "Words", colour: "Colour", outline: "Outline", size: "Text size", style: "Text style", shadow: "Shadow", hidden: "Hidden", shown: "Shown" };
 /** "Words and colour". */
 export function changeWords(what: readonly PieceChange[]): string {
   const w = [...new Set(what)].map((x, i) => (i ? CHANGE_WORDS[x].toLowerCase() : CHANGE_WORDS[x]));
@@ -121,8 +127,8 @@ export function piecesOf(w: World, root: ShapeId): ShapeId[] {
 
 // ------------------------------------------------------------------ the original as it is kept
 
-const BOX_KEEPS = ["kind", "parent", "x", "y", "w", "h", "rot", "fill", "stroke", "text", "textSize", "clip", "picture", "table", "hidden"] as const;
-const LINE_KEEPS = ["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "textSize", "labelAt", "hidden"] as const;
+const BOX_KEEPS = ["kind", "parent", "x", "y", "w", "h", "rot", "clip", "picture", "table", ...LOOKS] as const;
+const LINE_KEEPS = ["kind", "parent", "from", "to", "route", "fromHead", "toHead", "line", "curve", "fromMark", "toMark", "weight", "dash", "labelAt", ...LINE_LOOKS] as const;
 const only = (s: Shape, keys: readonly string[]): Shape => Object.fromEntries(keys.flatMap((k) => { const v = raw(s)[k]; return v === undefined ? [] : [[k, v]]; })) as unknown as Shape;
 /** What a part can hold: shapes, lines and pictures. Cards that show another app's thing, code, a timeline or a session belong to the board they are on. */
 const partable = (s: Shape): boolean => isConnector(s) ? !s.cable && s.via === undefined
@@ -315,7 +321,7 @@ export function marked<S extends Shape>(w: World, id: ShapeId, s: S, kept: Reado
 // ------------------------------------------------------------------ following the original
 
 const BOX_FOLLOWS = ["kind", "w", "h", "clip", "picture", "table"] as const, PIECE_FOLLOWS = ["x", "y", "rot"] as const;
-const LINE_FOLLOWS = ["route", "fromHead", "toHead", "line", "labelAt"] as const;
+const LINE_FOLLOWS = ["route", "fromHead", "toHead", "line", "curve", "fromMark", "toMark", "weight", "dash", "labelAt"] as const;
 /** The kinds whose room for more words is made under them; any other grows over and under alike (usePointerInput.ts). */
 const growsDown = (kind: string): boolean => kind === "sticky" || kind === "text" || kind === "frame";
 
@@ -341,7 +347,7 @@ export function syncOps(w: World, root: ShapeId, d: PartDrawing): DocOp[] {
     if (isConnector(cur) !== isConnector(s)) continue;
     const patch: Fields = {}, mark = pieceOf(cur) ?? { of }, b = mark.b ?? lookOf(s), look = lookOf(s), mine = new Set(own(cur, b));
     const set = (k: string, v: unknown) => { if (!same(raw(cur)[k], v)) patch[k] = v; };
-    for (const k of lookKeys(s)) if (!mine.has(k) && plain(k, raw(cur)[k]) !== plain(k, look[k])) patch[k] = look[k];
+    for (const k of lookKeys(s)) if (!mine.has(k) && differ(k, raw(cur)[k], look[k])) patch[k] = look[k];
     if (mark.of !== of || !same(mark.b, look)) patch.piece = { of, b: look };
     if (isConnector(s)) {
       for (const k of LINE_FOLLOWS) set(k, raw(s)[k]);
@@ -398,7 +404,7 @@ export function resetOps(w: World, ids: readonly ShapeId[], d?: PartDrawing): Do
 
 // ------------------------------------------------------------------ what an edit may do to a copy
 
-const PIECE_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked"]), COPY_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "x", "y", "rot", "parent", "skip", "notes", "source"]);
+const PIECE_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked"]), LINE_OWN: ReadonlySet<string> = new Set([...LINE_LOOKS, "locked"]), COPY_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "x", "y", "rot", "parent", "skip", "notes", "source"]);
 /** Edits that put shapes back exactly as they were (board history): a copy is as it was then, and follows its original from there. */
 const exact = new WeakSet<readonly DocOp[]>();
 export const exactly = <T extends readonly DocOp[]>(ops: T): T => { exact.add(ops); return ops; };
@@ -436,7 +442,7 @@ export function guardCopies(layout: Layout, asked: readonly DocOp[], ops: readon
     const patch: Fields = {};
     let cut = false;
     for (const [k, v] of Object.entries(op.patch)) {
-      if ((top ? COPY_OWN : PIECE_OWN).has(k) && !(sized && (k === "x" || k === "y"))) patch[k] = v;
+      if ((top ? COPY_OWN : isConnector(s) ? LINE_OWN : PIECE_OWN).has(k) && !(sized && (k === "x" || k === "y"))) patch[k] = v;
       else if (!top && wordy && ROOM.has(k)) patch[k] = v;
       else if (!same(raw(s)[k], v)) cut = true;
     }

@@ -25,6 +25,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "styles.css": { holder: "frame/Palette.tsx", matches: /occlude\("palette"\)/ }, // .palette and .pal-scrim; .isl-scrim is checked below
   "frame/sidebar/spaces.css": { why: "What is carried shows only while the pointer is over the sidebar, takes no press, and is gone over a page" },
   "frame/launcher.css": { holder: "frame/Launcher.tsx", matches: /useOverlayHold\("launcher"\)/ },
+  "frame/switcher/switcher.css": { holder: "frame/switcher/Switcher.tsx", matches: /useOverlayHold\("launcher"\)/ },
   "frame/LockScreen.tsx": { holder: "frame/LockScreen.tsx", matches: /useOverlayHold\("lock"\)/ },
   "frame/magnet.css": { holder: "frame/Panes.tsx", matches: /occlude\("pane-drag"\)/ }, // .sb-drag-ghost and the slots under it
   "frame/shareLayout.css": { holder: "frame/ShareLayoutDialog.tsx", matches: /useOverlayHold\("share-layout"\)/ }, // Share… and Make team layout…

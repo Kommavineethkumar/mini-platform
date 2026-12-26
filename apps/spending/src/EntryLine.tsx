@@ -75,7 +75,7 @@ export function EntryLine({ desk, text, setText, inputRef, shown, entries, showM
       setText("");
       const month = monthOf(r.entry.date);
       const line = `Added ${sum}${r.entry.what ? ` for ${r.entry.what}` : ""} to ${r.entry.category}${r.entry.date === today ? "" : `, ${dayInWords(r.entry.date, today)}`}.`;
-      desk.tell(line, r.undo, month === shown ? undefined : { label: `Show ${monthName(month, today)}`, run: () => showMonth(month) });
+      desk.tell(r.budget ? `${line} ${r.budget}` : line, r.undo, month === shown ? undefined : { label: `Show ${monthName(month, today)}`, run: () => showMonth(month) });
       onAdded(r.entry.id);
       await desk.refresh();
     } catch (e) {

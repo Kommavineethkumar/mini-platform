@@ -33,6 +33,14 @@ describe("the sessions' rows", () => {
     expect(rows.map((r) => r.about)).toEqual([undefined, undefined, { line: "1 decided", points: ["Blue"] }]);
     expect(rows[2]?.subtitle).toBe("Brainstorm");
   });
+  it("keep a pinned one in sight, and leave an archived one to Mini's search", () => {
+    const shelf = { groups: [], groupOf: new Map(), archived: new Map([["c", { by: { id: "me", name: "Me" }, at: 1 }], ["b", { by: { id: "me", name: "Me" }, at: 1 }]]) };
+    const rows = (canShare: boolean) => sessionRows({ ...list, earlier: [s("c", 3), s("d", 2), s("e", 1)] }, null, "v1", undefined, { shelf, pins: new Map([["e", 5]]), canShare, place: "Studio" });
+    expect(rows(true).map((r) => [r.id, !!r.archived, r.actions?.map((a) => a.id)])).toEqual([
+      ["a", false, ["pin"]], ["e", false, ["unpin", "archive"]], ["b", false, ["pin"]], ["d", false, ["pin", "archive"]], ["c", true, ["unarchive"]],
+    ]);
+    expect(rows(false).map((r) => r.actions?.map((a) => a.id))).toEqual([["pin"], ["unpin"], ["pin"], ["pin"], undefined]);
+  });
   it("keep the open session however old it is", () => {
     const many: SessionList = { now: [], next: [], earlier: Array.from({ length: MAX_ROWS + 5 }, (_, i) => s(`s${i}`, 100 - i)) };
     const rows = sessionRows(many, `s${MAX_ROWS + 4}`, "v1");

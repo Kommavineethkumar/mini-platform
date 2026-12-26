@@ -167,6 +167,7 @@ export async function openSettingsTab(page, section, name) {
 /** Wait for the saved switch values, not the disabled placeholders. Kin is a core lab even on hosts with no apps. */
 export async function openLabsTab(page) {
   await openSettingsTab(page, "Advanced", "Labs");
+  await showLabsList(page);
   // The row is inside its group, closed until openLabsMore opens it, so wait for it to be there and not for it to be seen.
   await page.locator('.set-layout:visible [data-setting="lab-kin"] [role=switch]:enabled').waitFor({ state: "attached" });
   await openLabsMore(page);
@@ -366,10 +367,18 @@ export async function openLibrary(page) {
   await page.getByRole("dialog", { name: "All apps" }).getByRole("button", { name: "Library", exact: true }).click();
 }
 
+/** Settings › Labs opens on cards; every switch has its row in the list, which is what the checks press. */
+export async function showLabsList(page) {
+  const list = page.getByRole("radiogroup", { name: "Show experiments as" }).getByRole("radio", { name: "List", exact: true }).first();
+  await list.waitFor({ timeout: 10000 });
+  if ((await list.getAttribute("aria-checked")) !== "true") await list.click();
+}
+
 // Settings › Labs keeps its switches in one closed group (a `<details>`) for each app and part of Mini, and Playwright cannot
 // press a switch inside a closed one. Call this after opening Labs: it waits for the page's first lab row, then opens every
 // closed group on the page, the outer ones first. With none closed it does nothing.
 export async function openLabsMore(page) {
+  await showLabsList(page);
   await page.locator('[data-setting^="lab-"]').first().waitFor({ state: "attached", timeout: 10000 });
   const closed = page.locator("details:not([open]):has([data-setting^='lab-']) > summary");
   for (let n = await closed.count(); n > 0; n--) await closed.first().click();

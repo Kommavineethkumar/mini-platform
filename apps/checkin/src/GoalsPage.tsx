@@ -10,6 +10,7 @@ import { GoalPage } from "./GoalPage";
 import { GoalSpark } from "./GoalChart";
 import { aimWords, amount, bareAmount, endWords, goalsHeadline, isOpen, isOver, isQuiet, isUnderWay, leftWords, longWords, daysQuiet, nowWords, periodWords, talkedWords, timeGone, type Goal } from "./goals";
 import { SurePill, Track } from "./GoalSays";
+import { pickable, thereOf, useOtherGoals } from "./otherGoals";
 import type { Client } from "./service";
 import type { Goals, Outcome, TakeBack } from "./useGoals";
 import { usePeople } from "./usePeople";
@@ -23,7 +24,7 @@ export function GoalsPage({ goals, ctx, client, feed, opened, latest, start, onO
   const [now] = useState(() => Date.now()), [doing, setDoing] = useState<Doing | null>(() => start && opened ? { what: start, id: opened } : null);
   const [said, setSaid] = useState(""), [undo, setUndo] = useState<{ back: TakeBack; to: string | null } | null>(null), [problem, setProblem] = useState<string | null>(null);
   const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), from = useRef<string | null>(null);
-  const people = usePeople(ctx, client, feed, goals.shared && !!doing), { shared } = goals, today = dayString(now), g = goals.goals.find(x => x.id === opened);
+  const people = usePeople(ctx, client, feed, goals.shared && !!doing), { shared } = goals, today = dayString(now), g = goals.goals.find(x => x.id === opened), others = useOtherGoals(shared, ctx, client, goals.place);
   const calm = () => { setSaid(""); setProblem(null); setUndo(null); };
   const toUndo = () => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".goal-status button")?.focus({ preventScroll: true }));
   const open = (id: string | null) => { calm(); from.current = id ? null : opened; onOpened(id); };
@@ -45,8 +46,8 @@ export function GoalsPage({ goals, ctx, client, feed, opened, latest, start, onO
   const groups = [...new Map(way.map(x => [`${x.from} ${x.to}`, x])).values()].map(p => ({ p, items: way.filter(x => x.from === p.from && x.to === p.to) }));
   useListMotion(list, goals.goals.map(x => x.id), { selector: "[data-goal]" });
   const at = doing && doing.what !== "add" ? goals.goals.find(x => x.id === doing.id) : undefined;
-  const dialog = doing?.what === "add" || (doing?.what === "edit" && at) ? <GoalEdit goals={goals} goal={at ?? null} people={people} now={now} onClose={() => setDoing(null)} onDone={out => did(at ? "The goal is changed." : "The goal is added.", out, at ? opened : out.id)} />
-    : doing?.what === "say" && at ? <GoalSay goals={goals} goal={at} latest={latest} now={now} onClose={() => setDoing(null)} onDone={out => did("Saved.", out, opened)} />
+  const dialog = doing?.what === "add" || (doing?.what === "edit" && at) ? <GoalEdit goals={goals} goal={at ?? null} others={pickable(others, goals.goals)} people={people} now={now} onClose={() => setDoing(null)} onDone={out => did(at ? "The goal is changed." : "The goal is added.", out, at ? opened : out.id)} />
+    : doing?.what === "say" && at ? <GoalSay goals={goals} goal={at} there={thereOf(at.link, others)} latest={latest} now={now} onClose={() => setDoing(null)} onDone={out => did("Saved.", out, opened)} />
     : doing?.what === "finish" && at ? <GoalFinish goals={goals} goal={at} now={now} onClose={() => setDoing(null)} onDone={out => did(out.id === at.id ? "The goal is finished." : "It goes on here.", out, out.id)} /> : null;
 
   const state = <>
@@ -55,7 +56,7 @@ export function GoalsPage({ goals, ctx, client, feed, opened, latest, start, onO
     {goals.offline && <p class="muted lab-small" role="status">You are offline. This is what was here last. What you change goes out when you are back online.</p>}
   </>;
   if (g) return <section ref={root} class="goals-page" aria-label="Goals">{state}
-    <GoalPage g={g} goals={goals} now={now} status={status} onBack={() => open(null)} onOpenCheckin={onOpenCheckin} onOpenGoal={open} acts={{
+    <GoalPage g={g} goals={goals} there={thereOf(g.link, others)} now={now} status={status} onBack={() => open(null)} onOpenCheckin={onOpenCheckin} onOpenGoal={open} acts={{
       say: () => { calm(); setDoing({ what: "say", id: g.id }); }, edit: () => { calm(); setDoing({ what: "edit", id: g.id }); }, finish: () => { calm(); setDoing({ what: "finish", id: g.id }); },
       reopen: () => void run(goals.reopen(g), "The goal is open again.", g.id), remove: () => void run(goals.remove(g), `“${g.title}” is deleted.`, null), unsay: entry => void run(goals.unsay(g, entry), "Taken back.", g.id),
     }} />{dialog}</section>;

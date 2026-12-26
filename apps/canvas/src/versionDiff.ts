@@ -34,7 +34,9 @@ const freeEnd = (e: End): boolean => !("shape" in e);
 const listed = (words: readonly string[]): string => words.map((w, i) => (i && /^[A-Z]/.test(w) ? w.charAt(0).toLowerCase() + w.slice(1) : w)).join(", ");
 
 /** What a field of a few kinds of item is to a person. */
-const ABOUT: Readonly<Record<string, string>> = { table: "Cells", timeline: "Dates", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card", part: "Part" };
+const ABOUT: Readonly<Record<string, string>> = { table: "Cells", timeline: "Dates", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card",
+  curve: "Line style", fromMark: "Line style", toMark: "Line style", corners: "Corners", sheer: "See-through fill", shadow: "Shadow",
+  textMarks: "Text style", textAlign: "Text style", textPlace: "Text style", textFont: "Text style", part: "Part" };
 
 /** The fields that only say where an item is: a change in nothing else is a move. */
 const PLACE = new Set(["x", "y"]);
@@ -46,7 +48,8 @@ export function howChanged(was: Shape, now: Shape): { kind: "moved" | "changed";
   const said = new Set<string>();
   let moved = false, followed = false;
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (same(a[k], b[k])) continue;
+    // Marks are kept with the words they are on, so new words write them again.
+    if (same(a[k], b[k]) || (k === "textMarks" && a.text !== b.text)) continue;
     if (PLACE.has(k)) { moved = true; continue; }
     // What a copy of a part last followed (parts.ts) is not seen: what it changed about the item is told by its own field.
     if (k === "piece") { followed = true; continue; }
@@ -65,7 +68,7 @@ export function howChanged(was: Shape, now: Shape): { kind: "moved" | "changed";
       continue;
     }
     said.add(k === "w" || k === "h" ? "Size" : k === "rot" ? "Turned" : k === "fill" || k === "stroke" ? "Colour" : k === "textSize" ? "Text size"
-      : k === "locked" ? (b[k] ? "Locked" : "Unlocked") : k === "hidden" ? (b[k] ? "Hidden" : "Shown") : k === "line" || k === "route" || k === "fromHead" || k === "toHead" ? "Line style" : ABOUT[k] ?? "Details");
+      : k === "locked" ? (b[k] ? "Locked" : "Unlocked") : k === "hidden" ? (b[k] ? "Hidden" : "Shown") : k === "line" || k === "route" || k === "fromHead" || k === "toHead" ? "Line style" : k === "weight" || k === "dash" ? (now.kind === "connector" ? "Line style" : "Outline") : ABOUT[k] ?? "Details");
   }
   if (followed && !moved && !said.size) said.add("Part");
   // Into or out of a frame is a move, and says which; so is a new place with a new order among the rest.

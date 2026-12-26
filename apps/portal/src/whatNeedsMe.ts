@@ -13,7 +13,7 @@
 //     many more are unread there;
 //   * a task that is due AND has a notice about it is one row: the notice (it carries the actions), with the due date on it.
 import { isHandoverNote, remindNote, requestNote, type WaitsFor } from "@mini/briefs/handover";
-import type { Address, Conversation, OrgNotification } from "@mini/types";
+import { isOwnNotice, type Address, type Conversation, type OrgNotification } from "@mini/types";
 import { unreadOf } from "@mini/sdk/conversations";
 import { FILTER_LABEL, INBOX_FILTERS, inboxKind, type InboxFilter, type InboxKind } from "./inboxFilter";
 import { dueText, isDueSoon, isMine, isOverdue } from "./projects";
@@ -78,7 +78,8 @@ const taskOf = (n: OrgNotification): string | null => ("taskId" in n && n.taskId
 /** What makes two inbox rows the same notice. Plan notices are only ever the same by id: each stage has its own preview. */
 function sameAs(n: OrgNotification): string {
   switch (n.kind) {
-    case "message": return `m:${n.conversationId}:${n.messageId}`;
+    // A reminder, and a message that did not go, are rows of their own beside what others wrote there.
+    case "message": return isOwnNotice(n) ? `own:${n.id}` : `m:${n.conversationId}:${n.messageId}`;
     case "task": return `c:${n.taskId}:${n.commentId}`;
     case "task_assigned": case "review_requested": case "task_work": return `${n.kind}:${bare(n.taskId)}`;
     default: return `id:${n.id}`;
@@ -148,7 +149,7 @@ function joinReminders(list: Notice[], meId: string): Notice[] {
 /** Unread direct messages: a conversation with an unread mention is told by that mention's row, the newest when there are several. */
 function joinTalks(list: Notice[], talks: readonly TalkRow[]): NeedItem[] {
   return talks.flatMap((talk): NeedItem[] => {
-    const said = list.filter((n) => n.notice.kind === "message" && !n.notice.readAt && n.notice.conversationId === talk.id)
+    const said = list.filter((n) => n.notice.kind === "message" && !isOwnNotice(n.notice) && !n.notice.readAt && n.notice.conversationId === talk.id)
       .sort((a, b) => b.notice.createdAt - a.notice.createdAt);
     if (!said[0]) return [{ type: "talk", key: `d:${talk.id}`, talk }];
     said[0].more = Math.max(0, talk.count - said.length);
@@ -186,7 +187,7 @@ export function whatNeedsMe(input: NeedsInput): { items: NeedItem[]; waiting: nu
   const items: NeedItem[] = [];
   if (input.approvals && input.approvals > 0) items.push({ type: "approvals", key: "approvals", count: input.approvals });
   // A mention is a row of its own, so its conversation is not counted a second time.
-  const told = new Set(input.notifications.flatMap((n) => (n.kind === "message" && !n.readAt ? [n.conversationId] : [])));
+  const told = new Set(input.notifications.flatMap((n) => (n.kind === "message" && !n.readAt && !isOwnNotice(n) ? [n.conversationId] : [])));
   // Direct messages say who wrote (`talks`); channels and mail are one row together.
   for (const t of input.talks ?? []) told.add(t.id);
   const unread = unreadIn(input.conversations ?? [], `user:${input.meId}` as Address, told);

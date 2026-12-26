@@ -91,6 +91,18 @@ The code is `apps/agent/src/core/worksIn.ts`, `src/ui/openPlace.ts` and `src/ui/
 
 The code is `apps/agent/src/core/askElsewhere.ts` and `src/ui/AskElsewhere.tsx`; the tests are `test/ask-elsewhere.test.ts` and `test/ask-elsewhere.ui.test.tsx`.
 
+## Prompts you keep
+
+**Prompts** (the Agent's More menu, `/prompts`, **Add › A prompt…** or ⌘K) keeps what you ask often. Press a card to use it. Type `/` and a few letters in an empty message box to use one without opening the library.
+
+**Leave blanks for what changes.** Write `{{Client}}` in the words, or select some and press **Add a blank**. Say what each takes: text, a choice, a date, or a note, task, event or app of yours. Mini asks for them each time and shows the message as it will read. **Put in the message box** lets you change it first; **Send now** sends it. A note, task or event you pick goes along, so the Agent reads the thing itself.
+
+**Keep one from a chat.** Press ⋯ under a message you sent and choose **Save as a prompt**. **Edit saved prompt…** in the same menu gives it a name, a folder and blanks.
+
+**Look after them.** Mark favourites with the star, and use folders and search to find the rest. ⋯ on a card holds Edit, Make a copy, Save as a file and Delete, which Undo brings back. **Import prompts…** reads a file from Mini or a JSON list from another app; you can also drop the file on the library. 14 prompts come with Mini. Changing one of those makes a copy.
+
+How it is built: [agent-prompts](../design/agent-prompts.md).
+
 ## Skills: saving, using and deciding
 
 A skill is a way of working that went well, kept as plain steps so the Agent can do it that way again. (A recipe is different: it runs its steps on a schedule or on a press. A setup only picks the model and the limits of a chat.)

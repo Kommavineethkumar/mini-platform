@@ -80,18 +80,19 @@ function needOf(i: Ingredient, groups: Shopping["groups"]): Need {
   return { ...thing(i.item, groups, i.unit === "tin" || i.unit === "can"), text: i.text, ...(n ? { n } : {}), ...(n && i.unit ? { unit: i.unit } : {}), ...(n && i.size ? { size: i.size } : {}) };
 }
 
-/** What a dish needs for some people, and which basics are left out because the person always has them. */
-export function needsOf(d: Pick<Dish, "name" | "ingredients" | "serves">, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[]): { needs: Need[]; leftOut: string[] } {
-  const needs: Need[] = [], leftOut: string[] = [];
+/** What a dish needs for some people, and what is left out: basics the person always has, and what is at home now (`isThere`). */
+export function needsOf(d: Pick<Dish, "name" | "ingredients" | "serves">, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[], isThere: (name: string) => boolean = () => false): { needs: Need[]; leftOut: string[]; atHome: string[] } {
+  const needs: Need[] = [], leftOut: string[] = [], atHome: string[] = [];
   for (const i of ingredientsFor(d, servings)) {
     if (i.head) continue;
-    const names = apart(i.item, basics);
+    const whole = isThere(i.item), split = apart(i.item, basics), sides = split.length > 1 || whole ? split : i.item.split(/\s+(?:and|&)\s+/i), names = whole ? [i.item] : sides.some(isThere) ? sides : split;
     for (const name of names) {
       if (isBasic(name, basics)) leftOut.push(shopName(name).toLowerCase());
+      else if (isThere(name)) atHome.push(shopName(name).toLowerCase());
       else needs.push({ ...(names.length > 1 ? { ...thing(name, groups), text: i.text } : needOf(i, groups)), ...from, dish: d.name });
     }
   }
-  return { needs, leftOut };
+  return { needs, leftOut, atHome };
 }
 
 /** Words after a comma that say what the kitchen does with a thing: "cubed", "at room temperature". The shop does not ask. */
