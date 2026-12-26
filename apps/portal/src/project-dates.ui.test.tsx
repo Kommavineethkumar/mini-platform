@@ -153,7 +153,7 @@ it("says the target date under the project's name on every page of it, and that 
   await open({ row: { targetDate: "2026-12-21", status: "active" } });
   const head = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
   expect(head()).toMatch(/Eng · Target .*2026, 3 days ago · /);
-  expect([...document.querySelectorAll(".pill")].map((p) => p.textContent)).not.toContain("Active");
+  expect(head()).not.toContain("Active");
   await open({ row: { targetDate: "2026-12-21", status: "paused" } });
   expect(head()).toContain("Paused");
 });
