@@ -2549,7 +2549,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "taskline",
     name: "One line as a task",
-    sentence: "Type “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha” as a new task. Chips show what was read; Enter sets the date and person and puts the time on your Schedule, where only you see it. One Undo takes it all back.",
+    sentence: "Type “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha” as a new task, with #label or !high for a label or a priority. Chips show what was read; Enter sets the date and person and puts the time on your Schedule, where only you see it. One Undo takes it all back.",
     where: "On a board you can change: New task, or Add task under a column",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsTaskLine" },
   },
