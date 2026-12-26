@@ -84,3 +84,68 @@ describe("Other", () => {
     expect(other().textContent).toBe("40m");
   });
 });
+
+const words = async (text: string) => { await act(async () => { const i = el<HTMLInputElement>(".intention input"); i.value = text; i.dispatchEvent(new Event("input", { bubbles: true })); }); await flush(); };
+
+describe("a length said in the line", () => {
+  it("is the length of the block, and no part of its name", async () => {
+    await mount();
+    await words("Write report for 40 min");
+    expect(cta().textContent).toBe("Start 40m focus");
+    expect(other().textContent).toBe("40m");
+    await press(cta());
+    expect(session()).toMatchObject({ durationMin: 40, title: "Write report" });
+  });
+  it("picks the saved one where there is one, and gives way to a press", async () => {
+    await mount();
+    await words("Write report 50 min");
+    expect(el('.duration[aria-pressed="true"]').textContent).toBe("50m");
+    await press(el('.duration[aria-label^="15m"]'));
+    await words("Write report 50 min!"); await words("Write report 50 min");
+    await press(el('.duration[aria-label^="15m"]'));
+    await press(cta());
+    expect(session()).toMatchObject({ durationMin: 15, title: "Write report 50 min" });
+  });
+});
+
+it("keeps a length typed for one block with one press, and it stays chosen", async () => {
+  await mount();
+  await press(other()); await type("40"); await key("Enter");
+  await press(el(".keep-length"));
+  expect((host.store().get("focus.presets") as { minutes: number }[]).map(p => p.minutes)).toEqual([15, 25, 50, 60, 40]);
+  expect(root.querySelector(".keep-length")).toBeNull();
+  expect(cta().textContent).toBe("Start 40m focus");
+  expect(document.activeElement).toBe(cta());
+});
+
+describe("the length to begin with", () => {
+  const blocks = (...lengths: number[]) => host.store().set("focus.digests", lengths.map((plannedMin, i) => { const at = new Date(Date.now() - (lengths.length - i) * 3_600_000).toISOString(); return { id: at, title: "Write", startedAt: at, completedAt: at, plannedMin, focusedMin: plannedMin, summary: "" }; }));
+  it("is what the last two blocks were set to, when both were a saved one", async () => {
+    blocks(25, 50, 50);
+    await mount();
+    expect(cta().textContent).toBe("Start 50m focus");
+  });
+  it("stays 25 minutes after one of another length, or one that is not saved", async () => {
+    blocks(50, 50, 60);
+    await mount();
+    expect(cta().textContent).toBe("Start 25m focus");
+    await act(async () => { render(null, root); });
+    blocks(35, 35);
+    await mount();
+    expect(cta().textContent).toBe("Start 25m focus");
+  });
+});
+
+it("pauses with Space after a press beside the timer, and never while a control has the keyboard", async () => {
+  await mount(); await press(cta());
+  const space = async (on: Element) => { await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true })); }); await flush(); };
+  const status = () => (host.store().get("focus.session") as { status: string }).status;
+  (document.activeElement as HTMLElement).blur();
+  await space(document.body);
+  expect(status()).toBe("paused");
+  await space(document.body);
+  expect(status()).toBe("active");
+  const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Finish early");
+  button?.focus(); await space(button as Element);
+  expect(status()).toBe("active");
+});

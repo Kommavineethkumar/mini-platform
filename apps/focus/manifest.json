@@ -1373,7 +1373,7 @@
                 },
                 "minutes": {
                   "type": "integer",
-                  "minimum": 15,
+                  "minimum": 10,
                   "maximum": 180,
                   "description": "How long it is, in minutes."
                 }
@@ -1397,7 +1397,7 @@
                 },
                 "minutes": {
                   "type": "integer",
-                  "minimum": 15,
+                  "minimum": 10,
                   "maximum": 180,
                   "description": "How long it is, in minutes."
                 }

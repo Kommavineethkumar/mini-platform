@@ -900,9 +900,11 @@ describe("Focus calm setup", () => {
     await mount();
     const custom = need(host.querySelector<HTMLDetailsElement>(".custom"), "preset form");
     expect(custom.open).toBe(false);
+    const mins = need(custom.querySelector<HTMLInputElement>(".mins input"), "minutes");
+    await act(() => { mins.value = "5"; mins.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => { need(custom.querySelector<HTMLButtonElement>(".custom-row button"), "save").click(); });
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
-    expect(custom.querySelector('.custom-error[role="alert"]')?.textContent).toBe("Enter a name and 15–180 minutes.");
+    expect(custom.querySelector('.custom-error[role="alert"]')?.textContent).toBe("Choose 10 to 180 minutes.");
     expect(custom.open).toBe(true);
     expect(mocks.calls).not.toContain("focus.presets.save.v1");
   });
