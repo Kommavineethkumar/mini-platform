@@ -5,7 +5,7 @@
 // how wide the columns are; the sheet, which rows to show and every change belong to the app (props in, callbacks out).
 // The sums it stands on are in gridMath.ts. What the person makes of the view (which columns, their order, what stands under them,
 // groups, colours) is worked out around it, in `Grid` at the end, from gridLayout.ts: inside, a column is its place on screen.
-import type { VNode } from "preact";
+import type { ComponentChildren, VNode } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { Icon, keyWord } from "@mini/kit";
 import type { FileSheet, RowSort, Sheet } from "../types";
@@ -90,6 +90,10 @@ export interface GridProps {
   live?: GridLive;
   /** No column is narrower than this by itself: a table that is only being filled has nothing to be measured by. */
   roomy?: number;
+  /** Draws the inside of a cell another way; undefined: as its words, which are given with what was looked for marked in them. Another function draws every cell again. */
+  cell?: (row: number, col: number, words: ComponentChildren) => ComponentChildren | undefined;
+  /** Asked before the typing in a cell begins: true when the app opened something of its own for it. `key`: the letter that began it. */
+  onOpenCell?: (row: number, col: number, el: HTMLElement | null, key?: string) => boolean;
   /** What the person made of the view (gridLayout.ts), by the sheet's columns. Kept by the app. */
   layout?: GridLayout;
   /** Some of it is to change. `said`: something went from where the person looks, in a few words, and Undo is offered. Left out: the view stays as it is. */
@@ -199,9 +203,10 @@ function PaintSign({ look }: { look: Paint }) {
 }
 
 /** What a row draws: one element per cell in sight, and no more, for that is what scrolling costs. Rows are kept and drawn again only when something in them changed. */
-function Row({ id, sheet, row, v, cols, pins, before, edges, on, sel, lit, pattern, menu, no, peers, tall, paint, order }: {
+function Row({ id, sheet, row, v, cols, pins, before, edges, on, sel, lit, pattern, menu, no, peers, draw, tall, paint, order }: {
   id: string; sheet: Sheet | FileSheet; row: number; v: number; cols: readonly number[]; pins: readonly number[]; before: number; edges: readonly number[];
   on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null; menu: boolean; no: number; peers: readonly GridPeer[] | undefined;
+  draw: GridProps["cell"];
   /** The text may go over several lines. */
   tall: boolean; paint: Inner["paint"];
   /** The sheet's own columns by place on screen. `data-row` and `data-col` say to the app which cell of the sheet this is. */
@@ -209,12 +214,12 @@ function Row({ id, sheet, row, v, cols, pins, before, edges, on, sel, lit, patte
 }) {
   const cell = (c: number) => {
     const text = sheet.text(row, c), number = sheet.columns[c]?.kind === "number", picked = !!sel && c >= sel[0] && c <= sel[1];
-    const line = tall ? text.slice(0, 600) : oneLine(text), worked = formulaAt(sheet, row, c) !== null, here = peers?.filter((p) => p.col === c), who = here?.[0], look = paint?.(row, c);
+    const line = tall ? text.slice(0, 600) : oneLine(text), said = pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line, worked = formulaAt(sheet, row, c) !== null, here = peers?.filter((p) => p.col === c), who = here?.[0], look = paint?.(row, c);
     return (
       <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || undefined} data-c={c} data-col={order[c]}
         data-cut-tip={who ? undefined : ""} class={`tb-cell${number ? " n" : ""}${c < pins.length ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}${who ? " peer" : ""}${look ? paintClass(look) : ""}`} data-peer-hue={who?.hue} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0), ...(c > 0 && c < pins.length ? { left: pinLeft(edges, c) } : {}), ...(look ? paintStyle(look) : {}) }}>
         {look && <PaintSign look={look} />}
-        {pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line}
+        {draw?.(row, c, said) ?? said}
         {who && <span class="tb-peer" aria-hidden="true">{here?.map((p) => p.name).join(", ")}{here?.some((p) => p.typing) ? "…" : ""}</span>}
       </span>
     );
@@ -355,12 +360,13 @@ function Table(props: Inner) {
   };
   /** Opens a group that is closed, and closes one that is open. */
   const shut = (row: number) => { const g = headings?.[headingAt(row)]; if (g) now.current.onShut(g); };
-  const startEdit = (quick: boolean) => {
+  const startEdit = (quick: boolean, key?: string) => {
     const { v, c } = at.current, row = rows[v], el = area.current;
     if (!el || row === undefined || typing.current || !now.current.onEdit) return;
     if (row < 0) { if (!quick) shut(row); return; }
     reveal(at.current);
     if (formulaAt(sheet, row, c) !== null) { refuse(); return; }
+    if (now.current.onOpenCell?.(row, c, document.getElementById(`${id}-${v}-${c}`), key)) return;
     const was = sheet.text(row, c);
     typing.current = { v, c, row, was, quick };
     anchor.current = at.current;
@@ -666,7 +672,7 @@ function Table(props: Inner) {
     else if (!now.current.onEdit) return;
     else if (k === "Delete" || k === "Backspace") { hold(); clear(); }
     // Not held back: the key goes on into the field that now has the focus.
-    else if ((k.length === 1 && !e.altKey) || (k.length === 1 && e.getModifierState?.("AltGraph")) || k === "Process" || k === "Dead" || e.keyCode === 229) { leaving.current = false; startEdit(true); if (!typing.current) e.preventDefault(); }
+    else if ((k.length === 1 && !e.altKey) || (k.length === 1 && e.getModifierState?.("AltGraph")) || k === "Process" || k === "Dead" || e.keyCode === 229) { leaving.current = false; startEdit(true, k.length === 1 ? k : undefined); if (!typing.current) e.preventDefault(); }
   };
   const step = (p: Place, back: boolean): Place | null => {
     const next = back ? (p.c > 0 ? { v: p.v, c: p.c - 1 } : { v: p.v - 1, c: nCols - 1 }) : p.c < nCols - 1 ? { v: p.v, c: p.c + 1 } : { v: p.v + 1, c: 0 };
@@ -831,11 +837,11 @@ function Table(props: Inner) {
       continue;
     }
     const inSel = touched.current && several && v >= sel.v1 && v <= sel.v2, on = touched.current && a.v === v ? a.c : -1, isLit = !!lit?.has(row), menu = !!props.onRows && on >= 0, top = HEAD + v * rowH - off, no = noOf(row), peers = peersAt.get(row);
-    const sig = [sheet, row, v, cols, pins, colours, tallRows, before, edges, top, on, inSel, inSel ? sel.c1 : 0, inSel ? sel.c2 : 0, isLit, pattern, rowH, full, flash.current === v, no, peers ? peers.map((p) => `${p.col} ${p.hue} ${p.typing ? 1 : 0} ${p.name}`).join("\u0001") : ""];
+    const sig = [sheet, row, v, cols, pins, colours, tallRows, before, edges, top, on, inSel, inSel ? sel.c1 : 0, inSel ? sel.c2 : 0, isLit, pattern, rowH, full, flash.current === v, no, peers ? peers.map((p) => `${p.col} ${p.hue} ${p.typing ? 1 : 0} ${p.name}`).join("\u0001") : "", props.cell];
     const slot = v % slots, kept = old.get(slot);
     const keep = kept && same(kept.sig, sig) ? kept : { sig, node: (
       <div key={slot} class={`tb-row${isLit ? " lit" : ""}${flash.current === v ? " found" : ""}`} role="row" aria-rowindex={v + 2} data-v={v} data-row={row} style={{ top, height: rowH, width: full }}>
-        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pins={pins} before={before} tall={tallRows} paint={colours} order={order} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} no={no} peers={peers} />
+        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pins={pins} before={before} tall={tallRows} paint={colours} order={order} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} no={no} peers={peers} draw={props.cell} />
       </div>
     ) as VNode };
     next.set(slot, keep);
@@ -952,9 +958,11 @@ export function Grid({ layout, onLayout, ...props }: GridProps) {
     return () => { ref.current = null; };
   });
 
-  const { onSort, onEdit, onEdits, onRename, onColumn, onWidths } = props, back = () => inner.current?.focus();
+  const { cell, onOpenCell, onSort, onEdit, onEdits, onRename, onColumn, onWidths } = props, back = () => inner.current?.focus();
   const seenLive = useMemo(() => (some && live ? { ...live, peers: live.peers.map((p) => ({ ...p, col: order.indexOf(p.col) })), ...(live.onAt ? { onAt: (p: { row: number; col: number; typing: boolean } | null) => live.onAt?.(p && { ...p, col: order[p.col] ?? p.col }) } : {}) } : live), [live, order, some]);
+  const seenCell = useMemo(() => (some && cell ? (row: number, c: number, words: ComponentChildren) => cell(row, order[c] ?? -1, words) : cell), [cell, order, some]);
   const turned: Partial<GridProps> = some ? {
+    ...(onOpenCell ? { onOpenCell: (row, c, el, key) => onOpenCell(row, to(c), el, key) } : {}),
     onSort: (s) => onSort(sortFrom(sortsOf(s).map((x) => ({ ...x, column: to(x.column) })))),
     ...(onEdit ? { onEdit: (row, c, text, ...was) => onEdit(row, to(c), text, ...was) } : {}),
     ...(onEdits ? { onEdits: (cells) => onEdits(cells.map((x) => ({ ...x, col: to(x.col) }))) } : {}),
@@ -963,7 +971,7 @@ export function Grid({ layout, onLayout, ...props }: GridProps) {
     ...(onWidths ? { onWidths: (w) => { const out = [...(widths ?? NO_WIDTHS)]; w.forEach((x, c) => { out[to(c)] = x; }); onWidths(out); } } : {}),
   } : {};
   return <>
-    <Table {...props} {...turned} sheet={view} rows={groups?.list ?? rows} sort={seenSort} widths={seenWidths} live={seenLive} gridRef={inner}
+    <Table {...props} {...turned} cell={seenCell} sheet={view} rows={groups?.list ?? rows} sort={seenSort} widths={seenWidths} live={seenLive} gridRef={inner}
       wide={wide} nameOf={(c) => sheet.columns[c]?.name ?? ""} order={order} frozen={layout?.freeze} height={layout?.height} feet={seenFeet} paint={seenPaint}
       headings={groups?.headings ?? null} places={groups?.places ?? NO_PLACES} figures={(g) => { const f = groups?.figures(g); return f ? order.map((c) => f[c]) : null; }}
       onShut={(g) => { const shut = layout?.shut ?? []; onLayout?.({ shut: g.shut ? shut.filter((k) => k !== g.key) : [...shut, g.key] }); }}

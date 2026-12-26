@@ -4,7 +4,7 @@ import { GO_TO_OPEN } from "../../state/shortcutsModel";
 import { titleMatch, type PaletteItem } from "../../state/rank";
 import type { CrossHit } from "../../state/crossSearch";
 import { teamOf, type TeamRowData } from "../../state/teamFind";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY } from "../picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, NAMED_GROUP_KEY } from "../picker/rows";
 import type { PaletteGroup } from "./bar";
 import { LINK_GROUP_KEY } from "./linkRow";
 import { PASTED_GROUP_KEY } from "./pasteCall";
@@ -88,7 +88,7 @@ const shows = (v: OpenView, hit: Partial<CrossHit & TeamRowData> | undefined, hi
     : !!v.title && same(hit.title ?? "", v.title) && hits.filter((h) => h.appId === v.appId && same(h.title ?? "", v.title)).length === 1);
 
 /** Groups that stand for exactly what was typed, or for what the person asked to see first. */
-export const ALWAYS_FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, "address"]);
+export const ALWAYS_FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, NAMED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, "address"]);
 export const ANSWERS: ReadonlySet<string> = new Set(["calc", "quicklink"]);
 /** Rows that only say the typed words again, so the words name them whatever they are. */
 const ECHOES: ReadonlySet<string> = new Set(["agent:ask", "web:search", "verb:note", "verb:task"]);

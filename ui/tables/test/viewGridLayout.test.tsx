@@ -57,6 +57,15 @@ it("shows the columns in the person's order and tells the app the sheet's own co
   expect(sort).toEqual({ column: amount, down: false });
 });
 
+it("asks how a cell is drawn, and what opens for it, by the sheet's own column", () => {
+  const cell = vi.fn((r: number, c: number) => <b>{`${r}/${c}`}</b>), onOpenCell = vi.fn(() => true);
+  show({ shown: [amount, 0] }, { cell, onOpenCell, onEdit: () => {} });
+  expect(row(0)).toEqual([`0/${amount}`, "0/0"]);
+  act(() => grid().focus());
+  key("Enter");
+  expect(onOpenCell.mock.calls[0]?.slice(0, 2)).toEqual([0, amount]);
+});
+
 it("moves a column with the keys, and the person goes with it", () => {
   show();
   act(() => grid().focus());

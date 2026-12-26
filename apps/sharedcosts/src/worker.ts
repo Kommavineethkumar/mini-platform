@@ -13,6 +13,9 @@ import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, ownNameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { type Ahead, costDates, costsAhead } from "./forSchedule";
 import { plainMoney, readAmount, toDecimal } from "./money";
+import { insightsOf, isPeriod, type Period, PERIODS, type Range, rangeFrom } from "./insights";
+import { insightsOut, type InsightsOut, labelOf, moneyOf } from "./insightsOut";
+import { totalsLines } from "./insightsWords";
 import { mineIn, type MineOut, whyNot } from "./mine";
 import { comingUp, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
@@ -24,6 +27,8 @@ import { countWord, NO_BUDGET, wentOver } from "./words";
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 interface InGroup { group?: string }
+/** A period by its name, or the first and the last day of one. */
+interface InPeriod { period?: Period; from?: string; to?: string }
 /** `spending`: what became of my share in Spending, when the change touched it. */
 export interface Saved { entry: EntryOut; group: GroupRow; message: string; spending?: string; undo: Undo }
 export interface GroupSaved { group: GroupRow; message: string; spending?: string; undo: Undo }
@@ -35,7 +40,8 @@ export type Actions = FileActions & {
   "sharedcosts.mine.v1": { input: { from: string; to: string }; output: MineOut };
   "sharedcosts.costs.list.v1": { input: InGroup & { limit?: number }; output: GroupFull };
   "sharedcosts.explain.v1": { input: InGroup & { person?: string }; output: ExplainOut };
-  "sharedcosts.summary.v1": { input: InGroup & { costs?: boolean; myName?: string }; output: { text: string } };
+  "sharedcosts.insights.v1": { input: InGroup & InPeriod & { /** The ids of the costs behind each figure. */ costs?: boolean; weekStart?: number }; output: InsightsOut };
+  "sharedcosts.summary.v1": { input: InGroup & { costs?: boolean; myName?: string; /** What was spent, by kind and by person, for a period. */ totals?: boolean } & InPeriod; output: { text: string } };
   "sharedcosts.export.v1": { input: InGroup; output: { name: string; csv: string; rows: number } };
   "sharedcosts.cost.add.v1": { input: InGroup & CostFields; output: Saved };
   "sharedcosts.cost.update.v1": { input: { id: string; expected?: Record<string, unknown> } & CostFields; output: Saved };
@@ -187,6 +193,19 @@ async function lookRead(ctx: WorkerCtx, given: unknown): Promise<Draft> {
   return d;
 }
 
+/** Where the money went in a period, all of time without one. */
+function insightsIn(d: Draft, input: InPeriod | undefined, withIds = false, weekStart?: number): InsightsOut {
+  const { period, from, to } = input ?? {};
+  if (period !== undefined && !isPeriod(period)) throw refuse(`period is one of: ${PERIODS.join(", ")}. For other days give from and to.`);
+  const chosen = from !== undefined || to !== undefined;
+  if (chosen && period !== undefined) throw refuse("Give period alone, or from and to.");
+  const range = chosen ? rangeFrom(from, to) : null;
+  if (typeof range === "string") throw refuse(range);
+  const asked: { period: Period } | Range = range ?? { period: period ?? "all" };
+  const i = insightsOf(d.group, d.entries, asked, today(), Number.isInteger(weekStart) ? weekStart : undefined);
+  return insightsOut(d.group, i, labelOf(asked, i.range, today()), withIds);
+}
+
 export default defineWorker<Actions>({
   async "sharedcosts.groups.list.v1"(input, ctx) {
     const all = await listGroups(ctx), used = inOrder(all.filter((g) => !g.archived)), archived = all.filter((g) => g.archived);
@@ -230,12 +249,16 @@ export default defineWorker<Actions>({
     return explain(d.group, d.entries, person(d, input?.person ?? ME));
   },
 
+  async "sharedcosts.insights.v1"(input, ctx) { return insightsIn(await lookRead(ctx, input?.group), input, input?.costs === true, input?.weekStart); },
+
   async "sharedcosts.summary.v1"(input, ctx) {
     const d = await lookRead(ctx, input?.group);
     const name = typeof input?.myName === "string" ? oneLine(input.myName) : "";
     // In a shared group the person has a name of their own already.
     const known = d.group.team ? d.group.people.find((p) => p.me)?.name : await myName(ctx);
-    return { text: summary(d.group, d.entries, input?.costs === true, name || known || ME, today()) };
+    const own = name || known || ME, i = input?.totals === true ? insightsIn(d, input) : null;
+    const totals = i && { lines: totalsLines(i, moneyOf(d.group.currency), (p) => (p.me ? own : p.name)), from: i.from, to: i.to };
+    return { text: summary(d.group, d.entries, input?.costs === true, own, today(), totals ?? undefined) };
   },
 
   async "sharedcosts.export.v1"(input, ctx) {
@@ -263,7 +286,7 @@ export default defineWorker<Actions>({
       if (isPayment(was)) throw refuse("That is a payment. Change it with sharedcosts.payment.update.v1.");
       const before = fieldsOf(was, d.group.currency);
       asLeft(was.what, expected, before);
-      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}), ...(was.monthly ? { monthly: was.monthly } : {}) }));
+      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}), ...(was.monthly ? { monthly: was.monthly } : {}), ...(was.category ? { category: was.category } : {}) }));
       d.take(was);
       d.put(cost);
       return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...whatChanged(before, fieldsOf(cost, d.group.currency)) }, title: `Put ${was.what} back as it was` });

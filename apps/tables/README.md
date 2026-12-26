@@ -28,6 +28,9 @@ src/ShareTable.tsx, TeamTable.tsx, told.ts   "Share with …", the open table, a
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/views/calendar/ the rows on their days: months.ts which row is where, index.tsx the view, carry.ts and keys.ts moving a card by pointer and keyboard
+src/row/          one row as a form beside the table: Panel.tsx the form, Fields.tsx a cell in it, useOpenRow.ts which row it is
+src/ticks.ts      a yes or a no the way its column writes it
+src/cells/        columns drawn as choices, ticks, stars, ...: kinds.ts what fits and how it is written, Marks.tsx the drawings, useCells.tsx the table
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -108,6 +111,16 @@ Rows can go by up to three columns: Shift and a press on a heading, or its menu 
 **Moving a row to another day changes one cell, and only the day in it.** `writeDate` keeps the order, the separators, the names, the noughts and the
 time of day of the cell; an empty one gets what most of its column has. Which of 03/04 is the month is what the column was read as, never a
 guess, and what is written is read back before it is used. A day of a workbook is typed as 2026-04-03, which the cell shows in its own look.
+
+An open row (`src/row/`) is known by the number it keeps, never by its place, so it stays the same row while others come, go or are put in
+another order; taken out of the table, it closes. What is typed in a field is one step through the desk when the field is left. One thing
+stands beside the table at a time: the answer steps aside for the row, and a new question or "Tidy up" takes its place.
+
+How a column is drawn (`src/cells/`) is a way of looking, kept with the sheet's place under the id "cells" and never in the file: a tick writes
+the "Yes" or "TRUE" its column has, stars write 4 and a bar "60%". A cell that does not read as its column is drawn stays its words. The heading's
+menu says what a column looks like it holds, and nothing is drawn another way until the person chooses it. A colour given to a choice goes through
+`giveHues`, so every view has it. Links, mail and phone are plain links with `target="_blank"`: http, https, mailto and tel, never anything else.
+
 The calendar goes by the fullest column of dates until the person picks one, and keeps to it from the first change on, so that emptying its
 last cell does not take the calendar away. Dates that a formula or a worked-out column gives are not moved, which is said once.
 

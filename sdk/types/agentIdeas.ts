@@ -61,7 +61,7 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
 
   { id: "sort-receipt", title: "Sort a receipt", sub: "Add a photo or a PDF. You check one card before anything is saved.", icon: "image", topic: "receipts", group: "money",
     prompt: "Sort this receipt into the right apps.", apps: app("spending", "bills", "belongings"), any: true, file: true },
-  { id: "left-to-spend", title: "See what I can still spend", sub: "Your limit, less what you spent and the bills still to come.", icon: "chart", topic: "spending", group: "money",
+  { id: "left-to-spend", title: "See what I can still spend", sub: "Your budget, less what you spent and the bills still to come.", icon: "chart", topic: "spending", group: "money",
     prompt: "How much can I still spend this month, with the bills still to come?", apps: app("spending") },
   { id: "check-bills", title: "Check my subscriptions", sub: "What renews next, and what it all costs in a year.", icon: "bell", topic: "bills", group: "money",
     prompt: "Which bills and subscriptions come next, and what do they cost me in a year?", apps: app("bills") },

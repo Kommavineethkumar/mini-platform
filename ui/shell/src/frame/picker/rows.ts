@@ -5,8 +5,12 @@ import type { LauncherBody, LauncherOwnCommand, LauncherSettings, LauncherStep }
 import type { ActionInfo } from "@mini/types";
 import type { Field } from "../../state/schema";
 import type { PaletteItem } from "../../state/rank";
+import { dateOrder } from "@mini/kit/src/quickAdd";
+import { asksLine, heard } from "./ownFill";
 
 export const ALIAS_GROUP_KEY = "launcher:alias";
+/** A command of the person's own, called by its whole name with what it asks for after it. */
+export const NAMED_GROUP_KEY = "launcher:named";
 export const ASKED_GROUP_KEY = "launcher:asked";
 
 interface AppLike { id: string; enabled?: boolean; manifest: { name: string; actions?: readonly { id: string }[] } }
@@ -27,7 +31,7 @@ export function appCommandRows(apps: readonly AppLike[]): PaletteItem[] {
 
 export function ownCommandRows(own: readonly LauncherOwnCommand[]): PaletteItem[] {
   return own.map((o) => ({
-    id: `own:${o.id}`, kind: "launch", title: o.title, sub: o.madeBy ? `Made by ${plain(o.madeBy.name)} · ${kindOf(o)}` : o.subtitle ?? kindOf(o),
+    id: `own:${o.id}`, kind: "launch", title: o.title, sub: o.madeBy ? `Made by ${plain(o.madeBy.name)} · ${kindOf(o)}` : [o.subtitle ?? kindOf(o), ...(o.asks ? [asksLine(o.asks)] : [])].join(" · "),
     keywords: o.keywords, icon: o.icon ?? OWN_ICON[o.do], data: { from: "own", own: o } satisfies LaunchData,
   }));
 }
@@ -77,7 +81,19 @@ export function shownRows(items: readonly PaletteItem[], s: LauncherSettings): P
 /** Does a row take what is typed after its alias? */
 export function takesText(it: PaletteItem): boolean {
   const d = launchOf(it);
-  return !!d && (d.from === "app" ? !!d.command.arguments?.length : ownHasInput(d.own));
+  return !!d && (d.from === "app" ? !!d.command.arguments?.length : !!d.own.asks || ownHasInput(d.own));
+}
+
+/** A command of the person's own typed by its whole name with something after it ("Quick event lunch, friday"), and what comes after. */
+export function namedOwn(items: readonly PaletteItem[], query: string): { item: PaletteItem; rest: string } | null {
+  const q = query.trimStart(), low = q.toLowerCase();
+  let best: { item: PaletteItem; rest: string } | null = null, at = 0;
+  for (const item of items) {
+    if (launchOf(item)?.from !== "own" || !takesText(item)) continue;
+    const n = item.title.length;
+    if (n > at && low.startsWith(item.title.toLowerCase()) && /\s/.test(q[n] ?? "") && q.slice(n).trim()) { best = { item, rest: q.slice(n).trim() }; at = n; }
+  }
+  return best;
 }
 
 /** The row whose alias is the first word typed, and the words after it (only for a row that takes some). */
@@ -88,6 +104,12 @@ export function aliasMatch(items: readonly PaletteItem[], aliases: Readonly<Reco
   const row = Object.keys(aliases).find((r) => aliases[r] === word);
   const item = row ? items.find((i) => i.id === row) : undefined;
   return item && (!rest || takesText(item)) ? { item, rest } : null;
+}
+
+/** The row of a command that asks, saying back what is typed beside it. */
+export function saidBack<T extends { item: PaletteItem; rest: string }>(m: T | null, now: number): T | null {
+  const d = launchOf(m?.item);
+  return m?.rest && d?.from === "own" && d.own.asks ? { ...m, item: { ...m.item, sub: heard(m.rest, d.own.asks, { now, order: dateOrder() }) } } : m;
 }
 
 /** `item` leads, under `title`, and is listed once. */

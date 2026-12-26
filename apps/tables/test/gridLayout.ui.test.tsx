@@ -115,3 +115,12 @@ it("goes between places and names", () => {
   expect(layoutIn(sheet, { order: "no", totals: [{ col: "Z", of: "sum" }], rules: [{ id: 1 }], freeze: 9, height: "huge" })).toEqual({ freeze: 3 });
   expect(widthsIn(sheet, widthsTo(sheet, [undefined, 90, 120.4]))).toEqual([undefined, 90, 120]);
 });
+
+it("draws and opens a cell another way under the column it belongs to, wherever that stands", async () => {
+  await start();
+  await act(async () => { desk().setChoices("cells", {}); desk().layOut({ shown: [6, 0, 5], groups: [2] }); });
+  await wait();
+  const cell = one(".tb-body .tb-row:not(.tb-group) .tb-cell"), row = Number(cell?.closest("[data-row]")?.getAttribute("data-row"));
+  expect(cell?.getAttribute("data-col")).toBe("6");
+  expect(words(cell)).toBe(desk().view()?.shown.text(row, 6));
+});
