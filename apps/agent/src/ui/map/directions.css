@@ -7,3 +7,11 @@
 .ag-dir-files > span { min-width: 0; }
 .ag-dir-name { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
 .ag-dir-name .acts { display: flex; align-items: center; gap: var(--sp-1); }
+.ag-dir-chips { display: contents; }
+@media (max-width: 640px) {
+  .ag-dir-chips { position: relative; flex: 1 1 0; min-width: 0; display: flex; gap: var(--sp-1); overflow-x: auto; scrollbar-width: none; }
+  .ag-dir-chips > button { flex: none; }
+  .ag-dir-chips ~ span[style] { display: none; }
+  /* The words stay for a screen reader; the icon says it to the eye. */
+  .ag-branch-bar .ag-compare-open .w { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

@@ -243,7 +243,8 @@ export function ChatMap({ c, s, conv, onClose, onGo, onCompare }: {
   /** A direction's name stands once, on the card where it stops. */
   const tagOf = (n: MapNode): string | undefined => {
     if (tree.directions.length < 2) return undefined;
-    const ends = n.kind === "open" ? [n.direction!] : n.node && !n.children.length ? n.node.ends : [];
+    // A new one says so itself.
+    const ends = n.kind === "open" ? [n.direction!].filter((id) => names.get(id) !== "New direction") : n.node && !n.children.length ? n.node.ends : [];
     return ends.length ? ends.map((id) => names.get(id)).join(", ") : undefined;
   };
   const nameFor = (n: MapNode): string => {

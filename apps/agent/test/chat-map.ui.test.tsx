@@ -139,7 +139,7 @@ describe("the chat map", () => {
   it("opens from the palette and its key, reads answers of the other directions, and a press goes there", async () => {
     await open(true);
     expect(shortcutFor({ key: ">", metaKey: true, ctrlKey: false, shiftKey: true, altKey: false, isComposing: false })).toBe("map");
-    const cmd = must(paletteCommands(c, c.state, () => {}).find((x) => x.id === "chat.map"));
+    const cmd = must(paletteCommands(c, c.state, {}).find((x) => x.id === "chat.map"));
     await act(async () => { await cmd.run(); });
     await settle();
     expect(cards()).toHaveLength(6);

@@ -1,7 +1,7 @@
 // The directions of a chat, in the chat itself: the versions stepper at a split, "Try another direction" under an answer, the
 // line where a new one starts, and the bar over the thread. The map of them all is ChatMap.tsx, loaded when it is opened.
 import { Button, Icon, IconButton } from "@mini/kit";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MAIN_BRANCH_ID, branchBlocked } from "../../core/branch";
 import type { Conversation } from "../../core/types";
 import type { Controller, UiState } from "../controller";
@@ -100,6 +100,12 @@ export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const branches = conv.branches ?? [];
   const several = branches.length > 1;
+  // In a narrow window the names scroll sideways: the open one stays in sight.
+  const chips = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const row = chips.current, on = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (row && on) row.scrollLeft = on.offsetLeft - row.offsetLeft - 24;
+  }, [conv.activeBranchId, branches.length]);
   if (!several && !conv.forkOf) return null;
   const canCompare = !!onCompare && compareChoices(conv, s.convs).length > 0;
   const activeId = conv.activeBranchId ?? MAIN_BRANCH_ID;
@@ -125,7 +131,7 @@ export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState
         </button>
       )}
       {several && <Icon name="branch" size={12} color="var(--muted)" />}
-      {several && shown.flatMap((b) => {
+      {several && <span ref={chips} class="ag-dir-chips">{shown.flatMap((b) => {
         const name = names.get(b.id) ?? b.label, on = b.id === activeId;
         return [
           <button key={b.id} type="button" aria-pressed={on} disabled={busy && !on} title={busy && !on ? "Wait for the agent to finish before switching" : on ? `${name}. You are here` : `Switch to ${name}`}
@@ -135,11 +141,11 @@ export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState
           </button>,
           ...(look && !on ? [<IconButton key={`look-${b.id}`} icon="eye" size={12} label={`Look at ${name} in Replay without switching`} onClick={() => void c.openReplayPeek(b.id)} />] : []),
         ];
-      })}
+      })}</span>}
       {map && shown.length < branches.length && <button type="button" class="ag-compare-open" onClick={() => c.toggleChatMap(true)}>{branches.length - shown.length} more</button>}
       <span style={{ flex: 1 }} />
-      {canCompare && <button type="button" class="ag-compare-open" title="See this direction beside another one, from where they split" onClick={() => onCompare?.()}><Icon name="columns" size={12} />Compare directions</button>}
-      {several && map && <button type="button" class="ag-compare-open" title="See the whole chat and its directions" onClick={() => c.toggleChatMap(true)}><Icon name="map" size={12} />{MAP_LABEL}</button>}
+      {canCompare && <button type="button" class="ag-compare-open" title="See this direction beside another one, from where they split" onClick={() => onCompare?.()}><Icon name="columns" size={12} /><span class="w">Compare directions</span></button>}
+      {several && map && <button type="button" class="ag-compare-open" title="See the whole chat and its directions" onClick={() => c.toggleChatMap(true)}><Icon name="map" size={12} /><span class="w">{MAP_LABEL}</span></button>}
       {several && map && <IconButton icon="more" size={14} label="More for this direction" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 264, y: r.bottom + 4, direction: activeId }); }} />}
       {files > 0 && last && (
         <div class="ag-dir-files" role="note">
