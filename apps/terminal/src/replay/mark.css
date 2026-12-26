@@ -1,0 +1,15 @@
+/* A session that is being recorded (Mark.tsx): over its pane, and on its tab. */
+.rec-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--danger); }
+.term .rec-box { position: absolute; z-index: 9; /* style-ok: with the pills over the terminal (latest.ts), above the co-pilot layer (8) */ inset-block-start: var(--sp-2); inset-inline-end: var(--sp-5); max-width: calc(100% - var(--sp-8)); }
+/* Under the pinned command and the find bar, when they are there. */
+.term .pane-term.has-sticky .rec-box { inset-block-start: calc(var(--hit) + var(--sp-2)); }
+.term .screen-area:has(.findbar) .rec-box { inset-block-start: calc(var(--hit-lg) + var(--sp-6)); }
+.term .rec-mark { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding: 0 var(--sp-1) 0 var(--sp-3); border-radius: var(--r-pill); background: var(--sheet); color: var(--ink); box-shadow: var(--pop-shadow); font: var(--fw-medium) var(--fs-sm)/var(--lh) var(--sans); white-space: nowrap; cursor: default; animation: rec-in var(--dur-enter) var(--ease); }
+.term .rec-mark .btn { border-radius: var(--r-pill); }
+.rec-time { min-width: 4ch; color: var(--muted); font-variant-numeric: tabular-nums; }
+.term .tab .trec { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.term .trec .rec-dot { width: var(--sp-15); height: var(--sp-15); }
+@keyframes rec-in { from { opacity: 0; transform: translateY(calc(-1 * var(--motion-shift, 4px))); } }
+:root[data-motion="reduced"] .term .rec-mark { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .rec-mark { animation-name: mini-fade; } }
+@media (forced-colors: active) { .term .rec-mark { border: var(--bw) solid CanvasText; } .rec-dot { background: CanvasText; } }
