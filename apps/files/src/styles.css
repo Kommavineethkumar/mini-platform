@@ -329,7 +329,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .csv-wrap tbody tr:last-child > td { border-bottom: 0; }
 .csv-wrap :is(th, td).num { text-align: right; }
 .csv-wrap .fig { white-space: nowrap; font-variant-numeric: tabular-nums; } /* a date was broken at its hyphens */
-.csv-wrap th { position: sticky; top: 0; background: linear-gradient(var(--wash), var(--wash)), var(--cover); /* solid under every look: the rows pass under it */ color: var(--ink); font-weight: var(--fw-semibold); }
+.csv-wrap th { position: sticky; top: 0; background: linear-gradient(var(--wash), var(--wash)), var(--cover); /* solid under every look: the rows pass under it */ color: var(--ink); font-weight: var(--fw-semibold); border-bottom: 0; box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--hair2); /* the table's lines leave with its rows (border-collapse): the heading that stays draws its own */ }
 
 .rewind-wrap { margin-bottom: var(--sp-3); }
 .checkpoint-list, .checkpoint-rows { display: flex; flex-direction: column; gap: var(--sp-15); }

@@ -940,6 +940,8 @@ button.reader-at:hover { background: var(--hover); }
 .fill-offer { position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); /* style-ok: where the bar it opens will be */ }
 @media (forced-colors: active) { .fill-offer { border: 1px solid CanvasText; } }
 .fill-offer > span { min-width: 0; }
+/* Side by side there is room for it and the line on how far the reading got; in a narrow pane it stands above that line. */
+@media (max-width: 720px) { .reader:has(.readleft) .fill-offer { bottom: calc(var(--sp-10) + env(safe-area-inset-bottom)); } }
 .fill-offer .tool { color: var(--ink); }
 .fill-offer .tool:hover { background: var(--hover); }
 .reader:has(.notices:not(:where([data-exit]))) .fill-offer { display: none; }

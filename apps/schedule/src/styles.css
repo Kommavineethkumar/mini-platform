@@ -181,10 +181,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-head, .schedule-app .month-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .schedule-app .month-head { flex: none; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); border-bottom: 1px solid var(--hair); }
 .schedule-app .month-head span { padding: 0 var(--sp-15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .month-head span:first-child { padding-left: var(--sp-2); }
 .schedule-app .month-weeks { flex: 1; display: grid; min-height: min-content; }
 .schedule-app .month-week { border-bottom: 1px solid var(--hair); }
 .schedule-app .month-day { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: var(--sp-05); border-right: 1px solid var(--hair); }
 .schedule-app .month-day:last-child { border-right: 0; }
+/* The last week ends where the pane does, which has an edge of its own; the outer days keep their events clear of it. */
+.schedule-app .month-week:last-child { border-bottom: 0; }
+.schedule-app .month-day:first-child { padding-left: var(--sp-1); }
+.schedule-app :is(.month-day, .allday-cell):last-child { padding-right: var(--sp-1); }
 .schedule-app .month-day.out { background: color-mix(in srgb, var(--muted) 5%, transparent); }
 .schedule-app .month-day.out .dom { color: var(--muted); }
 .schedule-app .month-day.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
@@ -612,6 +617,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A pane or a narrow window: the search gives way first, then the agenda rows stack. */
 @media (max-width: 560px) {
   .schedule-app .grid { --gutter: calc(44px * max(1, var(--text-scale, 1))); }
+  .schedule-app .grid:not(.two-clocks) :is(.hour, .allday-label) { right: var(--sp-1); }
   .schedule-app .row-open { flex-wrap: wrap; gap: var(--sp-05) var(--sp-25); }
   .schedule-app .row-time { width: 8.5em; }
   .schedule-app .row-title .mark { white-space: normal; }

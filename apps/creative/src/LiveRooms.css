@@ -34,7 +34,8 @@
   pointer-events: none; animation: live-plus calc(var(--dur-slow) * 4) var(--ease, ease-out) both;
 }
 @keyframes live-plus { 0% { opacity: 0; transform: translateY(4px) scale(.8); } 20% { opacity: 1; transform: translateY(0) scale(1.1); } 100% { opacity: 0; transform: translateY(-10px) scale(1); } }
-.creative-app :is(.live-room, .live-tile) { overflow: hidden; }
+/* A Live now tile holds its sweep. A Welcome home tile is a card with a shadow of its own, which a clip cut into square corners. */
+.creative-app .live-room { overflow: hidden; }
 .creative-app .live-room-glow {
   position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: linear-gradient(100deg, transparent 20%, var(--k-wash) 50%, transparent 80%); background-size: 250% 100%;

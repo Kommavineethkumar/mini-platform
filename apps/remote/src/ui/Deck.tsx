@@ -3,7 +3,7 @@
 import { LiveOutput, canSend } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, Popover, Toggle, ago, useListMotion, useMakesRoom } from "@mini/kit";
+import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, Popover, Toggle, ago, useListMotion, useMakesRoom, useScrollEdges } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
 import { AppGlyph, FeedbackIcon, FeedbackOver, agoWithin, sentence, useHoldFocus } from "./bits";
@@ -501,8 +501,10 @@ export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) 
   // comes by itself it fades in.
   useMakesRoom(deck, needs > 0 ? "needs" : "", NEEDS_SEC);
   useCame(deck, needs > 0 ? ["needs"] : [], NEEDS_SEC);
+  // The cards go under the bar of buttons: they fade there instead of being cut.
+  useScrollEdges(deck, needs);
   return (
-    <div class="deck" ref={deck}>
+    <div class="deck mini-scroll-fade" ref={deck}>
       {top}
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
       {/* Its own head names the app, so the section has no title that says it again. */}

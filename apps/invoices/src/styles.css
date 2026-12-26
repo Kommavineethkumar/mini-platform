@@ -83,6 +83,8 @@ body { margin: 0; overflow: hidden; }
 /* The total and Save stay in reach under a long invoice. */
 .save-bar { position: sticky; bottom: 0; z-index: var(--z-sticky, 1); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin: auto calc(-1 * var(--sp-4)) 0; padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--safe-bottom, 0px)); border-top: 1px solid var(--hair); background: var(--ground); }
 /* Messages stand above it. */
+/* Where the page is wider than the form, the line ends with the form's own edges; the bar still covers the rings of the fields under it. */
+@container page (min-width: 760px) { .save-bar { border-top-color: transparent; background: linear-gradient(var(--hair), var(--hair)) center top / calc(100% - 2 * var(--sp-5)) var(--bw) no-repeat border-box, var(--ground); } }
 .page:has(.save-bar) { --toast-bottom: calc(var(--hit-lg) + var(--sp-12)); }
 .save-bar > .mini-error-note { flex: 1 1 100%; }
 .total { flex: 1; display: grid; gap: var(--sp-05); min-width: 0; }

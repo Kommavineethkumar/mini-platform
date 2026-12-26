@@ -66,7 +66,7 @@ body { overflow: hidden; }
 .day { min-width: 0; }
 /* The day's total stands over the amounts, clear of the entries' own buttons. */
 .day-head { display: flex; justify-content: space-between; gap: var(--sp-3); }
-.mini-home .day-head { padding-inline-end: calc(var(--icon-hit) + var(--sp-3)); }
+.mini-home .day-head { padding-inline-end: calc(var(--icon-hit) + var(--sp-3) + var(--sp-15)); /* the button of an entry, the room beside it and the list's own */ }
 .day-head > .num { font-weight: var(--fw-regular); }
 /* An entry on its way to another day (the kit's useListMotion lifts it) is not cut off by the edge of the day it goes to. */
 .days :is(.mini-lr, .mini-lr-main) { border-radius: 0; }

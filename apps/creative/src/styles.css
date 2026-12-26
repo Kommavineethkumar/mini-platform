@@ -647,7 +647,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 72px; padding-inline-end: var(--sp-1); }
   /* The kind is in its word and its colour: without its icon the counts stay on the same line as it beside the faces. */
   .creative-app.session > .bar .kind-item > svg { display: none; }
-  .creative-app.session > .bar { column-gap: var(--sp-1); }
+  .creative-app:is(.home, .session) > .bar { column-gap: var(--sp-1); }
   /* The mark and Invite's word (Labs) step aside for the title; the button keeps its plus, and its name for a screen reader. */
   .creative-app.session > .bar > .session-mark { display: none; }
   .creative-app .invite-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

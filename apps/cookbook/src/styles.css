@@ -97,7 +97,7 @@ body { color: var(--ink); }
 .cook-all li:only-child { display: block; }
 .cook-step { display: grid; gap: var(--sp-2); }
 .step-timers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
-.cook-nav { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); }
+.cook-nav { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); border-top: var(--bw) solid var(--hair); }
 .cook-nav[data-one] { grid-template-columns: 1fr; }
 .cook-nav .btn { min-height: 48px; font-size: var(--fs-title); }
 
