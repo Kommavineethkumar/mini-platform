@@ -871,14 +871,14 @@ export function App() {
     void putAnswerRef.current.put(id, params);
   };
 
-  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one (with `title`, one of that name, beside something else); `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line` ("<line>:<words>"), at any line; with `board: true, at`, with "Add to-dos to Board" open; with `made: "app"`, laid out this once if it holds a table; with `write: true`, the keyboard in it, under its Notes heading), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ teamMeeting }` opens the note a team shares for a meeting, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one (with `title`, one of that name, beside something else); `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line` ("<line>:<words>"), at any line; with `board: true, at`, with "Add to-dos to Board" open; with `made: "app"`, laid out this once if it holds a table; with `write: true`, the keyboard in it, under its Notes heading), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ journal: true }` opens the Journal (labs), `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ teamMeeting }` opens the note a team shares for a meeting, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
     if (hearMeeting.current(p)) return;
     // Another app asks for one note (`show.note`): the same as opening it by its id, and nothing else it sent is read.
     const shown = shownId(p, SHOW_NOTE);
     if (shown) p = { noteId: shown };
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; title?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; line?: unknown; todo?: unknown; ask?: unknown; made?: unknown; write?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; title?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; line?: unknown; todo?: unknown; ask?: unknown; made?: unknown; write?: unknown; journal?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -886,13 +886,14 @@ export function App() {
       if (selRef.current.kind === "none") shelf.want(want, item);
       else void acts.current.back().then((ok) => { if (ok) shelf.want(want, item); });
     }
-    else if (a.noteId !== undefined || a.fresh === true || a.startWith === "note" || a.ask !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.filter !== undefined || a.trash === true) { shelf.leave(); lists.forget(); }
+    else if (a.noteId !== undefined || a.fresh === true || a.startWith === "note" || a.ask !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.filter !== undefined || a.trash === true || a.journal === true) { shelf.leave(); lists.forget(); }
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
     if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
     if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
     if (a.filter !== undefined) { setViewScope("notes"); setQuick(quickParam(a.filter)); }
     if (a.trash === true) void acts.current.openTrash();
+    if (a.journal === true) showJournal.current();
     if (typeof a.ask === "string" && typeof a.noteId !== "string") { setViewScope("notes"); askFill.current(a.ask); }
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
     if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
@@ -1292,6 +1293,7 @@ export function App() {
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
 
   // ---- preview: ticking a box rewrites exactly that line and saves; [[links]] open (or offer to create) a note
+  const showJournal = useRef(() => {});
   const mdActs = useRef({ toggleTask: (_line: number, _checked: boolean) => {}, followLink: (_title: string, _older?: boolean) => {}, pickTag: (_t: string) => {} });
   mdActs.current = {
     toggleTask: (line: number, checked: boolean) => {
@@ -1701,7 +1703,8 @@ export function App() {
     other: { shown: todos.shown || ask.shown || connections.shown, close: () => { todos.close(); ask.hide(); connections.hide(); } }, upsert, over: ownNote.stand, setDraft, openNote, leaveNote: back, showInList: lists.enabled ? lists.show : setTag, renamed: lists.enabled ? lists.retag : undefined });
   // A note for today and the Journal of those days (labs): its page takes the editor's place as the others' do (today/).
   const today = useToday(refs, { sel, notes, draft, personal: !room && (!scope || scope.kind === "personal"), compact, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown || connections.shown || tidy.shown,
-    closeOthers: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, leaveNote: back, links: { onWikiLink: followLink, onLink: openWebLink, hasNote }, composing: composingNote, announce, upsert, onInput, flush, openNote, setError });
+    closeOthers: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, leaveNote: back, links: { onWikiLink: followLink, onLink: openWebLink, hasNote }, tick: todos.tick, openTag: pickTag, composing: composingNote, announce, upsert, onInput, flush, openNote, setError });
+  showJournal.current = today.show;
   const pageShown = todos.shown || ask.shown || connections.shown || tidy.shown || today.shown;
   // The notes as cards (labs): they take the pane, and a note opened from one takes their place until Back.
   // What came back today stands over them, and not again among them (bringback/).
