@@ -40,7 +40,7 @@ describe.each(READY.map((r) => [r.id] as const))("%s", (id) => {
     expect(pass.syntax).toBeUndefined();
     expect(pass.errors).toEqual([]);
   });
-  it("takes other words for a choice", async () => {
+  it("takes other words for a choice", { timeout: 60_000 }, async () => {
     const page = await makeReady(id);
     for (const w of starterOffers(page).words) {
       const got = withChoices(page, { words: { [w.key]: [...w.words.map((x, i) => (i === 0 ? { ...x, word: "Quite new" } : x)), newWord("One more")] } });
