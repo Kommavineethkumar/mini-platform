@@ -1,6 +1,6 @@
 // A card's details (src/cardDetails.ts, src/detailItems.ts): what the room takes, what they read as, and where they go with their card.
 import { describe, expect, it } from "vitest";
-import { copiedDetails, copiedText, coverId, detailLines, detailsOf, detailText, newSteps, notesId, pastedSteps, posAt, progressText, saysMore, stepId, type DetailItem } from "../src/cardDetails";
+import { copiedDetails, copiedText, coverId, detailLines, detailsOf, detailText, newSteps, notesId, pastedSteps, posAt, progressText, saysMore, stepId, type DetailItem } from "../src/cardDetailRules";
 import { copiesOf } from "../src/copyCards";
 import { cardPrefill } from "../src/handoff";
 import { shelfOf, shelfProblem } from "../src/history";
