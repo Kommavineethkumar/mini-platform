@@ -43,6 +43,10 @@
 .mini-menu, .collab-pop { --exit: on; }
 /* A toast whose Undo was pressed, or that the app took back, fades where it stood (toasts.tsx). */
 .mini-toast { --exit: on; }
+/* Its icon pops a beat after it rose, so a tick is seen as the answer to the press. One that asks for something does not. */
+.mini-toast:not(.needs) > .ti > svg { animation: mini-tick var(--dur-layout) var(--ease-pop) var(--dur-base) backwards; }
+:root[data-motion="reduced"] .mini-toast > .ti > svg { animation-name: mini-fade; animation-delay: 0s; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-toast > .ti > svg { animation-name: mini-fade; animation-delay: 0s; } }
 /* A sheet leaves by the edge it came from: the right, or the bottom on a phone. */
 .mini-sheet { --exit: on; --exit-x: calc(100% + 16px); --exit-dur: var(--dur-layout); }
 @media (max-width: 560px) { .mini-sheet { --exit-x: 0px; --exit-y: calc(100% + 16px); } }

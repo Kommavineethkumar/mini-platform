@@ -16,7 +16,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
 import { SIDE_HIDE, armSideGlide, glideSideIn, glideSideOut } from "./sideGlide";
-import { AppIcon, Button, Icon, IconButton, MenuItem, Popover, formatShortcut, isApplePlatform, longTip, reducedMotion as kitReducedMotion, useExit } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, MenuItem, Popover, formatShortcut, isApplePlatform, longTip, reducedMotion as kitReducedMotion, useExit, useListMotion } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { fullScreen } from "../state/fullScreen";
@@ -89,6 +89,7 @@ import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
 import { STAGE_MARKS, leaveMarks, leavePanes, readStage, type PaneGoing } from "./paneLeave";
 import { arrivePane, attachPane, landPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, takesPlace, type PaneBox, type StageShape } from "./paneSettle";
+import { useTabGlide } from "./tabGlide";
 import { stepDir } from "../state/stepMotion";
 import { takeGlowPane } from "../state/glowOpen";
 import { playGlow } from "./glowOpen";
@@ -1192,15 +1193,18 @@ function SnapTicks() {
  * tab focuses that view, which is what decides the pane shown. Frames skin it with --pane-switch-* (styles.css).
  */
 function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useListMotion(strip, items.map((it) => it.id), { aside: true });
+  useTabGlide(strip, shown);
   return (
-    <div class="pane-switch" role="tablist" aria-label="Views in this layout">
+    <div ref={strip} class="pane-switch" role="tablist" aria-label="Views in this layout">
       {items.map((it) => {
         const on = it.id === shown;
         // Two views of one app ("Mail", "Mail") read the same; name the view too when it differs from the app.
         const t = itemTitle(it);
         const label = t.title && t.title !== t.app ? `${t.app} · ${t.title}` : t.app;
         return (
-          <button key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
+          <button key={it.id} data-flip-key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
             title={label}
             onClick={() => focusView(it.id)}
             onKeyDown={(e) => {
