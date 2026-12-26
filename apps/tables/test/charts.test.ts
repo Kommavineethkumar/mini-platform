@@ -52,8 +52,8 @@ describe("what fits a table", () => {
     expect(new Set(all.map((c) => c.kind)).size).toBeGreaterThan(2);
     const page = itemsOf(s, {});
     expect(page).toHaveLength(1);
-    expect(offers(s, [all[0]]).map((c) => called(s, c))).not.toContain("Amount by Who");
-    expect(offers(s, [all[0]])).toHaveLength(3);
+    expect(offers([all[0]], all).map((c) => called(s, c))).not.toContain("Amount by Who");
+    expect(offers([all[0]], all)).toHaveLength(3);
   });
   it("has nothing for a table with nothing to draw, and counts rows where there are no numbers", async () => {
     expect(suggest(await sheetOf("Name\nAnn\n"))).toEqual([]);

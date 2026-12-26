@@ -13,7 +13,7 @@
 .ch-grip { flex: none; display: inline-grid; place-items: center; width: 22px; min-height: var(--icon-hit); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--faint); cursor: grab; }
 .ch-grip:hover { background: var(--hover); color: var(--ink2); }
 .ch-grip:disabled { visibility: hidden; margin-inline-start: calc(-1 * var(--sp-3)); width: var(--sp-5); }
-.ch-name { margin: 0; padding-block: calc((var(--icon-hit) - 1em * var(--lh-tight)) / 2); font-family: var(--font-display); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.ch-name { margin: 0; padding-block: var(--sp-15); font-family: var(--font-display); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ch-tools { flex: none; display: flex; }
 .cal-ghost.ch-hold { padding: var(--sp-05) var(--sp-3) var(--sp-05) var(--sp-05); background: var(--raised); }
 .ch-where, .ch-note { margin: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -55,10 +55,10 @@
 .ch-rule { fill: none; stroke: var(--hair); stroke-width: 1; }
 .ch-zero { fill: none; stroke: var(--hair3); stroke-width: 1; }
 .ch-cross { fill: none; stroke: var(--hair3); stroke-width: 1; }
-.ch-t { fill: var(--muted); font-size: 1em; font-variant-numeric: tabular-nums; }
+.ch-t { fill: var(--muted); font-variant-numeric: tabular-nums; }
 .ch-t.mid { text-anchor: middle; }
 .ch-t.end { text-anchor: end; }
-.ch-t.name { fill: var(--ink2); font-size: 1.09em; }
+.ch-t.name { fill: var(--ink2); font-size: var(--fs-sm); }
 .ch-t.on, .ch-t.strong, .value { fill: var(--ink); }
 .ch-t.value, .value { font-weight: var(--fw-semibold); fill: var(--ink); }
 .ch-t .quiet { fill: var(--muted); }
@@ -108,7 +108,7 @@
 .ch-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-1); }
 .ch-kind { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); min-height: 48px; padding: var(--sp-15) var(--sp-05); border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .ch-kind:hover { background: var(--hover); color: var(--ink); }
-.ch-kind[aria-checked="true"] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.ch-kind[aria-checked="true"] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 var(--bw-strong) var(--accent); }
 .ch-kind[aria-checked="true"] > svg { color: var(--accent); }
 .ch-sizes { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-15) var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
 
@@ -128,5 +128,6 @@
   .ch-svg, .ch-sign { forced-color-adjust: none; }
   .ch-one { --c: Highlight; }
   .ch-t, .ch-t.name, .value, .ch-t.big, .ch-t.hero { fill: CanvasText; }
-  .ch-card, .ch-tip { outline: 1px solid CanvasText; }
+  .ch-card, .ch-tip, .ch-offer { outline: 1px solid CanvasText; }
+  .ch-kind[aria-checked="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; }
 }

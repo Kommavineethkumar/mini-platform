@@ -30,7 +30,8 @@ export function Plot({ f, c, sheet, id, name, high, onPart }: { f: Figures; c: C
 
   const where = (e: PointerEvent | MouseEvent): At | null => {
     const el = (e.target as Element).closest?.("[data-at]"), r = box.current?.getBoundingClientRect(), said = el?.getAttribute("data-at")?.split(":").map(Number);
-    if (said && said[0] < 0) return { i: -1, s: 0 };
+    // The way to a figure is drawn under it; anywhere else on the card is the figure itself.
+    if (said && said[0] < 0) return (r?.width ? d.near(e.clientX - r.left, e.clientY - r.top) : null) ?? { i: -1, s: 0 };
     if (said && (said[1] >= 0 || !many)) return { i: said[0], s: said[1] };
     return (r?.width ? d.near(e.clientX - r.left, e.clientY - r.top + (box.current?.scrollTop ?? 0)) : null) ?? (said ? { i: said[0], s: said[1] } : null);
   };

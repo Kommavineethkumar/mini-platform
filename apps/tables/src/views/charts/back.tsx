@@ -9,7 +9,7 @@ const backs = new WeakMap<OpenFile, Back>();
 /** Narrows the table to the rows of a part and goes there. */
 export function showRows(desk: Desk, file: OpenFile, view: SheetView, only: Filter[], from: string, all: boolean): void {
   // An answer beside the charts goes: its question has conditions of its own, and the ones it had are in `only` already.
-  const was = view.only, words = view.words;
+  const was = view.asked ? view.was : view.only, words = view.words;
   if (view.asked) desk.putAway();
   if (all && words) desk.setWords("");
   desk.setOnly(only);

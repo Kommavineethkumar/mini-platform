@@ -10,19 +10,20 @@ import type { ViewProps } from "../registry";
 import { useCarry } from "../calendar/carry";
 import { showRows } from "./back";
 import { Card } from "./Card";
-import { called, type Chart, chartOf, fitsKept, itemsOf, mend, MOST_CHARTS, nameKept, newId, offers, pack, suggest, withMore } from "./model";
+import { called, type Chart, chartOf, fitsKept, itemsOf, mend, MOST_CHARTS, nameKept, newId, offers, pack, withMore } from "./model";
 import { KindSketch } from "./Settings";
+import { useSuggested } from "./turns";
 import "./charts.css";
 
 const FULL = `This page keeps up to ${MOST_CHARTS} charts. Remove one to make room.`;
-/** From this width two charts stand beside each other (charts.css has the same number). */
-const TWO = 720;
+/** From this width two charts stand beside each other: the 720 px of charts.css and the room at its sides. */
+const TWO = 720 + 2 * 14;
 
 export function ChartsView({ desk, file, view, set, onSet, onRow }: ViewProps) {
   const { shown, only, words } = view, page = useRef<HTMLDivElement>(null), [fresh, setFresh] = useState(""), [told, setTold] = useState(""), [wide, setWide] = useState(true), focus = useRef<{ id: string; grip?: boolean }>();
   // Not `view.rows`: those of a chosen group of an answer have no conditions that would show them again.
   const rows = useMemo(() => { if (!only.length && !words.trim()) return null; const kept = only.length ? keep(shown, only) : undefined; return words.trim() ? find(shown, words, kept) : kept ?? null; }, [shown, only, words]);
-  const items = useMemo(() => itemsOf(shown, set), [shown, set.list]), charts = items.flatMap((i) => (i.chart ? [i.chart] : [])), more = useMemo(() => offers(shown, charts), [shown, items]);
+  const found = useSuggested(shown), picked = found ?? [], items = useMemo(() => itemsOf(shown, set, picked), [shown, set.list, found]), charts = items.flatMap((i) => (i.chart ? [i.chart] : [])), more = offers(charts, picked);
   const put = (list: unknown[]): boolean => { if (!fitsKept(list)) { desk.said(FULL); return false; } onSet({ list }); return true; };
   const add = (c: Chart, open = false, at = items.length) => { const own = { ...c, id: newId() }, list = withMore(items, pack(shown, own), at); if (!list) { desk.said(FULL); return; } focus.current = { id: own.id }; if (open) setFresh(own.id); onSet({ list }); setTold(`Added ${called(shown, own)}.`); };
   const change = (id: string, c: Chart) => { put(items.map((i) => (i.id === id ? pack(shown, mend(shown, c)) : i.raw))); };
@@ -69,7 +70,8 @@ export function ChartsView({ desk, file, view, set, onSet, onRow }: ViewProps) {
     card?.scrollIntoView?.({ block: "nearest" });
   });
 
-  const picked = suggest(shown), own = (): Chart => mend(shown, { ...(picked.find((c) => c.q.by) ?? { kind: "bars", q: { measure: { of: "rows" }, only: [] } }), id: "", name: undefined });
+  const own = (): Chart => mend(shown, { ...(picked.find((c) => c.q.by) ?? { kind: "bars", q: { measure: { of: "rows" }, only: [] } }), id: "", name: undefined });
+  if (!found && !items.length) return <div ref={page} class="ch-page"><p class="ch-hint" role="status">Looking for a good first chart…</p></div>;
   if (!picked.length && !items.length) return (
     <div ref={page} class="ch-page"><div class="ch-empty"><Icon name="chart" size={22} /><h2>Nothing to draw yet</h2><p>{shown.rows < 2 ? "A chart needs at least two rows. Type or paste some in the table first." : "A chart needs a column where some rows say the same, such as a category, a date or a number. This table has none yet."}</p><Button kind="primary" onClick={() => desk.setLook("table")}>Go to the table</Button></div></div>
   );

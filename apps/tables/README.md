@@ -28,6 +28,8 @@ src/ShareTable.tsx, TeamTable.tsx, told.ts   "Share with …", the open table, a
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/views/calendar/ the rows on their days: months.ts which row is where, index.tsx the view, carry.ts and keys.ts moving a card by pointer and keyboard
+src/views/charts/ a page of charts: model.ts what a chart is and which ones fit, figures.ts its figures, turns.ts one after the other, draw.tsx the pictures,
+                  Plot.tsx reading and pressing them, Card.tsx and Settings.tsx one card and its choices, back.tsx the way back from its rows
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -100,6 +102,15 @@ time of day of the cell; an empty one gets what most of its column has. Which of
 guess, and what is written is read back before it is used. A day of a workbook is typed as 2026-04-03, which the cell shows in its own look.
 The calendar goes by the fullest column of dates until the person picks one, and keeps to it from the first change on, so that emptying its
 last cell does not take the calendar away. Dates that a formula or a worked-out column gives are not moved, which is said once.
+
+**A chart is a question that is counted again.** It is kept as the same data as a question (columns by name), and `figures.ts` hands it to
+`answer()`: two columns at once are several answers, one for each value of the second. No chart adds anything up by itself, so a bar and the
+answer to the same question can't differ. `mend()` keeps only choices that go together: no line between things that do not follow each other, no
+ring of averages, no parts on one another that do not add up. A press turns the part into conditions (`filterOf`) and narrows the table only when
+they leave exactly its rows (`narrowed`). A chart counts the rows that Find and the conditions leave, unless it is set to "All rows". The first
+one comes from the columns and is kept once the person changes the page. Over a long table the charts take turns, an answer at a time.
+The five colours of a split are the kit's `--peer-1, 0, 2, 6, 4` in an order in which neighbours stay apart for people who see fewer colours;
+texture, dash or shape says the same. They follow how common a value is in the whole table, so conditions do not repaint what is left.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list

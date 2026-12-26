@@ -41,7 +41,9 @@ export const groupable = (sheet: Sheet): number[] => once(sheet, "charts:by", ()
   const n = different(sheet, i), filled = sheet.rows - (wordsOf(sheet, i).counts[0] ?? 0);
   return n > 0 && (n < filled || sheet.rows <= 12) ? [i] : [];
 }));
-export const splittable = (sheet: Sheet, by?: number): number[] => groupable(sheet).filter((c) => c !== by && (sheet.columns[c].kind === "text" || sheet.columns[c].kind === "yesno") && different(sheet, c) > 1 && different(sheet, c) <= MOST_SPLIT);
+/** Looks at this one column only: it is asked at every change of a cell. */
+const canSplit = (sheet: Sheet, c: number, by?: number): boolean => c !== by && (sheet.columns[c]?.kind === "text" || sheet.columns[c]?.kind === "yesno") && different(sheet, c) > 1 && different(sheet, c) <= MOST_SPLIT;
+export const splittable = (sheet: Sheet, by?: number): number[] => groupable(sheet).filter((c) => canSplit(sheet, c, by));
 /** Whether the groups run on, so that a line between them says something. */
 export const runs = (sheet: Sheet, by: Question["by"]): boolean => { const c = by && sheet.columns[by.column]; return !!c && by.every !== "weekday" && (c.kind === "date" || c.kind === "number" || canBeLatest(sheet, by)); };
 export function kindsFor(sheet: Sheet, c: Chart): Kind[] {
@@ -57,7 +59,7 @@ export function mend(sheet: Sheet, chart: Chart): Chart {
     const all = numbers(sheet), dates = dated(sheet);
     if (all.length > 1) {
       const y = c.dots && all.includes(c.dots.y) ? c.dots.y : all[0], x = c.dots && c.dots.x !== y && (all.includes(c.dots.x) || dates.includes(c.dots.x)) ? c.dots.x : all.find((i) => i !== y) as number;
-      return { ...c, dots: { x, y }, split: c.split !== undefined && splittable(sheet).includes(c.split) ? c.split : undefined };
+      return { ...c, dots: { x, y }, split: c.split !== undefined && canSplit(sheet, c.split) ? c.split : undefined };
     }
     c.kind = "bars";
   }
@@ -71,7 +73,7 @@ export function mend(sheet: Sheet, chart: Chart): Chart {
   if (!at) return mend(sheet, { ...c, kind: "figure" });
   const kind = sheet.columns[at.column]?.kind, by: NonNullable<Question["by"]> = kind === "date" ? { column: at.column, every: at.every ?? everyFor(sheet, at.column, keep(sheet, q.only)) } : { column: at.column };
   c.q = { ...bare, by, order: bare.order === "latest" && !canBeLatest(sheet, by) ? "own" : bare.order ?? (kind === "text" && !canBeLatest(sheet, by) ? "most" : "own") };
-  if (c.split !== undefined && (kind === "number" || !splittable(sheet, by.column).includes(c.split))) c.split = undefined;
+  if (c.split !== undefined && (kind === "number" || !canSplit(sheet, c.split, by.column))) c.split = undefined;
   if ((c.kind === "line" || c.kind === "area") && !runs(sheet, by)) c.kind = "bars";
   if (c.kind === "donut" && !stacks(c.q.measure)) c.kind = "bars";
   if (c.kind === "donut") { c.split = undefined; c.q = { ...c.q, top: Math.min(c.q.top ?? MOST_PARTS - 1, MOST_PARTS - 1), order: c.q.order === "least" ? "most" : c.q.order }; }
@@ -121,27 +123,33 @@ export function drawnAs(sheet: Sheet, q: Question): Kind {
   return groups.length <= FEW && groups.every((g) => g.label.length <= 12) ? "bars" : "lying";
 }
 const sameAs = (c: Chart): string => JSON.stringify([c.kind, c.q, c.split, c.dots]);
-/** Charts worth having of this table, the best first. Empty when it holds nothing to draw. */
-export const suggest = (sheet: Sheet): Chart[] => once(sheet, "charts:first", () => {
+/** Charts worth having of this table, the best first. Empty when it holds nothing to draw. Goes chart by chart, for turns.ts. */
+export function* suggesting(sheet: Sheet): Generator<void, Chart[]> {
   const out: Chart[] = [], add = (c: Omit<Chart, "id">, id: string) => { const m = mend(sheet, { ...c, id }); if (m.kind === c.kind && !out.some((o) => sameAs(o) === sameAs(m))) out.push(m); };
   if (sheet.rows < 2) return out;
+  starters(sheet);
+  yield;
   const qs = starters(sheet).filter((q) => !q.pick && (q.measure.of === "rows" || sheet.columns[q.measure.column].kind === "number")), each = qs.filter((q) => q.by), [best] = each, when = dated(sheet), money = qs.map((q) => q.measure).find((m) => m.of === "sum" || m.of === "average");
   if (best) add({ kind: drawnAs(sheet, best), q: best }, "best");
   else { const by = groupable(sheet)[0]; if (by !== undefined) { const q = mend(sheet, { id: "", kind: "bars", q: { measure: { of: "rows" }, by: { column: by }, only: [], top: 10 } }).q; add({ kind: drawnAs(sheet, q), q }, "best"); } }
   const spent = best?.only ?? [], measure: Measure = money ?? { of: "rows" };
   const time = each.find((q) => q.by && sheet.columns[q.by.column].kind === "date"), inTime = time?.by ?? (when.length ? { column: when[0] } : undefined);
+  yield;
   if (time) add({ kind: drawnAs(sheet, time), q: time }, "time");
+  yield;
   if (inTime) add({ kind: "figure", q: { measure, by: inTime, only: time?.only ?? spent }, half: true }, "now");
   const word = best?.by && sheet.columns[best.by.column].kind === "text" ? best.by : undefined, second = word && splittable(sheet, word.column).find((c) => different(sheet, c) <= MOST_SERIES);
   if (word && second !== undefined && stacks(measure)) add({ kind: "lying", q: { measure, by: word, only: spent, order: best.order, ...(best.top ? { top: best.top } : {}) }, split: second }, "parts");
-  for (const [i, q] of each.slice(1).entries()) add({ kind: drawnAs(sheet, q), q }, `more${i}`);
+  for (const [i, q] of each.slice(1).entries()) { yield; add({ kind: drawnAs(sheet, q), q }, `more${i}`); }
+  yield;
   const two = numbers(sheet).filter((c) => holds(sheet, c));
   if (two.length > 1 && sheet.rows >= 8) add({ kind: "dots", q: { measure: { of: "rows" }, only: [] }, dots: { x: two[0], y: two[1] } }, "dots");
   if (money) add({ kind: "figure", q: { measure: money, only: [] }, half: true }, "all");
   return out;
-});
+}
+export const suggest = (sheet: Sheet): Chart[] => once(sheet, "charts:first", () => { const g = suggesting(sheet); let r = g.next(); while (!r.done) r = g.next(); return r.value; });
 /** Those of the suggested ones that are not on the page yet. */
-export const offers = (sheet: Sheet, on: readonly Chart[], most = 3): Chart[] => { const have = new Set(on.map(sameAs)); return suggest(sheet).filter((c) => !have.has(sameAs(c))).slice(0, most); };
+export const offers = (on: readonly Chart[], from: readonly Chart[], most = 3): Chart[] => { const have = new Set(on.map(sameAs)); return from.filter((c) => !have.has(sameAs(c))).slice(0, most); };
 
 /** An answer's question as a chart, or null where no picture says more than the answer: the 5 highest rows, a latest date. */
 export function chartOf(sheet: Sheet, q: Question): Chart | null {
@@ -182,8 +190,8 @@ export const nameKept = (raw: unknown): string => { const name = rec(raw)?.name;
 
 export interface Item { id: string; raw: unknown; /** Null while a column it needs is gone. It waits, for the column may come back with Undo. */ chart: Chart | null }
 /** The charts of a page. Nothing kept: the first good one. An empty list is a page the person emptied. */
-export function itemsOf(sheet: Sheet, set: Choices): Item[] {
-  if (!Array.isArray(set.list)) return suggest(sheet).slice(0, 1).map((chart) => ({ id: chart.id, raw: pack(sheet, chart), chart }));
+export function itemsOf(sheet: Sheet, set: Choices, first?: readonly Chart[]): Item[] {
+  if (!Array.isArray(set.list)) return (first ?? suggest(sheet)).slice(0, 1).map((chart) => ({ id: chart.id, raw: pack(sheet, chart), chart }));
   const seen = new Set<string>();
   return set.list.slice(0, MOST_CHARTS).flatMap((raw): Item[] => { const id = idOf(raw); if (!id || seen.has(id)) return []; seen.add(id); return [{ id, raw, chart: unpack(sheet, raw) }]; });
 }
