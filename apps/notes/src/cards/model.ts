@@ -5,6 +5,8 @@ import { folded, searchTerms } from "../accents";
 import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, type NoteKind, type NoteView } from "../core";
 import { saidOrWritten } from "../rich/said";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
+import { embedOf } from "../liveparts/model";
+import { boxHead } from "../rich/box";
 import { KIND_PLURAL } from "../kinds";
 import { isPictureCover, lookOf, type NoteLook } from "../look/model";
 import { picturesOf } from "../pictures/model";
@@ -148,7 +150,13 @@ export function blocksOf(text: string, looked: readonly string[] = []): Block[] 
       out.push({ k: "table", rows: rows.map((r) => r.slice(0, TABLE_COLUMNS).map((c) => pieces(c.slice(0, 80)))), wide: (rows[0]?.length ?? 0) > TABLE_COLUMNS });
       continue;
     }
+    const part = embedOf(full);
+    if (part) { put(out, { k: "p", text: pieces(part.label ?? part.link.replace("#", " › ")) }); continue; }
     const quote = line.match(QUOTE);
+    // The first line of a box is its title, and the rule between two columns says nothing.
+    const head = quote && boxHead(quote[1] ?? "");
+    if (quote && (RULE.test(quote[1] ?? "") || (head && !head.title))) continue;
+    if (head) { put(out, { k: "quote", text: pieces(head.title) }); continue; }
     if (quote) { put(out, { k: "quote", text: pieces((quote[1] ?? "").replace(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|^#{1,6}\s+/, "")) }); continue; }
     const task = full.match(TASK_LINE);
     if (task) {

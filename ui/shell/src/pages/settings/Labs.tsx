@@ -33,7 +33,7 @@ import { newLabs } from "./labsNew";
 import { labWords } from "./labWords";
 import { AppMissing, appIsOff } from "./AppMissing";
 import { LongList } from "./LongList";
-import { MoreOptions, SETTING_WANTED, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, SETTING_WANTED, SectionHead, Setting, SettingGroup, settingWanted } from "./SettingsUi";
 
 export { labRowId } from "./labsGroups";
 
@@ -475,8 +475,7 @@ export function Labs(props: PageProps) {
   const at = asCards ? labsAt.value : {};
   // A link or a Settings search pick names a row the find field has hidden: clear it, so the jump lands (SettingsUi focusSettingSoon).
   useEffect(() => {
-    const show = (e: Event) => {
-      const want = String((e as CustomEvent).detail);
+    const show = (want: string) => {
       if (!want.startsWith("lab")) return;
       showAll();
       if (!asCards) return;
@@ -486,8 +485,12 @@ export function Labs(props: PageProps) {
       else if (group) labsAt.value = { place: group.place };
       else { labsAt.value = {}; if (!["labs", "labs-all", "labs-everything", "labs-sets", "labs-on"].includes(want)) setView("list"); }
     };
-    document.addEventListener(SETTING_WANTED, show);
-    return () => document.removeEventListener(SETTING_WANTED, show);
+    const on = (e: Event) => show(String((e as CustomEvent).detail));
+    document.addEventListener(SETTING_WANTED, on);
+    // The link was followed before this page had loaded.
+    const waits = settingWanted();
+    if (waits) show(waits);
+    return () => document.removeEventListener(SETTING_WANTED, on);
   }, [asCards]);
 
   // Labs that came with a newer Mini than the last visit, worked out once a visit.

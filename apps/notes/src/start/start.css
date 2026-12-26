@@ -72,6 +72,13 @@
 .notes .start-before button { display: flex; flex-direction: column; gap: 1px; width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; font-size: var(--fs-body); cursor: pointer; }
 .notes .start-before .start-words { -webkit-line-clamp: 2; }
 
+.notes .start-can-do { display: flex; align-items: center; gap: var(--sp-25); width: 100%; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-lg); background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.notes .start-can-do > span { flex: 1; min-width: 0; }
+.notes .start-can-do .start-meta { display: block; }
+.notes .start-can-do > svg { flex: none; color: var(--muted); }
+.notes .start-can-do:hover { background: var(--hover); }
+.notes .start-can-do:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
 @container start (min-width: 600px) { .notes .start-two:has(> section + section) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @container start (max-width: 459.9px) {
   .notes .start-in { padding-inline: var(--sp-4); gap: var(--sp-5); }
