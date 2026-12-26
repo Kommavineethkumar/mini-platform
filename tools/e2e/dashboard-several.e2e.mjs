@@ -21,8 +21,8 @@ try {
   const { page } = await t.open(APP, { shell: "Dashboard", w: 1240, h: 820 });
   let f = await frameOf(page);
   const button = (name, exact = true) => f.getByRole("button", { name, exact });
-  const tabs = () => f.getByRole("tab").allInnerTexts();
-  const front = () => f.getByRole("tab", { selected: true }).innerText();
+  const tabs = () => f.getByRole("tab").allTextContents();
+  const front = () => f.getByRole("tab", { selected: true }).textContent();
   let first;
 
   await check("with one dashboard there are no tabs, and New dashboard is in the bar's menu", async () => {

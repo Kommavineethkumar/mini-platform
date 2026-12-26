@@ -25,7 +25,7 @@ const decl = (id: string, over: Partial<WidgetDecl> = {}): WidgetDecl => ({ appI
 function storage(initial: Record<string, unknown> = {}): Kv & { data: Map<string, unknown>; on: (key: string) => void } {
   const data = new Map<string, unknown>(Object.entries(structuredClone(initial)));
   const kv = {
-    data, on: (_key: string) => undefined as void,
+    data, on: (_key: string) => { /* nobody else is there */ },
     async get(k: string) { return structuredClone(data.get(k)); },
     async set(k: string, v: unknown) { data.set(k, structuredClone(v)); kv.on(k); },
     async delete(k: string) { data.delete(k); kv.on(k); },

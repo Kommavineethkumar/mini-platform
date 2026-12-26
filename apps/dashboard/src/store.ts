@@ -16,7 +16,7 @@ import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { MAIN, pageKey } from "./core/pages";
 import { DayParts } from "./dayPartsState";
-import { Pages, emptyDoc, type Sent } from "./pagesState";
+import { Pages, emptyDoc } from "./pagesState";
 import { ProjectTiles } from "./projectTilesState";
 import { Captures } from "./capturesState";
 import { Pins } from "./pinState";

@@ -46,6 +46,7 @@ export function NewDashboard() {
         : <form class="nd-name" onSubmit={(e) => { e.preventDefault(); void make(); }}><Field label="Name" value={name} onInput={(v) => setTyped(v.slice(0, NAME_MAX))} /></form>}
       <RadioGroup class="nd-grid" label="Start with">
         {choices.map((c) => (
+          // biome-ignore lint/a11y/useSemanticElements: the kit's RadioGroup moves among buttons, and a card holds a picture and words
           <button type="button" role="radio" key={c.id} aria-checked={c.id === choice.id} class="nd-card mini-tone" data-tone={c.tone} aria-label={[`${c.title}.`, c.text, c.without].filter(Boolean).join(" ")} onClick={() => setOn(c.id)} onDblClick={() => void make(c, typed ?? freeName(c.name, list))}>
             <Miniature items={c.doc.items} />
             <span class="nd-tx">
@@ -74,10 +75,12 @@ export function PageDialog({ id }: { id: string }) {
         <div class="pl-top"><PageTile page={{ icon, tone }} size="lg" /><Field label="Name" value={name} onInput={(v) => setName(v.slice(0, NAME_MAX))} /></div>
         <div><span class="pl-l" id="pl-tone">Colour</span>
           <RadioGroup class="pl-tones" labelledBy="pl-tone">
+            {/* biome-ignore lint/a11y/useSemanticElements: the kit's RadioGroup moves among buttons, here dots of a colour */}
             {PAGE_TONES.map((t) => <button type="button" role="radio" key={t} class="pl-tone mini-tone" data-tone={t} aria-checked={t === tone} aria-label={TONE_WORD[t]} title={TONE_WORD[t]} onClick={() => setTone(t)} />)}
           </RadioGroup></div>
         <div><span class="pl-l" id="pl-icon">Picture</span>
           <RadioGroup class="pl-icons" labelledBy="pl-icon">
+            {/* biome-ignore lint/a11y/useSemanticElements: the kit's RadioGroup moves among buttons, here pictures */}
             {PAGE_ICONS.map((i) => <button type="button" role="radio" key={i.id} class="pl-icon" aria-checked={i.id === icon} aria-label={i.label} title={i.label} onClick={() => setIcon(i.id)}><PageTile page={{ icon: i.id, tone }} /></button>)}
           </RadioGroup></div>
       </form>
