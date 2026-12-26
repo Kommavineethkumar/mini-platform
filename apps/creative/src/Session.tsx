@@ -470,7 +470,7 @@ interface CardActions {
 type LaneOption = { value: string; label: string };
 
 /** The plain words for the card keys: on the card's own tooltip, and in the line under the board. */
-export const CARD_KEYS = "Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane";
+export const CARD_KEYS = "Arrow keys move between cards. V votes, E edits, L labels, X selects, number keys pick the lane";
 const READ_KEYS = "Arrow keys move between cards";
 const cardTitle = (readonly: boolean) => readonly ? READ_KEYS : CARD_KEYS;
 

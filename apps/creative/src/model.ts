@@ -920,7 +920,7 @@ export function writersOnBoard(board: Board): Writer[] {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.source ? JSON.stringify(c.card.source) : "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, storedCard(c.card).lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.source ? JSON.stringify(c.card.source) : "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }

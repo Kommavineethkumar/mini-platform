@@ -12,7 +12,7 @@
 /* More than three lanes: each keeps room for its words, and the board scrolls sideways. The layers over the board (pins, pointers,
    links) are placed in the lanes' own box, so it is the frame around that box that scrolls. */
 .creative-app .lanes-frame { display: contents; }
-.creative-app .lanes-frame[data-wide] { display: grid; min-width: 0; min-height: 0; overflow: auto hidden; overscroll-behavior-x: contain; scroll-padding-inline: var(--sp-3); padding-bottom: var(--sp-1); margin-bottom: calc(-1 * var(--sp-1)); }
+.creative-app .lanes-frame[data-wide] { display: grid; min-width: 0; min-height: 0; overflow: auto hidden; overscroll-behavior-x: contain; scroll-padding-inline: var(--sp-3); padding: var(--sp-05) var(--sp-05) var(--sp-1); margin: calc(-1 * var(--sp-05)) calc(-1 * var(--sp-05)) calc(-1 * var(--sp-1)); }
 .creative-app .lanes:not(.one) { grid-template-columns: repeat(var(--lanes, 3), minmax(0, 1fr)); }
 .creative-app .lanes:not(.one):has(> .lane-new) { grid-template-columns: repeat(var(--lanes, 3), minmax(0, 1fr)) auto; }
 .creative-app .lanes:not(.one):has(> .lane-making) { grid-template-columns: repeat(var(--lanes, 3), minmax(0, 1fr)) minmax(220px, 1fr); }
@@ -22,7 +22,7 @@
 
 /* A lane with a colour of its own wears it at its head: a line along the top edge and a wash that fades into the lane. */
 .creative-app .lane[data-color] { background-image: linear-gradient(to bottom, color-mix(in srgb, var(--own) 9%, transparent), transparent 96px); }
-.creative-app .lane[data-color]::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; border-radius: var(--c-card-r, var(--r-md)) var(--c-card-r, var(--r-md)) 0 0; background: var(--own); pointer-events: none; }
+.creative-app .lane[data-color]::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; background: linear-gradient(var(--own), var(--own)) top / 100% 3px no-repeat; pointer-events: none; }
 .creative-app .lane h2 > .lane-name { min-width: 0; overflow-wrap: anywhere; }
 .creative-app .lane[data-editable] > h2 { padding-inline-end: calc(var(--sp-6) + var(--sp-1)); cursor: grab; }
 .creative-app .lane[data-editable] > h2:active { cursor: grabbing; }

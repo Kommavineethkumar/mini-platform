@@ -11,7 +11,7 @@ import "./laneEdit.css";
 export const EDIT_LANES = "Edit lanes";
 export const ADD_LANE = "Add a lane";
 export const SESSION_COLOR = "Session colour";
-const MENU_WIDTH = 236;
+const MENU_WIDTH = 260;
 /** How many of the lanes that were taken off the sheet lists. */
 const GONE_SHOWN = 5;
 
