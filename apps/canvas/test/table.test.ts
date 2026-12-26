@@ -13,6 +13,7 @@ import { slideDeck } from "../src/exportSlides";
 import { boardText } from "../src/copyText";
 import { boardWords } from "../src/boardWords";
 import { findMatches } from "../src/find";
+import { heard } from "../src/collab";
 import { Layout } from "../src/spatial";
 import type { Palette } from "../src/render";
 
@@ -76,6 +77,13 @@ describe("rows and columns", () => {
     expect(read(withSize(t, "cols", [col], 1)).cols[0]!.w).toBe(48);
     expect("head" in withHeading(read(withHeading(t, "head", true)), "head", false)).toBe(false);
     expect(fitWidth(of([["A much longer heading here"]]), 0, 14)).toBeGreaterThan(180);
+  });
+  it("reach the ring round a table and what joins it when the room says it grew, though the room keeps the size it was made at", () => {
+    const s = sizedTable(shape(t.raw)), id = "a:1" as ShapeId, layout = new Layout(new Map<ShapeId, Shape>([[id, s]])), taller = inserted(t, "rows", t.rows.length, 2).table;
+    layout.update(heard(layout.doc, { entries: [{ id, value: { ...s, table: taller } }], removed: [] }));
+    expect(layout.bounds(id)?.h).toBe(layoutOf(s, read(taller)).h);
+    expect(layout.bounds(id)?.h).toBeGreaterThan(s.h);
+    expect(heard(layout.doc, { entries: [], removed: [id] }).size).toBe(0);
   });
   it("share the size a table is resized to, and it keeps its far side when its words need more", () => {
     const s = sizedTable(shape(t.raw, { x: 100, y: 100 })), id = "a:1" as ShapeId, doc = new Map<ShapeId, Shape>([[id, s]]);
