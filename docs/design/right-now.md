@@ -17,6 +17,10 @@ What runs in Mini was said in several places: one status slot with "N more" in t
 
 Ways in besides the bar: the command bar ("Right now", "Choose what the top bar shows"), Settings › Appearance › Top bar › "What is running", and the right-click menu of the top bar. Looks without a top bar open the same panel from the command bar.
 
+## The page beside it
+
+"See everything in progress" at the foot of the panel opens the page **In progress** (`ui/shell/src/pages/progress`, CONTRACT § 3.11): the same entries, large, with their steps and countdowns, what ended in the last day (kept by the host, also over a restart), and which apps may show live activities at all. A pin is one choice for both. An app that is turned off there shows in neither.
+
 ## Rules
 
 1. **No list of its own.** The entries are the island's activities, the sidebar's live runs, the pending requests, the apps' status items and the day's things. Kept are the choices (core setting `topbar.now`, so every window and device on this Mini shows the same bar and a backup carries it; a copy on the device is for the first draw), what is pinned (on the device), and what just ended (on the device; of an agent's run only whose it was, never the chat's name).

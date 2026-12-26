@@ -152,6 +152,10 @@
       "types": "./src/besideItem.ts",
       "default": "./src/besideItem.ts"
     },
+    "./history": {
+      "types": "./src/history.ts",
+      "default": "./src/history.ts"
+    },
     "./linked": {
       "types": "./src/linked.ts",
       "default": "./src/linked.ts"

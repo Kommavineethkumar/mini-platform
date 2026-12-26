@@ -1,13 +1,11 @@
 // Shared between apps: which sets of data an app here offers, which apps read them and when they last did, and stopping it
 // (crates/mini-host/src/shareddata.rs, developer/shared-data.md). Nothing is turned on here: an app asks when the person uses it.
-import { AppTile, Button, Chip, Empty, Icon, PageHead } from "@mini/kit";
+import { Button, Chip, Empty, Icon, PageHead, ago } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
-import { explain, request } from "../../api/client";
-import { useApps } from "../common/data";
-import { relTime } from "../common/format";
+import { explain, req } from "../../api/client";
 import { useLoad, useNow } from "../common/hooks";
 import type { PageProps } from "../common/shell";
-import { Body, ErrorState, Loading, Page } from "../common/ui";
+import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import "./shared.css";
 
 interface Reader { app: string; name: string; since: number; lastReadAt: number | null; live: boolean }
@@ -18,11 +16,12 @@ export const inOrder = (sets: readonly SharedSetRow[]): { read: SharedSetRow[]; 
   const all = [...sets].sort((a, b) => a.appName.localeCompare(b.appName) || a.title.localeCompare(b.title));
   return { read: all.filter((s) => s.readers.length > 0), offered: all.filter((s) => !s.readers.length) };
 };
-export const lastRead = (r: Pick<Reader, "live" | "lastReadAt">): string => (r.live ? "Showing it now" : r.lastReadAt ? `Last read ${relTime(r.lastReadAt)}` : "Not read yet");
+/** A time inside a sentence: "just now", "yesterday", "5 min ago". */
+const since = (at: number): string => { const t = ago(at); return /^(Just now|Yesterday)$/.test(t) ? t.toLowerCase() : t; };
+export const lastRead = (r: Pick<Reader, "live" | "lastReadAt">): string => (r.live ? "Showing it now" : r.lastReadAt ? `Last read ${since(r.lastReadAt)}` : "Not read yet");
 
 export function SharedPage(props: PageProps) {
-  const list = useLoad(() => request<{ sets: SharedSetRow[] }>("GET", "/shared-data"), []);
-  const apps = useApps();
+  const list = useLoad(() => req<{ sets: SharedSetRow[] }>("GET", "/api/v1/shared-data"), []);
   const [busy, setBusy] = useState<string | null>(null);
   useNow(30_000);
   // What is read now changes while the page is open.
@@ -30,15 +29,15 @@ export function SharedPage(props: PageProps) {
   const stop = async (s: SharedSetRow, r: Reader) => {
     setBusy(`${s.app} ${s.set} ${r.app}`);
     try {
-      await request("POST", "/shared-data/stop", { app: s.app, set: s.set, reader: r.app });
+      await req("POST", "/api/v1/shared-data/stop", { app: s.app, set: s.set, reader: r.app });
       props.toast(`${r.name} no longer reads “${s.title}”`);
     } catch (e) { props.toast(explain(e), undefined, "error"); } finally { await list.reload(); setBusy(null); }
   };
-  const tile = (id: string, size: number) => { const a = apps.data?.find((x) => x.id === id); return a ? <AppTile app={a} size={size} /> : <Icon name="box" size={size} />; };
+  const tile = (id: string, name: string, size: number) => <AppIcon appId={id} name={name} size={size} />;
   const { read, offered } = inOrder(list.data?.sets ?? []);
   const what = (s: SharedSetRow) => (
     <div class="shd-what">
-      {tile(s.app, 32)}
+      {tile(s.app, s.appName, 32)}
       <div><h3>{s.title}</h3><p>{s.appName}. {s.description}</p></div>
     </div>
   );
@@ -56,7 +55,7 @@ export function SharedPage(props: PageProps) {
                     {s.readers.map((r) => (
                       <li key={r.app}>
                         <Icon name="right" size={14} />
-                        {tile(r.app, 20)}
+                        {tile(r.app, r.name, 20)}
                         <span class="shd-name">{r.name}</span>
                         <span class="shd-when" data-live={r.live || undefined}>{lastRead(r)}</span>
                         <Button size="sm" label={`Stop ${r.name} from reading ${s.title}`} disabled={busy !== null} busy={busy === `${s.app} ${s.set} ${r.app}`} onClick={() => void stop(s, r)}>Stop</Button>

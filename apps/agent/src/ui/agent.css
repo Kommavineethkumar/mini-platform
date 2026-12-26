@@ -1174,10 +1174,10 @@ button.ag-coming-row:hover { background: var(--wash); }
 .ag-branch-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: underline; }
 /* The branches themselves: chips like the chat list's filters. They had no rule at all and were the browser's grey buttons. */
-.ag-branch-bar > button[aria-pressed] { min-width: 0; max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-branch-bar > button[aria-pressed="false"]:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
-.ag-branch-bar > button[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
-.ag-branch-bar > button[aria-pressed]:disabled { opacity: var(--op-disabled); }
+.ag-branch-bar button[aria-pressed] { min-width: 0; max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-branch-bar button[aria-pressed="false"]:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.ag-branch-bar button[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.ag-branch-bar button[aria-pressed]:disabled { opacity: var(--op-disabled); }
 .ag-turn-actions { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 :hover > .ag-turn-actions, :focus-within > .ag-turn-actions, .ag-turn-actions:focus-within { opacity: 1; }
 .ag-turn-actions button { height: 24px; min-width: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
@@ -2878,6 +2878,11 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .ag-find-chip.on { background: var(--fill2); color: var(--ink); }
 .ag-find-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 ::highlight(ag-find) { background-color: color-mix(in srgb, var(--agent) 26%, transparent); color: var(--ink); }
+/* Where they stand along the chat, beside its scrollbar. */
+.ag-find-marks { position: absolute; z-index: 3; /* style-ok: over the thread, under the find bar */ inset-inline-end: 1px; width: 5px; pointer-events: none; animation: mini-fade var(--dur-overlay) var(--ease-settle); }
+.ag-find-marks > i { position: absolute; inset-inline: 0; height: 3px; margin-top: -1px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--agent) 55%, transparent); }
+.ag-find-marks > i[data-now] { height: 5px; margin-top: -2px; background: var(--agent-ink); }
+@media (forced-colors: active) { .ag-find-marks > i { background: Highlight; } }
 /* The one Next and Previous are at. */
 ::highlight(ag-find-now) { background-color: var(--agent-ink); color: var(--ground-solid, var(--ground)); }
 /* Where today's spending is heading (labs: labsSpendPace; spendPaceModel.ts): what was spent, and the rest of the day at this pace. */
@@ -2930,5 +2935,5 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 @media (forced-colors: active) {
   .ag-switch-menu, .effort-pop, .slash, .rowmenu, .ag-look-pop, .ag-turnrail-card, .msg-user-acts, .rp-float { border: 1px solid CanvasText; }
   .msg-user, .steer-note, .req, .halted-card, .env-card, .rp-card, .bd-strip:not(.ask), .crew, .todo, .todo-strip, .queue, .ag-sched, .steps:is(.steps-chat, .run-steps) { border: 1px solid CanvasText; }
-  .slash .mrow[aria-selected="true"], .mrow[aria-checked="true"], .out-match[aria-current="true"], .ag-branch-bar > button[aria-pressed="true"], .ag-find-chip.on, .crew-seg button.on, .pick.ensemble.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  .slash .mrow[aria-selected="true"], .mrow[aria-checked="true"], .out-match[aria-current="true"], .ag-branch-bar button[aria-pressed="true"], .ag-find-chip.on, .crew-seg button.on, .pick.ensemble.on { outline: 2px solid Highlight; outline-offset: -2px; }
 }

@@ -1,7 +1,7 @@
 /* Shared between apps (index.tsx). */
 .shd-list, .shd-readers, .shd-offered ul { display: grid; margin: 0; padding: 0; list-style: none; }
 .shd-list { gap: var(--sp-3); }
-.shd-card { border: 1px solid var(--line); border-radius: var(--r-lg, var(--r-md)); background: var(--raised, var(--surface)); overflow: clip; }
+.shd-card { border: 1px solid var(--line); border-radius: var(--r-lg, var(--r-md)); background: var(--raised); overflow: clip; }
 .shd-what { display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
 .shd-what > div { min-width: 0; }
 .shd-what h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }

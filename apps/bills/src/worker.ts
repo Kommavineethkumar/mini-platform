@@ -406,7 +406,8 @@ export default defineWorker<Actions & OffersData>({
   async "bills.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
-    const own = overview(bills, cash, decided, day).bills.map((b) => ({ key: mineKey(b.id), title: b.name, kind: "Bill", detail: b.group === "over" ? capital(b.when) : nextText(b) }));
+    const own = overview(bills, cash, decided, day).bills.map((b) => ({ key: mineKey(b.id), title: b.name, kind: "Bill", detail: b.group === "over" ? capital(b.when) : nextText(b),
+      state: b.group === "over" ? { label: "Over" } : b.group === "to-pay" ? { label: "To pay", tone: "warn" as const } : b.group === "soon" ? { label: "Soon", tone: "progress" as const } : { label: "Running", tone: "ok" as const }, facts: [{ label: "How often", value: capital(b.howOften) }] }));
     return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
   },
 

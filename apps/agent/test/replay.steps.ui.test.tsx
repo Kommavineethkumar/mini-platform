@@ -1019,17 +1019,18 @@ describe("Replay · peek", () => {
 
     it("the branch bar's Look opens the same look, only while the lab is on", async () => {
       await setup();
-      await press(button("Look at Main in Replay without switching"));
+      const looks = () => [...env.root.querySelectorAll(".ag-branch-bar button")].filter((b) => /^Look at .+ in Replay without switching$/.test(b.getAttribute("aria-label") ?? ""));
+      // One, for the direction set aside: none on the one on screen.
+      expect(looks()).toHaveLength(1);
+      await press(looks()[0]);
       await settleUntil(() => !!peekEl());
       expect(must(peekEl(), "look").textContent).toContain("2 turns set aside after turn 1");
       expect(env.root.querySelector('li[aria-current="true"]')).toBeNull();
-      // No Look on the branch on screen.
-      expect(button("Look at Rewound in Replay without switching")).toBeUndefined();
     });
 
     it("with the lab off there is no Look and the ledger's hand-off opens nothing", async () => {
       const { c } = await setup({});
-      expect(button("Look at Main in Replay without switching")).toBeUndefined();
+      expect(env.root.querySelector('[aria-label$="in Replay without switching"]')).toBeNull();
       await act(async () => { expect(await c.openReplayPeek(MAIN_BRANCH_ID)).toBe(false); });
       await settle();
       expect(peekEl()).toBeNull();

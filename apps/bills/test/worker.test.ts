@@ -314,7 +314,7 @@ describe("bills.linked.items.v1", () => {
   it("names bills by their key or by words, with when and never how much", async () => {
     const { bill } = await add("Rent", 25000);
     await add("Music", 119);
-    const row = { key: `mine:${bill.id}`, title: "Rent", kind: "Bill", detail: "Next payment in 3 days, 27 Dec" };
+    const row = { key: `mine:${bill.id}`, title: "Rent", kind: "Bill", detail: "Next payment in 3 days, 27 Dec", state: { label: "Soon", tone: "progress" }, facts: [{ label: "How often", value: "Every month" }] };
     expect(await ask({ keys: [`mine:${bill.id}`, bill.id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
     expect(await ask({ query: "rent" }, { kind: "agent" })).toEqual({ items: [row] });
     await run("bills.delete.v1", { id: bill.id });

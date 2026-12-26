@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Consolidated Agent Replay test suite (step-undo, takeback, tell, tostep-apps, tostep, turn-apps, replay).
-import { MAIN_BRANCH_ID, branchFromItem } from "../src/core/branch";
+import { MAIN_BRANCH_ID, removeBranch } from "../src/core/branch";
 import { runTurn } from "../src/core/loop";
 import { keepFiles, replayAt, replayScope, replayTurns } from "../src/core/replay";
 import { letGoScope } from "../src/core/replay-copies";
@@ -1778,7 +1778,7 @@ describe("Replay · replay", () => {
       expect(noteText()).toContain("The chat is back, with 1 file as before.");
     });
 
-    it("says Undo is gone when the turns it set aside were dropped or shortened, and clears it when a branch is pruned", async () => {
+    it("says Undo is gone when the turns it set aside were dropped or shortened, and clears it when a branch is removed", async () => {
       const { c } = await setup();
       await c.rewindToMessage("m2");
       const conv = c.state.conv!;
@@ -1790,14 +1790,12 @@ describe("Replay · replay", () => {
       // On another branch it says nothing (switching back makes Undo possible again); while a run goes, the same.
       expect(undoState({ ...c.state, conv: { ...conv, activeBranchId: MAIN_BRANCH_ID } })).toBeUndefined();
       expect(undoState({ ...c.state, sessions: { conv_1: { conversationId: "conv_1", running: true, queue: [] } } })).toBeUndefined();
-      // When pruning drops a branch the record names, the record goes with it.
-      const pruned = structuredClone(conv);
-      const old = { id: "br_old", label: "Old", createdAt: 0, updatedAt: 0, items: [], history: [] };
-      pruned.branches!.push(old, ...Array.from({ length: 10 }, (_, i) => ({ ...old, id: `br_${i}`, updatedAt: 100 + i })));
-      pruned.replayUndo = { ...u, parentBranchId: "br_old" };
-      expect(branchFromItem(pruned, "i1").ok).toBe(true);
-      expect(pruned.branches!.some((b) => b.id === "br_old")).toBe(false);
-      expect(pruned.replayUndo).toBeUndefined();
+      // When the branch the record names is removed, the record goes with it; nothing else ever drops one.
+      const without2 = structuredClone(conv);
+      without2.branches!.push({ id: "br_old", label: "Old", createdAt: 0, updatedAt: 0, items: [], history: [] });
+      without2.replayUndo = { ...u, parentBranchId: "br_old" };
+      expect(removeBranch(without2, "br_old").ok).toBe(true);
+      expect(without2.replayUndo).toBeUndefined();
     });
 
     it("is disabled while a run is in progress", async () => {

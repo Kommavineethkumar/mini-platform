@@ -26,6 +26,7 @@ website-data.md
 website-apis.md
 shared-data.md
 storage-and-settings.md
+version-history.md
 # Build well
 ui-guidelines.md
 testing.md

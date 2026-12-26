@@ -1,4 +1,7 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
+import { canTryIn, tryBlocked, tryFrom } from "./map/Directions";
+import { MAP_KEYS, TRY_LABEL } from "./map/words";
+import { directionNames } from "./run/branches";
 import { chatFile, chatMarkdown, copyChatLink, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
 import { openFindInChat } from "./FindInChat";
 import { Icon, IconButton, Kbd, keyNow, useFocusScope } from "@mini/kit";
@@ -55,8 +58,9 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+shift+m", label: "Open memory", group: "Workspace" },
   { keys: "mod+shift+y", label: "Switch between Work, Plan and Review", group: "Workspace" },
   { keys: "mod+shift+e", label: "Copy this chat as Markdown", group: "Workspace" },
-  { keys: "mod+shift+[", label: "Previous branch of this chat", group: "Workspace" },
-  { keys: "mod+shift+]", label: "Next branch of this chat", group: "Workspace" },
+  { keys: "mod+shift+[", label: "Previous direction of this chat", group: "Workspace" },
+  { keys: "mod+shift+]", label: "Next direction of this chat", group: "Workspace" },
+  { keys: MAP_KEYS, label: "Show or hide the chat map", group: "Workspace" },
   { keys: "mod+alt+up", label: "Previous chat", group: "Chats" },
   { keys: "mod+alt+down", label: "Next chat", group: "Chats" },
   { keys: "f2", label: "Rename the selected chat in the list (or double-click it)", group: "Chats" },
@@ -182,7 +186,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (conv) {
     if (!s.session.running) out.push({ id: "chat.compact", label: "Summarise older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
-    if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
+    if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare directions", group: "This chat", icon: "columns", words: "fork branches side by side diff versions", run: () => c.set({ branchCompare: true }) });
     // Going back in the chat: the list to pick from, undoing the last going back, and saving the point the chat is at now.
     if (typeof c.toggleCheckpoints === "function") {
       out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Close Go back" : "Go back in this chat…", group: "This chat", icon: "history", words: "checkpoints rewind undo revert earlier message turn restore files go back", run: () => c.toggleCheckpoints() });
@@ -204,8 +208,15 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     // More places in one chat: another place where you are reading, once the first spot is kept (the chat's sidebar row lists it).
     if (conv.pinned) out.push({ id: "chat.place.more", label: "Keep another place in this chat", group: "This chat", icon: "pin", words: "place bookmark second spot", run: () => keepMore(c, conv.id).then(({ name }) => c.mini.ui.toast(`Mini will bring you back here too, as ${name}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     if (conv.bot) out.push({ id: "bot.studio", label: `Open settings for ${conv.title}`, words: "bot studio", group: "Bots", icon: "gear", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
-    for (const b of conv.branches ?? []) {
-      if (b.id !== conv.activeBranchId) out.push({ id: `branch.${b.id}`, label: `Switch to branch: ${b.label}`, group: "This chat", icon: "branch", run: () => c.switchChatBranch(b.id) });
+    if (typeof c.toggleChatMap === "function" && conv.items.length) out.push({ id: "chat.map", label: "Show the chat map", group: "This chat", icon: "map", keys: MAP_KEYS, words: "tree branches directions versions overview", run: () => { c.leavePage?.(); c.toggleChatMap(true); } });
+    const last = [...conv.items].reverse().find((it) => it.kind === "run");
+    if (last && canTryIn(conv) && typeof c.branchChatFromItem === "function") {
+      const why = tryBlocked(conv, last.id, s.session.running);
+      out.push({ id: "chat.try", label: `${TRY_LABEL} after the last answer`, group: "This chat", icon: "branch", ...(why ? { sub: why } : {}), words: "branch alternative version differently", run: () => (why ? c.mini.ui.toast(why) : tryFrom(c, last.id)) });
+    }
+    const names = conv.branches && conv.branches.length > 1 ? directionNames(conv) : undefined;
+    if (names) for (const b of conv.branches ?? []) {
+      if (b.id !== conv.activeBranchId) out.push({ id: `branch.${b.id}`, label: `Switch to direction: ${names.get(b.id)}`, group: "This chat", icon: "branch", words: "branch version", run: () => c.switchChatBranch(b.id) });
     }
   }
   for (const [f, name] of FILTERS) {
@@ -272,7 +283,7 @@ export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCo
   return [...hits.filter((x) => x.label.toLowerCase().startsWith(first)), ...hits.filter((x) => !x.label.toLowerCase().startsWith(first))];
 }
 
-function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
+function PaletteDialog({ c, s, onTasks, onSearch }: { c: Controller; s: UiState; onTasks?: () => void; onSearch?: ((query: string) => void) | undefined }) {
   const ref = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -288,7 +299,9 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   };
   useFocusScope(ref, { onEscape: close, trap: true, first: "input" });
   const all = useMemo(() => paletteCommands(c, s, { onTasks }), [s]);
-  const list = filterCommands(q.trim() ? all : listedAtFirst(all), q).slice(0, 60);
+  const commands = filterCommands(q.trim() ? all : listedAtFirst(all), q).slice(0, 60);
+  // Whatever the words find here, they may have been said in a chat: the last row looks there.
+  const list = onSearch && q.trim() ? [...commands, { id: "said.search", label: `Search all chats for “${q.trim()}”`, group: "Everything said", icon: "search", run: () => onSearch(q.trim()) }] : commands;
   const indexOf = (id?: string) => id === undefined ? 0 : list.findIndex((cmd) => cmd.id === id);
   const active = indexOf(sel);
   const currentQuery = () => input.current?.value === q;
@@ -320,7 +333,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
             else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) run(list[index]); }
           }} />
         <div id="ag-palette-list" class="ag-palette-list" role="listbox" aria-label="Commands">
-          {list.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
+          {commands.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
           {list.map((cmd, i) => {
             const head = cmd.group !== group ? (group = cmd.group) : "";
             return (
@@ -375,10 +388,10 @@ function ShortcutsDialog({ c }: { c: Controller }) {
 }
 
 /** The palette and the shortcuts sheet, each shown while its flag is on. */
-export function CommandPalette({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
+export function CommandPalette({ c, s, onTasks, onSearch }: { c: Controller; s: UiState; onTasks?: () => void; onSearch?: (query: string) => void }) {
   return (
     <>
-      {s.paletteOpen && <PaletteDialog c={c} s={s} onTasks={onTasks} />}
+      {s.paletteOpen && <PaletteDialog c={c} s={s} onTasks={onTasks} onSearch={onSearch} />}
       {s.shortcutsOpen && !s.paletteOpen && <ShortcutsDialog c={c} />}
     </>
   );

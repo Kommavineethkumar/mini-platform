@@ -1223,6 +1223,8 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.gone"; key: string }
   // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
   | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
+  // `mini.shared.showLinked` (app → shell): open "Linked items" for the item `shared.linkable` named. The app hears nothing back.
+  | { mini: 1; type: "shared.linked"; add?: true }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   // `mini.shared.pick` (app → shell, right after a press in that frame): the person chooses one of the team's items in Mini's own list. The
   // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.

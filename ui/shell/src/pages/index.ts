@@ -56,6 +56,8 @@ export const PAGES: Record<string, PageEntry> = {
   seasons: { title: "Seasons", icon: "cal", component: lazyPage(() => import("./seasons").then((m) => m.SeasonsPage)), keywords: ["season", "seasons", "work", "weekend", "schedule", "mode"], palette: false },
   // Everything in one project (labs.projects): opened from the project in the sidebar and the palette's "Contents of …", so not listed twice.
   contents: { title: "Contents", icon: "book", component: lazyPage(() => import("./contents").then((m) => m.ContentsPage)), keywords: ["project", "contents", "documents"], palette: false },
+  // Everything that is running now. In the palette it is the command `openInProgress` (frame/activityCommands.ts), so not listed twice.
+  progress: { title: "In progress", icon: "layers", component: lazyPage(() => import("./progress").then((m) => m.ProgressPage)), keywords: ["live", "running", "now", "activities"], palette: false },
   commands: { title: "Your commands", icon: "zap", component: lazyPage(() => import("./commands").then((m) => m.CommandsPage)), keywords: ["command", "commands", "chain", "steps", "alias", "word", "shortcut", "keyboard", "automate", "macro", "quick add", "launcher"] },
   reminders: { title: "Reminders", icon: "bell", component: lazyPage(() => import("./reminders").then((m) => m.RemindersPage)), keywords: ["remind", "timer", "timers", "alarm", "later", "repeat"] },
   map: { title: "Map", icon: "map", component: lazyPage(() => import("./map").then((m) => m.MapPage)), keywords: ["workspaces", "overview", "everything"] },
