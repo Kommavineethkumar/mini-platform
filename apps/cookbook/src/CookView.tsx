@@ -14,7 +14,7 @@ import { StepTimers } from "./StepTimers";
 import { Top, useEscape, Words } from "./parts";
 import { useAwake, useFullScreen } from "./screen";
 import { servedTo } from "./servedTo";
-import { needsOf } from "./stepNeeds";
+import { needsOf } from "./stepAmounts";
 import { TimerBar } from "./TimerBar";
 import { begun, type Place, placeOf, setPlaceOf, usePlaces } from "./unfinished";
 
