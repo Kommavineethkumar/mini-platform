@@ -77,12 +77,12 @@ it("says with a check-in how a goal moved, ties a line and a blocker to it, and 
   expect(root.querySelector(".goal-say[data-on]")).toBeNull();
   const chip = must(entry("posted").querySelector<HTMLElement>(".goal-chip"), "chip");
   expect(chip.textContent).toContain("45% to 52%");
+  state.updates = [post("posted", NOW, body("- Cut a step\n- Wrote help", "", "- No tester"), { id: "me1", name: "Me" }), ...list];
   await tap(chip);
   expect(root.querySelector("h2")?.textContent).toBe("Finish the sign-up");
   expect(root.querySelector(".goal-big")?.textContent).toBe("52% of 60%");
   expect(root.querySelector('[aria-labelledby="goal-way"]')?.textContent).toContain("No testerYou, said today");
   expect(root.querySelector(".goal-chart")?.getAttribute("aria-label")).toBe("Finish the sign-up, from 40% to 52%. The goal is 60%.");
-  state.updates = [post("posted", NOW, body("- Cut a step\n- Wrote help", "", "- No tester"), { id: "me1", name: "Me" }), ...list];
   await press("Open the check-in of Today");
   expect(entry("posted").classList.contains("entry-marked")).toBe(true);
 });

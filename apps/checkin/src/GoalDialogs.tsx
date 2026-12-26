@@ -10,7 +10,7 @@ import { SayFields } from "./GoalSays";
 import type { Person } from "./round";
 import type { Goals, Outcome } from "./useGoals";
 
-const OTHER = "other", TYPES: { value: Measure["type"]; label: string }[] = [{ value: "number", label: "A number" }, { value: "percent", label: "A percent" }, { value: "done", label: "Done or not done" }];
+const OTHER = "other", TYPES: { value: Measure["type"]; label: string }[] = [{ value: "number", label: "A number" }, { value: "percent", label: "A percent" }, { value: "done", label: "Done or not" }];
 type Finished = (out: Extract<Outcome, { undo: unknown }>) => void;
 
 /** One press at a time, and its answer. */

@@ -54,7 +54,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a goal is everybody's, and what is said
     await pb.press(/^Not sure$/);
     await pb.press(/^Opened two shops$/);
     await pb.press(/^Post check-in$/);
-    await pb.says("0 to 2 shops");
+    // The form says the same before it is posted, so it is waited for under the check-in.
+    await until("the goal under Ben's check-in", () => pb.root.querySelector(".goal-chip")?.textContent?.includes("0 to 2 shops"));
     await pb.leave();
 
     const pv = await pageOf(v);
