@@ -24,6 +24,8 @@ export const KEYS = {
   label: "l",
   /** On a card that asks something. */
   answer: "a",
+  /** On a card: opens its details. */
+  details: "d",
   /** On a card, where the Board is installed: its task. */
   task: "t",
   pick: "x",
@@ -91,6 +93,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.by)], what: "Show only the cards of the person who wrote this one" },
       { keys: [PICK_ALL_KEYS], what: "Select every card in the lane" },
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
+      { keys: [shown(KEYS.details)], what: "Open the card's details: notes, checklist and cover" },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
       { keys: [shown(KEYS.answer)], what: "Answer a question, or change your answer", writes: true },

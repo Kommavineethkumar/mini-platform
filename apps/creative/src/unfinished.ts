@@ -13,6 +13,10 @@ export type CardDraft = { base: Card; text: string; back?: boolean; aside?: bool
 /** An edit as it is kept: its words, and that it was closed. */
 export const keptEdit = ({ base, text, aside }: CardDraft): CardDraft => ({ base, text, ...(aside ? { aside } : {}) });
 
+/** Words in a card's notes that are not stored yet (useCardDetails.tsx) stand beside the lanes' under this mark: the text and what it was written from. */
+export const NOTES_LEFT = "d:";
+const NOTES_LEFT_MAX = 40_000;
+
 /** Where a lane's unsent words, or a card's unsaved edit, are kept, by session and then lane or card. */
 export const unsentKey = (session: string, laneOrCard: string): string => `${session}\u0001${laneOrCard}`;
 const sessionOf = (key: string): string => key.slice(0, key.indexOf("\u0001"));
@@ -59,8 +63,9 @@ function readWords(value: unknown): { words: (Words & { at: number }) | null; od
     return [];
   };
   const lanes = entries(v.lanes).flatMap(([lane, text]): [string, string][] => {
-    if (typeof text !== "string" || text.length > LIMITS.text) odd = true;
-    return typeof text === "string" && text.trim() !== "" ? [[lane, text.slice(0, LIMITS.text)]] : [];
+    const max = lane.startsWith(NOTES_LEFT) ? NOTES_LEFT_MAX : LIMITS.text;
+    if (typeof text !== "string" || text.length > max) odd = true;
+    return typeof text === "string" && text.trim() !== "" ? [[lane, text.slice(0, max)]] : [];
   });
   const edits = entries(v.edits).flatMap(([id, e]): [string, CardDraft][] => {
     const { base, text, aside } = (typeof e === "object" && e !== null ? e : {}) as { base?: Item; text?: unknown; aside?: unknown };
