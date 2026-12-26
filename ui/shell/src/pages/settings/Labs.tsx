@@ -4,7 +4,7 @@
 import { Fragment } from "preact";
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Field, Icon, Segmented, Select, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, appLabOn, labById, labCameOn, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
@@ -23,6 +23,7 @@ import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { LabSet } from "./LabSet";
 import { LabsAll } from "./LabsAll";
+import { LabsBack, LabsExplore, NoCards, keepLabsView, labsAt, readLabsView, type LabsView } from "./LabsExplore";
 import { CablesNow } from "./LabCables";
 import { FledgeApps } from "./LabFledge";
 import { StainHealth } from "./LabStain";
@@ -400,7 +401,7 @@ export function Labs(props: PageProps) {
 
   /** One lab's row. `again` is a second showing of it (Good ones to try first, Turned on): it takes no row id, so links go to its own group.
    *  `told`: the group above already says that this app is not here, so its rows do not each say it again. */
-  const row = (lab: Lab, again = false, told?: string) => {
+  const wordsOf = (lab: Lab, told?: string) => {
     const value = now?.[lab.id];
     const on = value === true;
     const needs = labNeeds(lab, installed);
@@ -439,40 +440,61 @@ export function Labs(props: PageProps) {
         )}
       </>
     );
+    const trouble = why ?? (owner ? `Needs a newer ${ownerName}.` : base && on ? `Needs ${base.name} on too.` : undefined);
+    return { on, needs, known: value !== undefined, sub, trouble };
+  };
+  /** What a few labs add under their switch while they are on. */
+  const extras = (lab: Lab, on: boolean) => <>
+    {lab.id === "stain" && on && <StainHealth />}
+    {lab.id === "stain" && on && <StainKeptOpener />}
+    {lab.id === "seams" && on && <SeamsThisSession />}
+    {lab.id === "cables" && on && <CablesNow />}
+    {lab.id === "fledge" && on && <FledgeApps toast={props.toast} />}
+  </>;
+  const row = (lab: Lab, again = false, told?: string) => {
+    const { on, needs, known, sub } = wordsOf(lab, told);
     return (
       <Fragment key={lab.id}>
         <Setting id={again ? undefined : labRowId(lab.id)} title={lab.name} what={labWords(labShort(lab))} sub={sub} help={labWords(lab.sentence)}
-          control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
-        {!again && <>
-          {lab.id === "stain" && on && <StainHealth />}
-          {lab.id === "stain" && on && <StainKeptOpener />}
-          {lab.id === "seams" && on && <SeamsThisSession />}
-          {lab.id === "cables" && on && <CablesNow />}
-          {lab.id === "fledge" && on && <FledgeApps toast={props.toast} />}
-        </>}
+          control={<Toggle label={lab.name} on={on} disabled={!!needs || !known} onChange={(next) => void flip(lab, next)} />} />
+        {!again && extras(lab, on)}
       </Fragment>
     );
   };
 
   const isOn = (lab: Lab) => now?.[lab.id] === true;
-  const onCount = LABS.filter(isOn).length;
   const [q, setQ] = useState("");
   // Only the ones that are on. A lab turned off while this is pressed stays in sight, so a slip can be put right.
   const [onlyOn, setOnlyOn] = useState<ReadonlySet<LabId> | null>(null);
-  const showAll = () => { setQ(""); setOnlyOn(null); setOnlyNew(false); };
-  const toggleOnlyOn = () => setOnlyOn((prev) => (prev ? null : new Set(LABS.filter(isOn).map((l) => l.id))));
+  const [onlyOff, setOnlyOff] = useState(false);
+  const showAll = () => { setQ(""); setOnlyOn(null); setOnlyNew(false); setOnlyOff(false); };
+  const toggleOnlyOn = () => { setOnlyOff(false); setOnlyOn((prev) => (prev ? null : new Set(LABS.filter(isOn).map((l) => l.id)))); };
+  // Cards to look around in, or the list to go through: kept on this device.
+  const [view, setView] = useState<LabsView>(readLabsView), asCards = view === "cards";
+  const look = (v: LabsView) => { setView(v); keepLabsView(v); showAll(); };
+  const at = asCards ? labsAt.value : {};
   // A link or a Settings search pick names a row the find field has hidden: clear it, so the jump lands (SettingsUi focusSettingSoon).
   useEffect(() => {
-    const show = (e: Event) => { if (String((e as CustomEvent).detail).startsWith("lab")) { showAll(); } };
+    const show = (e: Event) => {
+      const want = String((e as CustomEvent).detail);
+      if (!want.startsWith("lab")) return;
+      showAll();
+      if (!asCards) return;
+      // Among the cards a lab and a group each have a page of their own; what only the list has is shown there, for this visit.
+      const lab = LABS.find((l) => labRowId(l.id) === want), group = [...parts, ...appGroups].find((g) => want === labGroupId(g.place));
+      if (lab) labsAt.value = { lab: lab.id };
+      else if (group) labsAt.value = { place: group.place };
+      else { labsAt.value = {}; if (!["labs", "labs-all", "labs-everything", "labs-sets", "labs-on"].includes(want)) setView("list"); }
+    };
     document.addEventListener(SETTING_WANTED, show);
     return () => document.removeEventListener(SETTING_WANTED, show);
-  }, []);
+  }, [asCards]);
 
   // Labs that came with a newer Mini than the last visit, worked out once a visit.
   const [fresh] = useState(() => newLabs(LABS.map((l) => l.id)));
   const [onlyNew, setOnlyNew] = useState(false);
   // Turned on and New bring other cards under the find field. Typing in it moves nothing.
-  useSettleBelow(bar, `${!!onlyOn}|${onlyNew}`);
+  useSettleBelow(bar, `${!!onlyOn}|${onlyNew}|${onlyOff}|${view}`);
   const moved = LABS.filter((l) => now?.[l.id] !== undefined && !labNeeds(l, installed) && (!l.comesWith || load.data?.own.has(l.id)) && isOn(l) !== labCameOn(l));
 
   // The ones the person turned on. Turn all off leaves what Mini came with alone.
@@ -520,29 +542,41 @@ export function Labs(props: PageProps) {
   const setsFound = sets.filter((s) => findsSet(s, q));
   const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once. Press a name to see them.">{list.map(labSet)}</SettingGroup>;
 
-  const finding = !!q.trim() || !!onlyOn || onlyNew;
-  const found = finding ? findLabs([...parts, ...appGroups], q, (l) => (!onlyOn || onlyOn.has(l.id) || isOn(l)) && (!onlyNew || fresh.has(l.id))) : [];
+  const finding = !!q.trim() || !!onlyOn || onlyNew || onlyOff;
+  const groups = [...parts, ...appGroups], inside = groups.find((g) => g.place === at.place);
+  // On one app's page the chips count what is there.
+  const onHere = inside ? inside.labs.filter(isOn).length : LABS.filter(isOn).length, newHere = inside ? inside.labs.filter((l) => fresh.has(l.id)).length : fresh.size;
+  const found = finding ? findLabs(inside ? [inside] : groups, q, (l) => (!onlyOn || onlyOn.has(l.id) || isOn(l)) && (!onlyNew || fresh.has(l.id)) && (!onlyOff || (!isOn(l) && !labNeeds(l, installed)))) : [];
   const n = found.reduce((sum, g) => sum + g.labs.length, 0);
   const here = appGroups.filter((g) => !missing(g)), away = appGroups.filter(missing);
   return (
     <>
-      <SectionHead title="Labs" sub="New ideas you can try. Turn any of them on or off at any time." />
-      {!finding && <LabsAll labs={LABS} ready={!!now} busy={saving.value} stale={stale} all={load.data?.all ?? null} own={load.data?.own ?? NONE} isOn={isOn}
+      <SectionHead title="Labs" sub="New ideas you can try. Turn any of them on or off at any time."
+        right={<Segmented<LabsView> kind="choice" label="Show experiments as" value={view} onChange={look} items={[{ value: "cards", label: "Cards" }, { value: "list", label: "List" }]} />} />
+      {asCards && !finding && <LabsBack groups={groups} />}
+      {!finding && !at.place && !at.lab && <LabsAll labs={LABS} ready={!!now} busy={saving.value} stale={stale} all={load.data?.all ?? null} own={load.data?.own ?? NONE} isOn={isOn}
         here={(l) => !labNeeds(l, installed) && now?.[l.id] !== undefined} turn={(moves, to) => void turnAll(moves, to)} row={(l) => row(l, true)} />}
-      <div class="lab-find" data-setting="labs" ref={bar}>
+      {!at.lab && <div class="lab-find" data-setting="labs" ref={bar}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
         <div class="lab-find-f" onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
-          <Field ariaLabel="Find a switch" placeholder="Find a switch" icon="search" type="search" value={q} onInput={setQ} />
+          <Field ariaLabel="Find a switch" placeholder={inside ? `Find in ${inside.name}` : asCards ? "Find an experiment" : "Find a switch"} icon="search" type="search" value={q} onInput={setQ} />
         </div>
-        {(onCount > 0 || onlyOn) && <Chip pressed={!!onlyOn} count={onCount} onClick={toggleOnlyOn}>Turned on</Chip>}
-        {fresh.size > 0 && <Chip pressed={onlyNew} count={fresh.size} onClick={() => setOnlyNew((v) => !v)}>New</Chip>}
+        {asCards && <Select ariaLabel="Show experiments in" width={220} value={at.place ?? ""} onChange={(place) => { labsAt.value = place ? { place } : {}; }}
+          options={[{ value: "", label: "All apps and parts" }, ...appGroups.map((g) => ({ value: g.place, label: g.name })), ...parts.map((g) => ({ value: g.place, label: g.name }))]} />}
+        {(onHere > 0 || onlyOn) && <Chip pressed={!!onlyOn} count={onHere} onClick={toggleOnlyOn}>Turned on</Chip>}
+        {(newHere > 0 || onlyNew) && <Chip pressed={onlyNew} count={newHere} onClick={() => setOnlyNew((v) => !v)}>New</Chip>}
+        {asCards && <Chip pressed={onlyOff} onClick={() => { setOnlyOn(null); setOnlyOff((v) => !v); }}>Not on yet</Chip>}
         <span class="sr-only" role="status" aria-live="polite">{finding ? `${n} ${n === 1 ? "switch" : "switches"} shown` : ""}</span>
-      </div>
+      </div>}
       {onlyOn && moved.length > 0 && (
         <div class="lab-back"><span>{moved.length === 1 ? "1 switch is" : `${moved.length} switches are`} not how Mini came.</span><Button size="sm" busy={putting} onClick={(e) => { handOn(e, () => bar.current?.querySelector<HTMLElement>("button[aria-pressed]")); putBack(moved); }}>{moved.length === 1 ? "Put it back" : "Put them back"}</Button></div>
       )}
-      {finding && setsHere(setsFound)}
-      {finding ? (
+      {finding && !at.place && setsHere(setsFound)}
+      {asCards ? (finding && !at.lab && !found.length ? !setsFound.length && <NoCards q={q.trim()} some={!!onlyOn || onlyNew || onlyOff || !!inside} showAll={() => { showAll(); labsAt.value = {}; bar.current?.querySelector("input")?.focus(); }} /> :
+        <LabsExplore parts={parts} apps={appGroups} found={finding && !at.lab ? found : undefined} isOn={isOn} known={(l) => wordsOf(l).known} needs={(l) => labNeeds(l, installed)} flip={(l, to) => void flip(l, to)}
+          trouble={(l) => wordsOf(l).trouble} status={(l) => wordsOf(l).sub} extras={(l) => extras(l, isOn(l))} fresh={fresh} tryFirst={tryFirst} turnedOn={turnedOn} mine={mine.length} busy={putting}
+          allOff={(e) => { handOn(e, () => bar.current?.querySelector<HTMLElement>("input")); putBack(mine, true); }} sets={setsHere(sets)} onlyOn={toggleOnlyOn} onlyNew={() => setOnlyNew(true)} showAll={showAll} props={props} />
+      ) : finding ? (
         setsFound.length && !found.length ? null : found.length ? found.map((g) => <SettingGroup key={g.place} title={<span class="lab-found">{lead(g)}{g.name}</span>} sub={g.app && missing(g) ? `${g.name} is ${appIsOff(g.app) ? "turned off" : "not installed"}, so ${g.labs.length === 1 ? "this" : "these"} cannot be turned on yet.` : undefined}>{g.labs.map((l) => row(l, false, told(g)))}</SettingGroup>)
           : <EmptyPanel size="compact" icon={null} title={q.trim() ? <>No switches match "{q.trim()}".</> : "No switches to show."} body={q.trim() ? (onlyOn || onlyNew ? "Only some of the switches are being looked through." : "Try a shorter word, or the name of the app it is in.") : undefined}
               action={{ label: "Show every group", onClick: () => { showAll(); bar.current?.querySelector("input")?.focus(); } }} />
