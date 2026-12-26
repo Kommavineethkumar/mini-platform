@@ -53,14 +53,14 @@ export function PrintDialog({ view, at: first, stored, shared, away, keep, filte
   const ask: PrintAsk = { range, at, layout: list ? "list" : "calendar", size, grey, notes, events, keep, away, now, hour12, weekStart, place, says, measure };
   // The clock ticks under the dialog; the page only changes with the day.
   const today = new Date(now).toDateString();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `ask` is made anew each time from what is listed here
+  // `ask` is made anew each time, from what is listed here.
   const printed = useMemo(() => printedOf(ask), [range, inRange.start, list, size, grey, notes, events, keep, away, today, hour12, weekStart, place, says, measure]);
   const pages = printed.sheets.length, shown = Math.min(page, pages - 1), sheet = printed.sheets[shown];
   const name = fileName(range, at, weekStart), title = titleOf(range, at, weekStart);
   const picture = useMemo(() => (sheet ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgOf(sheet, title))}` : ""), [sheet, title]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another page or another choice makes the last message old
+  // Another choice makes the last message old.
   useEffect(() => { setSaid(""); setFailed(""); }, [printed]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another choice starts at its first page
+  // Another choice starts at its first page.
   useEffect(() => { setPage(0); }, [range, inRange.start, list]);
 
   const act = async (what: () => Promise<string>, wrong: string): Promise<void> => {

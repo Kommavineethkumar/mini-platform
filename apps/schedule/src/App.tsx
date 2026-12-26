@@ -2695,7 +2695,7 @@ export function App() {
   const copiesWeek = stored.length > 0;
   const fitRow = fitShown && !moreAt?.fitOnLine;
   const moreGroups = useMenuGroups("schedule-more");
-  const moreRows = offered.length + 1 + [labs.appDates, unavailableTasks, portfolio.applies, canExport, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+  const moreRows = offered.length + 1 + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
     offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   /** The person's own switch for reminders, also in Schedule's settings. */
   const switchRemind = async () => {
