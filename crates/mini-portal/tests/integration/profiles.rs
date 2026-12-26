@@ -87,7 +87,7 @@ fn people_are_found_by_name_title_and_what_they_can_help_with() {
         }
     }
     // Words from different places come together; a word nobody has finds nobody.
-    assert_eq!(ids(&p.ok(p.get(&format!("/orgs/{}/people?q=rahul%20czech", c.w.org), &c.priya)), "people"), [c.rahul_id.clone()]);
+    assert_eq!(ids(&p.ok(p.get(&format!("/orgs/{}/people?q=rahul%20czech", c.w.org), &c.priya)), "people"), std::slice::from_ref(&c.rahul_id));
     assert!(ids(&p.ok(p.get(&format!("/orgs/{}/people?q=pricing%20zebra", c.w.org), &c.priya)), "people").is_empty());
     // The Members page looks where it always did.
     assert!(ids(&p.ok(p.get(&format!("/orgs/{}/members?q=pricing", c.w.org), &c.priya)), "members").is_empty());
