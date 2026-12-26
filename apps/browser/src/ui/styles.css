@@ -409,7 +409,7 @@ b, strong { font-weight: var(--fw-semibold); }
 /* The keyboard is on the page's name: the ring goes round the row, not round a box that the row's own buttons cut through. */
 .hist-row:has(> .lnk:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .hist-row > .lnk:focus-visible { outline: none; }
-.hist-row .time { width: 58px; /* style-ok: "12:38 PM" */ flex: none; text-align: end; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.hist-row .time { width: calc(58px * var(--text-scale, 1)); /* style-ok: "12:38 PM" at every text size */ flex: none; text-align: end; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .hist-row .lnk { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; min-height: 24px; text-align: left; display: flex; align-items: center; gap: var(--sp-2); overflow: hidden; }
 .hist-row .lnk .ti { font-weight: var(--fw-regular); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The title is what a person reads for: a long address gives way first, and never pushes the title out of the row. */
@@ -493,7 +493,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
   .hist-linked { grid-column: 2; grid-row: 2; max-width: 9rem; }
   .hist-by { max-width: 8em; padding-block: var(--sp-05); margin-block: calc(-1 * var(--sp-05)); overflow: hidden; text-overflow: ellipsis; }
 }
-.la-hist-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); border: 0; margin: 0 0 var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(58px + var(--sp-25) + var(--sp-2)); min-width: 0; font-size: var(--fs-sm); } /* style-ok: lines up with the row's 58px time column */
+.la-hist-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); border: 0; margin: 0 0 var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(58px * var(--text-scale, 1) + var(--sp-25) + var(--sp-2)); min-width: 0; font-size: var(--fs-sm); } /* style-ok: lines up with the row's time column */
 .la-hist-q { color: var(--muted); line-height: var(--lh); flex: 1 1 240px; min-width: 0; } /* style-ok: wraps before the buttons get squeezed */
 .la-hist-acts { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
 .la-hist-note { color: var(--ink); line-height: var(--lh); }

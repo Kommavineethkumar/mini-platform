@@ -104,6 +104,26 @@ describe("what is new", () => {
     expect(await bell()).toBe("true");
     expect(root.querySelector('[aria-label="More for Page b"]')).toBeNull();
   });
+  it("goes on to the next page's button when one is seen, and to the heading after the last", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    await show();
+    button("Mark Page a as seen").focus();
+    await press("Mark Page a as seen");
+    expect(document.activeElement).toBe(button("Mark Page b as seen"));
+    await press("Mark Page b as seen");
+    expect(document.activeElement?.textContent).toBe("Page updates");
+  });
+  it("walks the pages with Up and Down", async () => {
+    await show();
+    const links = [...root.querySelectorAll<HTMLElement>(".pu-row .lnk")], key = (k: string) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    need(links[0]).focus();
+    key("ArrowDown");
+    expect(document.activeElement).toBe(links[1]);
+    key("ArrowDown");
+    expect(document.activeElement).toBe(links[1]);
+    key("ArrowUp");
+    expect(document.activeElement).toBe(links[0]);
+  });
   it("says when it can not be read or saved", async () => {
     broken = "browser.watch.seen.v1";
     await show();
