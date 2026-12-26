@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import { backgroundOf, type BackgroundInfo } from "../state/backgroundLogic";
 import { closeOrAsk, closeQuestion, closeQuits } from "../state/closeAsk";
 import { activityNow } from "../state/islandActivities";
-import { presented } from "../state/islandPresented";
+import { everything } from "../state/islandPresented";
 import { runsFrom } from "../state/pointerTail";
 import { runningWorkFrom } from "../state/quitAsk";
 import { entries } from "../state/sidebar";
@@ -24,7 +24,7 @@ async function readBackground(): Promise<BackgroundInfo | null> {
 /** Close this window (the main window: hide, or quit), asking first when that quits Mini while work is running. */
 export async function closeWindowOrAsk(close: () => void = closeThisWindow): Promise<"closed" | "asked"> {
   if (isRuntimeWindow || !isDesktop()) { close(); return "closed"; }
-  const work = runningWorkFrom(presented(), runsFrom(entries.peek()), activityNow.peek());
+  const work = runningWorkFrom(everything(), runsFrom(entries.peek()), activityNow.peek());
   if (!work.length && !unsavedViews.peek().size) { close(); return "closed"; }
   const facts = { isMain: true, background: await readBackground(), otherWindows: peerWindows.peek().length };
   // Hidden, the window keeps its pages and what is in them. Whether it hides is not always known: then it asks too.

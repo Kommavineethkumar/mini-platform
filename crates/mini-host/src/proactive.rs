@@ -11,8 +11,8 @@
 //! What the person and the organisation control (read at every decision, never cached):
 //!
 //! * Do Not Disturb, core settings `dnd.enabled` and `dnd.until` (only `urgent` passes);
-//! * per app, core setting `topbar.alerts` = `{ "<appId>": { muted?, urgent?, off?: ["<activity>/<trigger>"] } }`: mute, "allow urgent
-//!   alerts", and per-trigger switches;
+//! * per app, core setting `topbar.alerts` = `{ "<appId>": { muted?, urgent?, live?, off?: ["<activity>/<trigger>"] } }`: mute, "allow urgent
+//!   alerts", and per-trigger switches (`live: false` keeps the app's own live activities out of sight, which the shell does);
 //! * consent: an install-review line (`topbar.alerts`, stored as a grant) for third-party apps; bundled first-party apps start on;
 //! * org policy `topbar.proactive` (`false` or `"off"` turns every proactive alert off in the organisation's workspaces).
 //!
@@ -104,12 +104,12 @@ pub fn validate_setting(key: &str, v: &Value) -> Result<(), crate::error::ApiErr
         }
         for (k, val) in o {
             let ok = match k.as_str() {
-                "muted" | "urgent" => val.is_boolean(),
+                "muted" | "urgent" | "live" => val.is_boolean(),
                 "off" => val.as_array().is_some_and(|l| l.len() <= 64 && l.iter().all(|x| x.as_str().is_some_and(|t| t.len() <= 140))),
                 _ => false,
             };
             if !ok {
-                return bad("An app's alert choices are muted, urgent (true or false) and off (a list of activity/trigger).");
+                return bad("An app's alert choices are muted, urgent, live (true or false) and off (a list of activity/trigger).");
             }
         }
     }
