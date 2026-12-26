@@ -117,6 +117,7 @@ In Labs, off until you turn them on:
 - **Open beside, or ask about it:** From the menu of a tab, chat or terminal session, open it next to what you are doing or ask the Agent about it.
 - **A new first setup:** Set up Mini with your choices on one side and a picture of your Mini that fills in as you go.
 - **At home on Windows:** Mini has proper Windows window buttons and a clearer setup that offers a desktop shortcut.
+- **Spaces and folders in the sidebar:** Give work, home or a hobby a space of its own, with its own pinned apps, icon and colour, and switch with one press or key. Drop one app on another to keep them in a folder. Start with New space… in the sidebar's ⋯ menu.
 - **More room in the sidebar:** With many apps open they stand side by side as icons, pinned rows stay in sight, and long lists fold behind "More".
 - **Use a narrower window:** Make the window as narrow as half a laptop screen, and move the pointer to its edge to bring the sidebar out.
 - **A calmer window:** The layout menu, command bar and permission questions show the usual choices first and keep the rest behind "More".
