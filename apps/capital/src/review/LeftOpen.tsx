@@ -4,6 +4,7 @@ import { Button, Segmented } from "@mini/kit";
 import type { Act, Row } from "../core";
 import { categoryName } from "../core";
 import { MoreMenu } from "../MoreMenu";
+import { ProjectTag } from "../projects/parts";
 import { clockWord, dayInWords, dayWord } from "../planTimes";
 import { isPast, type Pick, type Place } from "./reviewModel";
 
@@ -25,7 +26,7 @@ export function LeftOpen({ open, picks, places, setPicks, week, today, now, act,
       const name = text(h.intention) || "Untitled", pick = picks.get(h.id) ?? "leave", place = places.get(h.id), fixed = typeof h.updatedAt !== "string";
       const goes = pick === "week" ? (place ? `Goes to ${dayInWords(place.date, today)} at ${clockWord(place.startTime)}` : "That week has no free hour, so it stays here") : pick === "backlog" ? "Goes to the backlog, with no day" : !isPast(h, now) ? "Still to come" : "";
       return <article key={h.id} data-row={h.id} class="cap-row rv-row">
-        <div class="row-main"><strong>{name}</strong><p>{dayWord(text(h.date), today)} {clockWord(h.startTime)} · {categoryName(h.category)}</p>{goes && <p class="rv-goes">{goes}</p>}</div>
+        <div class="row-main"><strong>{name}</strong><p>{dayWord(text(h.date), today)} {clockWord(h.startTime)} · {categoryName(h.category)}<ProjectTag row={h}/></p>{goes && <p class="rv-goes">{goes}</p>}</div>
         <div class="row-acts"><Segmented<Pick> kind="choice" label={`Where ${name} goes`} items={fixed ? choices.slice(1) : choices} value={pick} onChange={to => setPicks(new Map(picks).set(h.id, to))}/>
           <MoreMenu label={`More for ${name}`} items={[
             { label: "Happened as planned", sub: "Closes it now", onSelect: () => void act("hour.done", { id: h.id }, `Closed “${name}” as planned`) },

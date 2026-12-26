@@ -111,6 +111,13 @@ const enc = encodeURIComponent;
 export const frameSandbox = (app: { firstParty?: boolean }) =>
   `allow-scripts allow-forms ${app.firstParty === false ? "" : "allow-popups "}allow-modals allow-downloads`;
 
+/**
+ * What an app's page may ask the browser for. Filling the whole screen hides Mini's own bars, so only an app that came with Mini may:
+ * another one could draw a window that is not Mini's (frameSandbox, above). Escape leaves it whatever the page does.
+ */
+export const frameAllow = (app: { firstParty?: boolean }) =>
+  `clipboard-read; clipboard-write; microphone${app.firstParty === false ? "" : "; fullscreen"}`;
+
 export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
   if (!entry || !SAFE_PATH.test(entry) || entry.includes("..") || entry.startsWith("/")) return null;
@@ -1209,7 +1216,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         key={`${src}:${attempt}`} ref={ref} src={viaGrant ? initialGrantedSrc : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
-        sandbox={frameSandbox(app)} allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
+        sandbox={frameSandbox(app)} allow={frameAllow(app)} referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote key={attempt} app={app} onRetry={() => setAttempt((n) => n + 1)} />

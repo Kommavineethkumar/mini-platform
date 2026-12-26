@@ -34,6 +34,8 @@ export interface Library {
 }
 
 export const keyOf = (title: string): string => title.trim().toLowerCase();
+/** The note a link to one of its headings names: "kitchen" for "kitchen#costs". Null for any other link; "c# tips" is a title. */
+const noteOfKey = (key: string): string | null => { const cut = key.search(/#(?=\S)/); return cut > 0 ? key.slice(0, cut).trim() : null; };
 const NONE = "untitled";
 /** Whether `[[title]]` can say this title at all. */
 export const canLink = (title: string): boolean => keyOf(title) !== NONE && !!title.trim() && !/[[\]|\n]/.test(title);
@@ -106,7 +108,7 @@ export function buildLibrary(reads: readonly Read[], old: readonly OldTitle[] = 
     for (const l of n.links) push(ties, l.key, l);
     for (const [key, links] of ties) {
       named.set(key, (named.get(key) ?? 0) + links.length);
-      const to = byKey.get(key)?.[0];
+      const to = byKey.get(key)?.[0] ?? byKey.get(noteOfKey(key) ?? "")?.[0];
       if (!to) {
         const m = lost.get(key) ?? { key, title: links[0]?.title ?? key, places: [] };
         m.places.push({ note: n, links }); lost.set(key, m);
@@ -237,11 +239,11 @@ export const loneNotes = (lib: Library): Read[] => lib.notes.filter((n) =>
 
 /** `text` with every link to the title `key` saying `to` (its own words kept), or its plain words when `to` is null. Null: none here. */
 export function relink(text: string, key: string, to: string | null): string | null {
-  const hits = linksIn(text).filter((l) => l.key === key);
+  const hits = linksIn(text).filter((l) => l.key === key || noteOfKey(l.key) === key);
   if (!hits.length) return null;
   let out = "", at = 0;
   for (const l of hits) {
-    out += text.slice(at, l.start) + (to === null ? l.words : `[[${to}${l.label ? `|${l.label}` : ""}]]`);
+    out += text.slice(at, l.start) + (to === null ? l.words : `[[${to}${l.key === key ? "" : l.title.slice(l.title.indexOf("#"))}${l.label ? `|${l.label}` : ""}]]`);
     at = l.end;
   }
   return out + text.slice(at);
@@ -251,7 +253,8 @@ export function relink(text: string, key: string, to: string | null): string | n
 export function leftBehind(lib: Library, id: string, old: string): Read[] {
   const n = lib.byId.get(id), key = keyOf(old);
   if (!n || n.key === key || !canLink(old) || !canLink(n.title) || lib.byKey.has(key) || lib.byKey.get(n.key)?.length !== 1) return [];
-  return lib.missing.find((m) => m.key === key)?.places.map((p) => p.note) ?? [];
+  const notes = lib.missing.filter((m) => m.key === key || noteOfKey(m.key) === key).flatMap((m) => m.places.map((p) => p.note));
+  return [...new Map(notes.map((x) => [x.id, x])).values()];
 }
 
 // ---- what is kept on this device: titles notes had, and what was left as it is

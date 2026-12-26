@@ -53,7 +53,7 @@ function PageSheet({ offer, pictures, onClose, save }: {
   const flip = (set: ReadonlySet<string>, key: string, on: boolean) => { const next = new Set(set); if (on) next.add(key); else next.delete(key); return next; };
 
   const copy = async () => setSaid(await copyFormatted(page) ? "Copied, ready to paste." : "Could not copy. Save it as a web page instead.");
-  const shown = async () => (labSwitchOn("labsPictures") && page.includes("![") ? picturesForPage(page) : undefined);
+  const shown = async () => (page.includes("![") ? picturesForPage(page) : undefined);
   const saveWeb = async () => {
     const now = Date.now(), file = exportNote({ text: page, createdAt: now, updatedAt: now }, "html", await shown());
     setSaid(saveTextFile(file) ? `Saving as ${file.fileName}` : "Could not save a file here. Copy the page instead.");
