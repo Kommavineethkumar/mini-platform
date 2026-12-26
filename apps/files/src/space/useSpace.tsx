@@ -26,6 +26,8 @@ export interface SpaceNeeds {
   refresh: () => void;
   /** Go through the copies in this folder, while Labs' Clear out copies is on. */
   copies: (folder: string) => void;
+  /** How the space changed (Labs: overtime/). */
+  overTime?: () => void;
 }
 
 export function useSpace(needs: SpaceNeeds): { rows: MoreRow[]; layer: ComponentChildren } {
@@ -38,6 +40,7 @@ export function useSpace(needs: SpaceNeeds): { rows: MoreRow[]; layer: Component
     rows: [{ key: "space", label: "What takes up space", icon: "chart", onSelect: () => setOpen({ folder: needs.folder, workspace: needs.workspace }) }],
     layer: mine && <SpaceSheet folder={mine.folder} onClose={() => setOpen(undefined)} host={{
       busy: needs.busy,
+      overTime: needs.overTime && (() => { setOpen(undefined); needs.overTime?.(); }),
       copies: clears ? (folder) => { setOpen(undefined); needs.copies(folder); } : undefined,
       open: (path, kind) => needs.guard(() => { setOpen(undefined); needs.show(path, kind); }),
       trash: (path, done, failed) => {
