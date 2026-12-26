@@ -312,6 +312,20 @@ Save one PDF into the `PDFs` folder of the person's workspace, from a public web
 
 No sign-in or cookie is sent, private addresses are refused, a PDF is at most 200 MB, nothing is ever replaced, and an agent is refused. Every refusal carries `detail.reason` and a sentence you can show as written ([CONTRACT](../docs/CONTRACT.md) § 3.0.5).
 
+## web.data
+
+Rows from a website: a table of rates, a list of jobs, one price. The person saves it once in the Browser ("Use data from this page…") and your app reads it, always up to date, with no page open, no scraper of your own and no access to the site.
+
+```json
+{ "id": "web.data", "reason": "Show the exchange rates you saved" }
+```
+
+```ts
+const stop = mini.webData.watch(sourceId, ({ rows, at, stale }) => draw(rows, at, stale?.says), { onProblem: say });
+```
+
+The person is asked once for each source, by its name and site. An agent that acts through your app never raises that question. The whole page: [Website data](website-data.md).
+
 ## condense
 
 Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening or translating is all you need.

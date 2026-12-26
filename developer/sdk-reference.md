@@ -98,6 +98,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.policy(): Promise<OrgPolicyInfo>` | The effective org policy for the current context (`GET /api/v1/policy`). |
 | `mini.git: Git` | `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. |
 | `mini.db: Db` | `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. |
+| `mini.webData: WebData` | Rows from a website without its page being open: `mini.webData.read(source)`, `watch(source, onRows)`. Needs `web.data`; the person is asked once for each source. CONTRACT § 3.19. |
 | `mini.glass: MiniGlass` | Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". |
 | `mini.point: { parts: (map: Readonly<Record<string, PointPartDef>>) => () => void; }` | Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". |
 | `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
@@ -699,7 +700,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"web.pdf"` · `"net.listen"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"shell.settings"` · `"web.pdf"` · `"net.listen"` · `"web.data"`
 <!-- sdk:end -->
 
 ## The Vite preset

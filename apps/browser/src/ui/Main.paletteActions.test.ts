@@ -41,7 +41,7 @@ const IDS = {
   backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", readGroupLater: "browser.tabs.readGroupLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1", groupBack: "browser.tabs.groupBack.v1", pageSet: "browser.tabs.pageSet.v1", laterReady: "browser.readLater.ask.v1", readAloud: "browser.page.readAloud.v1", offers: "browser.page.use.v1", takeNotes: "browser.page.takeNotes.v1", videoNotes: "browser.video.notes.v1",
   sendTeammate: "browser.page.sendTeammate.v1", teamAdd: "browser.page.teamAdd.v1", teamWatch: "browser.page.teamWatch.v1", teamLink: "browser.page.teamLink.v1",
   outOfDate: "browser.page.outOfDate.v1", teamNote: "browser.site.teamNote.v1",
-  pointOut: "browser.page.pointOut.v1", watch: "browser.page.watch.v1", watched: "browser.watched.open.v1",
+  pointOut: "browser.page.pointOut.v1", watch: "browser.page.watch.v1", watched: "browser.watched.open.v1", pageData: "browser.page.data.v1", siteData: "browser.sitedata.open.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;

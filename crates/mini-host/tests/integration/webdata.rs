@@ -36,6 +36,18 @@ impl Capability for Fetch {
             let url = call.args["url"].as_str().unwrap_or_default().to_string();
             assert!(!call.args["headers"].to_string().to_lowercase().contains("cookie"), "signed in nowhere");
             web.asked.lock().unwrap().push(url.clone());
+            if let Ok(base) = std::env::var("MINI_SPEED_SITE") {
+                let at = url.replace("https://rates.example", &base);
+                let (status, kind, body) = tokio::task::spawn_blocking(move || {
+                    let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+                    let mut r = a.get(&at).call().unwrap();
+                    let kind = r.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+                    (r.status().as_u16(), kind, r.body_mut().read_to_string().unwrap_or_default())
+                })
+                .await
+                .unwrap();
+                return Ok(CapOutput::Json(json!({ "status": status, "url": url, "headers": { "content-type": kind }, "size": body.len(), "body": body })));
+            }
             // Long enough for others to ask meanwhile.
             tokio::time::sleep(Duration::from_millis(60)).await;
             let (status, body) = web.pages.lock().unwrap().get(&url).cloned().unwrap_or((404, String::new()));
@@ -329,4 +341,51 @@ async fn what_the_person_refreshes_reaches_an_app_that_watches_and_only_that_one
     assert_eq!(t.data(&browser, "changed", json!({ "id": id })).await.0, 200);
     let e = event(&mut mine, |e| e["type"] == "app.event" && e["data"]["ended"] == true).await;
     assert_eq!(e["data"]["watchId"], watch);
+}
+
+/// How long a read takes, for docs/design/website-data.md. Needs a site to ask: `node tools/perf/website-data/run.mjs`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement, not a check"]
+async fn speed() {
+    let t = T::start().await;
+    let browser = t.token(BROWSER).await;
+    let said = |mut all: Vec<f64>| {
+        all.sort_by(f64::total_cmp);
+        json!({ "median": (all[all.len() / 2] * 10.0).round() / 10.0, "most": (all[all.len() - 1] * 10.0).round() / 10.0, "n": all.len() })
+    };
+    let fields = json!([{ "id": "currency", "name": "Currency", "kind": "text" }, { "id": "rate", "name": "Rate", "kind": "number" }]);
+    let look = json!({ "few": 6, "many": 6, "had": { "currency": 100, "rate": 100 }, "keys": [] });
+    let from = |json_way: bool, n: usize| {
+        let (page, api) = (format!("https://rates.example/today?n={n}"), format!("https://rates.example/api/rates?n={n}"));
+        let way = if json_way {
+            json!({ "from": "json", "url": api, "rows": ["rates"], "pick": { "currency": ["currency"], "rate": ["rate"] } })
+        } else {
+            json!({ "from": "table", "url": page, "table": { "columns": ["Currency", "Rate"], "name": "Exchange rates", "header": true, "at": 0, "rows": 6, "says": [["Indian rupee", "84.91"]] }, "pick": { "currency": "Currency", "rate": "Rate" } })
+        };
+        json!({ "name": format!("Rates {n}"), "page": page, "every": 5, "fields": fields, "ways": [way], "look": look })
+    };
+    // The first read of all also starts the Browser's worker and reads the site's robots.txt.
+    let mut out = serde_json::Map::new();
+    for (what, json_way, first) in [("page text", false, 0), ("the page's own JSON", true, 5)] {
+        let mut all = Vec::new();
+        for n in first..first + 5 {
+            let source = from(json_way, n);
+            let at = Instant::now();
+            let (st, r) = t.data(&browser, "read", json!({ "source": source })).await;
+            all.push(at.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!((st, r["rows"].as_array().map(Vec::len)), (200, Some(6)), "{r}");
+        }
+        if first == 0 {
+            out.insert("the very first".into(), json!(all.remove(0).round()));
+        }
+        out.insert(format!("asked of the site: {what}"), said(all));
+    }
+    let mut kept = Vec::new();
+    for _ in 0..200 {
+        let at = Instant::now();
+        assert_eq!(t.data(&browser, "read", json!({ "source": from(true, 5) })).await.0, 200);
+        kept.push(at.elapsed().as_secs_f64() * 1000.0);
+    }
+    out.insert("asked again".into(), said(kept));
+    println!("SPEED {}", Value::Object(out));
 }

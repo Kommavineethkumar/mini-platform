@@ -5064,16 +5064,16 @@
       "refreshSec": 60,
       "placements": ["sidebar", "dashboard"],
       "privacy": "private",
-      "needs": ["web.data"],
+      "needs": ["web.data", "storage.kv"],
       "options": [
         {"id": "source", "label": "Show", "kind": "choice", "choices": [{"value": "", "label": "None yet"}], "from": "browser.widget.data.sources.v1", "title": true}
       ],
       "preview": {
         "kind": "list", "title": "Exchange rates", "subtitle": "rates.example.com", "value": "",
         "items": [
-          {"id": "1", "title": "Indian rupee", "subtitle": "84.91 · +0.12%", "icon": "globe"},
-          {"id": "2", "title": "Euro", "subtitle": "0.9231 · −0.05%", "icon": "globe"},
-          {"id": "3", "title": "Pound", "subtitle": "0.7912 · +0.01%", "icon": "globe"}
+          {"id": "1", "title": "Indian rupee", "subtitle": "84.91 · +0.12%", "icon": "globe", "open": {"app": "dev.mini.browser", "view": "main", "params": {"open": "data"}}},
+          {"id": "2", "title": "Euro", "subtitle": "0.9231 · −0.05%", "icon": "globe", "open": {"app": "dev.mini.browser", "view": "main", "params": {"open": "data"}}},
+          {"id": "3", "title": "Pound", "subtitle": "0.7912 · +0.01%", "icon": "globe", "open": {"app": "dev.mini.browser", "view": "main", "params": {"open": "data"}}}
         ],
         "glance": {"text": "84.91", "icon": "globe"}
       }
