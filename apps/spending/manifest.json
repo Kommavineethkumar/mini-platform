@@ -180,6 +180,10 @@
           "already": {
             "type": "boolean",
             "description": "True when an entry with this key was here, so nothing was added."
+          },
+          "budget": {
+            "type": "string",
+            "description": "Only when this entry took a budget into being nearly used, used up or over: that, in words. It is in message too."
           }
         },
         "required": [
@@ -197,7 +201,7 @@
     {
       "id": "spending.month.v1",
       "title": "See a month's spending",
-      "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent. With bills and shared costs counted too, use spending.overview.v1.",
+      "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the budget, and its entries, newest first. Use this when the person asks how much they spent. With bills and shared costs counted too, use spending.overview.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -299,7 +303,27 @@
                   "type": [
                     "number",
                     "null"
-                  ]
+                  ],
+                  "description": "Its budget for the month, or null."
+                },
+                "carried": {
+                  "type": "number",
+                  "description": "What moved in from the month before, when something did."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "planned",
+                    "unspent",
+                    "pace",
+                    "within",
+                    "ahead",
+                    "nearly",
+                    "used",
+                    "over",
+                    "kept"
+                  ],
+                  "description": "How its budget stands, as in spending.budgets.v1."
                 }
               },
               "required": [
@@ -386,6 +410,271 @@
       "handler": "worker"
     },
     {
+      "id": "spending.budgets.v1",
+      "title": "See how the budgets stand",
+      "description": "Returns each category's budget for a month: spent, left, whether it is on pace, and what was carried over from the month before; and the budget for the whole month. Use this when the person asks how a budget is going or what to set one to (usual is their average). To set one, use spending.limit.set.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "Like 2026-12. Without it, this month. A month that is over has the budgets it had then."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string",
+            "enum": [
+              "past",
+              "now",
+              "future"
+            ]
+          },
+          "currency": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "symbol",
+              "decimals"
+            ]
+          },
+          "whole": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The budget for the whole month, or null without one.",
+            "properties": {
+              "limit": {
+                "type": "number",
+                "description": "The budget for one month."
+              },
+              "carried": {
+                "type": "number",
+                "description": "What moved in from the month before; below 0 when that went over."
+              },
+              "spent": {
+                "type": "number"
+              },
+              "left": {
+                "type": "number",
+                "description": "The budget and what moved in, less what is spent. Below 0 when it is over."
+              },
+              "count": {
+                "type": "integer",
+                "description": "How many entries."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "planned",
+                  "unspent",
+                  "pace",
+                  "within",
+                  "ahead",
+                  "nearly",
+                  "used",
+                  "over",
+                  "kept"
+                ],
+                "description": "planned: the month is still to come. unspent: nothing yet. pace: it will last. within: too few payments to speak of a pace. ahead: at this rate it will not last. nearly: a tenth or less is left. used, over. kept: the month is over with something left."
+              },
+              "projected": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "What the month comes to at this rate, or null when there is too little to go by."
+              },
+              "note": {
+                "type": "string",
+                "description": "How it stands, in words."
+              }
+            },
+            "required": [
+              "limit",
+              "carried",
+              "spent",
+              "left",
+              "count",
+              "state",
+              "projected",
+              "note"
+            ]
+          },
+          "budgets": {
+            "type": "array",
+            "description": "The categories with a budget, the fullest first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "number",
+                  "description": "The budget for one month."
+                },
+                "carried": {
+                  "type": "number",
+                  "description": "What moved in from the month before; below 0 when that went over."
+                },
+                "spent": {
+                  "type": "number"
+                },
+                "left": {
+                  "type": "number",
+                  "description": "The budget and what moved in, less what is spent. Below 0 when it is over."
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "How many entries."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "planned",
+                    "unspent",
+                    "pace",
+                    "within",
+                    "ahead",
+                    "nearly",
+                    "used",
+                    "over",
+                    "kept"
+                  ],
+                  "description": "planned: the month is still to come. unspent: nothing yet. pace: it will last. within: too few payments to speak of a pace. ahead: at this rate it will not last. nearly: a tenth or less is left. used, over. kept: the month is over with something left."
+                },
+                "projected": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "What the month comes to at this rate, or null when there is too little to go by."
+                },
+                "note": {
+                  "type": "string",
+                  "description": "How it stands, in words."
+                },
+                "carryOver": {
+                  "type": "boolean",
+                  "description": "What is left at the end of a month moves into the next one."
+                },
+                "carriesSince": {
+                  "type": "string",
+                  "description": "The month from which it does, like 2026-11."
+                },
+                "basis": {
+                  "type": "string",
+                  "description": "What the budget is made of, in words."
+                },
+                "usual": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "What the person spent on it in a usual month, rounded."
+                }
+              },
+              "required": [
+                "category",
+                "limit",
+                "carried",
+                "spent",
+                "left",
+                "count",
+                "state",
+                "projected",
+                "note",
+                "carryOver",
+                "basis",
+                "usual"
+              ]
+            }
+          },
+          "without": {
+            "type": "array",
+            "description": "Categories without a budget that have spending in this month or in a usual one.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "spent": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "usual": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "category",
+                "spent",
+                "count",
+                "usual"
+              ]
+            }
+          },
+          "usualFrom": {
+            "type": "integer",
+            "description": "How many full months the usual amounts are the average of (up to 3)."
+          },
+          "usual": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "What a usual month comes to in all, rounded."
+          },
+          "text": {
+            "type": "string",
+            "description": "All of it in words."
+          }
+        },
+        "required": [
+          "month",
+          "when",
+          "currency",
+          "whole",
+          "budgets",
+          "without",
+          "usualFrom",
+          "usual",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "spending.overview.v1",
       "title": "See what is left, with bills and shared costs",
       "description": "Answers money questions that need more than one app: what is left this month or of a budget, whether something still fits in it, what was spent in all, what is still to pay, and who owes what. Joins Spending, Bills and Shared costs, counts a payment that stands in two of them once, takes only the person's own part of a shared cost, and keeps each currency apart. The sums are worked out here: give them as they are with their parts from “text”, never add or convert yourself, and say what is in “notIncluded” and “maybeSame”. It only reads. It gives no advice about saving or investing.",
@@ -409,14 +698,14 @@
               "number",
               "null"
             ],
-            "description": "The monthly limit set in Spending"
+            "description": "The monthly budget set in Spending"
           },
           "left": {
             "type": [
               "number",
               "null"
             ],
-            "description": "limit - spent - billsToCome. Null without a limit"
+            "description": "limit - spent - billsToCome. Null without a budget"
           },
           "currency": {
             "type": "string",
@@ -2197,8 +2486,8 @@
     },
     {
       "id": "spending.setup.v1",
-      "title": "See categories, limits and currency",
-      "description": "Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. Use this before setting a limit or a category.",
+      "title": "See categories, budgets and currency",
+      "description": "Returns the currency, the monthly budgets, the categories (hidden ones too) and which months have entries. Use this before setting a budget or a category.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2242,7 +2531,8 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "description": "The budget for the whole month, or null."
           },
           "categories": {
             "type": "array",
@@ -2263,6 +2553,10 @@
                     "number",
                     "null"
                   ]
+                },
+                "carryOver": {
+                  "type": "boolean",
+                  "description": "True when what is left of its budget moves into the next month."
                 }
               },
               "required": [
@@ -2324,8 +2618,8 @@
     },
     {
       "id": "spending.limit.set.v1",
-      "title": "Set a monthly limit",
-      "description": "Sets how much the person wants to spend in a month at most, for everything or for one category. null takes the limit away. A limit only shows what is left; it never stops an entry.",
+      "title": "Set a monthly budget",
+      "description": "Sets the budget (monthly limit) for everything, or for one category, from this month on; months that are over keep theirs. Use this when the person says how much they want to spend at most. null takes it away. A budget only shows what is left; it never stops an entry. spending.budgets.v1 says how they stand.",
       "input": {
         "type": "object",
         "properties": {
@@ -2334,20 +2628,21 @@
               "number",
               "null"
             ],
-            "description": "Above 0, in the app's currency, or null for no limit."
+            "description": "Above 0, in the app's currency, or null for no budget. May be left out to change only carryOver."
           },
           "category": {
             "type": "string",
-            "description": "A category by its name. Without it, the limit is for everything."
+            "description": "A category by its name. Without it, the budget is for everything."
+          },
+          "carryOver": {
+            "type": "boolean",
+            "description": "For a category: true moves what is left (or went over) at the end of a month into the next one, counted from this month. Without it, that stays as it is."
           },
           "expected": {
             "type": "object",
             "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
-        },
-        "required": [
-          "limit"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -2383,6 +2678,9 @@
           },
           "message": {
             "type": "string"
+          },
+          "carryOver": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2394,7 +2692,7 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Sets the monthly limit to {limit}"
+        "template": "Sets the monthly budget to {limit}; Undo puts back what it was"
       }
     },
     {
@@ -2525,6 +2823,10 @@
                   "number",
                   "null"
                 ]
+              },
+              "carryOver": {
+                "type": "boolean",
+                "description": "True when what is left of its budget moves into the next month."
               }
             },
             "required": [
@@ -3202,7 +3504,7 @@
     {
       "id": "spending.widget.month.v1",
       "title": "This month's spending widget",
-      "description": "This month's total, what is left of the limit and the largest categories, as a Dashboard widget.",
+      "description": "This month's total, what is left of the budget and the largest categories, as a Dashboard widget.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3386,7 +3688,7 @@
     {
       "id": "month",
       "title": "Spent this month",
-      "description": "The month's total, what is left of your limit and the largest categories",
+      "description": "The month's total, what is left of your budget and the largest categories",
       "action": "spending.widget.month.v1",
       "sizes": [
         "s",

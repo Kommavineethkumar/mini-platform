@@ -1,5 +1,4 @@
 /* The insights: sections in one column, each a card or a row of bars, and what a press on a figure opened in place of them. */
-.places { margin-top: var(--sp-1); }
 .ins, .ins-over { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); margin-top: var(--sp-3); }
 .ins-over { gap: var(--sp-4); }
 :is(.ins, .ins-over)[hidden] { display: none; }

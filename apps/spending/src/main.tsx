@@ -5,6 +5,7 @@ import { App } from "./App";
 import { messageOf } from "./shared";
 import "./styles.css";
 import "./insights.css";
+import "./budgets.css";
 
 const root = document.getElementById("app");
 if (root) {

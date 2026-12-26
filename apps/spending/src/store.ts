@@ -1,4 +1,4 @@
-// Storage: `book` (currency, limits, categories), one key per month of entries (`month:2026-12`), `trash` (what was deleted
+// Storage: `book` (currency, budgets and what they were, categories), one key per month of entries (`month:2026-12`), `trash` (what was deleted
 // lately, for undo) and `imports` (the last files, for undo). The list of `month:` keys is the index of months: it is read
 // without opening one, and can never disagree with them. Every change reads what it touches, works on it, and is written in
 // one step only if nothing else changed it meanwhile; otherwise it starts again.
