@@ -40,6 +40,8 @@ import { onDevice } from "./kept";
 import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unfinished";
 import { tidyCameTo } from "./cameTo";
 import { useSideSessions } from "./sideSessions";
+import { withoutArchived } from "./shelf";
+import { useShelf } from "./useShelf";
 import { activityLab } from "./activity";
 import { HERE_KEY, WELCOME_SETTING } from "./liveNow";
 import { useRemixLab, type RemixHooks, type RemixStart } from "./RemixLine";
@@ -151,6 +153,8 @@ export function App() {
   }, [trailOn]);
   const index = useRoom<SessionInfo>(SESSIONS_ROOM, validSession);
   const list = useCollabRoom<SessionInfo, unknown>(index.room);
+  // Pins, groups and the archive of the list (shelf.ts), for the list itself and for Mini's sidebar.
+  const shelf = useShelf(index.room);
   // Live now (Labs, What's happening; liveNow.ts): while a session is open, this window says so in its presence on the list
   // of sessions (which session, since when, and while I write, where), so Home elsewhere can show the room as live. Off,
   // nothing is said; presence goes with the window, so nothing is stored.
@@ -626,7 +630,7 @@ export function App() {
       setAddState({ failed: `The session could not be started: ${e instanceof Error ? e.message : String(e)}` });
     }
   };
-  const choices = useMemo(() => (adding ? sessionChoices(listSessions(list.entries, now), open?.opening ?? null, now) : []), [adding, list.entries, open, now]);
+  const choices = useMemo(() => (adding ? sessionChoices(withoutArchived(listSessions(list.entries, now), shelf.shelf), open?.opening ?? null, now) : []), [adding, list.entries, shelf.shelf, open, now]);
   const addBack = adding?.back;
   const addSheet = adding && (
     <AddToSession key={adding.n} arrival={adding} choices={choices} now={now} blocked={addBlocked} busy={addState.busy} failed={addState.failed} returnProblem={addState.back}
@@ -661,7 +665,7 @@ export function App() {
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
   const sideList = useMemo(() => (listReady ? listSessions(list.entries, now) : null), [listReady, list.entries, now]);
   useSideSessions({
-    list: sideList, scope: mine.ready ? index.room?.scope.key : undefined, open: open && !offer && !carry ? open.opening.session : null, elsewhere: carry ?? offer ?? linked ?? begin,
+    list: sideList, shelf, scope: mine.ready ? index.room?.scope.key : undefined, open: open && !offer && !carry ? open.opening.session : null, elsewhere: carry ?? offer ?? linked ?? begin,
     onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setCarry(null); setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
     onHome: toList,
   });
@@ -783,7 +787,7 @@ export function App() {
     {offerSheet}
     {addSheet}
     {startingNow}
-    <Home ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}
+    <Home shelf={shelf} ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}
       begin={begin ?? undefined} onBegun={() => setBegin(null)}
       unfinished={unfinishedIn(cards.unsent, cards.unsaved)}
       room={index.room} live={activityOn && !welcomeOn} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}

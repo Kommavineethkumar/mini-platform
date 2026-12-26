@@ -18,6 +18,9 @@ export const KEYS = {
   bring: "b",
   /** On the list, outside a field: the title of a new session. */
   create: "n",
+  /** On a session of the list. */
+  pinRow: "p",
+  archiveRow: "a",
   /** On a card. */
   vote: "v",
   edit: "e",
@@ -140,6 +143,8 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.create)], what: "Go to New session, to name one", writes: true },
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
       { keys: ["F2"], what: "Rename the session, on its row", writes: true },
+      { keys: [shown(KEYS.pinRow)], what: "Pin the session or unpin it, on its row; only you see your pins" },
+      { keys: [shown(KEYS.archiveRow)], what: "Archive a session that is over, or bring it back, on its row", writes: true },
       { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },
       { keys: ["Escape"], what: "Clear the search" },
       { keys: ["Arrow keys"], what: "Choose another kind of session" },
