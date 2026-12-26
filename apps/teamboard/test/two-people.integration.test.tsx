@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// Asha hands Ben a task with a note, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
+// Asha hands Ben a task with a note, and both change the board's settings at once, each with their own Mini and one Portal between them:
+// tools/e2e/two-people.ts.
 import { afterEach, expect, it, vi } from "vitest";
 import type { Mini } from "@mini/sdk";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -84,3 +85,51 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a hand-over, its answer and a give-back
     expect(board.tasks[0]).toMatchObject({ assignee: `user:${asha.id}`, assignedBy: `user:${ben.id}` });
   } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
 }, 90_000);
+
+/** Board settings as one person opened them, over their real `mini`. */
+async function settingsOf(mini: Mini) {
+  vi.resetModules();
+  vi.doMock("@mini/sdk", async (importOriginal) => ({ ...await importOriginal<object>(), mini }));
+  const [{ render, h }, { act }, { BoardSettings }, { apiFor }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/BoardSettings"), import("../src/api")]);
+  const api = apiFor(mini.context as { account: string; org: string; workspace: string; project: string });
+  const data = await api.board(), closed = vi.fn(), root = document.createElement("div");
+  document.body.append(root);
+  await act(async () => { render(h(BoardSettings, { api, data, today: "2026-12-25", onClose: closed, onSaved() {} }), root); });
+  leave.push(async () => { await act(async () => { render(null, root); }); root.remove(); });
+  const names = () => [...root.querySelectorAll<HTMLInputElement>(".bs-in")];
+  return {
+    root, closed, names: () => names().map((i) => i.value),
+    rename: (at: number, to: string) => act(async () => { const i = names().at(at); if (!i) throw new Error(`No column ${at}`); i.value = to; i.dispatchEvent(new Event("input", { bubbles: true })); }),
+    save: async () => { const b = await until("Save", () => [...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim().startsWith("Save") && x.classList.contains("primary") && !x.disabled)); await act(async () => { b.click(); }); },
+  };
+}
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("two managers who change the columns at once do not undo each other unseen", async () => {
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, { name: "Ben", role: "admin" }], apps: [BOARD], project: "Launch" });
+  try {
+    const [a, b] = await Promise.all([t.of("Asha").mini(BOARD), t.of("Ben").mini(BOARD)]);
+    const pa = await settingsOf(a), pb = await settingsOf(b);
+    await pa.rename(0, "Ideas");
+    await pa.save();
+    await until("Asha's settings to close", () => pa.closed.mock.calls.length);
+
+    await pb.rename(-1, "Shipped");
+    await pb.save();
+    await until("Ben to be told", () => pb.root.textContent?.includes("Columns changed since you opened settings. Now: Ideas"));
+    expect(pb.closed).not.toHaveBeenCalled();
+    expect(pb.names().at(-1)).toBe("Shipped");
+    const columns = async () => (await a.portal.request<{ board: { columns: { name: string }[] } }>(t.of("Asha").account, "GET", `projects/${t.project}/board`)).board.columns.map((c) => c.name);
+    expect((await columns()).includes("Shipped")).toBe(false);
+
+    await pb.save();
+    await until("Ben's settings to close", () => pb.closed.mock.calls.length);
+    expect((await columns()).at(-1)).toBe("Shipped");
+
+    // Nobody else changed anything since: one press is enough.
+    const again = await settingsOf(a);
+    await again.rename(0, "Backlog");
+    await again.save();
+    await until("the next change to be saved", () => again.closed.mock.calls.length);
+    expect((await columns())[0]).toBe("Backlog");
+  } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
+}, 120_000);

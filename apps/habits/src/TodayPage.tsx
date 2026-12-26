@@ -1,5 +1,6 @@
 // The first screen: what is due today, each with one tick, and the rest folded away under it.
 import { Button, Disclosure, IconButton, KindTile, LinkButton, MenuItem, MenuSep, Popover, Skeleton, Waiting } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { type HabitView, isLeft, tally } from "./core";
 import { longDate, parseDate, shortWeekday, weekdayOf } from "./days";
@@ -62,8 +63,8 @@ function DayHeads({ habit }: { habit: HabitView }) {
   );
 }
 
-export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, reminding, onSkipRest, onStopped, onImport, onExport, onDeleted, onRemind, onKeep, onAway, onPauseAll, onResumeAll, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
-  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: (from?: Details) => void; onStart: OnStart; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void; /** Asks until when, for every habit that is on. */ onPauseAll: (on: HabitView[]) => void; onResumeAll: (paused: HabitView[]) => void;
+export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, reminding, onSkipRest, onStopped, onImport, onExport, onDeleted, onRemind, onKeep, onAway, onPauseAll, onResumeAll, soon, notice, onInsights, onDaysOff, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
+  lists: Lists | null; /** The next days off, in words. */ soon: string | null; /** One thing to answer, over the rows. */ notice?: ComponentChildren; onInsights: () => void; onDaysOff: () => void; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: (from?: Details) => void; onStart: OnStart; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void; /** Asks until when, for every habit that is on. */ onPauseAll: (on: HabitView[]) => void; onResumeAll: (paused: HabitView[]) => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={24} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
@@ -83,6 +84,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, r
           {shared.together?.mayKeep && shared.together.of.size > 0 && <MenuItem icon="cal" onClick={pick(onAway)}>{shared.together.away ? "Change when you are back" : "Say you are away"}</MenuItem>}
           {on.length > 1 && <MenuItem icon="pause" onClick={pick(() => onPauseAll(on))}>{paused.length ? "Pause the others until a day…" : "Pause all until a day…"}</MenuItem>}
           {paused.length > 1 && <MenuItem icon="play" sub={String(paused.length)} onClick={pick(() => onResumeAll(paused))}>Start all again</MenuItem>}
+          {habits.length > 0 && <MenuItem icon="cal" onClick={pick(onDaysOff)}>Days off…</MenuItem>}
           {stopped.length > 0 && <MenuItem icon="history" sub={String(stopped.length)} onClick={pick(onStopped)}>Stopped habits</MenuItem>}
           {deleted > 0 && <MenuItem icon="trash" onClick={pick(onDeleted)}>Deleted habits</MenuItem>}
           <MenuSep />
@@ -102,9 +104,10 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, r
       ) : (
         <>
           <header class="head">
-            <div class="head-text"><h1 class="mini-home-figure num" tabIndex={-1}><Counted text={tally(habits).text} /></h1><p class="muted">{longDate(today, today)}{shared.together?.away ? ` · You are away, back on ${longDate(shared.together.away, today)}` : ""}</p></div>
-            <span class="head-acts"><Button icon="plus" label="Add habit" onClick={() => onAdd()}><span>Add<span class="wide"> habit</span></span></Button>{menu}</span>
+            <div class="head-text"><h1 class="mini-home-figure num" tabIndex={-1}><Counted text={tally(habits).text} /></h1><p class="muted">{longDate(today, today)}{shared.together?.away ? ` · You are away, back on ${longDate(shared.together.away, today)}` : ""}{soon && ` · ${soon}`}</p></div>
+            <span class="head-acts"><Button icon="plus" label="Add habit" onClick={() => onAdd()}><span>Add<span class="wide"> habit</span></span></Button><IconButton icon="chart" label="How it is going" onClick={onInsights} />{menu}</span>
           </header>
+          {notice}
           {head && <DayHeads habit={head} />}
           {due.length > 0 && <Rows habits={due} label="Today" {...rows} />}
           {rest.length > 0 && (
