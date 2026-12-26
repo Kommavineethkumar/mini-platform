@@ -270,7 +270,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     if (document.activeElement?.closest(".inbox form")) { focused.current = true; return; }
     const row = rowEls()[0], tab = list.current?.querySelector<HTMLElement>("button"), on = document.activeElement;
     // The panel gives the keyboard to its first field, which is not where to start.
-    const at = on?.closest(".inbox-find, .inbox-tick") ? tab : on;
+    const at = on?.closest(".inbox-find, .inbox-tick") ? tab ?? null : on;
     // Until the rows are read the first tab holds the keyboard; whoever went on from there meanwhile is left where they are.
     if (row && list.current?.contains(at) && at !== tab) { focused.current = true; return; }
     if (row) focused.current = true;
