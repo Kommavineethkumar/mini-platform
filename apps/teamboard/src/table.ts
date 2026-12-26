@@ -3,10 +3,11 @@ import { assigneeKind, assigneeName, bare, valueWords } from "./core";
 import type { Column, Ctx, FieldDef, Milestone, Person, Task } from "./core";
 import type { TimelineGroup } from "./plan";
 
-export type ViewMode = "board" | "table" | "timeline";
+/** `week` is Labs (week.ts): offered, and shown, only while its switch is on. */
+export type ViewMode = "board" | "table" | "timeline" | "week";
 export const VIEW_ORDER: ViewMode[] = ["board", "table", "timeline"];
-/** The view `v` switches to: board, table, timeline, and round again. */
-export const nextView = (v: ViewMode): ViewMode => VIEW_ORDER[(VIEW_ORDER.indexOf(v) + 1) % VIEW_ORDER.length];
+/** The view `v` switches to: board, table, timeline (and the week, while it is on), and round again. */
+export const nextView = (v: ViewMode, week = false): ViewMode => { const all: ViewMode[] = week ? [...VIEW_ORDER, "week"] : VIEW_ORDER; return all[(all.indexOf(v) + 1) % all.length] ?? "board"; };
 export type SortDir = "asc" | "desc";
 /** `title`, `column`, `assignee`, `due`, `milestone`, or `field:<field id>`. */
 export interface Sort { key: string; dir: SortDir }
@@ -24,7 +25,7 @@ export function parsePrefs(raw: unknown): ViewPrefs {
   const o = raw as { view?: unknown; sort?: unknown; group?: unknown; timeline?: unknown };
   const s = o.sort as { key?: unknown; dir?: unknown } | null | undefined;
   const sort: Sort | null = s && typeof s.key === "string" && s.key && (s.dir === "asc" || s.dir === "desc") ? { key: s.key, dir: s.dir } : null;
-  return { view: o.view === "table" || o.view === "timeline" ? o.view : "board", sort,
+  return { view: o.view === "table" || o.view === "timeline" || o.view === "week" ? o.view : "board", sort,
     ...(typeof o.group === "string" && o.group && o.group.length <= 200 ? { group: o.group } : {}),
     ...(TIMELINE_GROUPS.includes(o.timeline as TimelineGroup) ? { timeline: o.timeline as TimelineGroup } : {}) };
 }

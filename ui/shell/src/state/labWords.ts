@@ -499,6 +499,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   warmups: ["Warm-ups", "Warm up", "Quick games", "This or that", "Quick poll", "One word", "Word cloud", "Icebreaker"],
   watchwork: ["Watch it work", "Watch Builder work", "Leave it", "Where a change lands"],
   weekahead: ["The week ahead", "Plan the week"],
+  weekboard: ["The week on the board", "Plan my week", "Tasks by day", "Spread overdue tasks"],
   weekreview: ["Your week in review", "What I did this week"],
   weekwent: ["Where the week went", "Hours in meetings", "How much time in events", "Week summary", "Time spent this week"],
   welcome: ["Welcome home", "Creative templates", "Start from a template", "Hop in"],
