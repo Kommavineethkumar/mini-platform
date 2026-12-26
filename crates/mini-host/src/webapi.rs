@@ -196,6 +196,7 @@ pub(crate) async fn call(state: &S, app: &InstalledApp, call: CapCall) -> MiniRe
                 let allowed = may_read(state, app, &api)?;
                 if allowed || mine {
                     a["allowed"] = json!(allowed);
+                    if let Some(o) = a.as_object_mut() { o.remove("uid"); }
                     list.push(a);
                 }
             }
