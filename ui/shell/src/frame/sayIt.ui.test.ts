@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { SAYIT_COMMAND } from "@mini/types/sayIt";
+import { SAYIT_COMMAND, SEND_COMMAND } from "@mini/types/sayIt";
 import { labSayIt } from "../state/labs";
 import type { SayCatalog, SayStep } from "../state/sayIt";
 import {
@@ -81,6 +81,24 @@ describe("Say it, see it: the store", () => {
   it("opening tells Voice to keep the words for the bar before it starts listening", () => {
     expect(openSayIt()).toBe(true);
     expect(told).toEqual([{ name: SAYIT_COMMAND, args: { on: true } }, { name: "voice.start", args: { source: "sayit" } }]);
+  });
+
+  it("the key again, Return or Done talking ends the turn in a noisy room, and the words so far are kept", () => {
+    openSayIt();
+    mount();
+    act(() => { listening("", "server"); });
+    act(() => { runCommand(SAYIT_OPEN); });
+    expect(told.at(-1)).toEqual({ name: SEND_COMMAND, args: {} });
+    expect(told.filter((t) => t.name === "voice.start")).toHaveLength(1);
+    told = [];
+    act(() => { byText("Done talking")!.click(); });
+    expect(told).toEqual([{ name: SEND_COMMAND, args: {} }]);
+    told = [];
+    act(() => { document.querySelector(".si")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(told).toEqual([{ name: SEND_COMMAND, args: {} }]);
+    act(() => { heard("open notes"); });
+    expect(sayFinal.value).toBe(true);
+    expect(ran).toEqual([]);
   });
 
   it("without the Voice app it says so and starts nothing", () => {

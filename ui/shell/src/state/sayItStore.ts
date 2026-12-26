@@ -18,7 +18,7 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { enterWord } from "@mini/kit";
 import { parseVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { SAYIT_COMMAND } from "@mini/types/sayIt";
+import { SAYIT_COMMAND, SEND_COMMAND } from "@mini/types/sayIt";
 import { labSayIt } from "./labSignals";
 import { VOICE_ID } from "./island";
 import { answerOf, checkOf, mayAnswer, missingOf, normalize, sentence, stepOf, withSlot, type SayCatalog, type SayCheck, type SayChoice, type SayPlan, type SayStep, type SlotKey } from "./sayIt";
@@ -149,6 +149,8 @@ function listen(): boolean {
 /** Open the bar's spoken mode and start listening. False (with a note) when the setting is off or Voice cannot take it. */
 export function openSayIt(): boolean {
   if (!labSayIt.peek()) return false;
+  // The same key again while it listens: done talking, rather than starting over and losing the words.
+  if (sayOpen.peek() && sayVoice.peek().listening) { doneTalking(); return true; }
   cat = null;
   for (const k of Object.keys(found)) delete found[k];
   clearPlan();
@@ -181,6 +183,11 @@ export function talkAgain(): void {
   sayNote.value = null;
   sayHelp.value = false;
   if (!listen()) sayNote.value = NO_VOICE;
+}
+
+/** That was the whole of it (Done talking): in a noisy room no silence ends the turn. The words heard so far come back as the final ones. */
+export function doneTalking(): void {
+  if (sayOpen.peek() && sayVoice.peek().listening) deps.tellVoice(SEND_COMMAND, {});
 }
 
 /** Close the spoken mode: Voice gets its words back and the session the bar started ends. `said` is announced. */

@@ -14,7 +14,7 @@ import { confirmLabel, gateLine, missingOf, sentence, type SayPlan, type SaySlot
 import { examplesFrom } from "../state/sayItRead";
 import {
   BEAT_MS, changeSlot, closeSayIt, confirmSayIt, dropStep, leaveCheck, pickChoice, pressCheck, sayAt, sayBeat, sayBusy, sayCatalog, sayCheck, sayChoices, sayDone, sayFinal, sayHelp, sayNote,
-  sayNow, sayOpen, sayPlan, sayPlans, sayTyped, sayUndo, sayUndoBusy, sayUndoReady, sayVoice, sayWords, showHelp, stopBeat, talkAgain, undoSayIt,
+  sayNow, sayOpen, sayPlan, sayPlans, sayTyped, sayUndo, sayUndoBusy, sayUndoReady, sayVoice, sayWords, showHelp, stopBeat, doneTalking, talkAgain, undoSayIt,
 } from "../state/sayItStore";
 import { minutesLeft, sayUndoWords } from "../state/sayItUndo";
 import { paletteOpen } from "../state/store";
@@ -270,6 +270,8 @@ export function SayItBar() {
     const t = e.target as HTMLElement | null;
     if (t?.tagName === "SELECT" || t?.tagName === "BUTTON" || sayCheck.peek()) return;
     e.preventDefault();
+    // Still talking and nothing settled to confirm: Return says that was all of it.
+    if (v.listening && !(plan && final)) { doneTalking(); return; }
     confirmSayIt();
   };
 
@@ -301,7 +303,7 @@ export function SayItBar() {
               {beat !== null && <span class="si-beat" aria-hidden="true" style={{ animationDuration: `${BEAT_MS}ms` }} />}
               {plan && !choices.length ? (plans.length > 1 && at === 0 && plan.gate === "run" ? `Do all ${plans.length}` : beat !== null ? "Open now" : confirmLabel(plan)) : "Do it"}
             </Button>
-            {beat !== null ? <Button onClick={() => stopBeat()}>Wait</Button> : <Button icon="mic" disabled={v.listening || busy} onClick={() => talkAgain()}>Talk again</Button>}
+            {beat !== null ? <Button onClick={() => stopBeat()}>Wait</Button> : v.listening ? <Button icon="check" onClick={() => doneTalking()}>Done talking</Button> : <Button icon="mic" disabled={busy} onClick={() => talkAgain()}>Talk again</Button>}
           </>}
           <Button kind="ghost" onClick={() => closeSayIt(at > 0 ? "Closed. The other steps did not run." : "Closed. Nothing ran.")}>Cancel</Button>
           {!check && !sayHelp.value && !idle && <Button kind="ghost" onClick={() => showHelp()}>What can I say?</Button>}
