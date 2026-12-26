@@ -1,11 +1,13 @@
 /* Finding a row (InboxFind.tsx) and several at once (InboxSeveral.tsx). */
 .inbox-walk-go { flex: none; margin-block: calc(-1 * var(--sp-05)); }
 .inbox-head > :is([role="tablist"], .mini-tabs) { flex: none; }
+.inbox:has(> .inbox-find) { max-height: min(calc(80 * var(--dvh)), 640px); }
 .inbox-find { flex: none; display: grid; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-2); }
 .inbox-chips { gap: var(--sp-1); }
 .inbox-chips > .chip { max-width: 100%; }
+.inbox-work:has(> .inbox-tick) > .inbox-lead { grid-column: 1; }
 /* The tick lies on the picture: a tap there ticks the row, and it is seen once the row is pointed at, has the keyboard, or any is ticked. */
-.inbox-tick { grid-area: 1 / 1; justify-self: center; align-self: start; display: grid; place-items: center; inline-size: 28px; block-size: 28px; margin-top: var(--sp-05); border-radius: var(--r-round); opacity: 0; z-index: 1; }
+.inbox-tick { grid-area: 1 / 1; justify-self: center; align-self: start; display: grid; place-items: center; inline-size: 28px; block-size: 28px; margin-top: var(--sp-05); border-radius: var(--r-round); opacity: 0; position: relative; }
 .inbox-tick > .mini-check { justify-content: center; inline-size: 100%; block-size: 100%; }
 .inbox-tick .box { align-self: center; }
 .inbox-tick .sr-only { position: absolute; }

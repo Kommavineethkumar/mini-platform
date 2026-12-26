@@ -54,6 +54,9 @@ export function InboxWalk() {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "?") { take(() => setKeys(!keys)); return; }
     if (keys || covered || !stops.length) return;
+    // The box is open and the keyboard is still on the card: what is typed is meant for the box, and does nothing to the card.
+    const box = document.querySelector<HTMLElement>(".walk-answers form:not([data-exit] *) textarea:not(:disabled)");
+    if (box && e.key.length === 1) { box.focus(); return; }
     const key = e.key.toLowerCase(), n = Number(key) - 1;
     if (key === "u" || key === "z") take(() => void undoWalk());
     else if (key === "arrowright" || key === "j") take(() => { if (!over) skip(1); });
@@ -71,9 +74,10 @@ export function InboxWalk() {
 
   const last = undoable.value.at(-1), behind = front ? Math.min(2, stops.length - 1 - walk.value.at) : 0;
   const footer = !stops.length || covered ? undefined
+    : keys ? <Button onClick={() => setKeys(false)}>Back to the card</Button>
     : over ? <EndActions />
       : choosing ? (
-        <fieldset class="walk-until" aria-label="Snooze it" >
+        <fieldset class="walk-until" aria-label="Snooze it">
           <span class="walk-until-name" aria-hidden="true">Snooze</span>
           {choices.map((u, i) => <Button key={u.id} size="sm" label={`Snooze: ${u.words}${u.at ? `, ${u.at}` : ""}`} shortcut={String(i + 1)} {...(u.at ? { title: u.at } : {})} onClick={() => until(u)}><Kbd silent>{i + 1}</Kbd>{u.words}</Button>)}
           <Button size="sm" kind="ghost" onClick={() => { setChoosing(false); focusCard(); }}>Cancel</Button>
@@ -91,7 +95,7 @@ export function InboxWalk() {
         </>
       );
   return (
-    <Dialog title="Go through your inbox" width={660} class="inbox-walk" first="[data-walk-front]" onClose={closeWalk} footer={footer} still>
+    <Dialog title="Go through your inbox" width={660} class="inbox-walk" first="[data-walk-front]" canEscape={() => !document.activeElement?.closest("[data-own-escape]")} onClose={closeWalk} footer={footer} still>
       {stops.length > 0 && !covered && (
         <div class="walk-head">
           <ProgressLine value={partDone(walk.value)} color="var(--sys-accent)" label="How far you are" />
@@ -162,10 +166,10 @@ function Row({ s, v }: { s: Stop; v: InboxView }) {
       <header class="walk-who">
         <span aria-hidden="true"><Avatar name={v.who} size={40} /></span>
         <div class="walk-by"><span class="walk-line"><b>{v.by}</b> {v.what}</span><h3 class="walk-title">{listed(v.title)}</h3></div>
-        {v.yours && fresh && <Chip tone="progress">Waiting on you</Chip>}
       </header>
       <Body k={`${said}|${around.length}|${a.open}`}>
         <p class="walk-facts">
+          {v.yours && fresh && <Chip tone="progress">Waiting on you</Chip>}
           {v.due && <Fact icon="cal" late={v.due.late}>{v.due.words}</Fact>}
           <Fact icon="folder">{v.where}</Fact>
           <Fact icon="clock" title={at}>{inboxBack.value.has(v.id) ? "Back from snooze" : v.when}</Fact>
@@ -174,7 +178,7 @@ function Row({ s, v }: { s: Stop; v: InboxView }) {
         {said && <blockquote class="walk-said">{said}</blockquote>}
         {a.about && <section class="walk-around" aria-label="What the task says"><h4>What the task says</h4><p>{a.about}</p></section>}
         {around.length > 0 && (
-          <section class="walk-around"><h4 id="walk-around">Around it</h4>
+          <section class="walk-around"><h4 id="walk-around">Also said there</h4>
             <ul aria-labelledby="walk-around">{around.map((l) => <li key={l.id}><b>{l.who}</b> {l.words}</li>)}</ul>
           </section>
         )}

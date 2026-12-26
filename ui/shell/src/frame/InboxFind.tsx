@@ -14,7 +14,7 @@ export function InboxFind({ rows, find, onFind, found }: { /** Every row there i
   const [all, setAll] = useState(false);
   const { shown, more } = chipsInSight(chipsOf(rows, find, meOn), all);
   return (
-    <div class="inbox-find" role="search">
+    <div class="inbox-find" role="search" data-own-escape="">
       <Field ariaLabel="Search your inbox" placeholder="Search people, titles, places or words" icon="search" value={find.words} onInput={(words) => onFind({ ...find, words })} />
       {(shown.length > 0) && (
         <ChipGroup label="Show only" class="inbox-chips">

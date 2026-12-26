@@ -72,3 +72,22 @@ export function chipsInSight(chips: readonly FindChip[], all: boolean): { shown:
 }
 /** A press on a chip: it is the one of its sort, or none is. */
 export const pressChip = (f: Find, c: FindChip): Find => (c.kind ? { ...f, kind: c.on ? null : c.kind } : { ...f, place: c.on ? null : c.place });
+
+// ------------------------------------------------------------------ ticking several
+
+/** The rows ticked, by their work, and the one a range starts from. */
+export interface Ticked { on: ReadonlySet<string>; from: string | null }
+export const NONE: Ticked = { on: new Set(), from: null };
+export function tick(t: Ticked, id: string): Ticked {
+  const on = new Set(t.on);
+  if (!on.delete(id)) on.add(id);
+  return { on, from: id };
+}
+/** From the last one ticked to this one, as they are listed. With no start in sight, this one alone. */
+export function tickTo(t: Ticked, id: string, order: readonly string[]): Ticked {
+  const a = t.from === null ? -1 : order.indexOf(t.from), b = order.indexOf(id);
+  if (a < 0 || b < 0) return { on: new Set([...t.on, id]), from: id };
+  return { on: new Set([...t.on, ...order.slice(Math.min(a, b), Math.max(a, b) + 1)]), from: t.from };
+}
+/** What is ticked and still listed: nothing is done to a row the person cannot see. */
+export const tickedIn = (t: Ticked, rows: readonly InboxView[]): InboxView[] => (t.on.size ? rows.filter((v) => t.on.has(v.id)) : []);

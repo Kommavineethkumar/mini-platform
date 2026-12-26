@@ -1,6 +1,8 @@
 /* "Go through them" (InboxWalk.tsx): one large card, and the edges of the next two behind it. Every card has the same size, so nothing
    moves from one to the next but the card itself. */
 .inbox-walk { --walk-h: min(calc(48 * var(--dvh)), 400px); }
+/* The ground is a shade off the cards, so they and the pile behind read as cards. */
+.inbox-walk > :is(.dh, .db) { background: var(--wash); }
 .inbox-walk > .dh { padding-bottom: var(--sp-05); }
 .inbox-walk > .db { padding: var(--sp-1) var(--sp-5) var(--sp-5); gap: var(--sp-2); overflow: hidden; }
 .walk-head { display: flex; align-items: center; gap: var(--sp-3); }
@@ -9,23 +11,22 @@
 .walk-n { flex: none; font-size: var(--fs-sm); color: var(--muted); }
 .walk-state { flex: 1; display: grid; place-items: center; min-height: var(--walk-h); outline: none; }
 .walk-state > * { width: 100%; }
-.walk-stage { position: relative; flex: 1; height: var(--walk-h); min-height: 0; margin-bottom: var(--sp-5); }
+.walk-stage { position: relative; flex: 0 1 var(--walk-h); min-height: 0; margin-bottom: var(--sp-5); }
 /* The edges of what comes next. They say how much is left without a number. */
-.walk-peek { position: absolute; inset: auto 0 0; height: 60%; border-radius: var(--r-3xl); border: 1px solid var(--hair-0); background: var(--raised); box-shadow: var(--card-shadow); opacity: 0; transition: opacity var(--dur-settle) var(--ease-settle), transform var(--dur-settle) var(--ease-settle); }
+.walk-peek { position: absolute; inset: auto 0 0; height: 60%; border-radius: var(--r-3xl); border: 1px solid var(--hair2); background: var(--raised); opacity: 0; transition: opacity var(--dur-settle) var(--ease-settle), transform var(--dur-settle) var(--ease-settle); }
 .walk-peek:nth-child(2) { transform: translateY(9px) scale(.965); }
 .walk-peek:nth-child(1) { transform: translateY(18px) scale(.93); }
 .walk-stage:is([data-behind="1"], [data-behind="2"]) > .walk-peek:nth-child(2) { opacity: .85; }
 .walk-stage[data-behind="2"] > .walk-peek:nth-child(1) { opacity: .55; }
 .walk-card { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-3); box-sizing: border-box; padding: var(--sp-5); border: 1px solid var(--hair); border-radius: var(--r-3xl); background: var(--raised); box-shadow: var(--card-shadow); outline: none; overflow: hidden; }
-.walk-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.walk-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .walk-who { flex: none; display: flex; align-items: flex-start; gap: var(--sp-3); }
-.walk-who > .chip { flex: none; margin-inline-start: auto; }
 .walk-by { min-width: 0; display: grid; gap: var(--sp-05); }
 .walk-line { font-size: var(--fs-body); color: var(--ink2); overflow-wrap: anywhere; }
 .walk-line > b { font-weight: var(--fw-semibold); color: var(--ink); }
 .walk-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); overflow-wrap: anywhere; text-wrap: pretty; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .walk-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); }
-.walk-facts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
+.walk-facts { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
 .walk-fact { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; overflow-wrap: anywhere; }
 .walk-fact > svg { flex: none; }
 .walk-fact[data-late] { color: var(--warn-ink); }
@@ -44,6 +45,8 @@
 .walk-answers .inbox-picks { gap: var(--sp-2); }
 .walk-answers .btn.sm { min-height: var(--hit); padding-inline: var(--sp-3); font-size: var(--fs-body); }
 .walk-answers .inbox-say { margin: 0; }
+/* While a reply is written there is one Send, and nothing else to press by mistake. */
+.inbox-walk:has(.inbox-say) > .df > :not(.walk-move) { visibility: hidden; }
 /* The footer: where the person is on one side, what to do with the card on the other. */
 .walk-move { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-end: auto; }
 .walk-until { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -61,8 +64,8 @@
 /* A card comes up from the pile, or back from where it went. The one that goes leaves toward where it goes: done to the end, later down
    and to the start, skipped under the pile. */
 .walk-card { animation: walk-up var(--dur-settle) var(--ease-settle); --exit: on; --exit-dur: var(--dur-slow); --exit-y: 14px; --exit-scale: .94; }
-.walk-stage[data-way="done"] > .walk-card { --exit-x: 72px; --exit-y: 0px; --exit-scale: .98; }
-.walk-stage[data-way="later"] > .walk-card { --exit-x: -72px; --exit-y: 24px; --exit-scale: .92; }
+.walk-stage[data-way="done"] > .walk-card { --exit-x: 140px; --exit-y: 0px; --exit-scale: .98; }
+.walk-stage[data-way="later"] > .walk-card { --exit-x: -140px; --exit-y: 32px; --exit-scale: .92; }
 .walk-stage[data-way="back"] > .walk-card { animation-name: walk-back; }
 .walk-end > .walk-tick { animation: mini-tick var(--dur-layout) var(--ease-pop) var(--dur-base) backwards; }
 @keyframes walk-up { from { opacity: .4; transform: translateY(9px) scale(.965); } }
@@ -80,9 +83,10 @@
 @media (max-width: 560px) {
   .inbox-walk.mini-dialog { --dlg-top: 0px; inset: 0; max-height: none; height: 100%; border-radius: 0; padding-top: max(var(--safe-top), var(--traffic-clear)); padding-bottom: var(--bottom-inset); box-sizing: border-box; }
   .inbox-walk > .db { padding-inline: var(--sp-3); }
-  .walk-stage { height: auto; }
+  .walk-stage { flex: 1; }
   .walk-card { padding: var(--sp-4); }
+  /* Moving about on one line, what to do with the card on the next, so neither jumps when Undo comes. */
   .inbox-walk > .df { flex-wrap: wrap; padding-inline: var(--sp-3); }
-  .walk-who { flex-wrap: wrap; }
-  .walk-by { flex: 1; }
+  .inbox-walk > .df > .walk-move { flex: 1 0 100%; }
+  .inbox-walk > .df > .btn { flex: 1 1 0; }
 }

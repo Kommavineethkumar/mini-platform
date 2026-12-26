@@ -19,8 +19,8 @@ import { connectToTeam, inboxBack, inboxError, inboxHeard, inboxLoading, inboxOp
 import { bellWaiting } from "../state/inboxBell";
 import { everyoneAsks, skipAsk, wireEveryone } from "../state/inboxEveryone";
 import { wireCatchUp } from "../state/inboxCatchUp";
-import { NO_FIND, findIn, finding, hasWords, type Find } from "../state/inboxFindLogic";
-import { NONE, readSeveral, tick, tickTo, tickedIn, type Ticked } from "../state/inboxSeveral";
+import { NONE, NO_FIND, findIn, finding, hasWords, tick, tickTo, tickedIn, type Find, type Ticked } from "../state/inboxFindLogic";
+import { readSeveral } from "../state/inboxSeveral";
 import { WALK_FROM, openWalk, walkable } from "../state/inboxWalk";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
@@ -199,6 +199,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     if ((e.target as HTMLElement).closest(".inbox-find input")) {
       if (e.key !== "Escape" && e.key !== "ArrowDown" && e.key !== "Enter") return;
       e.preventDefault(); e.stopPropagation();
+      if (e.key === "Escape" && find.words) { setFind({ ...find, words: "" }); return; }
       if (e.key === "Escape") setSearching(false);
       const first = rowEls()[0];
       if (first) first.focus(); else if (e.key === "Escape") onClose();
@@ -266,7 +267,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     if (focused.current) return;
     // Opened from the launcher to write a reply: the box has the keyboard already.
     if (document.activeElement?.closest(".inbox form")) { focused.current = true; return; }
-    const row = rowEls()[0], tab = list.current?.querySelector<HTMLElement>("button"), at = document.activeElement?.closest(".inbox-find") ? tab : document.activeElement;
+    const row = rowEls()[0], tab = list.current?.querySelector<HTMLElement>("button"), on = document.activeElement;
+    // The panel gives the keyboard to its first field, which is not where to start.
+    const at = on?.closest(".inbox-find, .inbox-tick") ? tab : on;
     // Until the rows are read the first tab holds the keyboard; whoever went on from there meanwhile is left where they are.
     if (row && list.current?.contains(at) && at !== tab) { focused.current = true; return; }
     if (row) focused.current = true;
@@ -276,7 +279,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const waiting = needsCount(agents);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the rows inside; the dialog around it is the Popover's
-    <div class="inbox" data-ticking={several.length ? "" : undefined} onKeyDownCapture={() => acted(true)} onPointerDownCapture={() => acted(false)} onKeyDown={onKeyDown} ref={list}>
+    <div class="inbox" data-ticking={several.length ? "" : undefined} data-own-escape={several.length ? "" : undefined} onKeyDownCapture={() => acted(true)} onPointerDownCapture={() => acted(false)} onKeyDown={onKeyDown} ref={list}>
       <header class="inbox-head">
         {team ? <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[{ value: "team", label: "Team" }, { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" }]} />
           : <h2 class="inbox-name">Inbox</h2>}
