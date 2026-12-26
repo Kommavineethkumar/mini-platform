@@ -34,6 +34,11 @@
 .creative-templates .tpl-sticky { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding: var(--sp-05); border-radius: var(--r-2xs); background: var(--raised); color: var(--ink); font-size: var(--fs-micro); line-height: var(--lh-tight); transform: rotate(calc((var(--j, 0) - 1) * .6deg)); }
 .creative-templates .tpl-setup-look .tpl-sticky { -webkit-line-clamp: 3; font-size: var(--fs-sm); }
 .creative-templates .tpl-lane.lit .tpl-sticky { animation: creative-tpl-nudge var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--j, 0) * var(--dur-fast)); }
+/* Lanes of a session's own (laneShape.ts): their colours, and a board of many lanes that shows its cards without words. */
+.creative-templates .tpl-lane[data-color] { --k: var(--own); --k-ink: color-mix(in srgb, var(--own) 70%, var(--ink)); border-top: 2px solid var(--own); }
+.creative-templates .tpl-board.many .tpl-lane-name { height: var(--sp-1); border-radius: var(--r-pill); background: color-mix(in srgb, var(--k) 45%, transparent); color: transparent; }
+.creative-templates .tpl-board.many .tpl-sticky { height: var(--sp-3); padding-block: 0; color: transparent; }
+.creative-templates .tpl-own { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); overflow-wrap: anywhere; text-wrap: pretty; }
 
 /* The ribbon of steps: each part as wide as its minutes. */
 .creative-templates .tpl-ribbon { display: flex; gap: var(--sp-05); height: 6px; margin-top: var(--sp-1); }
