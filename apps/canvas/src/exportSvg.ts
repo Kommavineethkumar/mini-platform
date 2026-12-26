@@ -309,7 +309,7 @@ const more = (kind: MoreKind): ShapeWriter => (s, box, cx) => {
   const p = bodyPaint(s, cx.palette);
   if (!p) return [];
   const inner = innerOf(kind, box.w, box.h), stroke = s.stroke !== "none" ? shown(cx.palette.fills[s.stroke]?.stroke) : undefined;
-  return [`<path d="${segsText(outlineOf(kind, box.w, box.h), box.x, box.y)}" ${p}/>`, ...(inner.length && stroke ? [`<path d="${segsText(inner, box.x, box.y)}" fill="none" ${paint("stroke", stroke)} stroke-width="1"/>`] : [])];
+  return [`<path d="${segsText(outlineOf(kind, box.w, box.h), box.x, box.y)}" ${p}/>`, ...(inner.length && stroke ? [`<path d="${segsText(inner, box.x, box.y)}" fill="none" ${edgePaint(s, stroke)}/>`] : [])];
 };
 /** An icon or a sticker (art.ts); one this build does not have leaves nothing. */
 const art: ShapeWriter = (s, box, cx) => artSvg(s, box.x, box.y, (s.fill === "none" || s.fill === "neutral" ? undefined : shown(cx.palette.fills[s.fill]?.stroke)) ?? cx.palette.ink) ?? [];
