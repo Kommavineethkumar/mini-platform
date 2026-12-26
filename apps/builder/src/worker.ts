@@ -7,7 +7,9 @@
 //     to read and send (core/appChange.ts). Neither changes an app.
 //   * `builder.app.take.v1` and `builder.app.copies.v1`: an app of the person's other workspace, kept here as a copy or as the next
 //     version of the app that it belongs with (core/carry.ts), and `builder.app.parcel.v1`: one of the apps here, to be copied so. For Mini's own window only: any caller but the person is refused.
-//   * `builder.launcher.make.v1`: the ready-made apps as a screen of Mini's launcher (core/ready/launcher.ts). Reads nothing.
+//   * `builder.starters.find.v1` and `builder.starter.use.v1`: the person's own starters and the ready-made apps, and a new app made from
+//     one (core/ready/use.ts). It is kept in Builder as a draft is: no model takes part, and nothing is installed, shared or published.
+//   * `builder.launcher.make.v1`: the same starters as a screen of Mini's launcher (core/ready/launcher.ts). Only reads.
 //   * `builder.vibe.check.v1`: whether an app keeps to a style and its rules (core/vibe/action.ts). Asks the person's model; keeps nothing.
 //   * `builder.app.check.v1`, `builder.app.fix.v1`: the vibe check of an app made here, and putting right what it finds (core/vibe/made.ts).
 //     A fix is a new version in Builder. It installs, shares and publishes nothing.
@@ -20,6 +22,7 @@ import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from 
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
 import { makeScreen, type MakeInput, readyFound } from "./core/ready/launcher";
+import { findStarters, ownStarters, type StarterUseInput, type StarterUseOutput, type StartersFindOutput, useStarter } from "./core/ready/use";
 import { type VibeCheckInput, checkFromRequest } from "./core/vibe/action";
 import type { Ask, VibeResult } from "./core/vibe/check";
 import { type Change, checkMade, fixMade, type MadeFix, type MadeVibe } from "./core/vibe/made";
@@ -34,6 +37,8 @@ export type BuilderActions = {
   "builder.widget.drafts.v1": { input: Record<string, never> | undefined; output: BuilderWidget };
   "builder.drawing.look.v1": { input: DrawingLookInput; output: DrawingLookOutput };
   "builder.draft.create.v1": { input: DraftCreateInput; output: DraftCreateOutput };
+  "builder.starters.find.v1": { input: { find?: string } | undefined; output: StartersFindOutput };
+  "builder.starter.use.v1": { input: StarterUseInput; output: StarterUseOutput };
   "builder.apps.list.v1": { input: { find?: string } | undefined; output: { apps: AppRow[]; more: number } };
   "builder.launcher.make.v1": { input: MakeInput | undefined; output: LauncherAnswer };
   "builder.launcher.apps.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -124,14 +129,22 @@ export default defineWorker<BuilderActions>({
     await addDraft(kvOf(ctx), draft);
     return output;
   },
-  async "builder.launcher.make.v1"(input) {
-    return makeScreen(input);
+  async "builder.starters.find.v1"(input, ctx) {
+    return findStarters(kvOf(ctx), input);
+  },
+  async "builder.starter.use.v1"(input, ctx) {
+    return useStarter(kvOf(ctx), input);
+  },
+  async "builder.launcher.make.v1"(input, ctx) {
+    // A list of starters that cannot be read leaves the ready-made ones.
+    return makeScreen(input, (await ownStarters(kvOf(ctx))) ?? []);
   },
   async "builder.apps.list.v1"(input, ctx) {
     return listApps(kvOf(ctx), input);
   },
   async "builder.launcher.apps.v1"(input, ctx) {
-    return readyFound(appsFound(projectRows(await get(ctx, PROJECTS_KEY))), input?.query);
+    const [projects, own] = await Promise.all([get(ctx, PROJECTS_KEY), ownStarters(kvOf(ctx))]);
+    return readyFound(appsFound(projectRows(projects)), input?.query, own ?? []);
   },
   async "builder.app.change.v1"(input, ctx) {
     return keepChange(kvOf(ctx), input);
