@@ -47,6 +47,8 @@ import type { Speech } from "./useDictation";
 import { isLong } from "@mini/sdk/write-down";
 import { errorCard, isStillHeard, needsModel, path, said } from "../core/errors";
 import { isReading } from "../core/reading";
+import { readBackTo } from "../recordings/passage";
+import { type OpenRecording, LazyRecordings, useRecordingNow } from "../recordings/Lazy";
 import { readMade } from "../words/made";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
@@ -88,7 +90,7 @@ function useKeepFocus(from: string, to: string, when: unknown) {
 /** A Voice setting that another part of the view can bring into view when it opens Settings. */
 type SettingsRow = "shortcut" | "provider" | "device" | "packs" | "speaker";
 /** The pages of the view. `settings` is over them and goes back to the one it was opened from. */
-type Page = "live" | "read" | "debrief";
+type Page = "live" | "recordings" | "read" | "debrief";
 
 type DebriefMod = {
   Debrief: typeof import("./Debrief").Debrief;
@@ -142,6 +144,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
   const theReader = useRef(reader);
   theReader.current = reader;
+  /** The recording that is open under Recordings. */
+  const [recording, setRecording] = useState<OpenRecording | null>(null), recordingNow = useRecordingNow(v);
   /** Something kept while listening led back to a text that is gone. */
   const [lost, setLost] = useState<Listen | null>(null);
   const handoffs = useHandoffs(), messages = useSaid(v, host, cfg, reader, handoffs);
@@ -184,7 +188,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     void host.refreshAgent().then(() => setAgentOk(host.agentInstalled() !== false));
     const offSettings = mini.on("settings", (raw) => { saved.current = readSettings(raw as Record<string, unknown>); showSettings(); });
     // The entry in the island asks to open Voice: this view is already open.
-    const offOpen = mini.activities.onOpen((e) => { if (e.id === "voice.reading") setSection("read"); return { ok: true }; });
+    const offOpen = mini.activities.onOpen((e) => { if (e.id === "voice.reading") setSection("read"); if (e.id === "voice.recording") { setRecording(null); setSection("recordings"); } return { ok: true }; });
     return () => { offSettings(); offOpen(); };
   }, []);
 
@@ -208,6 +212,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         setBackTo(debrief);
         return;
       }
+      const there = readBackTo(p);
+      if (there) { setRecording(there); setSection("recordings"); return; }
       const listen = readListen(p);
       if (listen) { void theReader.current.openAt(listen.id, listen.at, first).then((was) => { if (was === "before") return; setLost(was === "lost" ? listen : null); setSection("read"); }); return; }
       const id = (p as { message?: unknown } | null | undefined)?.message;
@@ -234,7 +240,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
   }, [cfg.shortcut, s.phase]);
 
-  useEffect(() => { try { mini.ui?.setTitle?.(section === "settings" ? "Settings" : section === "words" ? "Words and snippets" : section === "read" && reader.text ? reader.text.name : s.phase === "off" ? "Voice" : s.status || "Voice", "Voice"); } catch { /* the title is a nicety */ } }, [s.phase, s.status, section, reader.text?.name]);
+  useEffect(() => { try { mini.ui?.setTitle?.(section === "settings" ? "Settings" : section === "words" ? "Words and snippets" : section === "read" && reader.text ? reader.text.name : section === "recordings" ? "Recordings" : s.phase === "off" ? "Voice" : s.status || "Voice", "Voice"); } catch { /* the title is a nicety */ } }, [s.phase, s.status, section, reader.text?.name]);
 
   /** Saves one change; the promise says whether it was kept (the talk shortcut's Save waits for it, flow VOI-08). */
   const save = (patch: Partial<VoiceSettings>): Promise<boolean> => {
@@ -269,7 +275,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       <h1 class="sr-only">Voice</h1>
       {section !== "settings" && section !== "words" && (
         <div class="vhead">
-          <ModeNav section={section} reading={!!reader.state && isReading(reader.state)} fresh={handoffs.fresh ? "handoff" : messages.fresh ? "message" : ""} onSection={setSection} />
+          <ModeNav section={section} reading={!!reader.state && isReading(reader.state)} recording={recordingNow} fresh={handoffs.fresh ? "handoff" : messages.fresh ? "message" : ""} onSection={setSection} />
           <IconButton icon="gear" label="Voice settings" onClick={() => openSettings()} />
         </div>
       )}
@@ -281,6 +287,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       )}
       {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} messages={messages} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
       {section === "live" && <Live v={v} speech={messages.speech} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onWords={openWords} onPage={setSection} canRead={reader.hasVoice === true} />}
+      {section === "recordings" && <LazyRecordings v={v} host={host} cfg={cfg} open={recording} onOpen={setRecording} />}
       {section === "read" && <ReadAloud reader={reader} host={host} lost={lost} onLost={() => setLost(null)} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
       {section === "settings" && <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onWords={() => openWords()} onDone={() => { setFocusRow(null); setSection(back); }} />}
       {section === "words" && <VoiceWords v={v} host={host} cfg={cfg} speech={messages.speech} said={wordsFrom.said} onDone={() => setSection(wordsFrom.back)} />}
@@ -295,11 +302,11 @@ function VoiceWords({ v, host, cfg, speech, said, onDone }: { v: VoiceView; host
   return <WordsPage lang={cfg.language} speech={speech} deaf={v.state.engineLabel === NO_ENGINE || v.status.state === "down"} service={service} said={said} onDone={onDone} />;
 }
 
-/** Talk / Read aloud / Debrief: a quiet kit segmented switch (tabs; the chosen one is `aria-selected`). A text being read, and a teammate's new handoff or message, say so from here too. */
-export function ModeNav({ section, reading = false, fresh, onSection }: { section: Page | "settings"; reading?: boolean; /** What a teammate shared since the last look. True is a handoff. */ fresh?: boolean | "handoff" | "message" | ""; onSection: (s: Page) => void }) {
+/** Talk / Recordings / Read aloud / Debrief: a quiet kit segmented switch (tabs; the chosen one is `aria-selected`). A text being read, and a teammate's new handoff or message, say so from here too. */
+export function ModeNav({ section, reading = false, recording = false, fresh, onSection }: { section: Page | "settings"; reading?: boolean; /** A recording for the library is going on. */ recording?: boolean; /** What a teammate shared since the last look. True is a handoff. */ fresh?: boolean | "handoff" | "message" | ""; onSection: (s: Page) => void }) {
   return (
     <Segmented<Page> label="Voice mode" value={section === "settings" ? "live" : section} onChange={onSection}
-      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={14} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
+      items={[{ value: "live", label: "Talk" }, { value: "recordings", label: recording ? <><i class="rc-tab-dot" aria-hidden="true" />Recordings<span class="sr-only">, recording now</span></> : "Recordings" }, { value: "read", label: reading ? <><Icon name="speaker" size={14} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
   );
 }
 

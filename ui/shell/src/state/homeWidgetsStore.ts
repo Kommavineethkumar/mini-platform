@@ -8,6 +8,7 @@ import { computed, effect, signal } from "@preact/signals";
 import { placementsOf, type Context } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "./announce";
+import { bringPartBack } from "./homeArrangeStore";
 import { keptShown } from "./homeKeptStore";
 import { addHomeWidget, dropGone, HOME_WIDGETS_KEY, parseHomeWidgets, putWidgetBack, sameWidget, serializeHomeWidgets, type HomeLists, type WidgetRef } from "./homeWidgets";
 import { labKeptOnHome } from "./labSignals";
@@ -89,6 +90,7 @@ export function keepWidget(w: WidgetRef, name = nameOf(w)): boolean {
   if (!at || !homeTakesWidgets.peek() || widgetOnHome(w)) return false;
   if (homeWidgetsFull.peek()) { toast(HOME_FULL, { icon: "warn" }); return false; }
   if (!edit(at, (items) => addHomeWidget(items, w, here))) return false;
+  bringPartBack("kept");
   announce(`Kept ${name} on Home`);
   toast("Kept on Home.", { icon: "star", action: "Undo", undo: true, onAction: () => { edit(at, (items) => without(items, w)); } });
   return true;

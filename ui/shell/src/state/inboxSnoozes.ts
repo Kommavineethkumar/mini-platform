@@ -2,7 +2,7 @@
 // clock that brings a row back at its time.
 import { effect, signal } from "@preact/signals";
 import { keptSetting } from "./inboxKept";
-import { SNOOZES_KEY, nextDue, parseSnoozes, snoozeKey, snoozeOf, untilWords, withSnooze, withoutSnooze } from "./inboxSnoozeLogic";
+import { SNOOZES_KEY, nextDue, parseSnoozes, snoozeKey, snoozeOf, untilWords, withSnooze, withoutSnooze, type Snooze } from "./inboxSnoozeLogic";
 import type { InboxItem } from "./inboxLogic";
 import { toast } from "./store";
 
@@ -29,12 +29,21 @@ export function wireSnoozes(): void {
   window.addEventListener("focus", look);
 }
 
+/** Puts several pieces of work away at once, each with its notifications. Answers how to take it back (what was snoozed before is so again), or null when it could not be kept. */
+export async function snoozeWork(works: readonly (readonly InboxItem[])[], until: number): Promise<(() => Promise<boolean>) | null> {
+  const now = Date.now(), made = works.filter((rows) => rows.length).map((rows) => snoozeOf(rows, until, now)), keys = made.map(snoozeKey);
+  const before = snoozes.peek().filter((s) => keys.includes(snoozeKey(s)));
+  snoozeNow.value = now;
+  if (!await kept.save(made.reduce<Snooze[]>(withSnooze, snoozes.peek()))) return null;
+  return () => kept.save(before.reduce<Snooze[]>(withSnooze, keys.reduce<Snooze[]>(withoutSnooze, snoozes.peek())));
+}
+/** One that was taken away is as it was. */
+export const resnooze = (s: Snooze): Promise<boolean> => kept.save(withSnooze(snoozes.peek(), s));
+
 /** `rows` are the notifications about the work. */
 export async function snooze(rows: readonly InboxItem[], title: string, until: number): Promise<void> {
-  const now = Date.now(), s = snoozeOf(rows, until, now);
-  snoozeNow.value = now;
-  if (!await kept.save(withSnooze(snoozes.peek(), s))) return;
-  toast(`Snoozed ${title} ${untilWords(until, now)}`, { icon: "clock", private: true, action: "Undo", undo: true, onAction: () => { void unsnooze(snoozeKey(s)); } });
+  const undo = await snoozeWork([rows], until);
+  if (undo) toast(`Snoozed ${title} ${untilWords(until, Date.now())}`, { icon: "clock", private: true, action: "Undo", undo: true, onAction: () => { void undo(); } });
 }
 
 /** Take a snooze away. The row is where it was before, read or not. */

@@ -1,0 +1,25 @@
+/* Finding a row (InboxFind.tsx) and several at once (InboxSeveral.tsx). */
+.inbox-walk-go { flex: none; margin-block: calc(-1 * var(--sp-05)); }
+.inbox-head > :is([role="tablist"], .mini-tabs) { flex: none; }
+.inbox:has(> .inbox-find) { max-height: min(calc(80 * var(--dvh)), 640px); }
+.inbox-find { flex: none; display: grid; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-2); }
+.inbox-chips { gap: var(--sp-1); }
+.inbox-chips > .chip { max-width: 100%; }
+.inbox-work:has(> .inbox-tick) > .inbox-lead { grid-column: 1; }
+/* The tick lies on the picture: a tap there ticks the row, and it is seen once the row is pointed at, has the keyboard, or any is ticked. */
+.inbox-tick { grid-area: 1 / 1; justify-self: center; align-self: start; display: grid; place-items: center; inline-size: 28px; block-size: 28px; margin-top: var(--sp-05); border-radius: var(--r-round); opacity: 0; position: relative; }
+.inbox-tick > .mini-check { justify-content: center; inline-size: 100%; block-size: 100%; }
+.inbox-tick .box { align-self: center; }
+.inbox-tick .sr-only { position: absolute; }
+.inbox-row:is(:hover, :focus, :focus-within, [data-ticked]) > .inbox-tick, .inbox[data-ticking] .inbox-tick { opacity: 1; }
+.inbox-row:is(:hover, :focus, :focus-within, [data-ticked]):has(> .inbox-tick) > .inbox-lead, .inbox[data-ticking] .inbox-row:has(> .inbox-tick) > .inbox-lead { opacity: 0; }
+.inbox-row[data-ticked] { background: var(--sel); }
+.inbox-tick:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inbox-several { flex: none; display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-05); border-top: 1px solid var(--hair-0); animation: mini-rise var(--dur-layout) var(--ease); }
+.inbox-several > .inbox-more { margin: 0; }
+.inbox-several-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.inbox-several-n { flex: 1; font-size: var(--fs-sm); color: var(--ink2); }
+.inbox-undo { display: none; }
+@media (max-width: 560px), (max-height: 760px) { .inbox-undo { display: flex; } }
+:root[data-motion="reduced"] .inbox-several { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .inbox-several { animation-name: mini-fade; } }
