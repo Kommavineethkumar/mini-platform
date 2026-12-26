@@ -225,6 +225,9 @@ import { FindGroups } from "./FindGroups";
 import { PeerGathers, shareGather } from "./PeerGathers";
 import { startedNotice, type TemplateSeed } from "./welcome";
 import { BoardZoom, useBoardMapLab } from "./BoardZoom";
+import { FIND_LABEL } from "./find";
+import { findKeys, openFind, SessionFind, useFindLab } from "./SessionFind";
+import "./find.css";
 
 /** No moments: what Occasions adds while its lab is off. */
 const NO_OCCASION_MOMENTS: readonly Moment[] = [];
@@ -2699,6 +2702,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Pour (Labs): Creative's own `labsPour` setting; on, the hovering Add menu sits at the top of the board (SessionPour.tsx).
   const pourOn = usePourSwitch();
+  // Find on the board (Labs, SessionFind.tsx): Creative's own `labsFind` setting; on, Mod+F finds cards, words and people.
+  const findOn = useFindLab();
   useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
   // Waiting room (Labs): Creative's own `labsLobby` setting, followed live (WaitingRoom.tsx).
   const [lobbyOn, setLobbyOn] = useState(() => { try { return lobbyLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -5609,6 +5614,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       rewindLabOn && !!span && !rewinding && { key: "rewind", rank: 3, row: <MenuItem icon="history" onClick={menuDo(openRewind)}>Rewind the session</MenuItem> },
       templatesOn && { key: "template", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSaveOpen(true))}>{SAVE_TITLE}</MenuItem> },
       !!liveWindowLink && { key: "live-window", rank: 3, row: <MenuItem icon="link" onClick={menuDo(() => { void copyLiveWindow(); })}>{COPY_LIVE_WINDOW}</MenuItem> },
+      findOn && board.cards > 0 && { key: "find-board", rank: 3, row: <MenuItem icon="search" shortcut={findKeys()} onClick={menuDo(() => { setTimeout(openFind, 0); })}>{FIND_LABEL}</MenuItem> },
       commandsOn && { key: "commands", rank: 3, row: <MenuItem icon="search" shortcut="K" onClick={menuDo(() => { setTimeout(() => setCommandsAsked((n) => n + 1), 0); })}>{COMMANDS_TITLE}</MenuItem> },
       !!looks.value.ask && { key: "ask-look", rank: 3, row: <MenuItem icon="user" onClick={menuDo(() => { looks.value.ask?.(null); })}>{ASK_TO_LOOK}</MenuItem> },
       { key: "keys", rank: 3, row: <MenuItem icon="keyboard" shortcut="?" onClick={menuDo(() => { setTimeout(openKeys, 0); })}>{SHORTCUTS_TITLE}</MenuItem> },
@@ -5875,6 +5881,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {pourOn && room && !loading && !rs.readOnly && !rewinding && (
             <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={(lane, text, from) => addHere(lane, text, undefined, from)}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
+          )}
+          {findOn && room && !loading && board.cards > 0 && (
+            <SessionFind board={board} stacks={stacks} openStacks={openStacks} onStackToggle={onStackToggle} lanesRef={lanesRef} narrow={narrow} showLane={showLane}
+              here={hues} onShow={running && canShow ? act.show : undefined} say={setSaid} />
           )}
           {narrow && !loading && (
             <LaneSwitch

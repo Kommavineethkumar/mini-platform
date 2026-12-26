@@ -209,6 +209,7 @@ export type LabId =
   | "coverpdf"
   | "coversecrets"
   | "creativecommands"
+  | "creativefind"
   | "creativeprofile"
   | "creativesound"
   | "crew"
@@ -618,6 +619,7 @@ export type LabId =
   | "warmups"
   | "watchwork"
   | "weekahead"
+  | "weekboard"
   | "weekreview"
   | "weekwent"
   | "welcome"
@@ -2254,6 +2256,15 @@ export const LABS: readonly Lab[] = [
     where: "Creative, in a session (press K, or More › Commands)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCommands" },
   },
+  // Creative: Find on the board (find.ts, SessionFind.tsx in the Creative app). A session's cards found by their words, writer,
+  // label or lane, lit where they are, walked in reading order, and live as new cards land.
+  {
+    id: "creativefind",
+    name: "Find in a session",
+    sentence: "Mod+F in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.",
+    where: "Creative, in a session (Mod+F, or More › Find on the board)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsFind" },
+  },
   {
     id: "pourbuilder",
     name: "Quick Add in Builder",
@@ -2554,6 +2565,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Pick the few tasks you mean to do today, in order, and see whether they fit in the time you have left. Tasks that slipped are added or given a new date in one press, and on your own board dated to-dos from your notes can be picked too. What you pick stays on this device.",
     where: "Board, More menu: Plan today, or press T",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
+  },
+  {
+    id: "weekboard",
+    name: "The week on the board",
+    sentence: "See the board's tasks by the day they are due, and drag a card to a day to give it that date. Tasks that slipped can be spread over the week: you see where each would go before anything changes, and one undo takes it back.",
+    where: "Board, the view named Week",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWeekBoard" },
   },
   {
     id: "taskseverywhere",
@@ -2894,8 +2912,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "todaynote",
     name: "A note for today",
-    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. For notes on this device.",
-    where: "Notes list: \"Today\"",
+    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. Journal shows your days on a calendar, with moods, questions to start from and a look back. For notes on this device.",
+    where: "Notes list: \"Today\" and \"Journal\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsToday" },
   },
   {

@@ -4472,7 +4472,7 @@
       "key": "labsToday",
       "type": "boolean",
       "title": "Labs: A note for today",
-      "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. For notes on this device, not shared ones. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. Journal shows your days on a calendar, with moods, questions to start from, what you wrote on this day before, and a look back. For notes on this device, not shared ones. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

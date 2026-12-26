@@ -28,6 +28,8 @@ article.week-hour > .week-open:hover:not(:disabled) { box-shadow: none; }
 article.week-hour > .ib { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
 .free-gap.week-plan { justify-content: flex-start; width: 100%; margin: 0; font-size: var(--fs-sm); }
 .week-none { margin: 0; padding: 0 var(--sp-1); font-size: var(--fs-sm); }
+/* The way on to a look back at it. */
+.week-review { margin: var(--sp-3) 0 0; }
 /* The open hour stands under the whole week, and right under its own day where the days are stacked. */
 .week-panel { grid-column: 1 / -1; order: 1; min-width: 0; margin: 0; border: 0; padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .week-facts > p { margin: var(--sp-05) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
