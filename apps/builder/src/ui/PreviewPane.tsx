@@ -360,6 +360,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     noted: Boolean(real),
     ...(answers ? { answer: answers } : {}),
     point: Boolean(point),
+    hand: Boolean(point && byHand),
     words: Boolean(words),
     look: Boolean(look),
     where: Boolean(where),
