@@ -100,7 +100,7 @@ async function runOne(s: Extract<ReadyStep, { do: "run" }>, run: Run): Promise<W
     if (short) return { ...out(short.why, short.part ? { unsure: "part" } : {}), answered: r.status === "ok" ? r.output : undefined, a };
     return r.status === "ok" ? { is: "done", answered: r.output, a } : r.status === "pending" ? out("it needs your approval first", { request: r.request }) : out(r.error?.message.replace(a.id, "this") ?? "it was not allowed", unsure(r.error?.code ?? "forbidden"));
   } catch (e) {
-    return out(explain(e), unsure(e instanceof HostError ? e.code : undefined));
+    return out(explain(e).replace(s.action, "this"), unsure(e instanceof HostError ? e.code : undefined));
   }
 }
 

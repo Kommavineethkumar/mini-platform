@@ -10,6 +10,7 @@ import { protection } from "../../state/lock";
 import { NO_LAUNCHER_SETTINGS } from "@mini/types/launcherSettings";
 import { handlePaletteDispatch } from "../commands";
 import { Palette } from "../Palette";
+import { HostError } from "../../api/client";
 import "./StepsPlace";
 import "./stepsRun"; // loaded on demand in the app; here before the first press
 
@@ -251,6 +252,14 @@ describe("while its steps are done", () => {
     expect(button("Undo")).toBeTruthy();
     await click("Try again from step 1");
     expect([calls.length, line()]).toEqual([1, "Part of step 1 was done already. Do all of it again?"]);
+  });
+
+  it("names no action by its id when the host refuses it, and does not call that unsure", async () => {
+    await start(); await own([add("Dune"), add("Emma")]);
+    reply = () => (calls.length === 2 ? Promise.reject(new HostError(403, { code: "denied_by_rule", message: "A rule blocks books.add.v1" })) : undefined);
+    await press();
+    expect(line()).toBe("Stopped at step 2 of 2, “Add to books”: A rule blocks this. Step 1 is done.");
+    expect(labels()).toEqual(["ok", "bad"]);
   });
 
   it("asks before it repeats a step that may have happened", async () => {
