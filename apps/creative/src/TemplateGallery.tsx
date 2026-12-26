@@ -8,7 +8,8 @@ import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, motionLevel, Segmented } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { KIND_LABEL, LANES } from "./model";
+import { shapeLanes } from "./laneShape";
+import { KIND_LABEL } from "./model";
 import {
   laneIndex, lengthsOf, MOMENT_LABEL, MOMENTS, minutesText, placedCards, ribbonOf, stepsOf, surprise, templateFacts, templatesFor,
   templatesLab, templateTitle, totalMinutes, fitSteps, type Length, type Moment, type SessionTemplate, type Step,
@@ -43,14 +44,22 @@ function useRunThrough(playing: boolean, steps: number): number {
   return beat;
 }
 
+/** More lanes than this leave no room for words: the small board shows them as cards without any. */
+const MANY_LANES = 5;
+
+/** Lanes that are not the ones of its kind, by name, under the board that shows them. */
+export function OwnLanes({ template }: { template: Pick<SessionTemplate, "lanes"> }) {
+  return template.lanes ? <p class="tpl-own muted">{`Lanes: ${template.lanes.map((l) => l.title).join(", ")}`}</p> : null;
+}
+
 /** The small board: the template's lanes, its first cards in them, the lane of the lit step lit. */
-export function MiniBoard({ template, lit, cards }: { template: Pick<SessionTemplate, "kind" | "cards">; lit: number; cards?: readonly { lane: string; text: string }[] }) {
-  const lanes = LANES[template.kind];
+export function MiniBoard({ template, lit, cards }: { template: Pick<SessionTemplate, "kind" | "cards" | "lanes">; lit: number; cards?: readonly { lane: string; text: string }[] }) {
+  const lanes = shapeLanes(template.kind, template.lanes);
   const placed = cards ?? placedCards(template);
   return (
-    <span class="tpl-board" aria-hidden="true">
+    <span class={`tpl-board${lanes.length > MANY_LANES ? " many" : ""}`} aria-hidden="true">
       {lanes.map((lane, i) => (
-        <span key={lane.id} class={`tpl-lane${i === lit ? " lit" : ""}`}>
+        <span key={lane.id} class={`tpl-lane${i === lit ? " lit" : ""}`} data-color={lane.color}>
           <span class="tpl-lane-name">{lane.title}</span>
           {placed.filter((c) => c.lane === lane.id).slice(0, 3).map((c, j) => (
             <span key={j} class="tpl-sticky" style={{ "--j": j } as JSX.CSSProperties}>{c.text}</span>
@@ -85,7 +94,7 @@ function Tile({ template, index, onChoose, by, onRemove }: {
   const steps = useMemo(() => stepsOf(template), [template]);
   const [playing, setPlaying] = useState(false);
   const beat = useRunThrough(playing, steps.length);
-  const lit = beat >= 0 ? laneIndex(template.kind, steps[beat]?.lane) : -1;
+  const lit = beat >= 0 ? laneIndex(template.kind, steps[beat]?.lane, template.lanes) : -1;
   const step = beat >= 0 ? steps[beat] : undefined;
   return (
     <li class={`tpl-tile-wrap ${template.kind}`} style={{ "--i": index } as JSX.CSSProperties}>
@@ -120,7 +129,7 @@ function Setup({ template, now, origin, busy, blocked, failed, onBack, onStart }
   const [title, setTitle] = useState(() => templateTitle(template, now));
   const [beat, setBeat] = useState(-1);
   const cards = all.filter((_, i) => kept.has(i));
-  const lit = beat >= 0 ? laneIndex(template.kind, steps[beat]?.lane) : -1;
+  const lit = beat >= 0 ? laneIndex(template.kind, steps[beat]?.lane, template.lanes) : -1;
   const named = title.trim();
   const toggle = (i: number, on: boolean) => setKept((k) => { const n = new Set(k); if (on) n.add(i); else n.delete(i); return n; });
   const start = () => { if (named !== "" && !busy && !blocked) onStart({ template, title: named, steps, cards }); };
@@ -136,6 +145,7 @@ function Setup({ template, now, origin, busy, blocked, failed, onBack, onStart }
         <div class="tpl-setup-look">
           <MiniBoard template={template} lit={lit} cards={cards} />
           <Ribbon steps={steps} lit={beat} />
+          <OwnLanes template={template} />
           <p class="tpl-setup-line">{template.line}</p>
         </div>
         <div class="tpl-setup-form">
@@ -160,7 +170,7 @@ function Setup({ template, now, origin, busy, blocked, failed, onBack, onStart }
               <legend class="tpl-label">Cards to start with</legend>
               {all.map((c, i) => (
                 <Checkbox key={i} checked={kept.has(i)} onChange={(on) => toggle(i, on)} label={c.text}
-                  sub={LANES[template.kind].find((l) => l.id === c.lane)?.title} />
+                  sub={shapeLanes(template.kind, template.lanes).find((l) => l.id === c.lane)?.title} />
               ))}
             </fieldset>
           )}

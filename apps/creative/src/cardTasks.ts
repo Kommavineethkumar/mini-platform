@@ -78,10 +78,10 @@ const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 /** Never ends in half a character. */
 const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
-/** The first line is the task. Its notes are what follows, or did not fit, and which session it came from; `more`: there are words of the card in them. */
-export function cardTaskWords(text: string, session: string): { title: string; notes: string; more: boolean } {
+/** The first line is the task. Its notes are what follows, or did not fit, what the card's own notes and checklist say (`more`, cardDetails.ts), and which session it came from; `more`: there are words of the card in them. */
+export function cardTaskWords(text: string, session: string, more = ""): { title: string; notes: string; more: boolean } {
   const lines = text.trim().split("\n"), line = oneLine(lines[0] ?? ""), long = line.length > TASK_TITLE_MAX;
-  const rest = [long ? line : "", lines.slice(1).join("\n").trim()].filter(Boolean).join("\n\n");
+  const rest = [long ? line : "", lines.slice(1).join("\n").trim(), more].filter(Boolean).join("\n\n");
   return { title: long ? `${cut(line, TASK_TITLE_MAX - 1).trimEnd()}…` : line, notes: [rest, `From the session “${oneLine(session)}”.`].filter(Boolean).join("\n\n"), more: rest !== "" };
 }
 

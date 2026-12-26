@@ -33,6 +33,7 @@ import { watchSeams } from "../src/seams";
 import {
   SEAM_SOURCE, SEAM_UPDATE, createWordsFollow, mapWords, wordsEdit, wordsRefusal, wordsSwap, type WordsBoardNow, type WordsLanding,
 } from "../src/seamWords";
+import { wordsIn } from "../src/WordsField";
 
 function must<T>(v: T | null | undefined, what = "value"): T {
   if (v == null) throw new Error(`missing ${what}`);
@@ -258,6 +259,25 @@ describe("a shape's words on both sides of a seam, in the Canvas", () => {
     await done(field());
     expect(stored()).toBe(WORDS);
     expect(await send(SEAM_UNDO, { landing: token })).toEqual({ ok: false, reason: "Canvas no longer knows where that went." });
+  });
+
+  it("does the same in the field that shows each look", async () => {
+    const el = await edit();
+    await type(el, "- one\n- two ");
+    const rich = must(host.querySelector<HTMLElement>(".words-field"), "the field that shows each look");
+    const e = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "clipboardData", { value: { types: ["text/plain"], files: [], items: [], getData: (k: string) => (k === "text/plain" ? "48 hours" : "") } });
+    await act(async () => { rich.dispatchEvent(e); });
+    await tick();
+    expect(wordsIn(rich)).toBe("- one\n- two 48 hours");
+    const token = must(sent[sent.length - 1]?.landing as string | undefined, "a landing token");
+    expect(await send(SEAM_UPDATE, { landing: token, text: "72 hours" })).toEqual({ ok: true });
+    expect(wordsIn(rich)).toBe("- one\n- two 72 hours");
+    expect(await send(SEAM_UNDO, { landing: token })).toEqual({ ok: true });
+    expect(wordsIn(rich)).toBe("- one\n- two ");
+    await act(async () => { rich.blur(); });
+    await tick(40);
+    expect(stored()).toMatch(/^- one\n- two ?$/);
   });
 
   it("takes a paste back out of the board once the field closed, through the board's own change", async () => {

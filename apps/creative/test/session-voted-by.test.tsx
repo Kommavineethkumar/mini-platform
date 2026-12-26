@@ -108,7 +108,7 @@ it("opens the names when the vote button is held, and letting go is not a vote; 
 it("adds nothing to the menu when nobody voted", async () => {
   await open();
   await act(() => { more("Customer day").click(); });
-  expect(items().map(i => i.textContent?.trim())).toEqual(["Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
+  expect(items().map(i => i.textContent?.trim())).toEqual(["Edit", "DetailsD", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
 });
 
 it("tells screen readers who voted on the vote button, and keeps the hover title", async () => {
