@@ -1090,12 +1090,19 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   }, []);
 }
 
+/** The host serves an app's icon as the sidebar draws it. A person who chose Classic icons (`data-icon-pack`, set by the SDK) sees each app's own. */
+function inPack(src: string): string {
+  const classic = typeof document !== "undefined" && document.documentElement.getAttribute("data-icon-pack") === "classic";
+  return classic && /\/api\/v1\/apps\/[^/?#]+\/icon$/.test(src) ? `${src}?pack=classic` : src;
+}
+
 /**
  * Icon from a package's icon.svg, drawn as an <img> so rich fills/gradients render faithfully while scripts can never run.
  * From 28 px up the icon answers hover, focus and press, and `layers` (image URLs, back first) lets it come apart
  * while it does (iconStack.tsx); `play="open"` springs it once. Smaller icons are one still image.
  */
-export function AppIcon({ src, size = 16, fallback = "box", layers, play }: { src: string; size?: number; fallback?: IconName | string; layers?: readonly string[]; play?: "open" }) {
+export function AppIcon({ src: asked, size = 16, fallback = "box", layers, play }: { src: string; size?: number; fallback?: IconName | string; layers?: readonly string[]; play?: "open" }) {
+  const src = inPack(asked);
   const [ok, setOk] = useState<boolean | null>(() => iconKnown(src) ?? null);
   useEffect(() => {
     const hit = iconKnown(src);

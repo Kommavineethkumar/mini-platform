@@ -68,7 +68,7 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 /** Wait, a task at a time and for at most `ms`, until `done` (the page waits about 400 ms for events landing together). */
 const until = async (done: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!done() && Date.now() < end) await flush(); expect(done()).toBe(true); };
 const rows = () => [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")];
-const lines = () => rows().map((r) => r.children[2]?.textContent ?? "");
+const lines = () => rows().map((r) => r.children[1]?.textContent ?? "");
 const shown = (events: readonly ActivityEvent[]) => events.map((e) => eventSummaryShown(e));
 /** Scroll to the end until `n` rows are drawn, the page reading the log 60 at a time. */
 const scrollTo = async (n: number) => {
