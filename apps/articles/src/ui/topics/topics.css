@@ -1,0 +1,54 @@
+/* Topics: the bar over the lists, and the windows where topics are made and filled. Colours are the kit's own set for telling things apart. */
+[data-hue] { --topic-hue: var(--peer-1); }
+[data-hue="green"] { --topic-hue: var(--peer-2); }
+[data-hue="amber"] { --topic-hue: var(--peer-4); }
+[data-hue="rose"] { --topic-hue: var(--peer-7); }
+[data-hue="violet"] { --topic-hue: var(--peer-6); }
+.topic-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--topic-hue); }
+
+/* In a row, among its other facts. */
+.topic-of > .topic-dot { display: inline-block; width: 6px; height: 6px; margin-inline-end: var(--sp-1); vertical-align: 1px; }
+
+/* ------------------------------------------------------------------ the bar */
+.topic-bar { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-1) var(--sp-4) var(--sp-15) var(--edge); }
+/* More topics than fit are scrolled to; the edge that hides some fades. */
+.topic-chips { flex: 1; min-width: 0; overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain; mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); /* style-ok: a mask has no colour, only what it lets through */ }
+.topic-chips:dir(rtl) { mask-image: linear-gradient(to left, #000 calc(100% - 20px), transparent); /* style-ok: as above */ }
+.topic-row { display: flex; gap: var(--sp-1); width: max-content; padding: var(--sp-05) var(--sp-5) var(--sp-05) var(--sp-05); }
+.topic-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; max-width: 200px; box-sizing: border-box; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-round); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.topic-chip:hover { background: var(--hover); color: var(--ink); }
+.topic-chip[aria-checked="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-medium); }
+.topic-chip[data-hue][aria-checked="true"] { background: color-mix(in srgb, var(--topic-hue) 16%, var(--raised)); }
+.topic-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.topic-n { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+:root[data-pointer="coarse"] .topic-chip { min-height: 40px; }
+.topic-mark { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--r-round); background: color-mix(in srgb, var(--topic-hue) 16%, var(--raised)); color: var(--topic-hue); }
+
+/* ------------------------------------------------------------------ the windows */
+.topic-form, .topic-file, .topic-fill { display: flex; flex-direction: column; gap: var(--sp-4); }
+.topic-form .muted, .topic-file .muted, .topic-fill > .muted { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); }
+.topic-hues { display: flex; gap: var(--sp-3); padding: var(--sp-1) var(--sp-05); }
+.topic-hue { display: grid; place-items: center; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r-round); background: var(--topic-hue); color: var(--on-peer); cursor: pointer; }
+.topic-hue[aria-checked="true"] { outline: 2px solid var(--topic-hue); outline-offset: 2px; }
+.topic-checks { display: flex; flex-direction: column; gap: var(--sp-25); }
+.topic-name { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.topic-new { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.topic-new > :first-child { flex: 1; min-width: 0; }
+.topic-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.topic-list > li { display: flex; align-items: center; gap: var(--sp-1); }
+.topic-list > li + li { border-top: 1px solid var(--hair-0); }
+.topic-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.topic-open:hover { background: var(--hover); }
+.topic-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.topic-open > .topic-dot { width: 10px; height: 10px; }
+.topic-words { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.topic-words > b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.topic-words > .muted { font-size: var(--fs-sm); }
+.topic-none { margin: 0; color: var(--muted); font-size: var(--fs-body); line-height: var(--lh); }
+.topic-group { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; margin: 0; padding: 0; border: 0; }
+.topic-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 28px; }
+.topic-group-head > .lbl { margin: 0; }
+@media (forced-colors: active) {
+  .topic-dot, .topic-hue { forced-color-adjust: none; }
+  .topic-chip[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

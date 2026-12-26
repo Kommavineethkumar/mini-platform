@@ -14,7 +14,7 @@
 //
 // Everything here is pure; CardAnswers.tsx draws it and writes what people send.
 import { answerProblem, type Answer } from "./answerItems";
-import { answersOf } from "./askLink";
+import { answersOf } from "./answersRead";
 import { dateText, laneOf, type Card, type Entry, type Item, type Kind } from "./model";
 
 export * from "./answerItems";
