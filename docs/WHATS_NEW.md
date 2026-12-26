@@ -638,6 +638,10 @@ New app. Add it from the Library.
 - **Keep the costs with the trip:** Open the Costs tab to start a group in Shared costs, add a cost, and see how you stand.
 - **Set up a trip in one request:** Tell the Agent where and when you go, and it sets up the trip with its plan, bookings, things to do and packing list.
 - **Your Schedule goes along:** When you change a shared trip's dates, its days on your Schedule change too. When a teammate changes them, the trip offers one button to update.
+- **Today, while you travel:** During a trip, see what is on now, what comes next, where you sleep tonight and how tomorrow starts.
+- **The days in a row:** See every day of the trip at a glance, press one to go to it, or drag something from the plan onto another day.
+- **Where you sleep:** See which nights have a place to stay, and add one for the nights that do not.
+- **Things at the same time:** A booking that overlaps with something else on the day says so.
 - **Call from a booking:** Press the phone number on a booking to call it.
 
 ### Chores

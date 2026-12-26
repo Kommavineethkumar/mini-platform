@@ -73,7 +73,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
 | Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
-| Files | Find, read, write, move, tidy, Trash, kept versions | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
+| Files | Find, read, write, move, tidy, Trash, kept versions, and (Labs) list, read, make and add to collections | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
 | Tables | Open, ask, log rows | Change cells, rows and columns | open |
 | Reader | Read, search, go to, cite | Bookmark a page. The list of recent PDFs is private on purpose | open |
 | Editor | Open, read, guarded write | Nothing people need daily | stays |
