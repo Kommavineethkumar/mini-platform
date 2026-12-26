@@ -127,6 +127,25 @@ describe("a table on its days", () => {
     expect([due(3), words(one(".cal-title"))]).toEqual(["01/07/2026", "July 2026"]);
   });
 
+  it("goes to any day, and says where the nearest rows are when there are none", async () => {
+    await open(PLAN);
+    await press(one(".cal-title button"));
+    const field = one('input[type="date"]') as HTMLInputElement;
+    await act(async () => { field.value = "2027-01-15"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press(named("Go"));
+    expect([words(one(".cal-title")), document.activeElement === day("2027-01-15")]).toEqual(["January 2027", true]);
+    expect(words(one(".cal-near"))).toMatch(/^No rows in this month\. The nearest is on .*Apr.* 2026\./);
+    await press(named("Go there"));
+    expect(words(one(".cal-title"))).toBe("April 2026");
+  });
+
+  it("leaves words that are no date alone when a card goes back to where it came from", async () => {
+    await open(PLAN.replace("Print the menus,Open,Sam,", "Print the menus,Open,Sam,TBC").concat("One more,Open,Lin,05/03/2026\n", ...Array.from({ length: 9 }, (_, i) => `Row ${i},Open,Lin,06/03/2026\n`)));
+    expect(words(one(".cal-tray"))).toContain("Says “TBC”");
+    await carry(4, one(".cal-tray"));
+    expect(due(4)).toBe("TBC");
+  });
+
   it("adds a row on a day in one step", async () => {
     await open(PLAN);
     await press(day("2026-03-20")?.querySelector<HTMLElement>(".cal-add"));

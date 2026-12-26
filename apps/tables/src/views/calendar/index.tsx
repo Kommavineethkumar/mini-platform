@@ -16,7 +16,7 @@ import { useCarry } from "./carry";
 import { Choices, MOST_SHOWN } from "./Choices";
 import { onKeys, paged } from "./keys";
 import { bestDate, countIn, dayName, daysOf, guess, type Mode, msOf, nearest, opensOn, type Picked, rowsOn, spanOf, titleOf } from "./months";
-import { CardMenu, DayRows, MoveDialog, NoDates, titleOfRow } from "./Panels";
+import { CardMenu, DayRows, GoTo, MoveDialog, NoDates, titleOfRow } from "./Panels";
 import { Small } from "./Small";
 import { useRoom, Wide } from "./Weeks";
 import "./calendar.css";
@@ -68,6 +68,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
   const works = !!column.work, movable = (row: number): boolean => canType && !works && shown.formula(row, date) === null, adds = canType && !works;
   const [held, setHeld] = useState<number>(), [told, setTold] = useState(""), [still, setStill] = useState<"" | "say" | "said">("");
   const [menu, setMenu] = useState<{ row: number; at: { x: number; y: number }; from: HTMLElement }>(), [moving, setMoving] = useState<number>(), [full, setFull] = useState<{ day: number; at: { x: number; y: number } }>(), [choosing, setChoosing] = useState<{ x: number; y: number }>();
+  const [going, setGoing] = useState<{ x: number; y: number }>();
   /** Where the keyboard goes once this is drawn, also when nothing else changed. */
   const [, draw] = useReducer((n: number) => n + 1, 0), want = useRef<{ row?: number; day: number } | null>(null);
   /** The column that was found is the chosen one from the first change on: emptying its last cell must not take it away. */
@@ -83,7 +84,8 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
   };
   const takeOff = (row: number) => {
     if (!movable(row)) { cannot(); return; }
-    if (!shown.text(row, date)) return;
+    // Let go where it came from: words such as “TBC” stay.
+    if (onDay(row) === null) return;
     pin();
     if (desk.typeSaid([{ row, col: date, text: "" }], `Took the date off ${titleOfRow(deck, row).slice(0, 40)}`)) setHeld(row);
   };
@@ -125,7 +127,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
       <div class="cal-bar">
         {(!small || today < from || today > to) && <Button size="sm" onClick={() => setDay(today)}>Today</Button>}
         <span class="cal-turn"><span data-flip=""><IconButton icon="left" label={mode === "week" ? "Previous week" : "Previous month"} onClick={() => turn(-1)} /></span><span data-flip=""><IconButton icon="right" label={mode === "week" ? "Next week" : "Next month"} onClick={() => turn(1)} /></span></span>
-        <h2 class="cal-title" aria-live="polite">{titleOf(day, mode)}</h2>
+        <h2 class="cal-title"><button type="button" aria-haspopup="dialog" aria-expanded={!!going} title="Go to a day" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setGoing(going ? undefined : { x: r.left, y: r.bottom + 4 }); }}><span aria-live="polite">{titleOf(day, mode)}</span><Icon name="down" size={12} /></button></h2>
         <span class="cal-n">{here ? count(here, "row") : ""}</span>
         <span class="grow" />
         {days.none.length > 0 && !small && <Button size="sm" kind="ghost" pressed={tray} onClick={() => onSet({ tray: !tray })}>{days.none.length.toLocaleString("en-US")} without a date</Button>}
@@ -145,6 +147,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
       </div>
       <span id="cal-keys" class="sr-only">Alt with an arrow key moves it a day or a week. Shift+F10 has more.</span>
       <span class="sr-only" role="status">{told}</span>
+      {going && <GoTo start={plainDate(msOf(day))} at={going} onGo={(d) => { setGoing(undefined); go(d); }} onClose={() => setGoing(undefined)} />}
       {choosing && <Choices deck={deck} at={choosing} onSet={onSet} onDate={(c) => { b.day = undefined; onSet({ date: refOf(shown, c) }); }} onClose={() => setChoosing(undefined)} />}
       {full && <DayRows day={full.day} rows={rowsOn(days, full.day)} deck={deck} acts={acts} movable={movable} at={full.at} onAdd={adds ? () => { setFull(undefined); add(full.day); } : undefined} onClose={() => setFull(undefined)} />}
       {menu && <CardMenu at={menu.at} from={menu.from} dated={onDay(menu.row) !== null} movable={movable(menu.row)} onOpen={p.onOpen ? () => open(menu.row) : undefined} onTable={() => { setFull(undefined); p.onRow(menu.row, date); }} onMove={() => { setFull(undefined); setMoving(menu.row); }}

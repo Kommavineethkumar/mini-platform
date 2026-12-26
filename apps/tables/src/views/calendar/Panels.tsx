@@ -40,6 +40,17 @@ export function MoveDialog({ title, start, says, onMove, onClose }: { title: str
   );
 }
 
+/** Any day, typed or picked: a year away is one press and not twelve. */
+export function GoTo({ start, at, onGo, onClose }: { start: string; at: { x: number; y: number }; onGo: (day: number) => void; onClose: () => void }) {
+  const [value, setValue] = useState(start), [tried, setTried] = useState(false), day = dayIn(value);
+  const go = () => { setTried(true); if (day !== null) onGo(day); };
+  return (
+    <Popover x={at.x} y={at.y} width={240} role="dialog" label="Go to a day" onClose={onClose}>
+      <div class="cal-go"><Field label="Go to a day" type="date" value={value} onInput={setValue} onEnter={go} autoFocus error={tried && day === null ? "Choose a real day." : undefined} /><Button kind="primary" onClick={go}>Go</Button></div>
+    </Popover>
+  );
+}
+
 export function DayRows({ day, rows, deck, acts, movable, at, onAdd, onClose }: { day: number; rows: readonly number[]; deck: Deck; acts: CardActs; movable: (row: number) => boolean; at: { x: number; y: number }; onAdd?: () => void; onClose: () => void }) {
   return (
     <Popover x={at.x} y={at.y} width={320} role="dialog" label={`${dayName(day)}, ${rows.length} rows`} onClose={onClose}>

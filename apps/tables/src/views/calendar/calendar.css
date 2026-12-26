@@ -5,6 +5,10 @@
 .cal-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); padding: var(--sp-2) var(--sp-35); }
 .cal-turn { display: inline-flex; }
 .cal-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.cal-title > button { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; letter-spacing: inherit; }
+.cal-title > button > svg { flex: none; color: var(--muted); }
+.cal-title > button:hover { background: var(--hover); }
+.cal-title > button[aria-expanded="true"] { background: var(--sel); }
 .cal-n { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cal-by { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 200px; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink2); font: inherit; }
 .cal-by > svg { flex: none; color: var(--muted); }
@@ -47,7 +51,7 @@
 .cal[data-mode="week"] .cal-num { font-size: var(--fs-lead); }
 .cal-more { flex: none; align-self: stretch; min-height: calc(20px * var(--text-scale)); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); text-align: start; white-space: nowrap; }
 .cal-more:hover { background: var(--hover); color: var(--ink); }
-.cal :is(.cal-more, .cal-card, .cal-add, .cal-by, .cal-link):focus-visible, .cal-pop :is(.cal-more, .cal-card):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
+.cal :is(.cal-more, .cal-card, .cal-add, .cal-by, .cal-link, .cal-title > button):focus-visible, .cal-pop :is(.cal-more, .cal-card):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
 
 /* ---- a card ---- */
 .cal-item { --h: var(--faint); position: relative; flex: none; min-width: 0; }
@@ -98,6 +102,8 @@
 .cal-pop-h { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-05) var(--sp-05) var(--sp-1); }
 .cal-pop-list { display: flex; flex-direction: column; gap: var(--sp-15); max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .cal-pop > .btn { align-self: flex-start; }
+.cal-go { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2); }
+.cal-go > div { width: 100%; }
 .cal-choices { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
 .cal-shows { min-width: 0; margin: 0; padding: 0; border: 0; }
 .cal-shows > .lbl { padding: 0; }
