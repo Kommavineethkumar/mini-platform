@@ -95,7 +95,7 @@
     {
       "id": "builder.draft.create.v1",
       "title": "Start an app draft",
-      "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. To change an app that is made already, use builder.app.change.v1. The answer also says which words a plain template made something from, for a Mini with no AI model.",
+      "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them and builder.starters.find.v1 has no finished one that fits. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. To change an app that is made already, use builder.app.change.v1. The answer also says which words a plain template made something from, for a Mini with no AI model.",
       "input": {
         "type": "object",
         "properties": {
@@ -160,9 +160,70 @@
       "handler": "worker"
     },
     {
+      "id": "builder.starters.find.v1",
+      "title": "Find a ready-made app",
+      "description": "Finished apps to start from: the person's own starters first, then Builder's ready-made ones. Use this first when the person wants an app, tracker or tool, since a finished one opens at once and needs no AI model. Make one with builder.starter.use.v1. If none fits, use builder.draft.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "find": { "type": "string", "maxLength": 100, "description": "One to three words for what the app is about, like \"stock\" or \"job search\". Every word has to fit. Left out: all of them." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "starters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "starterId": { "type": "string", "description": "What builder.starter.use.v1 takes." },
+                "name": { "type": "string" },
+                "group": { "type": "string", "description": "\"Yours\" for a starter the person kept of an app of their own." },
+                "about": { "type": "string", "description": "What it is for." },
+                "has": { "type": "array", "items": { "type": "string" }, "description": "What is in it." }
+              },
+              "required": ["starterId", "name", "group", "about", "has"]
+            }
+          },
+          "more": { "type": "number", "description": "How many more there are. Narrow them with find." },
+          "note": { "type": "string", "description": "Only when the person's own starters could not be read." }
+        },
+        "required": ["starters", "more"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.starter.use.v1",
+      "title": "Make an app from a ready-made one",
+      "description": "Makes a new app of the person's own from a starter that builder.starters.find.v1 found, and keeps it in Builder, ready to try and change. Use this when a finished app fits what they asked for. No AI model is needed. Nothing is installed, shared or published: adding it to Mini is the person's own press on Publish.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "starter": { "type": "string", "maxLength": 200, "description": "The starterId from builder.starters.find.v1, or the starter's name when only one has it." },
+          "name": { "type": "string", "maxLength": 40, "description": "What to call the app. Left out: the starter's name. A number is added when another app has it." },
+          "colour": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The app's main colour, like #0d7c74. Left out: as the starter has it." },
+          "empty": { "type": "boolean", "description": "True: start without the examples. Left out: a few examples show until the person adds something." }
+        },
+        "required": ["starter"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string", "description": "The app's id in Builder. It is not an installed app." },
+          "name": { "type": "string", "description": "The name it got." },
+          "next": { "type": "string", "description": "Where the app is now and what the person can do. Pass it on in your own words." }
+        },
+        "required": ["draftId", "name", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "builder.launcher.make.v1",
       "title": "Ready-made apps in the command bar",
-      "description": "The ready-made apps as a screen of Mini's command bar. To start an app from a person's own words, use builder.draft.create.v1.",
+      "description": "The person's own starters and the ready-made apps as a screen of Mini's command bar. To find one for a person, use builder.starters.find.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -669,7 +730,7 @@
       "key": "labsVersions",
       "type": "boolean",
       "title": "Labs: Versions in pictures",
-      "description": "Above the chat, a row of small pictures shows every version of the app. Press one to go back to it; the later ones stay until a new change.",
+      "description": "Above the chat, a row of small pictures shows every version of the app. Press one to go back to it. After a new change, the ones it took the place of are in History.",
       "default": false
     },
     {
@@ -704,13 +765,6 @@
       "type": "boolean",
       "title": "Labs: Your own data in the preview",
       "description": "An app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app. The preview is closed off while it shows them: nothing in it is saved or sent. Off by default; also in Settings › Advanced › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsAllSizes",
-      "type": "boolean",
-      "title": "Labs: Every size at once",
-      "description": "The Device size switch above your app gains All: your app on a phone, a tablet and a wide screen side by side, with what does not fit marked and one press to ask for a fix.",
       "default": false
     },
     {

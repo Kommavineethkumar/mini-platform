@@ -2353,7 +2353,7 @@ App frames have an opaque origin, so Chrome refuses `getUserMedia` inside them. 
 
 | app → shell | fields | shell does |
 | --- | --- | --- |
-| `mic.start` | `id`, `deviceId?`, `maxMs?`, `levelHz?` | records until `mic.stop`, `mic.cancel` or `maxMs` (default and cap 120 000 ms, minimum 500). `levelHz` (10–60, rounded; default 25, other values are clamped) sets how often `mic.level` is sent; Voice asks for 60 |
+| `mic.start` | `id`, `deviceId?`, `maxMs?`, `levelHz?` | records until `mic.stop`, `mic.cancel` or `maxMs` (120 000 ms when left out, at most 1 800 000, at least 500). `levelHz` (10–60, rounded; default 25, other values are clamped) sets how often `mic.level` is sent; Voice asks for 60 |
 | `mic.stop` | `id` | ends the recording and sends the clip |
 | `mic.cancel` | `id` | throws the recording away, no answer |
 | `mic.devices` | `id` | lists audio inputs |

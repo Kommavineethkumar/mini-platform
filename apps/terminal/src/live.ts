@@ -16,6 +16,7 @@ import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { leaveGhost } from "@mini/kit";
 import { SecretCovers } from "./coverSecrets";
+import type { HighlightLayer } from "./highlights/layer";
 import { LatestPill } from "./latest";
 import { isSecretPrompt } from "./history";
 import { pasteChord, shortcutFor, shortcutLabel, type Shortcut } from "./keys";
@@ -332,8 +333,13 @@ export class Reconnector {
   }
 }
 
+/** Hears what the terminal receives, for a recording (replay/). Never what is typed. */
+export interface OutputTap { output(bytes: Uint8Array): void; wipe(): void; resized(cols: number, rows: number): void; over(why: "ended" | "closed"): void }
+
 export class LiveSession {
   readonly term: Terminal;
+  /** While this session is recorded. */
+  tap: OutputTap | null = null;
   readonly fit = new FitAddon();
   search: SearchAddon | null = null;
   readonly el: HTMLDivElement;
@@ -409,6 +415,9 @@ export class LiveSession {
   /** The errors of the command that keeps running (serverErrors.ts), as servers.tsx tells them. */
   errorsNow: ServerNow | null = null;
   serverSaid(now: ServerNow | null): void { this.errorsNow = now; this.afterFail?.server(now); }
+  /** The person's highlights on this screen (highlights/runtime.ts puts them there), and the colours they are made from. */
+  highlights: HighlightLayer | null = null;
+  get colours() { return xtermTheme(this.themeId, this.dark); }
   /** Labs, Cover secrets on screen: the blocks (coverSecrets.ts), and whether the person switched them off in this session. */
   private covers: SecretCovers | null = null;
   private uncovered = false;
@@ -669,7 +678,7 @@ export class LiveSession {
   }
 
   /** The theme this session shows now: its profile's, the setting's, or the one being tried. */
-  private get themeId(): string { return shownTheme(this.scheme, this.dark); }
+  get themeId(): string { return shownTheme(this.scheme, this.dark); }
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
   type(data: string): void { if (this.ended || this.offline || !data) return; if (this.first) { this.first.keep(data, false); return; } this.touchPrompt(); if (this.conn?.send(data)) this.sent++; }
@@ -1034,7 +1043,7 @@ export class LiveSession {
   bind(id: string, conn: PtyLink, recover?: { open(): PtyLink; exists(): Promise<boolean> }): void {
     const ahead = this.conn ? null : this.ahead; // only the pane's first link is sent what was typed ahead
     this.id = id;
-    const r = this.term.onResize(({ cols, rows }) => this.conn?.resize(cols, rows));
+    const r = this.term.onResize(({ cols, rows }) => { this.conn?.resize(cols, rows); this.tap?.resized(cols, rows); });
     this.offs.push(() => r.dispose());
     this.wire(conn, false);
     if (ahead) this.sendAhead(ahead, conn); else this.ahead = null;
@@ -1118,7 +1127,7 @@ export class LiveSession {
       // that replaces the screen only if this session has already shown output.
       const wipe = info.end === null ? replay : info.fresh && this.at !== null;
       replay = false;
-      if (wipe) { this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); }
+      if (wipe) { this.tap?.wipe(); this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); }
       fresh = false;
       this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
@@ -1129,12 +1138,14 @@ export class LiveSession {
       const done = () => { conn.processed(bytes.length); this.settle(conn); };
       if (repeated >= bytes.length) { done(); return; }
       this.at = info.end;
+      this.tap?.output(repeated ? bytes.subarray(repeated) : bytes);
       const log = this.log;
       // What a link sends first, and what follows a lost connection, was printed earlier: its marks do not say when.
       const late = info.fresh || conn.received === bytes.length || this.settling?.link === conn;
       log?.chunk(late);
       this.last?.chunk(late);
-      this.term.write(repeated ? bytes.subarray(repeated) : bytes, () => { log?.parsed(); this.last?.parsed(); done(); });
+      this.highlights?.chunk(late);
+      this.term.write(repeated ? bytes.subarray(repeated) : bytes, () => { log?.parsed(); this.last?.parsed(); this.highlights?.parsed(late); done(); });
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
@@ -1166,6 +1177,7 @@ export class LiveSession {
     this.copilotUi?.clear();
     if (this.ended) return;
     this.ended = true; this.exitCode = code;
+    this.tap?.over("ended");
     // xterm may still have the last output to parse, which can hold the end mark of the last command.
     if (this.last) this.term.write("", () => { this.log?.ended(); this.last.over(); this.afterFail?.clear(); this.afterPull?.clear(); });
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
@@ -1235,7 +1247,7 @@ export class LiveSession {
   private paintGround(): void { this.el.style.backgroundColor = this.themeId === "mini" ? "" : xtermTheme(this.themeId, this.dark).background ?? ""; }
   /** Read the colour tokens again: a theme pack rewrites `--term-bg`/`--term-ink` on the root without a theme change. */
   refreshTheme(): void { this.setTheme(this.dark); }
-  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = this.theme(); this.paintGround(); this.renderer.refresh(); this.repaint(); }
+  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = this.theme(); this.paintGround(); this.highlights?.refresh(); this.renderer.refresh(); this.repaint(); }
 
   /** Apply changed settings to the live terminal. */
   apply(s: TermSettings, os: OsKind = this.o.os): void {
@@ -1286,11 +1298,12 @@ export class LiveSession {
   preloadFind(): void { void this.ensureSearch(); }
   async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
     const generation = ++this.findGeneration;
-    if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); return false; }
+    if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); this.highlights?.finding(false); return false; }
     const addon = this.search ?? await this.ensureSearch();
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: this.findColors() };
     this.foundSelection = true;
+    this.highlights?.finding(true);
     // A new search begins at what is on screen, not at the top of everything that was ever printed: from the last line in sight and up.
     if (dir === -1 && incremental && !this.term.hasSelection()) {
       const { viewportY, baseY } = this.term.buffer.active;
@@ -1301,7 +1314,7 @@ export class LiveSession {
     this.setFound(true, hit);
     return hit;
   }
-  clearFind(): void { this.findGeneration++; this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
+  clearFind(): void { this.findGeneration++; this.highlights?.finding(false); this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** The colours that mark something found, readable in this session's scheme. */
   findColors(): ReturnType<typeof findColors> { return findColors(themeIsDark(this.themeId, this.dark)); }
@@ -1310,6 +1323,7 @@ export class LiveSession {
   text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }
 
   dispose(): void {
+    this.tap?.over("closed");
     this.disposed = true;
     this.ahead = null;
     this.visible = false;
@@ -1331,6 +1345,7 @@ export class LiveSession {
     this.afterFail?.dispose(); this.afterFail = null;
     this.afterPull?.dispose(); this.afterPull = null;
     this.covers?.dispose(); this.covers = null;
+    this.highlights?.dispose(); this.highlights = null;
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
     this.cancelSettling();

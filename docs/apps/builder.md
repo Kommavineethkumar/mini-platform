@@ -63,6 +63,12 @@ list. **Map** shows all of them on one board with what each is for: press one to
 `Add a screen`. A line joins two screens whose records belong together, such as deals and their company. `What it keeps` lists the
 app's lists; press one to ask for one more detail in it. The pictures have sample data in them.
 
+**Test**, in the row under the app, shows it live on a phone, a tablet and a wide screen, or at a width you drag to, in light, dark
+or both. Beside it is what is wrong in plain words: errors, parts that run off the side, small buttons, faint words, buttons
+without a name, blank screens. Press one to see where it is, `Fix` to have it put right and tested again, or `Fix all`. Each fix is
+a version, so Undo takes it back. Some fixes need no AI model. The button has a number only when there is something to fix
+([how it works](../design/builder-test.md)).
+
 **Data** shows what the app has saved, a list at a time: search, sort, change a value where it stands, open one record, tick several
 to change or delete them, import a spreadsheet and export one. `Undo` follows each, and `Changes` lists the ones before. It starts
 with what you put in while trying the app; when the app is in your Mini, switch to `In your Mini` for its own records
@@ -108,6 +114,10 @@ Words typed in `Notes` or `Try another way` are still there after Esc or a press
 `Cancel`. When your latest changes cannot be saved, a notice over the app says so, with why and `Try again`, and goes by itself once
 they are saved.
 
+Press the version in the header (or `H`, or More, `History`) for every version of the app: a picture of each by day, a large look at
+the one you pick, `Compare` for any two, `Name this version`, and `Restore this version`, with Undo. Nothing is lost by restoring, and
+versions that a later change replaced stay there too ([more](../design/builder-versions.md)).
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
@@ -119,10 +129,10 @@ will in Mini. In `Edit` a press on the app selects a part, and the row under the
 should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
 change runs.
 
-With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data and Reload.
+With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data, `Test` and Reload.
 
 Under 720 px the screen shows the app or the chat, with the box under either. One row under the header has `App` and `Chat`, `Try it`
-and `Edit`, and `View` (`With sample data`, `Compare versions`, `Reload the app`) or, in `Edit`, the ways to edit. The screen turns to the chat by itself when only the person
+and `Edit`, `Test`, and `View` (`With sample data`, `Compare versions`, `Reload the app`) or, in `Edit`, the ways to edit. The screen turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
 
 ## Sharing an app's records

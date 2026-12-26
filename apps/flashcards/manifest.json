@@ -208,6 +208,14 @@
                     "fresh",
                     "begun"
                   ]
+                },
+                "how": {
+                  "type": "string",
+                  "enum": [
+                    "type",
+                    "pick"
+                  ],
+                  "description": "Set when the answer is typed or picked before it is shown. Left out for cards that are turned over."
                 }
               },
               "required": [
@@ -366,6 +374,276 @@
         },
         "required": [
           "days"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.progress.get.v1",
+      "title": "See how learning flashcards goes",
+      "description": "Tells which days the person studied, their run of days, how many cards are new, being learned, known and well known, how often cards were remembered in the last 30 days, how many come on the next days, and which cards are often forgotten. Use this when the person asks how their learning goes or which cards are hard. For how much they reviewed this week, flashcards.answered.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "One deck, by its name or its id. Leave it out for all decks."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "today": {
+            "type": "string",
+            "description": "The person's own calendar day, as YYYY-MM-DD"
+          },
+          "ready": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Cards to review now"
+          },
+          "cards": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "new": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Never answered"
+              },
+              "learning": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Being learned, or learned again after they were forgotten"
+              },
+              "known": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "They come back after 1 to 20 days"
+              },
+              "wellKnown": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "They come back after 21 days or more"
+              },
+              "paused": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Not counted in the four before"
+              }
+            },
+            "required": [
+              "total",
+              "new",
+              "learning",
+              "known",
+              "wellKnown",
+              "paused"
+            ]
+          },
+          "run": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Days in a row up to today. Today not studied yet does not end it."
+              },
+              "longest": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "today": {
+                "type": "boolean",
+                "description": "Whether the person studied today"
+              }
+            },
+            "required": [
+              "days",
+              "longest",
+              "today"
+            ]
+          },
+          "days": {
+            "type": "array",
+            "description": "The days with answers, oldest first, for about a year",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "answers": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "begun": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "New cards begun"
+                },
+                "cameBack": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Known cards that were asked again. Left out when it was not counted yet."
+                },
+                "remembered": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Those of them that were not answered Again"
+                }
+              },
+              "required": [
+                "date",
+                "answers"
+              ]
+            }
+          },
+          "since": {
+            "type": "string",
+            "description": "The first day of which anything is known, as YYYY-MM-DD"
+          },
+          "remembered": {
+            "type": "object",
+            "description": "Of the last 30 days",
+            "properties": {
+              "cameBack": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Known cards that were asked again"
+              },
+              "remembered": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Those of them that were not answered Again"
+              },
+              "since": {
+                "type": "string",
+                "description": "When it was first counted, if that is less than 30 days ago"
+              }
+            },
+            "required": [
+              "cameBack",
+              "remembered"
+            ]
+          },
+          "ahead": {
+            "type": "array",
+            "description": "The next 21 days, today first. The days after tomorrow are a guess.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "cards": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "date",
+                "cards",
+                "minutes"
+              ]
+            }
+          },
+          "forgotten": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Cards that were forgotten 3 times or more"
+              },
+              "cards": {
+                "type": "array",
+                "description": "Up to 20 of them, the most forgotten first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "deck": {
+                      "type": "string"
+                    },
+                    "deckName": {
+                      "type": "string"
+                    },
+                    "front": {
+                      "type": "string"
+                    },
+                    "back": {
+                      "type": "string"
+                    },
+                    "times": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "How often it was forgotten"
+                    },
+                    "comesBack": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "deck",
+                    "deckName",
+                    "front",
+                    "back",
+                    "times",
+                    "comesBack"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "total",
+              "cards"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "The same in a few sentences"
+          }
+        },
+        "required": [
+          "today",
+          "ready",
+          "cards",
+          "run",
+          "days",
+          "remembered",
+          "ahead",
+          "forgotten",
+          "text"
         ]
       },
       "sideEffect": "none",
@@ -2232,6 +2510,14 @@
                   "fresh",
                   "begun"
                 ]
+              },
+              "how": {
+                "type": "string",
+                "enum": [
+                  "type",
+                  "pick"
+                ],
+                "description": "Set when the answer is typed or picked before it is shown. Left out for cards that are turned over."
               }
             },
             "required": [
@@ -2538,6 +2824,99 @@
       "preview": {
         "kind": "text",
         "template": "Learn the deck {deck} by {day}"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.deck.how.v1",
+      "title": "Choose how a deck is answered",
+      "description": "Sets how the person answers the cards of a deck in a review: flip shows the answer when asked, type has them write it first, and pick has them choose it from up to four. Use this when they want to practise spelling, be tested harder, or go easier. In a shared deck it changes only their own reviews.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The deck, by its name or its id."
+          },
+          "how": {
+            "type": "string",
+            "enum": [
+              "flip",
+              "type",
+              "pick"
+            ],
+            "description": "flip, type or pick."
+          },
+          "expected": {
+            "type": "string",
+            "enum": [
+              "flip",
+              "type",
+              "pick"
+            ],
+            "description": "For an undo: changes it only while it is still this one."
+          }
+        },
+        "required": [
+          "deck",
+          "how"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "how": {
+            "type": "string",
+            "enum": [
+              "flip",
+              "type",
+              "pick"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deck",
+          "how",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Answer the cards of {deck} this way: {how}"
       },
       "handler": "worker"
     },
@@ -3143,6 +3522,14 @@
                     "back",
                     "plan"
                   ]
+                },
+                "how": {
+                  "type": "string",
+                  "enum": [
+                    "type",
+                    "pick"
+                  ],
+                  "description": "Set when the answer is typed or picked before it is shown. Left out for cards that are turned over."
                 }
               },
               "required": [
@@ -3696,6 +4083,14 @@
                   "fresh",
                   "begun"
                 ]
+              },
+              "how": {
+                "type": "string",
+                "enum": [
+                  "type",
+                  "pick"
+                ],
+                "description": "Set when the answer is typed or picked before it is shown. Left out for cards that are turned over."
               }
             },
             "required": [
@@ -4279,6 +4674,47 @@
             "title": "Deck"
           }
         ]
+      },
+      {
+        "id": "practise",
+        "title": "Practise my cards",
+        "subtitle": "A matching game or a test, from the deck used last",
+        "icon": "puzzle",
+        "keywords": [
+          "flashcards",
+          "practise",
+          "practice",
+          "match",
+          "game",
+          "test",
+          "quiz"
+          ],
+          "mode": "open",
+          "view": "main",
+          "input": {
+            "practise": true
+          }
+        },
+        {
+        "id": "progress",
+        "title": "See my flashcard progress",
+        "subtitle": "Days studied, what you remember, and what comes next",
+        "icon": "chart",
+        "keywords": [
+          "flashcards",
+          "progress",
+          "statistics",
+          "stats",
+          "streak",
+          "days in a row",
+          "calendar",
+          "learning"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "progress": true
+        }
       }
     ]
   },
