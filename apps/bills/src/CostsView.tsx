@@ -4,7 +4,8 @@ import { useMemo, useRef } from "preact/hooks";
 import { useMoney } from "./amounts";
 import { Rows } from "./BillList";
 import { BarRow } from "./BarRow";
-import { KIND_LOOK, type Kind, lookOf } from "./kinds";
+import { KIND_LOOK, lookOf } from "./billPicture";
+import type { Kind } from "./kinds";
 import { costs, type Overview } from "./outlook";
 
 export function CostsView({ data, onOpen }: { data: Overview; onOpen: (id: string) => void }) {

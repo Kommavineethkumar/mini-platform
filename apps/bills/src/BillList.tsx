@@ -5,7 +5,7 @@ import { useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { spokenDates } from "./days";
 import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, type PriceChange, rowAmount } from "./outlook";
-import { lookOf } from "./kinds";
+import { lookOf } from "./billPicture";
 import { newPriceText } from "./PricePagePart";
 import { holds } from "./teamSubs";
 import { useRowStops } from "@mini/kit/src/rowStops";
