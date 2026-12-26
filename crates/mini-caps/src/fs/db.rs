@@ -13,7 +13,6 @@ mod schema;
 #[cfg(test)]
 mod tests;
 
-use super::credential_path;
 use crate::roots::Roots;
 use crate::util::*;
 use mini_contract::*;
@@ -121,25 +120,11 @@ fn locate(call: &CapCall) -> MiniResult<PathBuf> {
         .ok_or_else(|| MiniError::forbidden("no folder is available for this app"))?;
     let user = roots.user_path(arg_str(&call.args, "path")?, env, &call.context)?;
     let (path, exists) = roots.resolve(&user)?;
+    // Mini's own databases are never here: [`Roots`] closes its profile folder. Opening and closing one would drop every lock
+    // this process has on it.
+    super::guard(&path, false)?;
     if !exists {
         return Err(MiniError::not_found("file not found"));
-    }
-    if credential_path(&path) {
-        return Err(MiniError::forbidden(
-            "credential files cannot be read through host.fs",
-        ));
-    }
-    // Opening and closing a file drops every lock this process has on it, and these are the ones Mini works with.
-    if env
-        .profile_dir()
-        .canonicalize()
-        .is_ok_and(|own| path.parent() == Some(&own))
-    {
-        return Err(trouble(
-            ErrorCode::Conflict,
-            "in_use_by_mini",
-            "Mini itself is using this database. Make a copy of the file and open the copy.",
-        ));
     }
     Ok(path)
 }
