@@ -1,5 +1,6 @@
 // The trips: the one that is on, or the next one, large; the others under it; past ones folded away.
-import { Button, Disclosure, EmptyPanel, IconButton, LinkButton, ListRow, useListMotion } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, IconButton, KindTile, LinkButton, ListRow, pictureOf, toneOf, useListMotion } from "@mini/kit";
+import { luggageGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import type { RefObject } from "preact";
 import { isAhead, isTheirs, plural, type TripRow } from "./core";
 import { whenOf } from "./cards";
@@ -15,8 +16,9 @@ import type { TripList } from "./worker";
 function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen: (id: string, tab?: Tab) => void }) {
   const next = list.next?.id === row.id ? list.next : undefined;
   return (
-    <section class="tr-main" aria-label={row.name} data-id={row.id} data-flip-key={`first ${row.id}`}>
+    <section class="tr-main mini-home-card" aria-label={row.name} data-id={row.id} data-flip-key={`first ${row.id}`}>
       <button type="button" class="tr-main-open" onClick={() => onOpen(row.id)}>
+        <span class="tr-main-pic"><KindTile size="lg" {...pictureOf(row.name, { glyph: luggageGlyph, tone: "teal" })} /></span>
         <span class="tr-when">{row.when}</span>
         <span class="tr-name">{row.name}</span>
         <span class="muted">{dots(row.dates, row.places, row.shared && `Shared with ${row.shared.with}`)}</span>
@@ -44,7 +46,7 @@ export function TripsPage({ list, column, past: open, onPast, first: asked, onFi
   useRowStops(column);
   const rows = (some: readonly TripRow[]) => (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-    <ul role="list" class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id} data-flip-key={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places, t.shared && (isTheirs(t) ? !t.shared.unread && goingText(t.shared) : `Shared with ${t.shared.with}`))} /></li>)}</ul>
+    <ul role="list" class="tr-card mini-home-list" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id} data-flip-key={t.id}><ListRow size="lg" wrap lead={<KindTile {...pictureOf(t.name, { glyph: luggageGlyph, tone: toneOf(t.name) })} />} data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places, t.shared && (isTheirs(t) ? !t.shared.unread && goingText(t.shared) : `Shared with ${t.shared.with}`))} /></li>)}</ul>
   );
   const more = (trips.length > 0 || list.deleted.length > 0) && <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />;
   if (!trips.length) return (
@@ -54,10 +56,10 @@ export function TripsPage({ list, column, past: open, onPast, first: asked, onFi
     </EmptyPanel>
   );
   return <>
-    <header class="tr-head"><h1 class="tr-grow">Trips</h1><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAdd()}>Add trip</Button>{more}</header>
+    <header class="tr-head"><h1 class="tr-grow mini-home-figure">Trips</h1><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAdd()}>Add trip</Button>{more}</header>
     {main ? <MainTrip row={main} list={list} onOpen={onOpen} /> : <EmptyPanel size="compact" icon="map" title="No trip coming up" />}
-    {others.length > 0 && <section aria-labelledby="tr-others"><h2 id="tr-others" class="tr-sec">Later</h2>{rows(others)}</section>}
-    {theirs.length > 0 && <section aria-labelledby="tr-theirs"><h2 id="tr-theirs" class="tr-sec">{`Also in ${theirs[0]?.shared?.with}`}</h2>{rows(theirs)}</section>}
+    {others.length > 0 && <section aria-labelledby="tr-others"><h2 id="tr-others" class="tr-sec mini-home-label">Later</h2>{rows(others)}</section>}
+    {theirs.length > 0 && <section aria-labelledby="tr-theirs"><h2 id="tr-theirs" class="tr-sec mini-home-label">{`Also in ${theirs[0]?.shared?.with}`}</h2>{rows(theirs)}</section>}
     {past.length > 0 && <Disclosure title={`Past trips (${past.length})`} open={open ?? (!main && !others.length && !theirs.length)} onToggle={onPast}>{rows(past)}</Disclosure>}
   </>;
 }

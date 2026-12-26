@@ -1,8 +1,9 @@
 // A cover without artwork: a calm tile in the colour of its kind, with the kind's icon in a list and the title's first letters where
 // it stands alone. The words beside it always say the kind, so nothing hangs on the colour or the icon.
-import { Icon } from "@mini/kit";
+import { KindTile, type KindPicture, RollingFigures } from "@mini/kit";
+import { bookOpenGlyph, filmGlyph, gamepadGlyph, podcastGlyph, tvGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { Fragment } from "preact";
-import { KIND_ICON, type Row } from "./rows";
+import type { Row } from "./rows";
 
 /** The first letters of up to two words that carry the title: "The Bear" is B, "Perfect Days" is PD. */
 export function initials(name: string): string {
@@ -10,8 +11,11 @@ export function initials(name: string): string {
   return (telling.length ? telling : words).slice(0, 2).map((w) => [...w][0]?.toUpperCase()).join("") || "?";
 }
 
-export const Tile = ({ row, large }: { row: Pick<Row, "name" | "kind">; large?: boolean }) =>
-  <span class="wr-tile" data-kind={row.kind} data-large={large || undefined} aria-hidden="true">{large ? initials(row.name) : <Icon name={KIND_ICON[row.kind]} size={16} />}</span>;
+/** The kit's own pictures and colours, in the order of the tones a large tile has in styles.css. */
+const LOOK: Record<Row["kind"], KindPicture> = { film: { glyph: filmGlyph, tone: "blue" }, series: { glyph: tvGlyph, tone: "violet" }, book: { glyph: bookOpenGlyph, tone: "amber" }, podcast: { glyph: podcastGlyph, tone: "teal" }, game: { glyph: gamepadGlyph, tone: "green" } };
 
-/** Facts with a dot between them. The dot is only drawn: a screen reader hears a comma. */
-export const Dots = ({ text }: { text: string }) => <>{text.split(" · ").map((fact, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true">{"\u00a0· "}</span><span class="sr-only">, </span></>}{fact}</Fragment>)}</>;
+export const Tile = ({ row, large }: { row: Pick<Row, "name" | "kind">; large?: boolean }) =>
+  large ? <span class="wr-tile" data-kind={row.kind} data-large aria-hidden="true">{initials(row.name)}</span> : <KindTile {...LOOK[row.kind]} />;
+
+/** Facts with a dot between them. A number that a press changed ("Episode 5") rolls. The dot is only drawn: a screen reader hears a comma. */
+export const Dots = ({ text }: { text: string }) => <>{text.split(" · ").map((fact, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true">{"\u00a0· "}</span><span class="sr-only">, </span></>}<RollingFigures text={fact} /></Fragment>)}</>;

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LAB_WORDS } from "../../state/labWords";
 import { sectionEntries } from "./nav";
-import { closeness, markRange, nearSettings, noSettingFor, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
+import { listSettings, closeness, markRange, nearSettings, noSettingFor, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
 
 const SECTIONS = [
   { value: "appearance", label: "Appearance", icon: "eye" },
@@ -145,10 +145,39 @@ describe("searchSettings", () => {
   });
 });
 
+describe("every setting of a page that the words name", () => {
+  const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section, label: e.path, icon: e.icon }));
+  const rows = (q: string, value: string) => listSettings(all, q).filter((h) => h.value === value).map((h) => h.row);
+  it("stands under the page's best one, three at most", () => {
+    expect(rows("backup", "privacy")).toEqual(["backup-make", "backup-restore", "backup-auto"]);
+    expect(rows("lock", "privacy")).toEqual(["lock", "lock-now", "lock-idle"]);
+    for (const q of ["sidebar", "delete", "lock", "a", "tab"]) for (const s of all) expect(rows(q, s.value).length, `${q} in ${s.value}`).toBeLessThanOrEqual(3);
+  });
+  it("keeps the order of the pages, and starts each with what searchSettings finds", () => {
+    for (const q of ["backup", "sidebar", "sound", "delete", "zoom"]) {
+      const firsts = listSettings(all, q).filter((h, i, list) => list.findIndex((x) => x.value === h.value) === i);
+      expect(firsts, q).toEqual(searchSettings(all, q));
+    }
+  });
+  it("lists no row twice, no second experiment, and nothing that is only on its page at times", () => {
+    for (const q of ["lock", "sign out", "sidebar", "history", "clipboard", "relay", "color"]) {
+      const hits = listSettings(all, q), ids = hits.map((h) => `${h.value}/${h.row}`);
+      expect(new Set(ids).size, q).toBe(ids.length);
+      expect(hits.filter((h) => h.value === "labs").length, q).toBeLessThanOrEqual(1);
+    }
+    expect(rows("sign out", "accounts")).toEqual(["account-leave"]); // Sign out everywhere else is there only while signed in
+  });
+  it("needs every word typed", () => {
+    expect(rows("restore backup", "privacy")).toEqual(["backup-restore"]);
+  });
+});
+
 describe("words people try first", () => {
   const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section, label: e.path, icon: e.icon }));
   it("open the setting they mean", () => {
-    const want: [string, string, string][] = [["zoom", "appearance", "text-size"], ["cookies", "privacy", "delete-history-kinds"], ["export", "privacy", "export-data"], ["import", "general", "move-in"], ["reset", "general", "changed-settings"], ["factory reset", "general", "changed-settings"], ["sign out", "accounts", "account-leave"]];
+    const want: [string, string, string][] = [["zoom", "appearance", "text-size"], ["cookies", "privacy", "delete-history-kinds"], ["export", "privacy", "export-data"], ["import", "general", "bring-in"], ["reset", "general", "changed-settings"], ["factory reset", "general", "changed-settings"], ["sign out", "accounts", "account-leave"],
+      ["start", "general", "start-page"], ["color", "appearance", "accent"], ["colour", "appearance", "accent"], ["animation", "appearance", "motion"], ["blur", "appearance", "transparency"], ["autostart", "general", "login-start"],
+      ["quit", "general", "background"], ["close window", "general", "background"], ["badge", "notifications", "inbox-waiting"], ["feedback", "about", "about-version"], ["help", "general", "welcome-tour"]];
     for (const [q, value, row] of want) expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
     expect(searchSettings(all, "import").slice(0, 2).map((h) => h.row)).toContain("backup-restore");
   });
@@ -252,7 +281,7 @@ describe("close matches", () => {
     expect(closeness("bluetooth", "slate")).toBe(0);
   });
   it("offers the setting that was meant", () => {
-    for (const [q, value, row] of [["passwrod", "accounts", "account-password"], ["micorphone", "voice", "voice-input"], ["wallpapper", "appearance", "look"], ["speek replies", "voice", "voice-speak"]] as const) {
+    for (const [q, value, row] of [["passwrod", "accounts", "account-password"], ["micorphone", "voice", "voice-input"], ["wallpapper", "appearance", "theme-pack"], ["speek replies", "voice", "voice-speak"]] as const) {
       expect(searchSettings(all, q), q).toEqual([]);
       const first = nearSettings(all, q)[0];
       expect([first?.value, first?.row], q).toEqual([value, row]);

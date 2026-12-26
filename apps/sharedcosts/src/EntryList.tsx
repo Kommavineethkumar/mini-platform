@@ -1,6 +1,7 @@
 // The costs and payments in their days. The whole list is one stop for Tab: the arrow keys move from entry to entry, Enter opens
 // one, Delete deletes it (with an undo).
-import { Button, EmptyPanel, SearchField, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Icon, KindTile, ListRow, listStep, MenuItem, pictureOf, Popover, SearchField, useKeepFocus, useListMotion } from "@mini/kit";
+import { banknoteGlyph, receiptGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
@@ -80,13 +81,13 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
       {!found.length && <EmptyPanel size="compact" icon="search" announce title={`Nothing found for “${query.trim()}”`} action={{ label: "Show all", onClick: () => setQuery("") }} />}
       {[...days].map(([d, of]) => (
         <section key={d}>
-          <h3 class="day" data-flip-key={d}>{dayTitle(d, today)}</h3>
+          <h3 class="day mini-home-label" data-flip-key={d}>{dayTitle(d, today)}</h3>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="card-list" role="list">
+          <ul class="card-list mini-home-list" role="list">
             {of.map(({ e, title, about, amount, asks }) => (
               <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
                 <ListRow wrap aria-label={[title, amount, about, e.note, asks].filter(Boolean).join(", ")} tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
-                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={14} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
+                  lead={e.kind === "payment" ? <KindTile glyph={banknoteGlyph} tone="green" /> : <KindTile {...pictureOf(title, { glyph: receiptGlyph, tone: "amber" })} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
                   trail={<span class="num amount">{say(minorOf(e.value, g.currency), g.currency, decimals)}</span>}
                   actions={!fixed && (
                     <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}

@@ -89,7 +89,7 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
     <>
       <header class="head">
         <IconButton icon="left" label="Back" onClick={onBack} />
-        <div class="head-text"><h1 class="t-head" tabIndex={-1}>{habit.name}</h1><p class="muted">{habit.howOften}, from {longDate(parseDate(habit.from) ?? today, today)}</p>{habit.ticksWith && !stopped && <p class="muted">{habit.ticksWith.text}</p>}{habit.nextPause && <p class="muted">{nextPauseText(habit.nextPause, today)}</p>}</div>
+        <div class="head-text"><h1 class="mini-home-figure" tabIndex={-1}>{habit.name}</h1><p class="muted">{habit.howOften}, from {longDate(parseDate(habit.from) ?? today, today)}</p>{habit.ticksWith && !stopped && <p class="muted">{habit.ticksWith.text}</p>}{habit.nextPause && <p class="muted">{nextPauseText(habit.nextPause, today)}</p>}</div>
         <span class="head-acts">
           {stopped || status === "paused" ? <Button kind="primary" onClick={() => onCommand(habit, stopped ? "restart" : "resume")}>Start again</Button> : status === "active" && <Button title="Pause until I start again" onClick={() => onCommand(habit, "pause")}>Pause</Button>}
           {!stopped && <Button onClick={() => onCommand(habit, "edit")}>Edit</Button>}

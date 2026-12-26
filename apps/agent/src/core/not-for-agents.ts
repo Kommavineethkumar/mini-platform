@@ -5,6 +5,7 @@
 // An id goes in here ONLY when its handler was read and says no to `actor.kind === "agent"` and to a call with a `task`, or
 // only the app itself can run it. When unsure, leave it out. A `.widget.` action can be read, so those stay offered.
 // Pure: no SDK, no DOM.
+import { AGENT_SETUP_SUFFIX } from "@mini/types/agentSetup";
 
 /** The rows an app gives Mini's launcher. Mini's own `platform.launcher.*` are for asking it to do things, so they stay. */
 const LAUNCHER = /^(?!platform\.)[^.]+\.launcher\./;
@@ -33,6 +34,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "belongings.kept.list.v1", "canvas.kept.about.v1", "canvas.kept.list.v1", "portal.kept.about.v1", "portal.kept.list.v1",
   "reader.cite.details.v1", "reader.kept.about.v1", "reader.kept.item.v1", "reader.kept.list.v1",
   // One app asking another.
+  "agent.work.get.v1", "agent.work.set.v1",
   "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1", "browser.watch.phone.v1",
   "canvas.board.forget.v1", "canvas.copies.where.v1", "files.arrive.v1", "files.handle.v1", "files.handle.find.v1",
   "files.page.keep.v1", "focus.sites.keep.v1", "focus.sites.now.v1", "focus.task.time.v1", "focus.together.times.v1",
@@ -67,5 +69,5 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
 
 /** Whether an action is one no agent can use. */
 export function notForAgents(id: string): boolean {
-  return LAUNCHER.test(id) || NOT_FOR_AGENTS.has(id);
+  return LAUNCHER.test(id) || id.endsWith(AGENT_SETUP_SUFFIX) || NOT_FOR_AGENTS.has(id);
 }

@@ -38,7 +38,7 @@ export function WorkoutPage({ desk, id, known, stamp, onBack }: { desk: Desk; id
         ]} />
       </Top>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="rows done" onKeyDown={moveRows}>
+      <ul role="list" class="rows mini-home-list done" onKeyDown={moveRows}>
         {w.exercises.map((e, i) => <li key={i}><ListRow data-col="open" title={<Words>{e.name}</Words>} sub={<span class="num">{e.text}</span>} tip={`See every time you did ${e.name}`} onClick={() => desk.openExercise(e.id)} /></li>)}
       </ul>
       {w.note && <section class="note"><h2>Note</h2><p dir="auto">{w.note}</p></section>}

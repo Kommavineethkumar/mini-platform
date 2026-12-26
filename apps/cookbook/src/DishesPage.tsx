@@ -1,9 +1,10 @@
 // The dishes: a search, their tags, and one row for each.
-import { Button, Chip, ChipGroup, EmptyPanel, SearchField, ListRow, useAutoChunk, useListMotion } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, KindTile, SearchField, ListRow, useAutoChunk, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
 import type { Desk } from "./api";
 import { type DishRow, findDishes, flat } from "./dish";
+import { dishPicture } from "./dishPicture";
 import { FirstWeek } from "./FirstWeek";
 import type { FirstDish } from "./firstDinners";
 import { type Look, useShownBefore } from "./look";
@@ -49,7 +50,7 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek, look 
   return (
     <>
       <header class="head">
-        <h1>{narrowed ? `${counted(found.length, "dish", "dishes")} found` : counted(dishes.length, "dish", "dishes")}</h1>
+        <h1 class="mini-home-figure">{narrowed ? `${counted(found.length, "dish", "dishes")} found` : counted(dishes.length, "dish", "dishes")}</h1>
         <span class="top-acts"><Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add dish</Button>
         <More label="More" items={[
           { label: "Paste a whole recipe", icon: "copy", onSelect: () => onAdd(true) }, { label: "Import", icon: "upload", onSelect: desk.bringIn }, { label: "Export", icon: "download", onSelect: () => desk.takeOut() },
@@ -70,10 +71,10 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek, look 
       <p class="sr-only" role="status">{narrowed && found.length > 0 ? `${counted(found.length, "dish", "dishes")} found` : ""}</p>
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); setChosen(null); search.current?.querySelector("input")?.focus(); } }} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul ref={list} class="rows" role="list" aria-label="Dishes" onKeyDown={moveRows}>
+      <ul ref={list} class="rows mini-home-list" role="list" aria-label="Dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={aboutRow(d)} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
+            <ListRow size="lg" wrap lead={<KindTile {...dishPicture(d.name)} />} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={aboutRow(d)} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
           </li>
         ))}
       </ul>

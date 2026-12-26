@@ -292,7 +292,7 @@ function ItemDialog({ id, init, onClose, onSaved, toast }: { id?: string; init: 
     onSaved(r);
   };
   return (
-    <Dialog title={editing ? "Edit item" : "New item"} width={500} onClose={onClose}
+    <Dialog title={editing ? "Edit item" : "New item"} width={500} onClose={onClose} typed={{ ...f, secret: !!f.secret }}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
       {!editing && <Select label="Kind" value={f.kind} onChange={(v) => setF({ ...emptyItem(v), title: f.title })} options={KINDS.map((k) => ({ value: k.value, label: k.label }))} />}
       <Field label="Name" value={f.title} onInput={(v) => setF({ ...f, title: v })} error={errs.title} autoFocus placeholder={f.kind === "login" ? "github.com" : f.kind === "api_key" ? "Anthropic key" : "Recovery codes"} />

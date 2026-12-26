@@ -1,8 +1,9 @@
 import { mini } from "@mini/sdk";
-import { Button, BusyButton, Dialog, encodeQr, ErrorNote, Field, SearchField, IconButton, ListRow, type QrCode, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
+import { Button, BusyButton, Dialog, encodeQr, ErrorNote, Field, SearchField, IconButton, KindTile, ListRow, type QrCode, type StackToast, ToastStack, useKeepFocus, useListMotion } from "@mini/kit";
+import { banknoteGlyph, wifiGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { codes, explain } from "./api";
-import { type CodeRow, countText, fieldsFor, givenText, KIND_ICONS, NAME_MAX, nameFor, search } from "./core";
+import { type CodeRow, countText, fieldsFor, givenText, KIND_ICONS, KIND_TONES, NAME_MAX, nameFor, search } from "./core";
 import { type Draft, make, Maker } from "./Maker";
 import { Picture, PictureButtons } from "./Picture";
 import { useCodes } from "./useCodes";
@@ -80,6 +81,7 @@ export function App() {
   useEffect(() => { latest.current(mini.view?.params); focusForm(); return mini.on("params", (p) => latest.current(p)); }, []);
 
   const count = rows?.length ?? 0, shown = search(rows ?? [], query);
+  useListMotion(list, shown.map((r) => r.id), { view: query, ready: !!rows });
   useEffect(() => { mini.ui.setTitle(TITLE, count ? countText(count) : ""); }, [count]);
   // The last code takes the whole list with it: the keyboard goes back to what is being made.
   const had = useRef(0);
@@ -93,20 +95,20 @@ export function App() {
     <main ref={page} class="mini-root qrcodes" data-page-scroll>
       <div class="qr-main">
         <header class="qr-head">
-          <h1 class="qr-title">{editing ? `Change “${editing.name}”` : "Make a QR code"}</h1>
+          <h1 class="qr-title mini-home-figure">{editing ? `Change “${editing.name}”` : "Make a QR code"}</h1>
           {editing && <Button onClick={() => { stopEditing(); requestAnimationFrame(focusForm); }}>Cancel</Button>}
         </header>
-        <Maker draft={draft} onChange={setDraft} onLinked={focusForm} onSave={() => setSaving(true)} onLarge={() => { if (qr) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", qr }); }} onSay={say} onFail={fail} />
+        <Maker draft={draft} of={editing?.id ?? ""} onChange={setDraft} onLinked={focusForm} onSave={() => setSaving(true)} onLarge={() => { if (qr) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", qr }); }} onSay={say} onFail={fail} />
         <ErrorNote error={error} />
         <section ref={list} aria-labelledby="qr-saved" hidden={!count}>
-          <h2 id="qr-saved" class="qr-group">Saved</h2>
+          <h2 id="qr-saved" class="qr-group mini-home-label">Saved</h2>
           {(count >= SEARCH_FROM || query) && <div class="qr-search"><SearchField label="Search your codes" placeholder="Search" value={query} onInput={setQuery} /></div>}
           <p class="sr-only" role="status">{!query ? "" : shown.length ? countText(shown.length) : "Nothing fits."}</p>
           {shown.length === 0 && <p class="qr-note">Nothing fits. <Button size="sm" kind="ghost" onClick={() => setQuery("")}>Show all codes</Button></p>}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul role="list" class="qr-card">{shown.map((r) => (
-            <li key={r.id} data-id={r.id}>
-              <ListRow size="lg" icon={KIND_ICONS[r.kind]} title={r.name} sub={r.detail} onClick={() => void open(r.id)} actions={<IconButton icon="trash" label={`Delete ${r.name}`} onClick={() => void remove(r)} />} />
+          <ul role="list" class="qr-card mini-home-list">{shown.map((r) => (
+            <li key={r.id} data-id={r.id} data-flip-key={r.id}>
+              <ListRow size="lg" lead={<KindTile icon={KIND_ICONS[r.kind]} glyph={r.kind === "wifi" ? wifiGlyph : r.kind === "upi" ? banknoteGlyph : undefined} tone={KIND_TONES[r.kind]} />} title={r.name} sub={r.detail} onClick={() => void open(r.id)} actions={<IconButton icon="trash" label={`Delete ${r.name}`} onClick={() => void remove(r)} />} />
             </li>
           ))}</ul>
         </section>
