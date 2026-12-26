@@ -7,7 +7,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { askFor, mayFixAlone, nameFor, quickFixes, withName, withRule } from "../src/core/testFix";
 import { brought, errorFindings, findingsOf, fitScale, headline, type PassSeen, readAppError, readReport, type Seen, stillThere, together, toFix } from "../src/core/testRun";
-import type { TestHost } from "../src/ui/useTestFix";
+import { TestView } from "../src/ui/TestFix";
+import { type TestHost, useTestFix } from "../src/ui/useTestFix";
 
 const PAGE = '<!doctype html><html><head><style>.plan{width:700px}</style></head><body><table class="plan"></table><button class="del">×</button></body></html>';
 const seen = (o: Partial<Seen>): Seen => ({ kind: "side", screen: "Trips", theme: "light", what: "table", words: "", sel: ".plan", reach: 1, path: "body > table", tag: '<table class="plan">', px: 300, ...o });
@@ -112,8 +113,6 @@ describe("the test view", () => {
   afterEach(() => { act(() => { render(null, root); }); root.remove(); });
 
   it("fixes what it can at once, says when a change did not help, and takes a fix back", async () => {
-    const { useTestFix } = await import("../src/ui/useTestFix");
-    const { TestView } = await import("../src/ui/TestFix");
     const asks: string[] = [];
     let answer = (html: string) => `${html}<!-- tried -->`;
     function Stage() {
