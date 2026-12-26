@@ -18,6 +18,8 @@ export function rowHeight(root: HTMLElement = document.documentElement): number 
 export const SHOWN_MS = 1600;
 /** What the day in one line takes in the greeting, at the common text size (ui/DayLine.tsx). */
 const DAY_H = 58;
+/** Narrower than any panel, wider than a scrollbar. */
+const PANEL_MIN = 120;
 const PHANTOM = "\u0000drop";
 /** The Greeting is a hello and one box: across the grid it needs one row, not two, however narrow that is. */
 const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
@@ -58,6 +60,7 @@ export class GridCtl {
   private rects = new Map<string, Rect>();
   private ro: ResizeObserver | null = null;
   private quiet = 0;
+  private win = 0;
   private rowH = rowHeight();
   private scaleMo: MutationObserver | null = null;
   /** Tiles with nothing in them but the line that says so: they take one row (Grid.tsx). None while editing, where a tile shows its own size. */
@@ -80,15 +83,19 @@ export class GridCtl {
   attach(box: HTMLElement) {
     this.box = box;
     this.scroller = box.closest<HTMLElement>(".scroll");
-    this.width = box.clientWidth;
+    this.width = box.clientWidth; this.win = window.innerWidth;
     this.cols = columnsFor(this.width);
     this.ro = new ResizeObserver(() => {
       const w = box.clientWidth;
       if (w === this.width) return;
-      this.width = w; this.cols = columnsFor(w);
-      // A window being dragged narrower should follow at once, not trail 280 ms behind.
-      box.classList.add("noanim"); window.clearTimeout(this.quiet);
-      this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
+      const win = window.innerWidth, beside = win === this.win && Math.abs(w - this.width) > PANEL_MIN;
+      this.width = w; this.cols = columnsFor(w); this.win = win;
+      // A window being dragged narrower should follow at once, not trail 280 ms behind. The widget catalog coming in beside the
+      // grid, or leaving, is one step: the tiles glide to their new places.
+      if (!beside) {
+        box.classList.add("noanim"); window.clearTimeout(this.quiet);
+        this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
+      }
       this.layout();
     });
     this.ro.observe(box);

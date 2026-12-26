@@ -128,6 +128,8 @@ describe("Dashboard Ask the Agent", () => {
   it("a suggestion asks at once, and makes way for the places once something is typed", async () => {
     const ask = vi.fn(async () => "intent" as const);
     const s = await mountAsk(ask);
+    // Not a new Mini: the Agent was asked before.
+    await act(() => { s.noteSetup("asked"); });
     try {
       await act(() => button(/^What needs my attention today/)?.click());
       expect(ask.mock.calls).toEqual([["What needs my attention today?", undefined, true]]);
