@@ -63,6 +63,14 @@ const kept = () => Object.values(portal.rooms.goals ?? {}).map((e) => e.value as
 const heard = async (ev: object, ms = 8) => { await act(async () => { goalsChanged({ account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, ...ev } as never); }); await flush(ms); };
 const task = (id: string, title: string, column = "todo") => ({ id, title, column });
 
+/** The project "Launch" is in front, with Check-ins installed. */
+function inProject(): void {
+  const board = portal.answers["workspaces/ws/board"];
+  contexts.value = { active: { account: "acc", org: "org", workspace: "acc/ws", project: "p1" }, local: [], accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role: "member", projects: [{ id: "p1", name: "Launch", role: "member" }] }] }] }] } as never;
+  portal.answers = { "projects/p1/board": board, "projects/p1/milestones": { milestones: [] } };
+  apps.value = [...apps.value, { id: "dev.mini.checkin", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.checkin", name: "Check-ins", views: [{ id: "main", title: "Check-ins", slots: ["pane"], default: "pane" }], actions: [{ id: "checkin.goals.list.v1" }] } }] as never;
+}
+
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetGoalsForTests(); resetGoalWordsForTests(); resetShelfForTests();
@@ -101,10 +109,21 @@ describe("on Home", () => {
     portal.said = { known: true, goals: [{ linkedTo: { app: "home", goal: "a" }, now: "55% of 100%", sure: "Likely", lastSaid: "Last talked about today" }, { linkedTo: { app: "home", goal: "b" }, now: "0% of 100%", lastSaid: "Added today, nothing said yet" }, { linkedTo: { app: "dashboard", goal: "b" }, now: "9", sure: "Likely", lastSaid: "x" }] };
     await show();
     expect(root.querySelector(".goal-words")).toBeNull();
-    apps.value = [...apps.value, { id: "dev.mini.checkin", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.checkin", name: "Check-ins", views: [], actions: [{ id: "checkin.goals.list.v1" }] } }] as never;
-    await open();
+    inProject();
+    await show(); await open();
     expect([...root.querySelectorAll(".goal-words")].map((x) => x.textContent)).toEqual(["In check-ins: 55% of 100%, likely. Last talked about today"]);
     expect(dialog()?.querySelector("[data-goal=a]")?.textContent).toContain("1 of 2 doneIn check-ins: 55% of 100%, likely.");
+    expect(portal.writes).toBe(0);
+  });
+  it("hands one goal over to Check-ins from a project, or opens it there when it is used already", async () => {
+    inProject();
+    goal("a", "Open the beta", [], { day: "2027-01-15" }); goal("b", "Win back Harbor");
+    portal.said = { known: true, goals: [{ linkedTo: { app: "home", goal: "b" }, now: "0% of 100%", lastSaid: "Added today, nothing said yet" }] };
+    await show(); await open();
+    expect(button("Open “Win back Harbor” in check-ins")?.textContent).toBe("Open in check-ins");
+    await click(button("Use “Open the beta” in check-ins"));
+    expect(dialog()).toBeNull();
+    expect((layout.value as unknown as { items: { appId: string; params?: unknown }[] }).items.find((i) => i.appId === "dev.mini.checkin")?.params).toEqual({ goalFromHome: { id: "a", title: "Open the beta", day: "2027-01-15" }, at: expect.any(Number) });
     expect(portal.writes).toBe(0);
   });
   it("opens the goal that was pressed, with its work", async () => {

@@ -149,5 +149,7 @@ export function toolHint(tool: ToolEntry["value"], tools: readonly ToolEntry[]):
   if (tool === "select" || !name) return null;
   if (tool === "text") return "Click where the text starts.";
   if (tool === "connector") return "Drag to draw a line.";
+  if (tool === "pen" || tool === "highlighter") return "Drag to draw.";
+  if (tool === "eraser") return "Drag over a drawing to erase it.";
   return `Click to add ${/^[aeiou]/.test(name) ? "an" : "a"} ${name}, or drag to size it.`;
 }

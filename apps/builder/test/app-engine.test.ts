@@ -12,6 +12,7 @@ import {
   type SmokeProblem,
   type TurnRequest,
 } from "../src/core/app/engine";
+import { applyHand, pageOf } from "../src/core/hand";
 import { estimateTokens, maxTokens, POLISH_INSTRUCTION, type PromptMessage, REQUEST_OPTIONS, SMALL_MEMORY_NOTE } from "../src/core/app/prompt";
 import { undo } from "../src/core/app/history";
 import type { Draft } from "../src/core/types";
@@ -140,6 +141,17 @@ describe("runTurn", () => {
     // A new symbol by asking takes the place of the one chosen by hand; the colour chosen by hand stays.
     const second = await runTurn(request(first.draft, "Use a star icon", model).req);
     expect(second.draft).toMatchObject({ name: "My scores", icon: { glyph: "star", colour: "#0b7069" } });
+  });
+
+  it("keeps what was changed by hand when the model leaves it out, and tells it of that", async () => {
+    const draft = await created(), app = draft.app as NonNullable<typeof draft.app>, page = pageOf(app.html);
+    const { html } = applyHand(page, [{ k: "look", at: { src: page.indexOf("<h1"), rel: "" }, name: "Heading: Tally", look: { size: 40 }, shape: {} }]);
+    const tag = /<h1[^>]*>Tally<\/h1>/.exec(html)?.[0] as string;
+    const { model, calls } = fakeModel([edit(tag, "<h1>Total</h1>")]);
+    const { draft: next } = await runTurn(request({ ...draft, app: { ...app, html } }, "Say Total", model).req);
+    expect(JSON.stringify(calls[0].messages)).toContain("MADE BY HAND");
+    expect(next.app?.html).toMatch(/<h1 data-hand="[^"]+">Total<\/h1>/);
+    expect(next.app?.html).toContain("font-size: 40px");
   });
 
   it("makes exactly one repair turn when an edit misses", async () => {

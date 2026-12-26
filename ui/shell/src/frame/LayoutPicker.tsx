@@ -21,6 +21,9 @@ import {
 import { toast } from "../state/store";
 import { chordLabel } from "../state/shortcuts";
 import { labIntentTile } from "../state/labSignals";
+import { barsChoosable } from "../state/bars";
+import { BARS_PICKER } from "../state/shortcutsModel";
+import { openBarsPicker } from "./bars/barsCommands";
 import { lazyComponent } from "./lazy";
 import { BAND_ICON, PaneCountButton } from "./PaneCount";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
@@ -292,6 +295,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           </div>
         </form> : <MenuItem icon="plus" onClick={() => setSaving(true)}>Save this layout…</MenuItem>}
         </div>
+        {barsChoosable.value && <MenuItem icon="sidebar" shortcut={chordLabel(BARS_PICKER)} onClick={run(openBarsPicker)}>Sidebar and top bar…</MenuItem>}
         {portal && shared.length > 0 && (
           <>
             <div class="lp-h">Shared with me</div>

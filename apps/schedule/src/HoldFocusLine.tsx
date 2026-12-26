@@ -39,9 +39,11 @@ export interface HoldFocusProps {
   hours?: WorkHours | undefined;
   /** The times the team keeps free of meetings (kept.ts): focus time goes there first. */
   kept?: readonly KeptTime[];
+  /** The way to the events of the week and back (travel.ts). */
+  also?: readonly Span[];
 }
 
-export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow, quiet, instead, hours, kept = NONE }: HoldFocusProps) {
+export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow, quiet, instead, hours, kept = NONE, also = [] }: HoldFocusProps) {
   const [held, setHeld] = useState<Held | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,7 +67,7 @@ export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, oth
   const weekEnd = addDays(week[week.length - 1] ?? day, 1);
   const occurrences = useMemo(() => expandEvents(stored, { start: week[0] ?? day, end: weekEnd }), [stored, week]);
   const free = useMemo(() => keptSpans(kept, { start: week[0] ?? day, end: weekEnd }), [kept, week]);
-  const all = focusStretches(occurrences, week, allMine ? null : me, now, hours, free);
+  const all = focusStretches(occurrences, week, allMine ? null : me, now, hours, free, also);
   const best = bestStretch(all, oneDay ? day : null);
   const today = startOfDay(now);
   // Words about the last press belong to the week it was made in.

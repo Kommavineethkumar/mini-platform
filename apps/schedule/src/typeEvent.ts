@@ -8,7 +8,9 @@
 import { DAY_OPENS, LAST_START, minuteOfInput, nextHalfHour, timeInput, type Draft } from "./form";
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, clock, dayFromKey, dayKey, isWeekend, minuteOfDay, rangeLabel, startOfDay, startOfWeek, type Repeat, type WeekStart } from "./model";
 import { everySaid, onOf } from "./onDays";
-import { LEAD_MIN } from "./reminders";
+import { REMIND, remindChip, remindNote, remindText } from "./remindWords";
+
+export { remindNote };
 
 export interface Typed {
   title: string;
@@ -32,6 +34,8 @@ export interface Typed {
   every: number;
   /** `YYYY-MM-DD`, or empty. */
   until: string;
+  /** When to be reminded, as the form's draft holds it (ownRemind.ts), when the line says so. */
+  remind?: string | undefined;
   /** What the person should know about how the line was read, in sentences. */
   notes: string[];
   /** The last of several whole days, when the line names them (stretch.ts `readTyped`). */
@@ -67,12 +71,6 @@ const ON = "(?:\\b(?:on|starting|beginning|from)\\s+)*";
 /** Not the start of a possessive or a longer word: "Friday's plan" is a title. */
 const WORD_END = "(?![\\w'’])";
 const HOUR = "h|hrs?|hours?", MIN = "mins?|minutes?";
-/** "Remind me 10 minutes before": no part of the title, and its minutes are not how long the event is. "Remind me to call Sam" stays. */
-const REMIND = `(?:[,;]\\s*)?(?:\\b(?:and|with)\\s+)?\\b(?:remind\\s+me|(?:a\\s+)?reminder)\\s+(?:about\\s+(?:it|this)\\s+)?(?:(?:\\d{1,3}|an?|half\\s+an)\\s*(?:${HOUR}|${MIN}|days?)\\s+)?(?:before(?:hand)?|earlier|ahead|in\\s+advance)\\s*(?=$|[,.;])`;
-/** Said wherever a line is read, so that a wish to be reminded is never dropped in silence. */
-const REMIND_NOTE = `Mini reminds you ${LEAD_MIN} minutes before an event, when “Remind me” is on in More.`;
-/** What to add about a wish to be reminded that a line had, or "". */
-export const remindNote = (line: string): string => (new RegExp(REMIND, "i").test(line) ? REMIND_NOTE : "");
 const UNITS = `(?!\\s*-?\\s*(?:${HOUR}|${MIN}|m|days?|weeks?|months?|people|guests?|pages?|items?)\\b)`;
 const TIME = "(?:(\\d{1,2})(?:([:.])(\\d{2}))?(?:\\s*([ap])\\.?m\\b\\.?)?|(noon|midday|midnight)\\b)(?![\\d:%]|[.,]\\d)";
 const BEFORE = "(?<![\\w:.,/$€£#+-])";
@@ -331,7 +329,8 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
   };
   const keep = (words: string): string => { kept.push(words); return String.fromCharCode(KEEP + kept.length - 1); };
 
-  if (cut(REMIND, () => CUT)) notes.push(REMIND_NOTE);
+  let remind: string | undefined;
+  cut(REMIND, (_, m) => { remind = remindText(m[0]); notes.push(remindNote(m[0])); return CUT; });
 
   // Several weekdays of an event that comes back: "every Tue and Thu", "Mondays, Wednesdays and Fridays", "every other Mon to Wed".
   const days = `(?:${WEEKDAY})s?`;
@@ -571,7 +570,7 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
   const opens = start !== null || (chosen === null && !often) || day === null || day < today ? undefined : day > today ? meal ?? DAY_OPENS : Math.max(soonest, meal ?? 0);
   return {
     title, day, dayNamed: chosen !== null || often, start, ...(opens === undefined ? {} : { opens }), length, ends, people: taken.people, repeat, ...(on ? { on } : {}), every,
-    until: ending !== null && (repeat as Repeat) !== "none" ? dayKey(ending) : "", notes,
+    until: ending !== null && (repeat as Repeat) !== "none" ? dayKey(ending) : "", ...(remind ? { remind } : {}), notes,
   };
 }
 
@@ -600,7 +599,7 @@ export function typedDraft(base: Draft, t: Typed): Draft {
   const at = (minute: number) => timeInput(new Date(2000, 0, 1, 0, minute).getTime());
   return {
     ...base, title: t.title, date: dayKey(day), start: at(start), end: at(end), people: t.people.join(", "),
-    repeat: t.repeat, on: t.on ?? "", every: String(t.every), until: t.until, ...(t.last === undefined ? {} : { lastDay: dayKey(t.last) }),
+    repeat: t.repeat, on: t.on ?? "", every: String(t.every), until: t.until, ...(t.last === undefined ? {} : { lastDay: dayKey(t.last) }), ...(t.remind ? { remind: t.remind } : {}),
   };
 }
 
@@ -624,6 +623,7 @@ export function chipsOf(t: Typed, now: number, hour12: boolean): Chip[] {
   if (t.people.length) chips.push({ icon: "users", text: `With ${listed(t.people)}` });
   const often = repeatSaid(t, now);
   if (often) chips.push({ icon: "sync", text: often });
+  if (t.remind) chips.push({ icon: "bell", text: remindChip(t.remind) });
   return chips;
 }
 

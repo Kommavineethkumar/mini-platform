@@ -231,7 +231,7 @@ describe("the toolbar", () => {
     expect(el.querySelector('.bar button[aria-label^="Zoom, now"]')).toBeNull();
     expect(el.querySelector('.bar button[aria-label^="Comments"]')).toBeNull();
     // The tools keep their names for screen readers and tooltips.
-    expect([...el.querySelectorAll(".bar [role=tab]")].map((t) => t.textContent)).toEqual(["Select", "Rectangle", "Text", "Sticky note", "Connector"]);
+    expect([...el.querySelectorAll(".bar [role=tab]")].map((t) => t.textContent)).toEqual(["Select", "Rectangle", "Text", "Sticky note", "Connector", "Draw"]);
     expect(await moreRow("Comments", el)).not.toBeNull();
     expect(await moreRow("Zoom to fit", el)).not.toBeNull();
     expect(await moreRow("Zoom in", el)).not.toBeNull();

@@ -7,6 +7,7 @@
 // most twice (a new app's is then asked for once more, shorter), and errors from the checks or the
 // smoke run get at most two. After that what works is kept with status `failed`. A stop (the signal
 // aborts) commits nothing and hands the ask back.
+import { carryHand } from "../hand";
 import type { ModelChunk } from "@mini/sdk";
 import { faceOf } from "../appIcon";
 import { namingOf, renameInPage, withNaming } from "../naming";
@@ -546,7 +547,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const page = app && naming && naming.to.name !== naming.from.name ? renameInPage(candidate.html, [app.header.name, draft.app?.header.name ?? ""], naming.to.name) : candidate.html;
     try {
       next = await commit(app, {
-        html: await withRecipes(request, page),
+        // What the person changed by hand stays, also when the model wrote the page again without it (core/hand.ts).
+        html: await withRecipes(request, app ? carryHand(app.html, page) : page),
         header: withUses({ ...candidate.header, permissions: caps.caps }, declared),
         ask,
         ...(candidate.say ? { say: candidate.say } : {}),
