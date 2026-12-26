@@ -37,7 +37,7 @@ describe("Export list", () => {
     await press("Export list");
     await press("Spreadsheet");
     expect(files.map((f) => f.name)).toEqual([expect.stringMatching(/^mini-activity-\d{8}\.csv$/)]);
-    const text = (await files[0]?.body.text()) ?? "";
+    const text = files[0] ? await files[0].body.text() : "";
     expect(text.trim().split("\r\n")).toHaveLength(2301);
     expect(toast).toHaveBeenCalledWith("Saved 2,300 events");
   });
@@ -45,7 +45,7 @@ describe("Export list", () => {
     await mount({ result: "failed" });
     await press("Export list");
     await press("Report to read");
-    const text = await files[0]?.body.text();
+    const text = files[0] ? await files[0].body.text() : "";
     expect(text).toContain("Only: Did not work");
     expect(text).toContain("23 things happened");
   });
