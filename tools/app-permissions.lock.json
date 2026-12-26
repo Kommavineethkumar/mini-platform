@@ -62,6 +62,11 @@
   "dev.mini.belongings": {
     "version": "0.23.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "notify": {},
       "schedule": {},
       "storage.kv": {}
@@ -207,6 +212,11 @@
   "dev.mini.countdowns": {
     "version": "0.1.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
@@ -322,7 +332,8 @@
           "schedule.about.list.v1",
           "focus.session.start.v1",
           "notes.get.v1",
-          "reader.text.v1"
+          "reader.text.v1",
+          "platform.reminder.set.v1"
         ]
       },
       "shell.views": {},
@@ -357,6 +368,11 @@
   "dev.mini.invoices": {
     "version": "0.1.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
@@ -813,6 +829,11 @@
   "dev.mini.vehicles": {
     "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
@@ -831,6 +852,11 @@
   "dev.mini.watchread": {
     "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },

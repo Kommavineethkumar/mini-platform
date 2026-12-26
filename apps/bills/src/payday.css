@@ -1,0 +1,13 @@
+/* When the person is paid: the line on top of "Coming up" (PaydayPart.tsx) and its mark in the calendar (CalendarView.tsx). */
+.bills .bi-pay { min-width: 0; margin-bottom: var(--sp-5); padding: var(--sp-1); }
+.bi-pay .mini-disc-title { overflow-wrap: anywhere; text-wrap: pretty; font-variant-numeric: tabular-nums; }
+.bi-pay .bi-groups { gap: var(--sp-3); padding: var(--sp-1) var(--sp-2) var(--sp-3); }
+.bi-pay .bi-card, .bi-pay .bi-bars { background: var(--fill); box-shadow: none; }
+.bi-pay-late { color: var(--warn-ink); font-weight: var(--fw-medium); }
+.bi-pay-after { display: grid; gap: var(--sp-1); padding-inline: var(--sp-2); text-wrap: pretty; }
+.bi-pay-how { padding-inline: var(--sp-2); font-size: var(--fs-sm); }
+/* Its own shape beside a bill's and a warning's: an outline in the colour of what is good, and a word. */
+.bi-chip[data-mark="payday"] { color: var(--ok-ink); font-weight: var(--fw-semibold); }
+.bi-day-signs > .bi-day-paid { display: inline-flex; color: var(--ok-ink); }
+/* The button stands under the amount, as in the calendar's list. */
+.bi-pay .bi-card .mini-lr-actions { flex-direction: column-reverse; align-items: flex-end; gap: var(--sp-1); padding-block: var(--sp-15); }

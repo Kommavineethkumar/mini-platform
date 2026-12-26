@@ -8,6 +8,7 @@ import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
+import { walkOpen } from "../state/inboxWalk";
 import { switchSheet } from "../state/islandSwitch";
 import { launcher, launcherOpen } from "../state/launcher";
 import { barsPicker } from "../state/bars";
@@ -137,6 +138,7 @@ const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.
 const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.WeekDialog));
 const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.RulesDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
+const InboxWalk = lazyComponent(() => import("./InboxWalk").then((m) => m.InboxWalk));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
 const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
@@ -228,6 +230,7 @@ export function Overlays() {
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
       {goalsSheet.value && <GoalsDialog />}
+      {walkOpen.value && <InboxWalk />}
       {pollsSheet.value && <PollsDialog />}
       {looksSheet.value && <LookBackDialog />}
       {weekSheet.value && <WeekDialog />}

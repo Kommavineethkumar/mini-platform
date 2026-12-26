@@ -53,7 +53,8 @@ it("adds what is typed and says it first", async () => {
   type("New reminder", "call mum");
   expect(button("Add").disabled).toBe(true);
   type("New reminder", "timer 20 min for laundry");
-  expect(root.querySelector("#rem-said")!.textContent).toContain("Laundry · 20 minutes");
+  // How it was understood stands under the field before it is saved: what, and how long.
+  expect([root.querySelector("#rem-said .rem-pre-what")!.textContent, root.querySelector("#rem-said .rem-pre-when")!.textContent]).toEqual(["Laundry", expect.stringContaining("20 minutes, until")]);
   await submit();
   expect(calls[0]).toMatchObject({ action: "platform.reminder.set.v1", input: { text: "Laundry" } });
   expect(names()).toContain("Laundry");
@@ -205,10 +206,14 @@ describe("putting one off", () => {
   const one = (when: number | null, more: object = {}) => ({ id: "a", text: "Call Sam", repeat: null, at: when, ...more });
   it("offers only times later than its own, and the evening only while it is ahead", () => {
     const labels = (r: Parameters<typeof putOffTimes>[0], now = noon) => putOffTimes(r, now).map((t) => t.label);
-    expect(putOffTimes(one(at(10, 12, 10)), noon)).toEqual([{ id: "hour", label: "In 1 hour", at: at(10, 13) }, { id: "evening", label: "This evening", at: at(10, 18) }, { id: "morning", label: "Tomorrow morning", at: at(11, 9) }]);
-    expect(labels(one(at(10, 15)))).toEqual(["This evening", "Tomorrow morning"]);
-    expect(labels(one(at(10, 19, 30)), at(10, 19))).toEqual(["In 1 hour", "Tomorrow morning"]);
-    expect(labels(one(at(12, 9)))).toEqual([]);
+    expect(putOffTimes(one(at(10, 12, 10)), noon)).toEqual([{ id: "hour", label: "In 1 hour", at: at(10, 13) }, { id: "evening", label: "This evening", at: at(10, 18) }, { id: "morning", label: "Tomorrow morning", at: at(11, 9) }, { id: "week", label: "Next week", at: at(15, 9) }]);
+    expect(labels(one(at(10, 15)))).toEqual(["This evening", "Tomorrow morning", "Next week"]);
+    expect(labels(one(at(10, 19, 30)), at(10, 19))).toEqual(["In 1 hour", "Tomorrow morning", "Next week"]);
+    // On a Sunday next week begins tomorrow morning, which is there already; late at night nothing is put off into the small hours.
+    expect(labels(one(at(14, 13)), at(14, 12))).toEqual(["This evening", "Tomorrow morning"]);
+    expect(labels(one(at(10, 23, 20)), at(10, 23, 30))).toEqual(["Tomorrow morning", "Next week"]);
+    expect(labels(one(at(12, 9)))).toEqual(["Next week"]);
+    expect(labels(one(at(16, 9)))).toEqual([]);
   });
   it("leaves out one that repeats, and a timer with no name", () => {
     expect(putOffTimes(one(at(10, 13), { repeat: "Every 2 hours", every: "2h" }), noon)).toEqual([]);
@@ -222,7 +227,7 @@ describe("putting one off", () => {
     await press("Put off Call Sam");
     expect(button("Put off Call Sam").getAttribute("aria-expanded")).toBe("true");
     const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(rows.at(-1)!.textContent).toMatch(/^(Tomorrow morning|In 1 hour)/);
+    expect(rows.at(-1)!.textContent).toMatch(/^(Tomorrow morning|In 1 hour|Next week)/);
     const morning = rows.find((r) => r.textContent.startsWith("Tomorrow morning"))!, due = new Date(); due.setDate(due.getDate() + 1); due.setHours(9, 0, 0, 0);
     act(() => morning.click());
     await settle();
@@ -302,7 +307,8 @@ describe("finding one", () => {
     expect(names()).toEqual(["Call Sam about rent"]);
     expect(root.querySelector(".rem-count")!.textContent).toContain("1 of 10 reminders");
     act(() => { find()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-    expect(names()).toHaveLength(10);
+    // All of them again, in their two lists.
+    expect(root.querySelector(".rem-count")!.textContent).toContain("10 reminders set");
   });
   it("says when none match, and one press shows them all with the keyboard in the field", async () => {
     list = many(10);
@@ -311,7 +317,7 @@ describe("finding one", () => {
     expect(names()).toEqual([]);
     expect(root.textContent).toContain("No reminders match");
     await press("Show all reminders");
-    expect(names()).toHaveLength(10);
+    expect(root.querySelector(".rem-count")!.textContent).toContain("10 reminders set");
     expect(document.activeElement).toBe(find());
   });
   it("keeps the one being changed while it is looked for another", async () => {
@@ -389,5 +395,57 @@ describe("shown earlier", () => {
     expect(calls).toEqual([]);
     await undo();
     expect(box()!.textContent).toContain("Call Sam");
+  });
+});
+
+describe("understood before it is saved, and the three lists", () => {
+  const tab = (name: string) => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent!.startsWith(name))!;
+  it("shows what, when and the next times of one that repeats, and keeps it until done when the box is ticked", async () => {
+    await mount();
+    type("New reminder", "take pills every weekday at 9");
+    expect([root.querySelector(".rem-pre-what")!.textContent, root.querySelector(".rem-pre-when")!.textContent]).toEqual(["Take pills", "Every weekday at 9:00 AM"]);
+    expect(root.querySelectorAll(".rem-preview-next li")).toHaveLength(3);
+    const box = root.querySelector<HTMLInputElement>('.rem-preview-keep input[type="checkbox"]')!;
+    expect(box.checked).toBe(false);
+    act(() => { box.click(); });
+    await submit();
+    expect(calls[0]).toMatchObject({ action: "platform.reminder.set.v1", input: { text: "Take pills", daily: "09:00", days: [1, 2, 3, 4, 5], keep: true } });
+  });
+  it("the words alone ask for it too, and a habit has no such box", async () => {
+    await mount();
+    type("New reminder", "call the bank tomorrow at 10 until done");
+    expect(root.querySelector<HTMLInputElement>('.rem-preview-keep input[type="checkbox"]')!.checked).toBe(true);
+    type("New reminder", "drink water every 2 hours");
+    expect(root.querySelector(".rem-preview-keep")).toBeNull();
+  });
+  it("with no time in the words it says so calmly and offers the day and time by hand", async () => {
+    await mount();
+    type("New reminder", "call mum");
+    expect(root.querySelector("#rem-said")!.textContent).toContain("Mini found no time in “Call mum”");
+    await press("Set it by hand");
+    expect((root.querySelector('.rem-hand input[aria-label="What"]') as HTMLInputElement).value).toBe("Call mum");
+    const day = new Date(Date.now() + 2 * 86_400_000), pad = (n: number) => String(n).padStart(2, "0");
+    act(() => { for (const [label, value] of [["Day", `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`], ["Time", "17:00"]]) { const i = root.querySelector(`.rem-hand input[aria-label="${label}"]`) as HTMLInputElement; i.value = value; i.dispatchEvent(new Event("input", { bubbles: true })); } });
+    act(() => { root.querySelector(".rem-hand form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await settle();
+    expect(calls[0]).toMatchObject({ action: "platform.reminder.set.v1", input: { text: "Call mum" } });
+    expect(calls[0]!.input).not.toHaveProperty("id");
+    expect(new Date(calls[0]!.input.at).getHours()).toBe(17);
+  });
+  it("keeps today, upcoming and done apart, and a done one can be set again", async () => {
+    list = [{ id: "far", text: "Renew passport", when: "Once", nextAt: Date.now() + 5 * 86_400_000 }];
+    vi.mocked(api.invoke).mockImplementation(async (r) => { if (!r.action.includes(".list.")) calls.push({ action: r.action, input: r.input }); return { status: "ok", invocation: "i", output: { reminders: list, done: [{ id: "d1", text: "Pay rent", at: Date.now() - 60_000 }] } } as never; });
+    await mount();
+    // Nothing is due today, so what is coming is in front.
+    expect([tab("Upcoming").getAttribute("aria-selected"), names()]).toEqual(["true", ["Renew passport"]]);
+    act(() => { tab("Today").click(); });
+    expect(root.textContent).toContain("Nothing more today");
+    act(() => { tab("Done").click(); });
+    expect(names()).toEqual(["Pay rent"]);
+    await press("Set Pay rent again");
+    expect((root.querySelector('input[aria-label="New reminder"]') as HTMLInputElement).value).toBe("Pay rent");
+    act(() => { tab("Upcoming").click(); });
+    await press("Mark Renew passport as done");
+    expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.done.v1", input: { id: "far" } });
   });
 });

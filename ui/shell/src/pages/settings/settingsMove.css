@@ -22,6 +22,7 @@
 .sfile-to { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); overflow-wrap: anywhere; }
 .sfile-to b { color: var(--ink); font-weight: var(--fw-medium); }
 .sfile-rows > li[data-off] .sfile-to b { color: inherit; font-weight: var(--fw-regular); }
+.sfile-loses { flex-basis: 100%; color: var(--warn-ink); }
 .sfile-out { font-size: var(--fs-sm); }
 .sfile-out > :is(summary, h3) { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink2); }
 .sfile .sfile-out ul { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0 0 var(--sp-4); }
