@@ -123,7 +123,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
         </div>
         {note && <p class="muted">{note}</p>}
         {how === "one"
-          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} keepIn={mayKeepPage ? ways.place : undefined} cards={cards} there={there} refresh={refresh} onReview={onReview} />
+          ? <OneByOne d={d} now={() => draft.current} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} keepIn={mayKeepPage ? ways.place : undefined} cards={cards} there={there} refresh={refresh} onReview={onReview} />
           : <PasteList d={d} set={set} cards={cards} busy={busy} ask={ask && { ...ask, fronts: (fronts, back) => { setError(""); return ask.fronts(fronts, back).catch((e) => { setError(words(e)); throw e; }); } }} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
@@ -147,8 +147,8 @@ function useCards(deck: string, stamp: number, wanted: boolean): CardRow[] {
   return read.deck === deck ? read.cards : NONE;
 }
 
-function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, refresh, onReview }: {
-  d: Draft; set: SetDraft; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
+function OneByOne({ d, now, set, form, first, busy, add, ask, keepIn, cards, there, refresh, onReview }: {
+  d: Draft; /** What is in the boxes at this moment. */ now: () => Draft; set: SetDraft; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
   add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; /** Where the page a text is from can be kept for others. */ keepIn?: string; cards: CardRow[]; there: There; refresh: () => Promise<void>; onReview?: () => void;
 }) {
   const [missing, setMissing] = useState<{ side: "front" | "back"; text: string } | null>(null);
@@ -191,7 +191,14 @@ function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, r
     asking.current = false;
   }
   async function undo(card: JustAdded) {
-    try { await takeBack(card.undo); setAdded(""); setSaid("Card taken back out."); } catch (e) { setSaid(words(e)); }
+    try {
+      await takeBack(card.undo);
+      setAdded("");
+      // As a rule it is taken out to put something right, so its words are back in the boxes, unless another card is being written there.
+      const { front, back } = now(), free = !front.trim() && !back.trim();
+      if (free) { set({ front: card.front, back: card.back }); setTurn((n) => n + 1); }
+      setSaid(free ? "Card taken back out. Its words are in the boxes, to change them." : "Card taken back out.");
+    } catch (e) { setSaid(words(e)); }
     setRecent((list) => list.filter((c) => c !== card));
     setCount((n) => Math.max(0, n - (card.undo[0] ? (card.undo[0].input.cards as unknown[]).length : 0)));
     await refresh();

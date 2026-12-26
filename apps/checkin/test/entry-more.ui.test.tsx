@@ -41,6 +41,6 @@ it("says so when nothing could take it, and when it was copied", async () => {
   const writeText = vi.fn(async () => {});
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   await press(more()); await press(row("Copy as text"));
-  expect(writeText).toHaveBeenCalledWith(u.body);
+  expect(writeText).toHaveBeenCalledWith("Completed\n- Shipped login");
   expect(said).toHaveBeenLastCalledWith("Check-in copied.");
 });
