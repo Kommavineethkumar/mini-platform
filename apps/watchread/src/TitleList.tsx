@@ -1,5 +1,5 @@
 // The rows: what is under way, what waits, and what was finished, year by year. A row opens its title; its button does the one next thing.
-import { Button, ListRow, listStep, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, ListRow, listStep, useAutoChunk, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { yearOf } from "./days";
@@ -44,11 +44,12 @@ interface Group { key: string; title: string; note?: string; rows: readonly Row[
 
 /** The groups in order. A long list is drawn a part at a time, as it is scrolled. */
 export function TitleList({ groups, view, beside, children, ...on }: RowActions & { groups: readonly Group[]; /** What was chosen above the list: when it changes these are other rows. */ view: string; /** What stands at the right of the last heading. */ beside?: ComponentChildren; /** What stands under that heading. */ children?: ComponentChildren }) {
-  const list = useRef<HTMLDivElement>(null), total = groups.reduce((n, g) => n + g.rows.length, 0);
+  const list = useRef<HTMLDivElement>(null), under = useRef<HTMLDivElement>(null), total = groups.reduce((n, g) => n + g.rows.length, 0);
   const chunk = useAutoChunk(total, { resetKey: view });
   useKeepFocus(list);
   useRowStops(list);
   useListMotion(list, groups.flatMap((g) => g.rows.map((r) => r.id)), { view });
+  useMakesRoom(under, children ? "shown" : "");
   let room = chunk.shown;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
@@ -59,10 +60,10 @@ export function TitleList({ groups, view, beside, children, ...on }: RowActions 
         if (!shown.length && g.rows.length) return null;
         return (
           <section key={g.key} aria-labelledby={`wr-${g.key}`}>
-            <div class="wr-group"><h2 id={`wr-${g.key}`}>{g.title}</h2>{g.note && <span class="wr-count num">{g.note}</span>}{last && beside}</div>
-            {last && children}
+            <div class="wr-group"><h2 id={`wr-${g.key}`} class="mini-home-label">{g.title}</h2>{g.note && <span class="wr-count num">{g.note}</span>}{last && beside}</div>
+            {last && <div ref={under}>{children}</div>}
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            {shown.length > 0 && <ul role="list" class="wr-card">{shown.map((r) => <TitleRow key={r.id} row={r} {...on} />)}</ul>}
+            {shown.length > 0 && <ul role="list" class="wr-card mini-home-list">{shown.map((r) => <TitleRow key={r.id} row={r} {...on} />)}</ul>}
           </section>
         );
       })}

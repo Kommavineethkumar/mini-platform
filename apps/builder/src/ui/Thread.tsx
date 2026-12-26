@@ -698,7 +698,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <PlanView plan={running.plan} />
             {running.uses && (
               <div class="bd-turn-cap">
-                <p>This lets the app {running.uses}. It can only read, never change anything there.</p>
+                <p>{running.uses}</p>
                 <div class="bd-turn-foot">
                   <Button size="sm" onClick={onAllow}>Allow</Button>
                   <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>

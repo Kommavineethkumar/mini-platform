@@ -73,6 +73,7 @@ import { STEPS_ASK_CHANGE, STEPS_ASK_NEW, type StepsRead, stepReader, stripSteps
 import { approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
 import { sendProblems, sendsText } from "./sends";
+import { agentSetupText } from "./agentSetup";
 import { showProblems, showsText } from "./shows";
 import { watchText } from "./watch";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
@@ -397,7 +398,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
-    const others = app ? otherApps(request) : [watchText(brief), sendsText(request.sends), showsText(request.shows)].filter(Boolean).join("\n\n");
+    const others = app ? otherApps(request) : [watchText(brief), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`)].filter(Boolean).join("\n\n");
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           limit: sourceLimit(request.contextWindow),
@@ -625,7 +626,7 @@ function materialFor(request: TurnRequest): string | undefined {
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
   const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
-  return [reads || watchText(app?.html), sendsText(request.sends, app?.html), showsText(request.shows, app?.html)].filter(Boolean).join("\n\n");
+  return [reads || watchText(app?.html), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html)].filter(Boolean).join("\n\n");
 }
 
 /**

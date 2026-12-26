@@ -148,6 +148,8 @@ export function suggestParam(params: unknown): string | null {
 
 /** `{ start: true }` in the view params: a new view of Builder that opens on Start. */
 export const startParam = (params: unknown): boolean => { const p = rec(params); return !!p && !(HANDOFF_KEY in p) && p.start === true; };
+/** `{ start: true, for: "agent-setup" }`, from the Agent's Setups: Start with Builder's own words for such an app in the box. Nothing is made until the person asks. */
+export const setupStartParam = (params: unknown): boolean => startParam(params) && rec(params)?.for === "agent-setup";
 
 /** `{ ready: "stock" }` or `{ ready: true }` in the view params: the list of ready-made apps, on one of them or on all. It opens and makes nothing. */
 export const readyParam = (params: unknown): string | true | null => {

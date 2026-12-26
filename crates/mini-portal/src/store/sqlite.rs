@@ -2110,9 +2110,64 @@ pub struct SqliteBackend {
     available: Condvar,
 }
 
+#[cfg(debug_assertions)]
+fn fast_test_db() -> bool {
+    crate::http::fast_test_mode()
+}
+
+#[cfg(not(debug_assertions))]
+#[inline]
+const fn fast_test_db() -> bool {
+    false
+}
+
+/// Runs all `MIGRATIONS` once per test process into a clean, WAL-checkpointed SQLite image so
+/// fresh test databases initialize in <1ms instead of re-executing 180 DDL transactions per test.
+/// Compiled out of release builds; existing/non-empty databases always run the live migration path.
+#[cfg(debug_assertions)]
+fn pristine_migrated_db() -> Option<&'static [u8]> {
+    static TEMPLATE: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let uniq = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let path = std::env::temp_dir()
+                .join(format!("mini-portal-pristine-{}-{uniq}.db", std::process::id()));
+            let result = (|| -> Option<Vec<u8>> {
+                {
+                    let c = open_conn(&path).ok()?;
+                    migrate(&c).ok()?;
+                    let _ = c.pragma_update(None, "journal_mode", "DELETE");
+                }
+                std::fs::read(&path).ok()
+            })();
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+            let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+            result
+        })
+        .as_deref()
+}
+
 impl SqliteBackend {
     /// Opens (and migrates) `path`, keeping 1 dedicated writer + `size` concurrent WAL readers.
     pub fn open(path: &Path, size: usize) -> MiniResult<Self> {
+        #[cfg(debug_assertions)]
+        if fast_test_db() {
+            let is_file_path = !path
+                .to_str()
+                .is_some_and(|s| s == ":memory:" || s.starts_with("file:"));
+            let is_fresh = is_file_path
+                && (!path.exists()
+                    || path.metadata().ok().is_some_and(|m| m.len() == 0));
+            if is_fresh {
+                if let Some(bytes) = pristine_migrated_db() {
+                    let _ = std::fs::write(path, bytes);
+                }
+            }
+        }
         let writer = open_conn(path)?;
         migrate(&writer)?;
         let reader_count = size.max(1);
@@ -2153,6 +2208,9 @@ impl SqliteBackend {
 
 impl Drop for SqliteBackend {
     fn drop(&mut self) {
+        if fast_test_db() {
+            return;
+        }
         // Clean-shutdown passive WAL checkpoint + bounded query-plan optimize:
         // guarantees instant 0ms WAL replay on next restart with minimal flash writes.
         if let Ok(writer) = self.writer.lock() {
@@ -2190,16 +2248,21 @@ fn open_reader_conn(path: &Path) -> MiniResult<Connection> {
     )
     .map_err(db_err)?;
     c.busy_timeout(Duration::from_secs(10)).map_err(db_err)?;
+    let fast_test = fast_test_db();
     let compact = compact_mode();
     let _ = c.pragma_update(None, "query_only", "ON");
-    let _ = c.pragma_update(None, "cache_size", if compact { -4_000i64 } else { -16_000i64 });
+    let _ = c.pragma_update(
+        None,
+        "cache_size",
+        if fast_test { -1_000i64 } else if compact { -4_000i64 } else { -16_000i64 },
+    );
     let _ = c.pragma_update(None, "temp_store", "MEMORY");
     let _ = c.pragma_update(
         None,
         "mmap_size",
-        if compact { 67_108_864i64 } else { 268_435_456i64 },
+        if fast_test { 0i64 } else if compact { 67_108_864i64 } else { 268_435_456i64 },
     );
-    c.set_prepared_statement_cache_capacity(if compact { 128 } else { 256 });
+    c.set_prepared_statement_cache_capacity(if fast_test { 64 } else if compact { 128 } else { 256 });
     Ok(c)
 }
 
@@ -2212,22 +2275,27 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
         let _ = c.pragma_update(None, "page_size", 4096i64);
         let _ = c.pragma_update(None, "auto_vacuum", "INCREMENTAL");
     }
+    let fast_test = fast_test_db();
     let compact = compact_mode();
     c.pragma_update(None, "journal_mode", "WAL")
         .map_err(db_err)?;
     c.pragma_update(None, "foreign_keys", "ON")
         .map_err(db_err)?;
-    c.pragma_update(None, "synchronous", "NORMAL")
+    c.pragma_update(None, "synchronous", if fast_test { "OFF" } else { "NORMAL" })
         .map_err(db_err)?;
     // Deleted rows (revoked tokens, removed messages, offboarded people's data) are overwritten with zeros instead of
     // lingering in free pages. Every connection that can write sets it, before migrations run.
     c.pragma_update(None, "secure_delete", "ON").map_err(db_err)?;
-    let _ = c.pragma_update(None, "cache_size", if compact { -16_000i64 } else { -64_000i64 });
+    let _ = c.pragma_update(
+        None,
+        "cache_size",
+        if fast_test { -2_000i64 } else if compact { -16_000i64 } else { -64_000i64 },
+    );
     let _ = c.pragma_update(None, "temp_store", "MEMORY");
     let _ = c.pragma_update(
         None,
         "mmap_size",
-        if compact { 67_108_864i64 } else { 268_435_456i64 },
+        if fast_test { 0i64 } else if compact { 67_108_864i64 } else { 268_435_456i64 },
     );
     let _ = c.pragma_update(
         None,
@@ -2238,7 +2306,7 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
     // while keeping crash recovery WAL replay under a few milliseconds.
     let _ = c.pragma_update(None, "wal_autocheckpoint", if compact { 2000i64 } else { 4000i64 });
     let _ = c.pragma_update(None, "analysis_limit", 400i64);
-    c.set_prepared_statement_cache_capacity(if compact { 128 } else { 256 });
+    c.set_prepared_statement_cache_capacity(if fast_test { 64 } else if compact { 128 } else { 256 });
     Ok(c)
 }
 

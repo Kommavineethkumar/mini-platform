@@ -342,11 +342,30 @@ function zeroChange(baseValues, node, prop, text, isShadowHook, kitValues = null
 }
 
 /**
- * Every declaration of this stylesheet and of the other stylesheets of the same app (`siblings`, their texts), for reading custom properties.
- * Only what a name is declared as matters, so the siblings are never checked here; they are checked as stylesheets of their own.
+ * Every custom-property declaration of this stylesheet and of the other stylesheets of the same app (`siblings`, their texts).
+ * Only what a `--*` name is declared as matters here, so non-custom declarations are skipped once per stylesheet.
  */
+const customDeclsByText = new Map();
+function customDeclsOfText(text) {
+  let out = customDeclsByText.get(text);
+  if (out) return out;
+  out = [];
+  for (const n of parseMemo(text)) {
+    for (const d of n.decls) if (d.prop.startsWith("--") && !d.prop.startsWith("--c-")) out.push(d);
+  }
+  customDeclsByText.set(text, out);
+  return out;
+}
 function appDecls(parsed, siblings) {
-  return [...parsed, ...siblings.flatMap((text) => parseMemo(text))].flatMap((n) => n.decls);
+  const out = [];
+  for (const n of parsed) {
+    for (const d of n.decls) if (d.prop.startsWith("--") && !d.prop.startsWith("--c-")) out.push(d);
+  }
+  for (const text of siblings) {
+    const sub = customDeclsOfText(text);
+    for (let i = 0; i < sub.length; i++) out.push(sub[i]);
+  }
+  return out;
 }
 
 /** parseCss of a sibling stylesheet, remembered: the shell's 110 stylesheets are each the sibling of the other 109. */
@@ -510,16 +529,16 @@ function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls,
  * Checks one stylesheet. `current` and `base` are its text now and at the merge-base. Returns the failures as strings, each starting
  * with the file; empty when the file passes.
  */
-export function checkText({ file, current, base, slots, structure = false, siblings = [], baseSiblings = [], profile = "app", kit = null }) {
+export function checkText({ file, current, base, slots, structure = false, siblings = [], baseSiblings = [], profile = "app", kit = null, _customDecls = null }) {
   const errors = [];
   const fail = (rule, message) => errors.push(`${file}: ${rule ? `rule "${rule}": ` : ""}${message}`);
-  const parsed = parseCss(current);
+  const parsed = parseMemo(current);
   // Custom properties are read across the whole app: a token this stylesheet reads may be declared in another stylesheet of the same app.
-  const customDecls = appDecls(parsed, siblings);
+  const customDecls = _customDecls ?? appDecls(parsed, siblings);
   const locals = localRadiusTokens(customDecls);
   const baseValues = structure ? null : indexBase(base ?? "");
   const kitValues = structure || kit == null ? null : indexBase(kit);
-  const baseDecls = structure ? null : appDecls(parseCss(base ?? ""), baseSiblings);
+  const baseDecls = structure ? null : appDecls(parseMemo(base ?? ""), baseSiblings);
 
   const entries = [];
   for (const node of parsed) {
@@ -585,7 +604,7 @@ export function checkText({ file, current, base, slots, structure = false, sibli
   }
   // `lists`: in the shell a list radius is a radius a hook could take, so a control that hooks its fill must hook it. (An app stylesheet is
   // judged as it always was, where a list radius leaves a control that reads a fill alone: apps/island `.vbtn` is the one such control.)
-  for (const f of pairFindings(parsed, siblings, { lists: profile === "shell" })) if (f.strict) fail(f.rule, f.message);
+  for (const f of pairFindings(parsed, siblings, { lists: profile === "shell", _customDecls: customDecls })) if (f.strict) fail(f.rule, f.message);
   return errors;
 }
 
@@ -620,8 +639,8 @@ function hookable(decl, locals, lists) {
  * a shadow of its own that the hook could take: an element with no radius, or only a pill, has nothing to hook. Returns
  * `{ rule, strict, message }`; only the strict pairs of PAIRS fail the check, the others are counted by `--report`.
  */
-export function pairFindings(parsed, siblings = [], { lists = false } = {}) {
-  const locals = localRadiusTokens(appDecls(parsed, siblings));
+export function pairFindings(parsed, siblings = [], { lists = false, _customDecls = null } = {}) {
+  const locals = localRadiusTokens(_customDecls ?? appDecls(parsed, siblings));
   const findings = [];
   const elements = [];
   for (const node of parsed) {
@@ -636,12 +655,17 @@ export function pairFindings(parsed, siblings = [], { lists = false } = {}) {
     }
     for (const part of topLevel(node.selector)) elements.push({ node, part, stem: elementStem(stemOf(part)), hooks, open });
   }
+  const matesCache = new Map();
   const seen = new Set();
   for (const e of elements) {
     for (const pair of PAIRS) {
       const read = pair.reads.find((name) => e.hooks.has(name));
       if (!read) continue;
-      const mates = elements.filter((o) => sameElement(o.stem, e.stem));
+      let mates = matesCache.get(e.stem);
+      if (!mates) {
+        mates = elements.filter((o) => sameElement(o.stem, e.stem));
+        matesCache.set(e.stem, mates);
+      }
       for (const need of pair.needs) {
         if (mates.some((o) => o.hooks.has(need))) continue;
         const kind = suffixOf(need);
@@ -700,12 +724,12 @@ function chipBare(node) {
  * is exactly a kit token of FILL_FALLBACKS. Focus rules, `@keyframes` and forced-colors blocks do not count. These are upper bounds:
  * which control a rule draws (step 2 of the decision procedure) is for a person.
  */
-export function reportText(source, siblings = []) {
+export function reportText(source, siblings = [], { _customDecls = null } = {}) {
   const counts = { radius: 0, shadow: 0, fill: 0, half: 0 };
-  const parsed = parseCss(source);
-  const customDecls = appDecls(parsed, siblings);
+  const parsed = parseMemo(source);
+  const customDecls = _customDecls ?? appDecls(parsed, siblings);
   const locals = localRadiusTokens(customDecls);
-  counts.half = pairFindings(parsed, siblings).filter((f) => !f.strict).length;
+  counts.half = pairFindings(parsed, siblings, { _customDecls: customDecls }).filter((f) => !f.strict).length;
   const fillTokens = new Set(Object.values(FILL_FALLBACKS));
   for (const node of parsed) {
     if (node.kind !== "rule") continue;
@@ -749,40 +773,85 @@ export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) 
   for (const f of outOfScope) log(`look adoption: ${f} is a theme or window-frame stylesheet (ui/shell/src/themes, ui/shell/src/frame/frames): not guarded, skipped`);
   const files = args.length ? args.filter((f) => !outOfScope.includes(f)) : [...tracked, ...shellTracked];
   const appOf = (rel) => /^apps\/[^/]+\//.exec(rel)?.[0] ?? null;
-  const shellTexts = new Map();
-  const shellText = (f) => {
-    if (!shellTexts.has(f)) shellTexts.set(f, fs.readFileSync(path.resolve(cwd, f), "utf8"));
-    return shellTexts.get(f);
+  const fileTexts = new Map();
+  const textOf = (f) => {
+    if (!fileTexts.has(f)) fileTexts.set(f, fs.readFileSync(path.resolve(cwd, f), "utf8"));
+    return fileTexts.get(f);
+  };
+  const groupDeclsCache = new Map();
+  const groupCustomDeclsOf = (rel, current) => {
+    if (isShellStylesheet(rel)) {
+      let cached = groupDeclsCache.get("__shell__");
+      if (!cached) {
+        const all = [];
+        for (const f of shellTracked) {
+          if (!fs.existsSync(path.resolve(cwd, f))) continue;
+          const sub = customDeclsOfText(textOf(f));
+          for (let i = 0; i < sub.length; i++) all.push(sub[i]);
+        }
+        cached = all;
+        groupDeclsCache.set("__shell__", cached);
+      }
+      if (shellTracked.includes(rel)) return cached;
+      return [...customDeclsOfText(current), ...cached];
+    }
+    const app = appOf(rel);
+    if (!app) return customDeclsOfText(current);
+    let cached = groupDeclsCache.get(app);
+    if (!cached) {
+      const all = [];
+      for (const f of tracked) {
+        if (!f.startsWith(app) || !fs.existsSync(path.resolve(cwd, f))) continue;
+        const sub = customDeclsOfText(textOf(f));
+        for (let i = 0; i < sub.length; i++) all.push(sub[i]);
+      }
+      cached = all;
+      groupDeclsCache.set(app, cached);
+    }
+    if (tracked.includes(rel)) return cached;
+    return [...customDeclsOfText(current), ...cached];
   };
   const siblingsOf = (rel) => {
-    // The shell is one program of many stylesheets: a radius token or palette name one declares is read by the others.
-    if (isShellStylesheet(rel)) return shellTracked.filter((f) => f !== rel && fs.existsSync(path.resolve(cwd, f))).map(shellText);
+    if (isShellStylesheet(rel)) return shellTracked.filter((f) => f !== rel && fs.existsSync(path.resolve(cwd, f))).map(textOf);
     const app = appOf(rel);
-    return app ? tracked.filter((f) => f !== rel && f.startsWith(app) && fs.existsSync(path.resolve(cwd, f))).map((f) => fs.readFileSync(path.resolve(cwd, f), "utf8")) : [];
+    return app ? tracked.filter((f) => f !== rel && f.startsWith(app) && fs.existsSync(path.resolve(cwd, f))).map(textOf) : [];
   };
-  // The same stylesheets as they were at the merge-base (the files of the app that existed there), for comparing what an alias meant.
+  const baseCache = new Map();
+  const mergeBase = structure ? null : git(["merge-base", "HEAD", process.env.LOOK_ADOPTION_BASE || "origin/main"], cwd).trim();
+  const readBaseCached = (f) => {
+    if (baseCache.has(f)) return baseCache.get(f);
+    let out = null;
+    try { out = git(["show", `${mergeBase}:${f}`], cwd); } catch { out = null; }
+    baseCache.set(f, out);
+    return out;
+  };
+  const baseTreeCache = new Map();
   const baseSiblingsOf = (rel) => {
     const app = appOf(rel);
     if (!app) return [];
-    let names = [];
-    try { names = git(["ls-tree", "-r", "--name-only", git(["merge-base", "HEAD", process.env.LOOK_ADOPTION_BASE || "origin/main"], cwd).trim(), "--", app], cwd).split("\n"); } catch { return []; }
-    return names.filter((f) => /\.css$/.test(f) && f !== rel).map((f) => readBase(f, { cwd })).filter((t) => t != null);
+    let names = baseTreeCache.get(app);
+    if (!names) {
+      try { names = git(["ls-tree", "-r", "--name-only", mergeBase, "--", app], cwd).split("\n").filter((f) => /\.css$/.test(f)); } catch { names = []; }
+      baseTreeCache.set(app, names);
+    }
+    return names.filter((f) => f !== rel).map(readBaseCached).filter((t) => t != null);
   };
-  const kit = structure ? null : readBase("ui/kit/src/tokens.css", { cwd });
+  const kit = structure ? null : readBaseCached("ui/kit/src/tokens.css");
   let failed = false;
   const rows = [];
   for (const file of files) {
     const abs = path.resolve(cwd, file);
     const rel = path.relative(cwd, abs).split(path.sep).join("/");
-    const current = fs.readFileSync(abs, "utf8");
-    const base = structure ? null : readBase(rel, { cwd });
-    const siblings = siblingsOf(rel);
+    const current = fileTexts.get(rel) ?? fs.readFileSync(abs, "utf8");
+    const base = structure ? null : readBaseCached(rel);
+    const _customDecls = groupCustomDeclsOf(rel, current);
+    const siblings = _customDecls ? [] : siblingsOf(rel);
     const baseSiblings = structure ? [] : baseSiblingsOf(rel);
     const profile = isShellStylesheet(rel) ? "shell" : "app";
-    const errors = checkText({ file, current, base, slots, structure, siblings, baseSiblings, profile, kit });
+    const errors = checkText({ file, current, base, slots, structure, siblings, baseSiblings, profile, kit, _customDecls });
     for (const e of errors) log(e);
     if (errors.length) failed = true;
-    if (flags.includes("--report")) rows.push({ file, shell: profile === "shell", ...reportText(current, siblings) });
+    if (flags.includes("--report")) rows.push({ file, shell: profile === "shell", ...reportText(current, siblings, { _customDecls }) });
   }
   if (!failed) log(`look adoption${structure ? " (structure only)" : ""}: ${files.length} stylesheet${files.length === 1 ? "" : "s"} ok`);
   if (rows.length) printReport(rows, log);

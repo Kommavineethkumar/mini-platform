@@ -1,4 +1,5 @@
 // The order of a hand-written date follows "Where you are" (Settings, General), in a page and in a worker alike.
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { countries } from "@mini/types/currencies";
 import { homeOf } from "@mini/types/region";
@@ -25,6 +26,11 @@ describe("the order of a date", () => {
       expect([country, sayDate(25, "Dec", 2026, "Fri")]).toEqual([country, said]);
       delete here.miniCountry;
     }
+  });
+  it("is the one a worker's Intl goes by where no locale is named", () => {
+    const list = (path: string) => /MONTH_FIRST = [^"]*"([A-Z ]+)"/.exec(readFileSync(new URL(path, import.meta.url), "utf8"))?.[1];
+    expect(list("../src/days.ts")).toMatch(/^[A-Z]{2}( [A-Z]{2})+$/);
+    expect(list("../../../crates/mini-runtime/src/intl.js")).toBe(list("../src/days.ts"));
   });
   it("puts the day first where nothing is chosen", () => {
     expect(sayDate(25, "Dec")).toBe("25 Dec");

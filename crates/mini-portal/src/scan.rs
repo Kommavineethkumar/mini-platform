@@ -221,8 +221,11 @@ pub fn scan(bytes: &[u8]) -> ScanResult {
                     .and_then(|h| h.as_array())
                     .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
                     .unwrap_or_default();
-                if hosts.is_empty() || hosts.iter().any(|h| h == "*" || h == "*.*" || h.starts_with("*:")) {
+                let wide = mini_contract::host_range::wide_words(&c.constraints);
+                if hosts.is_empty() {
                     r.add(Level::Warn, "net_fetch_wide", "net.fetch may reach any host.");
+                } else if !wide.is_empty() {
+                    r.add(Level::Warn, "net_fetch_wide", format!("net.fetch may reach {}. Its hosts: {}", wide.join(" and "), hosts.join(", ")));
                 } else {
                     r.add(Level::Info, "net_fetch", format!("net.fetch hosts: {}", hosts.join(", ")));
                 }
@@ -348,6 +351,20 @@ mod tests {
         let warns: Vec<_> = r.findings.iter().filter(|f| f.level == Level::Warn).map(|f| f.code.as_str()).collect();
         assert!(warns.contains(&"net_fetch_wide") && warns.contains(&"native_code"));
         assert_eq!(warns.iter().filter(|c| **c == "sensitive_capability").count(), 2);
+    }
+
+    #[test]
+    fn flags_a_whole_ending_as_wide() {
+        let codes = |hosts: Value| {
+            let m = manifest(json!({"capabilities": [{"id": "net.fetch", "hosts": hosts}]}));
+            let r = scan(&build_package(&[("manifest.json", &m), ("ui/index.html", b"x")]).unwrap());
+            r.findings.into_iter().find(|f| f.code.starts_with("net_fetch")).map(|f| (f.code, f.message)).unwrap()
+        };
+        for wide in ["*", "*.com", "*.co.uk", "*.com:443"] {
+            assert_eq!(codes(json!(["api.example.com", wide])).0, "net_fetch_wide", "{wide}");
+        }
+        assert!(codes(json!(["*.com"])).1.contains("any website ending in .com"));
+        assert_eq!(codes(json!(["api.example.com", "*.example.com"])).0, "net_fetch");
     }
 
     #[test]

@@ -169,7 +169,8 @@ export function packSdk({ out, packages = PACKAGES, ts = createRequire(import.me
     // npm's own packer: the same bytes for the same files, and what an install expects.
     const res = spawnSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", resolve(out)], { cwd: stage, encoding: "utf8", shell: process.platform === "win32" });
     if (res.status !== 0) throw new Error(`npm pack failed for ${pkg.name}:\n${res.stderr || res.error}`);
-    const made = JSON.parse(res.stdout)[0];
+    const parsed = JSON.parse(res.stdout);
+    const made = Array.isArray(parsed) ? parsed[0] : (parsed[pkg.name] ?? Object.values(parsed)[0]);
     files[pkg.name] = made.filename.replace(/^@/, "").replace("/", "-");
     log(`${pkg.name} ${source.version}  ${files[pkg.name]}  ${Math.round(made.size / 1024)} KB, ${made.entryCount} files`);
   }

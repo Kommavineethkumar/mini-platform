@@ -257,6 +257,8 @@ export interface InstallReview {
   update?: UpdateInfo;
   /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
   background?: { lines: string[]; needsEnable: boolean };
+  /** Actions of the installed version, by title, that an agent could run with fewer questions in this one (updates.rs `asks_less`). */
+  asksLess?: string[];
   /** What Mini fetches once for this app to run, each as "Python, 23 MB, from …" (docs/design/advanced-apps.md). */
   downloads?: string[];
 }
@@ -288,6 +290,7 @@ export function normalizeReview(raw: any): InstallReview {
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
     ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
+    ...(Array.isArray(raw?.asksLess) && raw.asksLess.length ? { asksLess: raw.asksLess.map(String) } : {}),
     ...(Array.isArray(raw?.downloads) && raw.downloads.length ? { downloads: raw.downloads.map(String) } : {}),
   };
 }
@@ -956,8 +959,8 @@ export const api = {
     }
     yield* readEvents<T>(r.body);
   },
-  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). */
-  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${iconVersion(id)}`,
+  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). `pack=classic` says that it is the own one that is wanted: without it the host serves Mini's, for the apps that show another app. */
+  iconUrl: (id: string) => { const v = iconVersion(id); return packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${v ? `${v}&` : "?"}pack=classic`; },
   /**
    * The layers of the icon `iconUrl` gives, back first, as image URLs. They come from the pack when the icon does;
    * otherwise from the app itself, which has `own` of them (the length of its manifest's `iconLayers`). Fewer than two
@@ -988,7 +991,8 @@ export const api = {
   invoke: (r: InvokeRequest, init?: { signal: AbortSignal }) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r, init).then((res) => { noteWindowCall(res?.invocation); return res; }),
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
-  revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
+  /** `ended`: how many terminals or programs of the app ended with it. */
+  revokeGrant: (id: string) => req<{ ended?: number }>("DELETE", `/api/v1/grants/${id}`),
   /**
    * The person allows an access they had declined or revoked, from the app's page. Only its name goes: the host reads the limits
    * from the installed app's manifest, and refuses what the app does not ask for or the organisation keeps off.

@@ -6,6 +6,7 @@
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modPressed, platformKind, popups, spokenKeys, useExit, useFocusScope, longTip, enterWord, isApplePlatform } from "@mini/kit";
+import { useSettlePicked } from "../pages/common/hooks";
 import { useSettledText } from "../pages/common/said";
 import { LeadTile } from "./LeadTile";
 import type { ActionInfo, MiniEvent } from "@mini/types";
@@ -620,6 +621,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useScrollCue(scopesRef, 'button[aria-selected="true"]', `${scope} ${fewScopes}`);
   const listRef = useRef<HTMLDivElement>(null);
   useVScrollCue(listRef);
+  // Another place to search, picked with a press, brings its list; what typing changes stays still.
+  useSettlePicked(listRef, scope);
   const firstField = useRef<HTMLElement | null>(null);
 
   const session = paletteSession.value;

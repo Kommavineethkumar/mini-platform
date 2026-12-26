@@ -7,6 +7,7 @@ mod api_hot_paths;
 mod api_slim;
 mod app_delivery_bench;
 mod app_update_download;
+mod app_update_install;
 mod bgwork;
 mod bot_work;
 mod browser_package_signature;

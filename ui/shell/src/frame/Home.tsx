@@ -16,6 +16,7 @@ import { sharedKeyOf } from "@mini/types/sharedItem";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
+import { useMoreRows } from "../pages/common/hooks";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest, shields } from "../state/glanceSafe";
@@ -37,8 +38,9 @@ import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/res
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
 import { shelfRows } from "../state/teamShelf";
 import { askSentence } from "../state/askWords";
-import { activeContext, agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
+import { activeContext, activeWorkspaceId, agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
 import { framesOf, post } from "./bridge";
+import { useFittingPlaceholder } from "./paletteFit";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
 import { HomeGoals } from "./HomeGoals";
@@ -49,6 +51,7 @@ import { HomeIdeas } from "./HomeIdeas";
 import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
 import { ElsewhereLine, YourProjects } from "./HomeProjects";
+import { HomeColumn, useHomeRows } from "./homeMoves";
 import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
 import { InviteCard } from "./InviteCard";
 import { HomeShelf } from "./HomeShelf";
@@ -108,15 +111,25 @@ function askHere(column: number, text: string): boolean {
 /** A plain letter, number or mark: not a chord, Space (it scrolls), or a key something else has used. */
 const startsQuestion = (e: KeyboardEvent) => !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && [...e.key].length === 1 && e.key.trim() !== "";
 
+/** What is typed and not asked yet, by workspace: the page goes when an app opens over it, and the words wait for it to come back. */
+const unasked = new Map<string, string>();
+
 function AskLine({ column }: { column: number }) {
-  const [text, setText] = useState("");
+  const ws = activeWorkspaceId.value;
+  const [text, keep] = useState(() => unasked.get(ws) ?? "");
+  const setText = (t: string) => { if (t) unasked.set(ws, t); else unasked.delete(ws); keep(t); };
   const box = useRef<HTMLTextAreaElement>(null);
   // As tall as what is typed, up to the most home.css allows; from there it scrolls.
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
-    el.style.height = "auto";
-    if (text) el.style.height = `${el.scrollHeight}px`;
+    if (!el) return undefined;
+    const measure = () => { el.style.height = "auto"; if (text) el.style.height = `${el.scrollHeight}px`; };
+    measure();
+    // A pane that gets narrower breaks the words onto more lines.
+    let width = el.clientWidth;
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { if (el.clientWidth !== width) { width = el.clientWidth; measure(); } });
+    ro?.observe(el);
+    return () => ro?.disconnect();
   }, [text]);
   // With nothing focused, typing starts the question: the box takes the focus as the key goes down, so the letter lands in it.
   useEffect(() => {
@@ -128,15 +141,17 @@ function AskLine({ column }: { column: number }) {
     return () => document.removeEventListener("keydown", onType);
   }, []);
   const agent = agentApp.value;
-  if (!agent) return null;
   // Mini's own is "the Agent"; another goes by its name.
-  const name = agent.manifest.name === "Agent" ? "the Agent" : agent.manifest.name;
+  const name = !agent || agent.manifest.name === "Agent" ? "the Agent" : agent.manifest.name;
+  // In a narrow pane the short one, whole, and not the long one cut off.
+  const placeholder = useFittingPlaceholder(box, [`Ask ${name} to do something`, `Ask ${name}`]);
+  if (!agent) return null;
   const ready = text.trim() !== "";
   const ask = () => { if (ready && askHere(column, text.trim())) setText(""); };
   return (
     <form class="home-ask" onSubmit={(e) => { e.preventDefault(); ask(); }}>
       <span class="home-ask-icon"><AppIcon src={api.iconUrl(agent.id)} size={18} fallback="agent" /></span>
-      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask ${name}`} placeholder={`Ask ${name} to do something`} autocomplete="off" enterkeyhint="send"
+      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask ${name}`} placeholder={placeholder} autocomplete="off" enterkeyhint="send"
         onInput={(e) => setText(e.currentTarget.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) { e.preventDefault(); ask(); } }} />
       <Button type="submit" kind={ready ? "primary" : ""} size="sm" class="home-ask-go" disabled={!ready}>Ask</Button>
@@ -164,7 +179,7 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
     const who = r.actor.kind === "agent" ? appName(r.actor.appId) : askerName(r.actor);
     const seen = glanceRequest({ summary: askSentence(r), actor: who, kindLabel: "Request" }, glanceAudience.value);
     return (
-      <li>
+      <li data-flip-key={row.key}>
         <button type="button" class="home-row" data-state="needs" onClick={() => review(r)}>
           <span class="home-row-icon">{from ? <AppIcon src={api.iconUrl(from)} size={18} fallback="shield" /> : <Icon name="shield" size={18} />}</span>
           <span class="home-row-text">
@@ -178,7 +193,7 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
   }
   const e = row.entry;
   return (
-    <li>
+    <li data-flip-key={row.key}>
       <button type="button" class="home-row" data-state={row.kind} onClick={() => void sidebarCommand(e, "activate")} {...menuProps(e, onMenu)}>
         <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
         <span class="home-row-text">
@@ -196,6 +211,10 @@ function RightNow({ rows, outside = 0, onMenu }: { rows: readonly NowRow[]; /** 
   const shown = all ? rows : rows.slice(0, NOW_SHOWN);
   useEffect(() => { showHomeRequests(shown.flatMap((r) => (r.kind === "request" ? [r.request.id] : []))); });
   useEffect(() => () => showHomeRequests([]), []);
+  const list = useRef<HTMLUListElement>(null);
+  // One that was answered fades where it stood. Which rows there are is told whole, so "Show more" is no change of theirs.
+  useHomeRows("now", rows.map((r) => r.key));
+  useMoreRows(list, all, NOW_SHOWN);
   if (!rows.length && !outside) return null;
   const more = rows.length - NOW_SHOWN;
   return (
@@ -205,7 +224,7 @@ function RightNow({ rows, outside = 0, onMenu }: { rows: readonly NowRow[]; /** 
         {outside > 0 && <Button size="sm" kind="ghost" title="Show everything" onClick={leaveProject}>{outsideWords(outside, rows.length)}</Button>}
       </div>
     )}>
-      {rows.length > 0 && <ul class="home-list">{shown.map((r) => <NowItem key={r.key} row={r} onMenu={onMenu} />)}</ul>}
+      {rows.length > 0 && <ul ref={list} class="home-list">{shown.map((r) => <NowItem key={r.key} row={r} onMenu={onMenu} />)}</ul>}
     </HomeSection>
   );
 }
@@ -306,7 +325,7 @@ export function EmptyPaneApps({ column, note }: { column: number; note?: Compone
 export function Home({ column, note }: { column: number; /** A line about this pane itself, above everything (ForkBranch.tsx). */ note?: ComponentChildren }) {
   // The rows are the sidebar's, which a narrow or popped-out window does not mount.
   useEffect(() => { wireSidebar(); }, []);
-  const page = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null), col = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = page.current;
     el?.addEventListener("keydown", onPageKey);
@@ -346,7 +365,8 @@ export function Home({ column, note }: { column: number; /** A line about this p
   return (
     <div ref={page} class="home" data-home-size="full" data-in-project={p ? "" : undefined}>
       {desk && <HourLight />}
-      <div class="home-col">
+      <HomeColumn.Provider value={col}>
+      <div ref={col} class="home-col">
         {p ? <ProjectHello p={p} /> : (
           <header class="home-head">
             <div class="home-hello">
@@ -357,7 +377,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
           </header>
         )}
         {note}
-        <AskLine column={column} />
+        <AskLine key={`${activeWorkspaceId.value}:${agentApp.value?.id}`} column={column} />
         {!p && <HomeIdeas ask={(text) => { askHere(column, text); }} />}
         {/* What belongs to the place the window is in: also in a team's project, in the team's own space for it. */}
         {(!p || team) && (
@@ -419,6 +439,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <HomeSection title="Apps" name="apps"><Apps column={column} first={p ? appsOf(p) : undefined} /></HomeSection>
         <div class="sr-only" role="status">{waits ? `${waits} waiting on you` : ""}</div>
       </div>
+      </HomeColumn.Provider>
       {menu && !menu.snooze && <EntryMenu m={menu} onClose={() => setMenu(null)} onSnooze={setMenu} />}
       {menu?.snooze && !menu.pick && <SnoozeMenu e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onPick={() => setMenu({ ...menu, pick: true })} />}
       {menu?.snooze && menu.pick && <SnoozePicker e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onBack={() => setMenu({ ...menu, pick: false })} />}

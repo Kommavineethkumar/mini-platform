@@ -28,9 +28,13 @@ function runTsc(tscBin, pkg, buildInfoFile) {
     const t0 = performance.now();
     mkdirSync(dirname(buildInfoFile), { recursive: true });
     const args = ["-p", "tsconfig.json", "--noEmit", "--incremental", "--tsBuildInfoFile", buildInfoFile];
+    const env = { ...process.env };
+    if (pkg.relDir === "ui/shell" && !/--max-old-space-size=/.test(env.NODE_OPTIONS ?? "")) {
+      env.NODE_OPTIONS = [env.NODE_OPTIONS, "--max-old-space-size=6144"].filter(Boolean).join(" ");
+    }
     const child = spawn(tscBin, args, {
       cwd: pkg.dir,
-      env: process.env,
+      env,
       shell: process.platform === "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });

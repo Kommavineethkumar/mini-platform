@@ -178,7 +178,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
               <p class="due-title">{deck.ready ? "Ready to review" : "Nothing to review now"}</p>
               <p class="muted">{[deck.next ? `${deck.ready ? "After that, " : "Next: "}${deck.next}.` : "", planned ? `Time to review set for ${plannedWords(planned)}.` : "", !deck.ready && deck.newWaiting ? `${counted(deck.newWaiting, "new card")} left to begin.` : ""].filter(Boolean).join(" ")}</p>
             </div>
-            {deck.ready > 0 ? <Button kind="primary" size="lg" onClick={onReview}>{`Review ${counted(deck.ready, "card")}`}</Button>
+            {deck.ready > 0 ? <Button kind="primary" size="lg" onClick={onReview}><span><Counted text={`Review ${counted(deck.ready, "card")}`} /></span></Button>
               : deck.newWaiting > 0 ? <Button size="lg" onClick={more}>{`Learn ${Math.min(MORE_NEW, deck.newWaiting)} more now`}</Button>
               : inUse && <Button size="lg" onClick={onAll}>Go through all cards</Button>}
           </section>
@@ -198,7 +198,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           <p class="sr-only" role="status">{query.trim() && found.length ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : saved}</p>
           {found.length === 0 && <EmptyPanel size="compact" announce title="No card has those words" secondary={{ label: "Clear search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul role="list" class="rows cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
+          <ul role="list" class="rows mini-home-list cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
             {found.slice(0, chunk.shown).map((c) => { const q = asked.of(c), open = isAsked(q); return (
               <li key={c.id} data-flip-key={c.id}>
                 <ListRow size="lg" data-col="open" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={only === "news" ? newsMeta(news?.of(c), standing?.who(c.shared?.id ?? "")) : open ? "To check" : c.paused ? "Paused" : capital(comesBack(c.plan, now))}

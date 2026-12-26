@@ -71,6 +71,11 @@ export function launchBuilder(): boolean {
   return openView({ appId: BUILDER_APP, params: { source: "palette" } }) !== null;
 }
 
+/** Nothing in the Library does what was searched for: the Builder, with those words in its box to add to. Nothing is made or sent. */
+export function makeInBuilder(words: string): boolean {
+  return builderInstalled() && openView({ appId: BUILDER_APP, params: { prefill: words.trim(), source: "suggestion" } }) !== null;
+}
+
 /**
  * The workspace each app was made in, by the app's id. Builder keeps an app in one workspace, and Mini has it in all of them, so the
  * way back to it may lead to another one. Noted when Builder sends the app here; kept on this device.

@@ -247,7 +247,9 @@ a.btn { text-decoration: none; }
 .pane-switch::-webkit-scrollbar { display: none; }
 .pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;
   font-size: var(--fs-sm); font-weight: var(--fw-medium); padding: 0 var(--sp-2); cursor: default; overflow: hidden; }
-.pane-switch button .ps-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-switch button:has(> .ps-ico) { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); }
+.pane-switch .ps-ico { flex: none; display: inline-flex; }
+.pane-switch button .ps-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-switch button:hover { background: var(--hover); }
 .pane-switch button[aria-selected="true"] { background: var(--pane-switch-on, var(--raised)); color: var(--ink); box-shadow: var(--pill-shadow); }
 .pane-switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -545,7 +547,9 @@ a.btn { text-decoration: none; }
   .set-layout { flex-direction: column; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .set-layout > nav { width: 100% !important; max-height: min(240px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
-  .set-layout .set-hits { max-height: 84px; overflow-y: auto; }
+  /* While searching, the results take the room: the page under them is not what is being looked at. */
+  .set-layout > nav:has(.set-hits) { max-height: 70%; }
+  .set-layout .set-hits { max-height: none; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
@@ -559,6 +563,8 @@ a.btn { text-decoration: none; }
   /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
   .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
   .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
+  /* The list has the pane to itself here, so the title stays while searching and the field stays put. */
+  .set-responsive[data-drill="list"] .set-layout > nav:has(.set-hits) .set-title { display: block; }
   /* biome-ignore lint/complexity/noImportantStyles: the kit's SubNav sets `display: flex` inline, which only !important can hide */
   .set-responsive[data-drill="page"] .set-layout > nav { display: none !important; }
   .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
@@ -592,13 +598,14 @@ a.btn { text-decoration: none; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
-.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.set-hit { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
 .set-hit:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 .set-hit[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .set-hit .tl { display: flex; flex-direction: column; min-width: 0; }
-.set-hit .tl .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The setting's name and, under it, the page it is on: each goes on under itself for a second line rather than being cut. */
+.set-hit .tl :is(.a, .b) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; }
+.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); }
 
 /* ---- quicklinks editor (P5) ---- */
 .ql-ed { display: flex; flex-direction: column; gap: var(--sp-2); }

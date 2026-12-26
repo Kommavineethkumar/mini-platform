@@ -1,3 +1,5 @@
+import { setForApp, workForApp } from "./core/harness/app";
+import { fitTaskChat, readTaskWords } from "./core/harness/board";
 import { runCard, runWasPrivate } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
@@ -1546,7 +1548,7 @@ interface BotWorkInput {
   org?: string;
   /** `personal`: the bot and the task of a personal board (which only this device holds), with who wrote it. */
   botId?: string;
-  task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
+  task?: { id?: string; title?: string; notes?: string; labels?: unknown[]; writers?: unknown[]; assignedVia?: unknown };
   /** `personal`: the owner pressed Start on a task someone else wrote. */
   started?: boolean;
   /** `personal`: how long the run may take (ms) before it is stopped and the task fails; the caller's own time limit, less a margin. */
@@ -1898,10 +1900,18 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
 }
 
 /** The task's chat, made once and brought up to the bot's settings before each run. */
-async function ensureWorkChat(store: AgentStore, bot: Conversation, taskId: string): Promise<string> {
+/** The app whose page asks about the work of its own setup. */
+function setupApp(ctx: WorkerCtx): string {
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (actor?.kind !== "app" || !actor.appId) throw Object.assign(new Error("Only an app that brought a setup reads or fills in its work."), { code: "forbidden" });
+  return actor.appId;
+}
+
+async function ensureWorkChat(store: AgentStore, bot: Conversation, taskId: string, task: unknown): Promise<string> {
   const id = workChatId(bot.id, taskId);
   if (await store.getConversation(id).catch(() => undefined)) await store.withBotLock(id, () => store.modifyConversation(id, (c) => syncWorkSettings(bot, c)), true);
   else await store.saveConversation(workChat(bot, taskId, Date.now()));
+  await fitTaskChat(store, id, readTaskWords(task), Date.now());
   return id;
 }
 
@@ -1957,8 +1967,8 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     kv: platform.store,
     owner: me,
     bot: (id) => store.getConversation(id).catch(() => undefined),
-    run: async (bot, prompt, trigger, signal) => {
-      const chat = await ensureWorkChat(store, bot, trigger.taskId);
+    run: async (bot, prompt, trigger, signal, task) => {
+      const chat = await ensureWorkChat(store, bot, trigger.taskId, task);
       return headlessBotRun(ctx, bot, chat, prompt, { triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) }, { work: assign }, signal);
     },
   };
@@ -2089,7 +2099,7 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
     await kv.delete?.(stopKey!)?.catch(() => undefined);
     return lostRun;
   }
-  const chat = await ensureWorkChat(store, bot, id);
+  const chat = await ensureWorkChat(store, bot, id, t);
   // the caller's time (or, from a caller that gives none, a claim's): a run still going at the end of it is stopped, and the
   // task fails rather than staying "running"
   const budget = typeof input?.budgetMs === "number" && Number.isFinite(input.budgetMs) && input.budgetMs > 0 ? Math.min(input.budgetMs, 3_600_000) : DEFAULT_PERSONAL_BUDGET_MS;
@@ -3234,9 +3244,20 @@ export default {
     return { line: copiesSaid(requestCopies(ask, run, await runTree(store, run))) };
   },
 
+  /** The panel of the chat that works by the setup the calling app brought, for its own page (Builder's `mini.work`). Any other caller has none. */
+  async "agent.work.get.v1"(_input: unknown, ctx: WorkerCtx) {
+    const app = setupApp(ctx);
+    return workForApp(new AgentStore(createWorkerPlatform(ctx).store), app);
+  },
+  async "agent.work.set.v1"(input: unknown, ctx: WorkerCtx) {
+    const app = setupApp(ctx);
+    return setForApp(new AgentStore(createWorkerPlatform(ctx).store), app, input, Date.now());
+  },
+
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
-    return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
+    // What a bot last wrote is for the Agent's own list: another app gets which chats there are, not what was said in them.
+    return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)).map(({ botSaid: _said, ...c }) => c) };
   },
 
   /**

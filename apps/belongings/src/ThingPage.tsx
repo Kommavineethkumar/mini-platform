@@ -87,15 +87,15 @@ export function ThingPage({ row, today, version, currency, adding, team, onEdit,
       {facts.length > 0
         ? <dl class="bl-facts">{facts.map(([k, v]) => <div key={k as string} data-flip-key={k as string}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         : <p class="muted">Only the name so far. Press Edit to add the place, warranty or serial number.</p>}
-      {row.notes && <section><h3 class="bl-group">Notes</h3><p class="bl-notes">{row.notes}</p></section>}
+      {row.notes && <section><h3 class="bl-group mini-home-label">Notes</h3><p class="bl-notes">{row.notes}</p></section>}
       <section>
-        <h3 class="bl-group">Photos</h3>
+        <h3 class="bl-group mini-home-label">Photos</h3>
         <PhotoRow name={row.name} count={row.photos} photos={photos} onOpen={setLarge} />
         {lost && <p class="hint">Some photos could not be read just now. Close this and open it again.</p>}
         <PictureAdder have={row.photos} busy={adding} onFiles={(files) => onPictures(row, files)} />
       </section>
       {loans.length > 0 && <section>
-        <h3 class="bl-group">Lent before</h3>
+        <h3 class="bl-group mini-home-label">Lent before</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul role="list" class="bl-past">{loans.map((l, i) => <li key={loanKey(loans.length - i)} data-flip-key={loanKey(loans.length - i)} class="bl-loan"><span>{l.to}</span><span class="muted">{l.since === l.returned ? fullDate(l.since) : `${dateText(l.since, l.returned)} to ${fullDate(l.returned)}`}</span></li>)}</ul>
       </section>}

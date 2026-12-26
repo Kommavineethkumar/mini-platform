@@ -4,6 +4,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
+import { useMoreRows } from "../pages/common/hooks";
 import {
   CLASHES_MAX, ROWS_MAX, at, axisOf, blocksOf, clashWords, clashesOf, clock, dueWords, eventWords, hourMarks, hourWords, mergedRows, moreClashes, moreWorkspaces, overlapWords,
   type Axis, type Clash, type DayEvent, type Lane,
@@ -113,16 +114,17 @@ function Lanes({ lanes, clashes, t, open, size }: Shown & { size: typeof USUAL }
 }
 
 function DayList({ lanes, clashes, open }: Shown) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, ROWS_MAX, "[data-event]");
   const rows = mergedRows(lanes), more = rows.length - ROWS_MAX, due = lanes.filter((l) => l.tasks > 0), notes = lanes.filter((l) => l.note);
   return (
     <>
       {(rows.length > 0 || due.length > 0) && (
-        <ul class="home-list ha-rows">
+        <ul ref={list} class="home-list ha-rows">
           {(all ? rows : rows.slice(0, ROWS_MAX)).map(({ lane, event }) => {
             const overlaps = overlapWords(event, clashes);
             return (
-              <li key={`${lane.place.key}/${keyOf(event)}`}>
+              <li key={`${lane.place.key}/${keyOf(event)}`} data-event="">
                 <button type="button" class="home-row" onClick={() => openEvent(lane, event, open)}>
                   <span class="ha-when">{event.allDay ? "All day" : clock(event.start)}</span>
                   <span class="home-row-text">

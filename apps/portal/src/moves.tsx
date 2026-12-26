@@ -1,10 +1,11 @@
 // Motion for the Portal's lists and views (docs/design/design-system/motion.md): what a decision, a removal, a new entry or
 // another view changed on the page. Most lists here are drawn inside a loader's callback or after an early return, where a hook cannot
 // go, so the kit's hooks are worn by the element that holds the rows.
-// All of it answers a press (`personActed`): nothing here moves on first paint, on a live refresh or while someone types.
+// All of it answers a press (`personActed`): nothing here moves on first paint, on a live refresh or while someone types. What a
+// teammate or the portal changed by itself fades in where it stands and moves nothing (`useFades`, `Unread`).
 import type { ComponentChildren, JSX, Ref, RefObject } from "preact";
 import { useCallback, useLayoutEffect, useRef } from "preact/hooks";
-import { SETTLE_SM, markActed, personActed, settle, useBump, useListMotion, useMakesRoom } from "@mini/kit";
+import { Badge, SETTLE_SM, arrive, bump, markActed, personActed, settle, useBump, useListMotion, useMakesRoom } from "@mini/kit";
 
 type BoxProps = Omit<JSX.HTMLAttributes<HTMLElement>, "ref" | "rows"> & { children?: ComponentChildren };
 
@@ -92,6 +93,28 @@ export function Arrive(props: BoxProps) {
   const ref = useRef<HTMLDivElement>(null);
   useArrive(ref);
   return <div {...(props as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref} />;
+}
+
+/** What `parts` names in `ref`, or `ref` itself, fades in where it stands when `says` changed: something that came by itself. Not on first paint, and not when it went. */
+export function useFades(ref: RefObject<HTMLElement | null>, says: string, parts?: string): void {
+  const last = useRef(says);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = says;
+    if (!says || was === says || !ref.current) return;
+    for (const el of parts ? ref.current.querySelectorAll<HTMLElement>(parts) : [ref.current]) arrive(el);
+  }, [says]);
+}
+
+/** How many messages are unread: the badge fades in with the first one, and its number pops when another comes. Reading them takes it away at once. */
+export function Unread({ n }: { n: number }) {
+  const ref = useRef<HTMLSpanElement>(null), last = useRef(n);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = n;
+    if (n > was && ref.current) { if (was) bump(ref.current); else arrive(ref.current); }
+  }, [n]);
+  return n > 0 ? <span ref={ref} class="portal-count"><Badge kind="progress">{n}</Badge></span> : null;
 }
 
 /** A count that pops once when it changes. */

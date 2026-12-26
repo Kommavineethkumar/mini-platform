@@ -1,7 +1,7 @@
 // The one table of what each capability means to a person (sdk/types/capabilities.ts), shared by the shell and Builder.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CAPABILITY_IDS, CAPABILITY_REACH, actionApps, actionsInWords, capabilityInfo, capabilitySummary, constraintsOf } from "@mini/types";
+import { CAPABILITY_IDS, CAPABILITY_REACH, actionApps, actionsInWords, capabilityInfo, capabilitySummary, constraintsOf, wideHost } from "@mini/types";
 
 const rust = readFileSync(new URL("../../../crates/mini-contract/src/lib.rs", import.meta.url), "utf8");
 const NOT_RECOGNISED = "Not recognised by this version of Mini, so it cannot say what this reaches";
@@ -13,6 +13,20 @@ describe("the capability list", () => {
   });
   it("has no id twice", () => {
     expect(new Set(CAPABILITY_IDS).size).toBe(CAPABILITY_IDS.length);
+  });
+});
+
+describe("a whole ending in net.fetch hosts", () => {
+  it("is told apart from one site's subdomains, as the host does", () => {
+    const { cases } = JSON.parse(readFileSync(new URL("../contract/host-range.cases.json", import.meta.url), "utf8")) as { cases: { host: string; wide: string | null }[] };
+    for (const c of cases) expect(wideHost(c.host) ?? null, c.host).toBe(c.wide);
+  });
+  it("is marked sensitive and said in words, and never folded away", () => {
+    expect(capabilityInfo("net.fetch", { hosts: ["*.com"] })).toMatchObject({ sentence: "Send and receive data with any website ending in .com", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: ["a.com", "b.com", "c.com", "d.com", "*.co.uk"] }))
+      .toMatchObject({ sentence: "Send and receive data with any website ending in .co.uk, a.com, b.com and 2 more", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: ["*.com", "*"] }).sentence).toBe("Send and receive data with any website");
+    expect(capabilityInfo("net.fetch", { hosts: ["*.example.com"] })).toMatchObject({ sentence: "Send and receive data with *.example.com", sensitive: false });
   });
 });
 

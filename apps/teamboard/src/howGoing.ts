@@ -6,6 +6,7 @@
 // What a comment says never writes anything. Only who wrote it is trusted: an answer counts from the person who has the task,
 // a question only for the person who has it. The answer carries the task's status, so that it goes when the task moves on.
 // "I'm stuck" stays when the card moves, with everybody who said "I can help": when it ends is stuckOf's word (@mini/briefs/handover).
+import { MONTHS, sayDate } from "@mini/sdk/days";
 import { assignedUserId, explain } from "./core";
 import type { Column, Comment, Person, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -46,10 +47,10 @@ export function answerBody(a: { to: readonly string[]; say: Say; words?: string;
   const words = line(a.words ?? "");
   return [`${[...a.to.map(mention), SAY_WORDS[a.say]].join(" ")}${words ? `: ${words}` : "."}`, a.due && DUE + dueWords(a.due), STATUS + placeOf(a.place)].filter(Boolean).join("\n");
 }
-/** "4 March 2026": the same for whoever reads it, wherever they are. */
+/** "4 March 2026", or "March 4, 2026" where the person who writes it says it so. The month is a word, so nobody reads it as another day. */
 export function dueWords(day: string): string {
   const [y, m, d] = day.split("-").map(Number);
-  return y && m && d ? new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : day;
+  return y && m && d ? sayDate(d, MONTHS[m - 1] ?? "", y) : day;
 }
 
 export interface Ask { by: string; to: string; at: number }

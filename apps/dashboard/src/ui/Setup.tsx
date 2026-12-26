@@ -1,7 +1,7 @@
 // The reads behind the first card (ui/FirstCard.tsx) and the pulse strip (kit MetricExplainer), near the top of the Dashboard.
-import { MetricExplainer } from "@mini/kit";
+import { MetricExplainer, useMakesRoom } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { modal } from "./ctx";
 import { pulseMetrics } from "../core/setup";
 import type { Store } from "../store";
@@ -26,21 +26,22 @@ export function useSetupAndPulse(store: Store): void {
 
 export function PulseStrip({ store }: { store: Store }) {
   const doc = store.doc.value;
-  if (!doc) return null;
+  const box = useRef<HTMLDivElement>(null);
   // Calm at rest: only counts that are known and above zero, the widget count only while editing, and no activity count over a
   // dashboard whose Recent activity says it in words (unless something was refused or failed).
-  const editing = store.editing.value, told = doc.items.some((i) => i.ref.t === "builtin" && i.ref.id === "activity");
+  const editing = store.editing.value, told = !!doc?.items.some((i) => i.ref.t === "builtin" && i.ref.id === "activity");
   // While the first card asks what to do first, how much was done is not worth a word yet.
   const first = !!store.setup.value && !store.setup.value.dismissed;
-  const metrics = pulseMetrics(doc, store.pulse.value, store.minute.value)
+  const metrics = !doc ? [] : pulseMetrics(doc, store.pulse.value, store.minute.value)
     .filter((m) => typeof m.value === "number" && m.value > 0 && (editing || (m.id !== "widgets" && !(m.id === "activity" && (first || (told && m.status !== "warn"))))));
-  if (!metrics.length) return null;
+  // The counts come and go with Edit: what stands under them slides that far.
+  useMakesRoom(box, metrics.length ? "pulse" : "");
   return (
-    <div class="pulse" role="group" aria-label="Workspace pulse" data-mini-region="pulse" data-mini-region-label="Workspace pulse">
+    <div ref={box}>{metrics.length > 0 && <div class="pulse" role="group" aria-label="Workspace pulse" data-mini-region="pulse" data-mini-region-label="Workspace pulse">
       {metrics.map((m) => (
         <MetricExplainer key={m.id} compact label={m.label} value={m.value} status={m.status} note={m.note}
           breakdown={m.parts.length ? m.parts.map((p) => ({ label: p.label, value: p.value, share: p.share })) : undefined} />
       ))}
-    </div>
+    </div>}</div>
   );
 }
