@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
 import { createTestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -252,5 +253,36 @@ describe("staying true", () => {
     const names = () => document.activeElement?.closest("li")?.querySelector(".mini-lr-title")?.textContent, first = root.querySelector<HTMLElement>('li [data-col="open"]'); first?.focus();
     await key(first, "ArrowDown"); expect(names()).toBe("Heat"); await key(document.activeElement, "End"); expect(names()).toBe("Emma"); await key(document.activeElement, "Home"); expect(names()).toBe("Dune");
     expect([...root.querySelectorAll<HTMLElement>("li button")].filter((b) => b.tabIndex === 0).map((b) => b.closest("li")?.querySelector(".mini-lr-title")?.textContent)).toEqual(["Dune", "Dune"]);
+  });
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  it("a pick opens above the rows and makes room, and goes the same way", async () => {
+    await seed("Dune film\nHeat film\nEmma book"); await mount(); applyMotion("full"); const seen = watchMoves();
+    await press("Pick one for me"); expect(seen.some((s) => s.startsWith("comes") && s.includes("Picked:"))).toBe(true); expect(seen.some((s) => s.startsWith("slides") && s.includes("Heat"))).toBe(true);
+    seen.length = 0; await press("Put the pick away"); expect(seen.some((s) => s.startsWith("slides") && s.includes("Heat"))).toBe(true);
+  });
+  it("the next episode rolls, a finished title asks how it was, and nothing moves with motion off", async () => {
+    wide = true; await seed("The Bear series"); const id = await idOf("The Bear"); await run("watchread.move.v1", { id, to: "underway" }); await mount({ title: id }); applyMotion("full"); const seen = watchMoves(), aside = () => root.querySelector("aside") as HTMLElement;
+    await press("Next episode", aside()); expect(seen).toContain("rolls 2"); expect(seen.some((s) => s.startsWith("comes"))).toBe(false);
+    seen.length = 0; await press("Finished", aside()); expect(seen).toContainEqual(expect.stringMatching(/^comes How was it/)); expect(seen).toContain("goes Next episode"); expect(seen).toContainEqual(expect.stringMatching(/^slides Notes/));
+    seen.length = 0; applyMotion("off"); await press("Next season", aside()); expect(seen).toEqual([]);
   });
 });

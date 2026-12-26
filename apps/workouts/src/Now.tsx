@@ -8,6 +8,7 @@ import { call, type CurrentOut, type Desk, lastMap, messageOf } from "./api";
 import { dayInWords } from "./days";
 import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
+import { usePop } from "./motion";
 import { LeaveDialog, More, Top } from "./parts";
 import { clock, counted } from "./sets";
 import { doneItems, type Last, titleOf, type UnderWay } from "./workout";
@@ -113,7 +114,8 @@ const isEmpty = (w: UnderWay): boolean => !w.items.length && !w.name.trim() && !
 
 /** The rest between two sets. It counts from the clock, so it is right again after the pane was hidden or the computer slept. More time, or the next set, goes on in the same place. */
 function Rest({ rest, onMore, onStop }: { rest: NonNullable<UnderWay["rest"]>; onMore: () => void; onStop: () => void }) {
-  const [left, setLeft] = useState(() => Math.ceil((rest.ends - Date.now()) / 1000)), [old] = useState(left <= 0 ? rest.ends : 0);
+  const [left, setLeft] = useState(() => Math.ceil((rest.ends - Date.now()) / 1000)), [old] = useState(left <= 0 ? rest.ends : 0), time = useRef<HTMLElement>(null);
+  usePop(time, rest.ends);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = (): void => {
@@ -132,7 +134,7 @@ function Rest({ rest, onMore, onStop }: { rest: NonNullable<UnderWay["rest"]>; o
   return (
     <section class="rest" aria-label="Rest timer" data-over={over || undefined}>
       <span class="rest-bar" aria-hidden="true"><span style={{ transform: `scaleX(${Math.max(0, Math.min(1, left / rest.seconds))})` }} /></span>
-      <p><span class="muted">{over ? "Rest is over" : "Rest"}</span>{!over && <b class="num" role="timer">{clock(left)}</b>}</p>
+      <p><span class="muted">{over ? "Rest is over" : "Rest"}</span>{!over && <b ref={time} class="num" role="timer">{clock(left)}</b>}</p>
       <span class="sr-only" role="status">{over ? "Rest is over" : ""}</span>
       <Button size="sm" kind="ghost" onClick={onMore}>{over ? "30 s more" : "Add 30 s"}</Button>
       <IconButton icon="x" label={over ? "Close rest timer" : "Stop resting"} onClick={onStop} />

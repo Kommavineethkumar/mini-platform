@@ -59,7 +59,7 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
   const number = there ? o.number : "", lacks = there ? missing(o) : null, takesPlace = there && o.corrects && o.state === "draft";
   // It settles once it was read. What a press changes on it then moves by itself: a payment, what is still missing, what can be done next.
   useShown(box, there ? id : "", true);
-  useShown(stands, there ? `${id} ${o.state}` : "");
+  useShown(stands, there ? `${id} ${isOpen(o.state) ? "open" : o.state}` : "");
   useListMotion(box, there ? [...(lacks ? ["lacks"] : []), ...(takesPlace ? ["corrects"] : []), ...(o.payments.length ? ["payments"] : []), ...o.payments.map((p) => p.id)] : [], { view: id, ready: there });
   const nexts = !there ? [] : [...(isOpen(o.state) ? ["paid"] : []), ...(o.state === "overdue" ? ["remind"] : []), "print", ...(o.state === "draft" ? ["sent", "edit"] : [])];
   useListMotion(acts, nexts, { selector: ":scope > .btn", view: id, ready: there });

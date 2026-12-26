@@ -122,7 +122,7 @@ body { color: var(--ink); }
 /* The rest between sets, at the bottom of the pane. */
 .rest { position: sticky; bottom: calc(-1 * var(--sp-12) + var(--sp-3)); z-index: var(--z-sticky, 1); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; }
 .rest p { flex: 1; display: flex; align-items: baseline; gap: var(--sp-2); }
-.rest b { font-size: var(--fs-lg); }
+.rest b { display: inline-block; font-size: var(--fs-lg); transform-origin: left; }
 .rest-bar { position: absolute; inset: auto 0 0; height: 2px; }
 /* More time runs back up the bar. That the rest is over comes by itself, so the words only fade in. */
 .rest-bar > span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-layout) var(--ease); }

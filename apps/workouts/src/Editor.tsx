@@ -1,11 +1,11 @@
 // The sets of a workout, exercise by exercise: last time's beside today's. The workout under way and an earlier one that is
 // corrected are written in the same place.
-import { bump, Button, Chip, Disclosure, EmptyPanel, Field, DateField, Icon, personActed, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
-import type { RefObject } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Chip, Disclosure, EmptyPanel, Field, DateField, Icon, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
 import type { Desk } from "./api";
 import { dayInWords } from "./days";
 import type { Exercise } from "./exercises";
+import { usePop } from "./motion";
 import { More, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
 import { type AnyDistance, bareTime, clock, isBlank, isWhole, type Kind, readNumber, readTime, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
@@ -87,16 +87,6 @@ export function Editor(p: EditorProps) {
       {picking && <PickExercise desk={desk} onPick={(e) => void add(e)} onClose={() => setPicking(false)} />}
     </div>
   );
-}
-
-/** The mark pops once when a press wrote a set down or cleared it. */
-function usePop(ref: RefObject<HTMLElement | null>, done: boolean): void {
-  const last = useRef(done);
-  useLayoutEffect(() => {
-    if (last.current === done) return;
-    last.current = done;
-    if (ref.current && personActed()) bump(ref.current);
-  }, [done]);
 }
 
 function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDown, onRemove }: {

@@ -150,8 +150,7 @@ export function App() {
 
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
   const inTeam = isTeamWorkspace(mini.context);
-  // One invoice settles by itself, once it was read (InvoicePage).
-  useScreen(page, !shown ? "" : place.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${place.at} ${place.at === "form" ? place.of?.id ?? place.turn ?? "" : ""}`);
+  useScreen(page, !shown ? "" : place.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${place.at} ${place.at === "form" ? place.of?.id ?? place.turn ?? "" : ""}`, place.at === "one");
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>

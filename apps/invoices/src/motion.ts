@@ -5,13 +5,13 @@ import { personActed, SETTLE_SM, settle } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-/** Another screen in `page` settles into place. Its column does so and not the page, which also holds the dialogs and messages. */
-export function useScreen(page: RefObject<HTMLElement | null>, screen: string): void {
+/** Another screen in `page` settles into place. Its column does so and not the page, which also holds the dialogs and messages. `later`: it is still being read, and settles by itself. */
+export function useScreen(page: RefObject<HTMLElement | null>, screen: string, later: boolean): void {
   const last = useRef(screen);
   useLayoutEffect(() => {
     const was = last.current;
     last.current = screen;
-    const column = was && screen && was !== screen && personActed() ? page.current?.querySelector<HTMLElement>(":scope > .column") : null;
+    const column = !later && was && screen && was !== screen && personActed() ? page.current?.querySelector<HTMLElement>(":scope > .column") : null;
     if (column) settle(column, SETTLE_SM);
   }, [screen]);
 }
