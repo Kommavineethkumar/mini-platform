@@ -244,7 +244,10 @@ In Labs, off until you turn it on:
 ### Recipes
 
 - **Share recipes with your team:** In a team workspace, share a recipe in the Shared tab so teammates can look it over, add their own copy, suggest changes and take newer versions.
-- **See what a recipe will do first:** Press Preview beside Run to go through the steps without changing anything, and see what each one would write or send.
+- **See what a recipe will do first:** Press Test run beside Run to go through the steps without changing anything, and see what each one would write or send.
+- **See every run of a recipe:** Open Run history on a recipe to see how each step went, how long it took and why one stopped.
+- **Try again from where it stopped:** A run that did not finish goes on from that step. The steps that worked are not done again.
+- **See which recipes are working:** A recipe's card says how its last runs went.
 - **More ways to set a schedule:** Run a routine once, every few weeks, or every month, such as on the 1st or the last working day.
 - **Start a recipe when something happens in your everyday apps:** A routine can start when you add a bill, when a bill is due tomorrow, when a trip or a birthday is a week away, or when you pass your spending limit for the month.
 - **Start a recipe when a page changes:** Pick a page you watch in Browser, and a recipe runs when it changes.
@@ -653,6 +656,8 @@ New app. Add it from the Library.
 - **Where you sleep:** See which nights have a place to stay, and add one for the nights that do not.
 - **Things at the same time:** A booking that overlaps with something else on the day says so.
 - **Call from a booking:** Press the phone number on a booking to call it.
+- **A journal for each day:** Once a trip begins, write a few words about a day, name its best moment and add photos. Add many at once, and each goes to the day it was taken.
+- **The trip as a page to keep:** Open one page with a cover, the best moments, where you slept and every day with its photos. Save it as one file that opens in any browser. Your journal stays on your computer, also when the trip is shared.
 
 ### Chores
 
@@ -756,6 +761,7 @@ New app. Add it from the Library.
 ### Countdowns
 
 - **A page for each day:** See the time left, how far along it is, your own steps on the way and a cover you choose.
+- **Year ahead:** See the next twelve months with each day you count to in its colour, and press an empty day to add one.
 - **One countdown on the Dashboard:** Choose the one to keep in view, and tick the steps on the way right there.
 - **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
 
