@@ -4,6 +4,7 @@
 //
 // Everything here is pure and counts in calendar days, never in moments: a day is a number of days since 1970, so no clock change and
 // no time zone can move a thing to another date. Only `todayKey` asks a clock.
+import { MONTHS, sayDate, sayDaysOf, SHORT_MONTHS, WEEKDAYS } from "@mini/sdk/days";
 import { homeWeek } from "@mini/types/region";
 import { dayNumber } from "@mini/sdk/dates";
 import { isBox, isConnector, isOpaque, isPlaceholderBox, attached, type BoxShape, type Connector, type Doc, type DocOp, type End, type ParentId, type Shape, type ShapeId, type Tree } from "./model";
@@ -358,22 +359,23 @@ function lowered(c: Connector, across: Partial<Connector> | null, down: number):
 
 // ------------------------------------------------------------------ words
 
-const fmt = (o: Intl.DateTimeFormatOptions): ((n: number) => string) => {
-  let f: Intl.DateTimeFormat | undefined;
-  return (n) => {
-    f ??= new Intl.DateTimeFormat("en-US", { ...o, timeZone: "UTC" });
-    return f.format(n * DAY);
-  };
-};
-const oneDay = fmt({ weekday: "short", month: "short", day: "numeric" }), short = fmt({ month: "short", day: "numeric" }), month = fmt({ month: "long" }), dayOnly = fmt({ day: "numeric" });
-/** "Thu, Jan 14", "Jan 12 to 16", "Jan 28 to Feb 3", "January", "January to March", with the year when it is not this one. */
+/** A day of the calendar as people write it where the person is: "14 Jan", "Jan 14". */
+const said = (n: number, year?: string, weekday = false): string => { const d = new Date(n * DAY); return sayDate(d.getUTCDate(), SHORT_MONTHS[d.getUTCMonth()] ?? "", year, weekday ? WEEKDAYS[d.getUTCDay()]?.slice(0, 3) : undefined); };
+const month = (n: number): string => MONTHS[new Date(n * DAY).getUTCMonth()] ?? "";
+/**
+ * "Thu 14 Jan", "12 to 16 Jan", "28 Jan to 3 Feb", or "Thu, Jan 14", "Jan 12 to 16", "Jan 28 to Feb 3", and "January", "January to
+ * March", with the year when it is not this one.
+ */
 export function daysSaid({ day, until }: Days, today: string): string {
   const a = num(day), b = num(until), year = day.slice(0, 4), last = until.slice(0, 4), whole = day.endsWith("-01") && plusDays(until, 1).endsWith("-01");
-  const now = today.slice(0, 4), one = year === last, tail = one && year !== now ? (whole ? ` ${year}` : `, ${year}`) : "";
-  if (a === b) return `${oneDay(a)}${tail}`;
-  const from = whole ? month(a) : short(a), to = whole ? month(b) : one && day.slice(5, 7) === until.slice(5, 7) ? dayOnly(b) : short(b);
-  if (whole && one && from === to) return `${from}${tail}`;
-  return one ? `${from} to ${to}${tail}` : `${from}${whole ? " " : ", "}${year} to ${to}${whole ? " " : ", "}${last}`;
+  const one = year === last, end = one && year === today.slice(0, 4) ? undefined : last, start = one ? undefined : year;
+  if (a === b) return said(a, end, true);
+  if (whole) {
+    const from = `${month(a)}${start ? ` ${start}` : ""}`, to = `${month(b)}${end ? ` ${end}` : ""}`;
+    return one && month(a) === month(b) ? to : `${from} to ${to}`;
+  }
+  if (one && day.slice(5, 7) === until.slice(5, 7)) return sayDaysOf(Number(day.slice(8)), Number(until.slice(8)), SHORT_MONTHS[Number(day.slice(5, 7)) - 1] ?? "", end);
+  return `${said(a, start)} to ${said(b, end)}`;
 }
 /** Where it is, for a sentence: "on Thu, Jan 14", "from Jan 12 to 16", "in January". */
 export const daysPhrase = (d: Days, today: string): string => {

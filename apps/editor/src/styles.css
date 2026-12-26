@@ -37,6 +37,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   border-right: 1px solid var(--hair);
   width: 256px;
 }
+/* In a narrow window the list comes from the edge it lies at, and goes back there. */
+.ed.compact .tree-col { animation: ed-tree-in var(--dur-overlay) var(--ease-settle); --exit: on; --exit-x: calc(var(--motion-shift) * -2); }
+@keyframes ed-tree-in { from { opacity: 0; transform: translateX(calc(var(--motion-shift) * -2)); } }
+:root[data-motion="reduced"] .ed.compact .tree-col { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ed.compact .tree-col { animation-name: mini-fade; } }
 .ed .tree-scrim { position: absolute; z-index: 20; /* style-ok: with the drawer it belongs to, which comes after it */ inset: var(--bar-h) 0 0; padding: 0; border: 0; background: none; }
 .ed .tree-head {
   min-height: var(--bar-h);
@@ -474,6 +479,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 /* Ask Agent about the selection */
 .ed .sel-actions { position: absolute; right: 14px; bottom: 12px; z-index: 15; font-size: var(--fs-sm); color: var(--agent-ink); }
+.ed .sel-actions { animation: mini-fade var(--dur-base) var(--ease); --exit: on; }
 .ed .sel-actions.mini-toolbar { padding-left: var(--sp-2); }
 /* Solid: the lines behind it showed through its words. */
 .ed .sel-actions[data-surface] { background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }

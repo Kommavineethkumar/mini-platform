@@ -2,6 +2,7 @@
 // when it is over.
 import { Icon, Kbd } from "@mini/kit";
 import { useState } from "preact/hooks";
+import { useAsked } from "./motion";
 import { Words } from "./parts";
 import type { mine, Question, Seen } from "./round";
 import type { Ways } from "./useWays";
@@ -9,8 +10,9 @@ import { LeaveWay, WayCards } from "./WaysView";
 
 /** `at` tells one card from the next. `still`: they can be read and not chosen. */
 export function Choices({ at, card, pick, shown, still, onChoose }: { at: string; card: Question; pick: number | undefined; shown: boolean; still: boolean; onChoose: (i: number) => void }) {
+  const asked = useAsked(shown);
   return (
-    <fieldset class="choices" aria-label="Which one is it?">
+    <fieldset class="choices" data-asked={asked || undefined} aria-label="Which one is it?">
       {card.choices.map((c, i) => {
         const right = shown && i === card.right, own = i === pick;
         return (

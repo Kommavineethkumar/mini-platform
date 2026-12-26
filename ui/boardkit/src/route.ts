@@ -55,46 +55,75 @@ function rounded(pts: Point[]): string {
   return `${d}L${dotted(pts[pts.length - 1])}`;
 }
 
+/** Whether the box around p-q comes within `m` of `(bx, by, bx + bw, by + bh)`. */
+const hitsRaw = (px: number, py: number, qx: number, qy: number, bx: number, by: number, bx2: number, by2: number, m: number): boolean =>
+  Math.max(px, qx) > bx - m && Math.min(px, qx) < bx2 + m && Math.max(py, qy) > by - m && Math.min(py, qy) < by2 + m;
+
 /** How much the piece p-q gets in the way of another cable. Cables from one card, or into one, may share a line when `share` is set. */
 function clash(p: Point, q: Point, other: Point[], share: boolean): number {
-  const level = Math.abs(p[1] - q[1]) < 0.5, upright = Math.abs(p[0] - q[0]) < 0.5, nearEnd = (e: Point): boolean => hits(p, q, { x: e[0], y: e[1], w: 0, h: 0 }, 26);
-  /** How far two pieces run side by side, along axis `k`. */
-  const beside = (a: Point, b: Point, k: 0 | 1): number => Math.min(Math.max(p[k], q[k]), Math.max(a[k], b[k])) - Math.max(Math.min(p[k], q[k]), Math.min(a[k], b[k]));
+  const px = p[0], py = p[1], qx = q[0], qy = q[1];
+  const pMinX = Math.min(px, qx), pMaxX = Math.max(px, qx);
+  const pMinY = Math.min(py, qy), pMaxY = Math.max(py, qy);
+  const level = Math.abs(py - qy) < 0.5, upright = Math.abs(px - qx) < 0.5;
+  const e0 = other[0], eLast = other[other.length - 1];
+  const nearEnd0 = pMaxX > e0[0] - 26 && pMinX < e0[0] + 26 && pMaxY > e0[1] - 26 && pMinY < e0[1] + 26;
+  const nearEnd1 = pMaxX > eLast[0] - 26 && pMinX < eLast[0] + 26 && pMaxY > eLast[1] - 26 && pMinY < eLast[1] + 26;
+  const nearEither = nearEnd0 || nearEnd1;
   const along = (length: number, apart: number): number => (length <= 1 ? 0 : share && apart < 1 ? length * 0.15 : 80 + length * 3);
   let sum = 0;
   for (let i = 1; i < other.length; i++) {
-    const a = other[i - 1], b = other[i], levelToo = Math.abs(a[1] - b[1]) < 0.5, uprightToo = Math.abs(a[0] - b[0]) < 0.5;
-    if (level && levelToo && Math.abs(p[1] - a[1]) < LANE - 1) sum += along(beside(a, b, 0), Math.abs(p[1] - a[1]));
-    else if (upright && uprightToo && Math.abs(p[0] - a[0]) < LANE - 1) sum += along(beside(a, b, 1), Math.abs(p[0] - a[0]));
-    else if (crosses(p, q, a, b)) sum += (share ? 70 : 150) + (nearEnd(other[0]) || nearEnd(other[other.length - 1]) ? 90 : 0);
-    else if (!share && ((level && uprightToo) || (upright && levelToo)) && hits(p, q, { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) }, 0.5)) sum += 75; // touches
+    const a = other[i - 1], b = other[i];
+    const ax = a[0], ay = a[1], bx = b[0], by = b[1];
+    const aMinX = Math.min(ax, bx), aMaxX = Math.max(ax, bx);
+    const aMinY = Math.min(ay, by), aMaxY = Math.max(ay, by);
+    if (pMaxX < aMinX - LANE || pMinX > aMaxX + LANE || pMaxY < aMinY - LANE || pMinY > aMaxY + LANE) continue;
+    const levelToo = Math.abs(ay - by) < 0.5, uprightToo = Math.abs(ax - bx) < 0.5;
+    if (level && levelToo && Math.abs(py - ay) < LANE - 1) sum += along(Math.min(pMaxX, aMaxX) - Math.max(pMinX, aMinX), Math.abs(py - ay));
+    else if (upright && uprightToo && Math.abs(px - ax) < LANE - 1) sum += along(Math.min(pMaxY, aMaxY) - Math.max(pMinY, aMinY), Math.abs(px - ax));
+    else if (crosses(p, q, a, b)) sum += (share ? 70 : 150) + (nearEither ? 90 : 0);
+    else if (!share && ((level && uprightToo) || (upright && levelToo)) && hitsRaw(px, py, qx, qy, aMinX, aMinY, aMaxX, aMaxY, 0.5)) sum += 75; // touches
   }
   return sum;
 }
 
-/** A list that gives back its cheapest entry first. */
+/** A list that gives back its cheapest entry first (flat parallel arrays avoid per-push tuple allocation). */
 class Queue {
-  private items: [cost: number, key: number][] = [];
-  get size(): number { return this.items.length; }
+  private costs: number[] = [];
+  private keys: number[] = [];
+  lastCost = 0;
+  get size(): number { return this.keys.length; }
   push(cost: number, key: number): void {
-    const h = this.items;
-    let i = h.push([cost, key]) - 1;
-    while (i > 0) { const up = (i - 1) >> 1; if (h[up][0] <= h[i][0]) break; [h[up], h[i]] = [h[i], h[up]]; i = up; }
+    const cs = this.costs, ks = this.keys;
+    let i = ks.length;
+    cs.push(cost); ks.push(key);
+    while (i > 0) {
+      const up = (i - 1) >> 1;
+      if (cs[up] <= cost) break;
+      cs[i] = cs[up]; ks[i] = ks[up];
+      i = up;
+    }
+    cs[i] = cost; ks[i] = key;
   }
-  pop(): [cost: number, key: number] {
-    const h = this.items, first = h[0], last = h.pop() as [number, number];
-    if (h.length) {
-      h[0] = last;
-      for (let i = 0; ;) {
-        let next = 2 * i + 1;
-        if (next >= h.length) break;
-        if (next + 1 < h.length && h[next + 1][0] < h[next][0]) next++;
-        if (h[i][0] <= h[next][0]) break;
-        [h[next], h[i]] = [h[i], h[next]];
+  popKey(): number {
+    const cs = this.costs, ks = this.keys;
+    const firstKey = ks[0];
+    this.lastCost = cs[0];
+    const lastCost = cs.pop() as number;
+    const lastKey = ks.pop() as number;
+    const len = ks.length;
+    if (len) {
+      let i = 0;
+      for (;;) {
+        let next = (i << 1) + 1;
+        if (next >= len) break;
+        if (next + 1 < len && cs[next + 1] < cs[next]) next++;
+        if (lastCost <= cs[next]) break;
+        cs[i] = cs[next]; ks[i] = ks[next];
         i = next;
       }
+      cs[i] = lastCost; ks[i] = lastKey;
     }
-    return first;
+    return firstKey;
   }
 }
 
@@ -112,7 +141,9 @@ function ports(b: Rect, leaving: boolean): Port[] {
 /** The lines a cable may run along, three on every side of every card, with what is blocked by a card. */
 class Grid {
   readonly xs: number[]; readonly ys: number[];
-  private readonly blocked: Uint8Array; private readonly noRight: Uint8Array; private readonly noDown: Uint8Array;
+  readonly rows: number; readonly cols: number;
+  readonly blocked: Uint8Array; readonly noRight: Uint8Array; readonly noDown: Uint8Array;
+  readonly nearRight: Uint8Array; readonly nearDown: Uint8Array;
   constructor(readonly cards: Box[]) {
     const lines = (near: (b: Box) => number[]): number[] => {
       const all = cards.flatMap(near).sort((a, b) => a - b);
@@ -121,20 +152,43 @@ class Grid {
     const around = (from: number, size: number): number[] => [-1, 0, 1].flatMap((n) => [from - GAP + n * LANE, from + size + GAP + n * LANE]);
     this.xs = lines((b) => [...around(b.x, b.w), b.x + b.w / 2 - 44, b.x + b.w / 2, b.x + b.w / 2 + 44]);
     this.ys = lines((b) => [...around(b.y, b.h), ...sideY(b)]);
-    const { xs, ys } = this, size = xs.length * ys.length;
+    const { xs, ys } = this, rows = ys.length, cols = xs.length, size = cols * rows;
+    this.rows = rows; this.cols = cols;
     this.blocked = new Uint8Array(size); this.noRight = new Uint8Array(size); this.noDown = new Uint8Array(size);
-    for (const b of cards) for (let i = 0; i < xs.length; i++) for (let j = 0; j < ys.length; j++) {
-      const n = i * ys.length + j, x = xs[i], y = ys[j];
-      if (x > b.x - 7 && x < b.x + b.w + 7 && y > b.y - 7 && y < b.y + b.h + 11) this.blocked[n] = 1;
-      if (i + 1 < xs.length && hits([x, y], [xs[i + 1], y], b, 5)) this.noRight[n] = 1;
-      if (j + 1 < ys.length && hits([x, y], [x, ys[j + 1]], b, 5)) this.noDown[n] = 1;
+    this.nearRight = new Uint8Array(size); this.nearDown = new Uint8Array(size);
+    for (const b of cards) {
+      const bx = b.x, by = b.y, bx2 = bx + b.w, by2 = by + b.h;
+      for (let i = 0; i < cols; i++) {
+        const x = xs[i], xNext = i + 1 < cols ? xs[i + 1] : x;
+        if (xNext <= bx - 11 && x <= bx - 11) continue;
+        if (x >= bx2 + 11) break;
+        const base = i * rows;
+        const xInBlock = x > bx - 7 && x < bx2 + 7;
+        const rightXHit5 = i + 1 < cols && xNext > bx - 5 && x < bx2 + 5;
+        const rightXHit11 = i + 1 < cols && xNext > bx - 11 && x < bx2 + 11;
+        const downXHit5 = x > bx - 5 && x < bx2 + 5;
+        const downXHit11 = x > bx - 11 && x < bx2 + 11;
+        for (let j = 0; j < rows; j++) {
+          const y = ys[j], yNext = j + 1 < rows ? ys[j + 1] : y;
+          if (yNext <= by - 11 && y <= by - 11) continue;
+          if (y >= by2 + 11) break;
+          const n = base + j;
+          if (xInBlock && y > by - 7 && y < by2 + 11) this.blocked[n] = 1;
+          if (rightXHit5 && y > by - 5 && y < by2 + 5) this.noRight[n] = 1;
+          if (rightXHit11 && y > by - 11 && y < by2 + 11) this.nearRight[n] = 1;
+          if (j + 1 < rows) {
+            if (downXHit5 && yNext > by - 5 && y < by2 + 5) this.noDown[n] = 1;
+            if (downXHit11 && yNext > by - 11 && y < by2 + 11) this.nearDown[n] = 1;
+          }
+        }
+      }
     }
   }
-  at(n: number): Point { return [this.xs[Math.floor(n / this.ys.length)], this.ys[n % this.ys.length]]; }
+  at(n: number): Point { return [this.xs[(n / this.rows) | 0], this.ys[n % this.rows]]; }
   /** The next point in a direction, or -1 when a card or the edge is in the way. */
   step(n: number, dir: number): number {
-    const rows = this.ys.length, i = Math.floor(n / rows) + DIRS[dir][0], j = (n % rows) + DIRS[dir][1];
-    if (i < 0 || j < 0 || i >= this.xs.length || j >= rows) return -1;
+    const rows = this.rows, i = ((n / rows) | 0) + DIRS[dir][0], j = (n % rows) + DIRS[dir][1];
+    if (i < 0 || j < 0 || i >= this.cols || j >= rows) return -1;
     const to = i * rows + j, first = dir < 2 ? n : to;
     return this.blocked[to] || (DIRS[dir][1] ? this.noDown : this.noRight)[first] ? -1 : to;
   }
@@ -189,54 +243,97 @@ export function route(links: readonly Link[], at: ReadonlyMap<string, Rect>): Ca
   const price = (e: Edge, way: Way): number =>
     pieces(e, way.pts) + meet(e, way.pts[0], e.from, true) + meet(e, way.pts[way.pts.length - 1], e.to, false) + (way.curve ? 0 : TURN * (way.pts.length - 2));
 
+  const numCells = grid.cols * grid.rows;
+  const bestBuf = new Float64Array(numCells * 4);
+  const fromBuf = new Int32Array(numCells * 4);
+  const knownBuf = new Float64Array(numCells * 2);
+  const hasGoalBuf = new Uint8Array(numCells);
+
   /** The cheapest way through the gaps. The search runs over grid points, each with the direction it was reached in. */
   function seek(e: Edge): Way | null {
-    const own = (id: string): boolean => id === e.from || id === e.to, others = [...laid].filter(([o]) => o !== e), known = new Map<number, number>();
+    const own = (id: string): boolean => id === e.from || id === e.to;
+    const others: { pts: Point[]; share: boolean; minX: number; maxX: number; minY: number; maxY: number }[] = [];
+    for (const [o, way] of laid) {
+      if (o === e) continue;
+      let minX = Number.POSITIVE_INFINITY, maxX = Number.NEGATIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY, maxY = Number.NEGATIVE_INFINITY;
+      for (const pt of way.pts) {
+        if (pt[0] < minX) minX = pt[0];
+        if (pt[0] > maxX) maxX = pt[0];
+        if (pt[1] < minY) minY = pt[1];
+        if (pt[1] > maxY) maxY = pt[1];
+      }
+      others.push({ pts: way.pts, share: share(e, o), minX: minX - LANE, maxX: maxX + LANE, minY: minY - LANE, maxY: maxY + LANE });
+    }
+    const { xs, ys, rows, nearRight, nearDown } = grid;
+    const workStep = cards.length + others.length * 3;
+    knownBuf.fill(-1);
     const piece = (n: number, to: number): number => {
-      const first = Math.min(n, to), key = first * 2 + (Math.abs(n - to) === 1 ? 1 : 0), had = known.get(key);
-      if (had !== undefined) return had;
-      const p = grid.at(first), q = grid.at(Math.max(n, to));
-      work += cards.length + others.length * 3;
-      let sum = (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1])) * (cards.some((b) => hits(p, q, b, 11)) ? 0.2 : PER_UNIT); // keep some air
-      for (const [o, way] of others) sum += clash(p, q, way.pts, share(e, o));
-      known.set(key, sum);
+      const first = Math.min(n, to);
+      const isVert = Math.abs(to - n) === 1;
+      const key = (first << 1) | (isVert ? 1 : 0);
+      const had = knownBuf[key];
+      if (had >= 0) return had;
+      const fi = (first / rows) | 0, fj = first % rows;
+      const x1 = xs[fi], y1 = ys[fj];
+      const x2 = isVert ? x1 : xs[fi + 1], y2 = isVert ? ys[fj + 1] : y1;
+      work += workStep;
+      const dist = isVert ? y2 - y1 : x2 - x1;
+      const near = isVert ? nearDown[first] : nearRight[first];
+      let sum = dist * (near ? 0.2 : PER_UNIT); // keep some air
+      if (others.length) {
+        const p: Point = [x1, y1], q: Point = [x2, y2];
+        for (let k = 0; k < others.length; k++) {
+          const o = others[k];
+          if (x2 < o.minX || x1 > o.maxX || y2 < o.minY || y1 > o.maxY) continue;
+          sum += clash(p, q, o.pts, o.share);
+        }
+      }
+      knownBuf[key] = sum;
       return sum;
     };
-    const size = grid.xs.length * grid.ys.length * 4, best = new Float64Array(size).fill(Number.POSITIVE_INFINITY), from = new Int32Array(size).fill(-1), queue = new Queue();
+    bestBuf.fill(Number.POSITIVE_INFINITY);
+    fromBuf.fill(-1);
+    hasGoalBuf.fill(0);
+    const queue = new Queue();
     const starts = new Map<number, Port>(), goals = new Map<number, { dir: number; port: Port; cost: number }[]>();
     for (const port of ports(e.p, true)) {
       const n = grid.out(port, own);
       if (n < 0) continue;
       const key = n * 4 + dirOf(port.dx, port.dy), cost = port.cost + meet(e, [port.x, port.y], e.from, true) + pieces(e, [[port.x, port.y], grid.at(n)]);
-      if (cost < best[key]) { best[key] = cost; starts.set(key, port); queue.push(cost, key); }
+      if (cost < bestBuf[key]) { bestBuf[key] = cost; starts.set(key, port); queue.push(cost, key); }
     }
     for (const port of ports(e.q, false)) {
       const n = grid.out(port, own);
       if (n < 0) continue;
+      hasGoalBuf[n] = 1;
       goals.set(n, [...(goals.get(n) ?? []), { dir: dirOf(-port.dx, -port.dy), port, cost: port.cost + meet(e, [port.x, port.y], e.to, false) + pieces(e, [grid.at(n), [port.x, port.y]]) }]);
     }
     let low = Number.POSITIVE_INFINITY, end = -1, reached: Port | undefined;
     while (queue.size) {
-      const [cost, key] = queue.pop();
+      const key = queue.popKey();
+      const cost = queue.lastCost;
       work += 1;
       if (cost >= low) break;
-      if (cost > best[key]) continue;
+      if (cost > bestBuf[key]) continue;
       const n = key >> 2, dir = key & 3;
-      for (const goal of goals.get(n) ?? []) {
-        if ((goal.dir ^ dir) === 2) continue; // never straight back
-        const sum = cost + (goal.dir === dir ? 0 : TURN) + goal.cost;
-        if (sum < low) { low = sum; end = key; reached = goal.port; }
+      if (hasGoalBuf[n]) {
+        for (const goal of goals.get(n)!) {
+          if ((goal.dir ^ dir) === 2) continue; // never straight back
+          const sum = cost + (goal.dir === dir ? 0 : TURN) + goal.cost;
+          if (sum < low) { low = sum; end = key; reached = goal.port; }
+        }
       }
       for (let d = 0; d < 4; d++) {
         const to = (d ^ dir) === 2 ? -1 : grid.step(n, d);
         if (to < 0) continue;
-        const sum = cost + (d === dir ? 0 : TURN) + piece(n, to), next = to * 4 + d;
-        if (sum < best[next]) { best[next] = sum; from[next] = key; starts.delete(next); queue.push(sum, next); }
+        const sum = cost + (d === dir ? 0 : TURN) + piece(n, to), next = (to << 2) | d;
+        if (sum < bestBuf[next]) { bestBuf[next] = sum; fromBuf[next] = key; starts.delete(next); queue.push(sum, next); }
       }
     }
     if (!reached) return null;
     const pts: Point[] = [[reached.x, reached.y]];
-    for (let key = end; key >= 0; key = from[key]) {
+    for (let key = end; key >= 0; key = fromBuf[key]) {
       pts.push(grid.at(key >> 2));
       const port = starts.get(key);
       if (port) { pts.push([port.x, port.y]); break; }

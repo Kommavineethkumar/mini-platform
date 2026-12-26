@@ -3,10 +3,12 @@
 // a moment later, and a folder that is read again by itself moves nothing. The same for a comment that is opened, or resolved.
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { useRef } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommentsPanel } from "../src/comments/Comments";
 import type { Desk, Here, Snap } from "../src/comments/desk";
 import { Tree, type DirState } from "../src/Tree";
+import { useSavedTick } from "../src/motion";
 
 const name = (node: HTMLElement) => node.className || node.querySelector<HTMLElement>("[data-path]")?.dataset.path || "?";
 let el: HTMLDivElement;
@@ -90,5 +92,25 @@ describe("comments on a line", () => {
     next({ here: snap.here.slice(1) });
     vi.restoreAllMocks();
     expect(played).toEqual([]);
+  });
+});
+
+describe("the tick beside Saved", () => {
+  function Bar({ saves }: { saves: number }) {
+    const app = useRef<HTMLDivElement>(null);
+    useSavedTick(app, saves);
+    return <div ref={app}><div class="status"><span class="sb saved"><svg /></span></div></div>;
+  }
+  const ticks: number[] = [];
+  beforeEach(() => { ticks.length = 0; (SVGElement.prototype as unknown as { animate: unknown }).animate = () => { ticks.push(1); return {}; }; });
+  afterEach(() => { delete (SVGElement.prototype as unknown as { animate?: unknown }).animate; });
+  it("pops once for each save the person asked for, and not when the file opens", () => {
+    act(() => render(<Bar saves={0} />, el));
+    expect(ticks).toHaveLength(0);
+    act(() => render(<Bar saves={1} />, el));
+    act(() => render(<Bar saves={1} />, el));
+    expect(ticks).toHaveLength(1);
+    act(() => render(<Bar saves={2} />, el));
+    expect(ticks).toHaveLength(2);
   });
 });

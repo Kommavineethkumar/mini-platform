@@ -219,11 +219,15 @@ describe("Find a shortcut (APP-READER-12)", () => {
     expect(sections().flatMap((s) => s.rows).length).toBe(BINDINGS.filter((b) => b.keys.length > 0).length);
   });
 
-  it("closes on Escape from the field, the query with it", async () => {
+  it("closes on Escape from the field, once the query is empty", async () => {
     const onClose = vi.fn();
     await act(async () => { render(<Shortcuts onClose={onClose} platform="mac" />, host); });
     await type("pres");
-    await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    const escape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await escape();
+    expect(field().value).toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+    await escape();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

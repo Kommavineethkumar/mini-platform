@@ -28,6 +28,8 @@ import { describe } from "./ramp.mjs";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const PACK_DIR = "ui/shell/src/iconPacks/jelly";
+/** The same icons for the host, which serves them to apps: `/api/v1/apps/<id>/icon` is the picture that the sidebar shows. */
+export const HOST_LIST = "crates/mini-host/src/icon_pack_list.rs";
 export const MARK_DIR = "assets/brand/mini";
 export const BRAND_DOCUMENT = "assets/brand/Mini.icon";
 
@@ -69,12 +71,27 @@ function listModule(about, name, type, files, value) {
   ].join("\n");
 }
 
-/** The pack's two lists, by repo-relative path: each app's icon, and each app's layers, back first. */
+/** The host's list: each app's icon as text, sorted by app id so that it can be searched by halves. */
+function hostList(apps) {
+  const ids = apps.map(({ id }) => id).sort();
+  return [
+    "// Written by `node tools/app-icons/build.mjs` from the folders of the icon pack; `--check` fails when it is stale.",
+    "// Do not edit it by hand.",
+    "#[rustfmt::skip]",
+    "pub static ICONS: &[(&str, &str)] = &[",
+    ...ids.map((id) => `    (${JSON.stringify(id)}, include_str!("../../../${PACK_DIR}/${id}/icon.svg")),`),
+    "];",
+    "",
+  ].join("\n");
+}
+
+/** The pack's lists, by repo-relative path: each app's icon (for the shell and for the host), and each app's layers, back first. */
 function packLists(apps) {
   const icons = apps.map(({ id }) => ({ id, file: "icon.svg" }));
   const layers = apps.flatMap(({ id, layers }) => layers.map(({ file }) => ({ id, file })));
   return {
     [`${PACK_DIR}/icons.ts`]: listModule("Each app's icon in this pack, as SVG text, by app id.", "ICONS", "string", icons, ([icon]) => icon),
+    [HOST_LIST]: hostList(apps),
     [`${PACK_DIR}/layers.ts`]: listModule(
       "Each app's icon in this pack cut into layers, back first, as SVG text, by app id.",
       "LAYERS",

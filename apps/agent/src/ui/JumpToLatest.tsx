@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, useLeaving } from "@mini/kit";
 import { messageBox } from "./keyFocus";
 import { typingIn } from "./FindInChat";
+import { glide } from "./motion";
 
 /** How far above the bottom (in px) the thread must be before the button shows. */
 export const JUMP_SHOW_PX = 240;
@@ -38,6 +39,7 @@ export function JumpToLatest({ target, watch, count }: { target: () => HTMLEleme
   const [show, setShow] = useState(false);
   const [fresh, setFresh] = useState(false);
   const seen = useRef(count);
+  const leaving = useLeaving<HTMLButtonElement>();
   useEffect(() => {
     const el = target();
     if (!el) return;
@@ -54,7 +56,7 @@ export function JumpToLatest({ target, watch, count }: { target: () => HTMLEleme
   const jump = () => {
     const el = target();
     if (!el) return false;
-    if (typeof el.scrollTo === "function") el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (typeof el.scrollTo === "function") el.scrollTo({ top: el.scrollHeight, behavior: glide() });
     else el.scrollTop = el.scrollHeight;
     setShow(false);
     setFresh(false);
@@ -81,7 +83,7 @@ export function JumpToLatest({ target, watch, count }: { target: () => HTMLEleme
       const again = e.timeStamp - pressed < HOME_AGAIN_MS;
       pressed = e.timeStamp;
       const top = again ? 0 : startAbove(el);
-      if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "smooth" });
+      if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: glide() });
       else el.scrollTop = top;
     };
     window.addEventListener("keydown", key);
@@ -89,7 +91,7 @@ export function JumpToLatest({ target, watch, count }: { target: () => HTMLEleme
   }, [target]);
   if (!show) return null;
   return (
-    <button type="button" class="ag-jump-latest" onClick={(e) => {
+    <button ref={leaving} type="button" class="ag-jump-latest" onClick={(e) => {
       // The button goes once it is pressed: the keyboard goes on to the message box, as in the side panel.
       const held = document.activeElement === e.currentTarget;
       if (jump() && held) messageBox()?.focus({ preventScroll: true });

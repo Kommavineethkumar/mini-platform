@@ -7,7 +7,8 @@ import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "..
 import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
 import { ActionSheet } from "./ActionSheet";
 import { notePocketUse } from "./pocketUse";
-import { AppGlyph, FeedbackIcon, Panel, focusFree, stripKeys, useNow } from "./bits";
+import { AppGlyph, FeedbackIcon, FeedbackOver, Panel, Pops, focusFree, stripKeys, useNow } from "./bits";
+import { useAbout } from "./motion";
 import { QuickOffers, RequestCard, inAskedOrder } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList, alertCount } from "./Topbar";
@@ -287,6 +288,8 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const strip = layout === "strip";
   const app = ctl.target.app;
   const keep = useKeepOffer(ctl);
+  const pill = useRef<HTMLButtonElement>(null);
+  useAbout(pill, app?.id ?? "", ":scope > :not(:last-child)");
   // The host lists the newest first: here the one that has waited longest keeps the buttons when others arrive.
   const reqs = inAskedOrder(ctl.snapshot.requests);
   const toggle = (o: Open) => { ctl.haptic(); setAllActions(false); setOpen((x) => (x === o ? null : o)); };
@@ -383,7 +386,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
       {layout === "mobile" && keep.shown && <div class="keep-row"><span class="muted">{keep.shown.title}</span>{keep.el}</div>}
       <div class="tb" role="toolbar" aria-label="Remote Touch Bar" onKeyDown={stripKeys}>
         <div class="tb-left" data-mini-region="bar/app" data-mini-region-label="Focused app">
-          <button type="button" class="tb-pill app-pill" data-opens="apps" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
+          <button ref={pill} type="button" class="tb-pill app-pill" data-opens="apps" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
             <span class="app-name">{app?.name ?? "No app"}</span>
             <Icon name="down" size={12} />
@@ -394,7 +397,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           {reqs.length > 0 && layout !== "mobile" && (
             <span class="needs-group">
               <button type="button" class="tb-pill needs" data-opens="needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
-                <span class="pulse" aria-hidden="true" />Needs you<span class="num">{reqs.length}</span>
+                <span class="pulse" aria-hidden="true" />Needs you<Pops n={reqs.length} />
               </button>
               {first && !strip ? null : first && first.kind !== "question" ? (
                 <QuickOffers key={first.id} ctl={ctl} req={first} />
@@ -446,6 +449,9 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 /** The middle of the strip: live status, then up to `SCRUB_MAX` top-bar, pinned, one-tap and input actions. */
 export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor | null }) {
   const live = liveStatus(ctl.snapshot, app, ctl.target.source);
+  // The app in front changed, here or on the computer: its buttons fade in where the last one's stood.
+  const box = useRef<HTMLDivElement>(null);
+  useAbout(box, app?.id ?? "", ":scope > *");
   const now = useNow(ctl.visible && !!live?.endsAt, 1000);
   const fb = (k: string) => ctl.feedback[k];
   if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title={NO_APP} /></div>;
@@ -454,7 +460,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   const named = live?.kind === "view" && ctl.target.following && live.text === app.name;
   return (
     // Keyed by app, so another app's actions start from the first one, however far the last app's were scrolled.
-    <div key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`}>
+    <div ref={box} key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`}>
       {live && !named && (
         <span class={`live live-${live.kind}`} style={{ "--tint": live.tint ? `var(--${live.tint === "warn" ? "warn-ink" : live.tint})` : undefined } as never}>
           <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id, undefined, ctl.target.source === "relay" ? "relay" : undefined))}>
@@ -470,7 +476,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
           )}
           {live.activity?.actions?.map((b) => (
             <button type="button" class="tb-btn sm" onClick={() => void ctl.send({ op: "activity_action", key: live.activity!.key, action: b.id }, `actv:${live.activity!.key}:${b.id}`)}>
-              <FeedbackIcon state={fb(`actv:${live.activity!.key}:${b.id}`)} />{b.label}
+              <FeedbackOver state={fb(`actv:${live.activity!.key}:${b.id}`)} />{b.label}
             </button>
           ))}
         </span>

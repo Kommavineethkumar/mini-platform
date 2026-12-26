@@ -4,7 +4,7 @@ import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, itemLine, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, itemLine, kindIcon, kindLabel, kindTone, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, lostVault, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
@@ -27,6 +27,8 @@ import { NoteFields } from "./NoteFields";
 import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type NoteValues } from "./noteForms";
 import { KeptByMini } from "./KeptByMini";
 import { splitMinis } from "./minis";
+import { useRoom, useShown } from "./motion";
+import "@mini/kit/src/parts/homeApp.css";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean } | { status: "lost"; items: Item[]; why: "missing" | "damaged" };
@@ -427,9 +429,9 @@ export function App() {
   const rows = useAutoChunk(items.length, { resetKey: listView, minShown: openAt });
   const drawnItems = rows.shown < items.length ? items.slice(0, rows.shown) : items;
   // More rows of the same list are simply there: only what the person changed moves.
-  const drawnBefore = useRef(rows.shown);
-  useListMotion(listRef, drawnItems.map(item => item.id), { view: listView, still: drawnBefore.current !== rows.shown });
-  useLayoutEffect(() => { drawnBefore.current = rows.shown; }, [rows.shown]);
+  const drawnBefore = useRef({ shown: rows.shown, of: items.length });
+  useListMotion(listRef, drawnItems.map(item => item.id), { view: listView, still: drawnBefore.current.of === items.length && drawnBefore.current.shown !== rows.shown });
+  useLayoutEffect(() => { drawnBefore.current = { shown: rows.shown, of: items.length }; }, [rows.shown, items.length]);
   const reused = useMemo(() => reuse.current?.groups(own.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [own, reuseTick]);
 
   // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
@@ -992,6 +994,15 @@ export function App() {
     return () => clearTimeout(timer);
   }, [found]);
 
+  // What a press brings comes in where it stands, and what is under it makes room (motion.ts).
+  const bannerRoom = useRoom(banner ? String(banner.key) : ""), heldRoom = useRoom(waitingItem && vault.status === "unlocked" ? waitingItem.id : "");
+  const panelRoom = useRoom(tidying ? "tidy" : panel === "tidy" ? "" : panel ?? (formOpen ? "form" : ""));
+  const copiedRoom = useRoom(detail && copiedFrom === detail.id ? "copied" : "");
+  const kindFields = useRef<HTMLFormElement>(null), detailBox = useRef<HTMLElement>(null), deleteBox = useRef<HTMLDivElement>(null);
+  useShown(kindFields, newKind);
+  useShown(detailBox, detail?.id);
+  useShown(deleteBox, asking ? "ask" : "button");
+
   return <main class={`shell${embedded ? " embedded" : ""}${isChanging ? " changing" : ""}${tidying ? " tidying" : ""}`}>
     <h1 class="sr-only">Vault</h1>
     <p class="sr-only" role="status">{said}</p>
@@ -1032,14 +1043,14 @@ export function App() {
           </>}
         </Popover>}
 
-        {banner}
+        <div class="room" ref={bannerRoom}>{banner}</div>
 
-        {waitingItem && vault.status === "unlocked" && <fieldset class="held-delete" aria-label={`Deleting ${waitingItem.name}`}
+        <div class="room" ref={heldRoom}>{waitingItem && vault.status === "unlocked" && <fieldset class="held-delete" aria-label={`Deleting ${waitingItem.name}`}
           onMouseEnter={() => held.pause(true)} onMouseLeave={() => held.pause(false)} onFocusIn={() => held.pause(true)} onFocusOut={() => held.pause(false)}>
           <span class="held-text"><strong>{waitingItem.name}</strong> is about to be deleted</span>
           <Button size="sm" onClick={undoDelete}>Undo</Button>
           <Button size="sm" kind="ghost" onClick={() => { held.now(); setTimeout(() => { if (focusFell()) focusOn(...(panel === "tidy" ? tidyStops : ['[data-flip-key] .item[tabindex="0"]', ".new-item", '[aria-haspopup="menu"]'])); }, 0); }}>Delete now</Button>
-        </fieldset>}
+        </fieldset>}</div>
 
         {hasItems && <div class="find">
           <label class="search">
@@ -1054,6 +1065,7 @@ export function App() {
           </ChipGroup>}
         </div>}
 
+        <div class="room" ref={panelRoom}>
         {panel === "import" && <ImportCard items={own} file={vault.status === "unlocked" ? brought : null} waitsFor={brought && vault.status !== "unlocked" ? brought.name : undefined} busyRef={importing} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} undo={importUndo} onClose={closePanel} />}
         {panel === "export" && <ExportCard items={own} onClose={() => setPanel(null)} />}
 
@@ -1069,7 +1081,7 @@ export function App() {
               <button type="button" class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); setSiteError(false); }}>{label}</button>
             ))}
           </div>
-          <form onSubmit={e => void saveItem(e)}>
+          <form ref={kindFields} onSubmit={e => void saveItem(e)}>
             {newKind === "api_key" && <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>}
             {newKind === "login" && <>
               <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" autoCorrect="off" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
@@ -1105,12 +1117,14 @@ export function App() {
           </form>
         </section>}
 
+        </div>
+
         <div class={`browse${detail ? " with-detail" : ""}`}>
           {vault.status === "unlocked" && (items.length ? // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
             {drawnItems.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; fromTidy.current = undefined; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
-                <span class="item-icon"><Icon name={kindIcon(item.kind)} size={16} /></span>
+                <span class="item-icon mini-tone" data-tone={kindTone(item.kind)}><Icon name={kindIcon(item.kind)} size={16} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {item.kind === "login" && `${kindLabel(item.kind)}, `}</span>}
                   {/* The small picture is not enough to tell a note from a login of the same name. */}
@@ -1124,16 +1138,16 @@ export function App() {
               </button>
             </li>)}
             {rows.hasMore && <li aria-hidden="true"><AutoChunkSentinel onReach={rows.loadMore} /></li>}
-          </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={own.length ? "search" : "lock"}
+          </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size={own.length ? "compact" : undefined} icon={own.length ? "search" : "lock"}
             title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Keep your passwords here"}
             body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Import the ones your browser keeps, or save one by hand. They are sealed on this computer."}
             action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: query.trim() ? "x" : "list", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Import passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
             secondary={own.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }} />)}
 
-          {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
+          {detail && <section ref={detailBox} class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => showDetail(null)} /></span>
             <div class="detail-head">
-              <span class="item-icon lg" aria-hidden="true"><Icon name={kindIcon(detail.kind)} size={16} /></span>
+              <span class="item-icon mini-tone lg" data-tone={kindTone(detail.kind)} aria-hidden="true"><Icon name={kindIcon(detail.kind)} size={16} /></span>
               <div class="detail-title">
                 <h3>{detail.name}</h3>
                 <p>{kindLabel(detail.kind)}{detail.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}</p>
@@ -1174,8 +1188,8 @@ export function App() {
             </div>
             </>}
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={text => copyFromLogin(detail, text)} onMessage={setMessage} />}
-            {copiedFrom === detail.id && <p class="beside-note" role="status">Copied for as long as Vault is in view. To paste it in Mini, move Vault to the side and copy it there. <button type="button" class="change-link" onClick={() => openBeside(detail, null)}>Move Vault to the side</button></p>}
-            {!isChanging && <div class="delete-area">
+            <div class="copied" ref={copiedRoom}>{copiedFrom === detail.id && <p class="beside-note" role="status">Copied for as long as Vault is in view. To paste it in Mini, move Vault to the side and copy it there. <button type="button" class="change-link" onClick={() => openBeside(detail, null)}>Move Vault to the side</button></p>}</div>
+            {!isChanging && <div ref={deleteBox} class="delete-area">
               {deleteReview?.id === detail.id
                 ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
                 : <Button size="sm" kind="ghost" icon="trash" class="danger-text" onClick={() => { setDeleteId(detail.id); setSaid(`Delete ${detail.name} permanently? Choose Confirm delete or Cancel.`); }}>Delete</Button>}

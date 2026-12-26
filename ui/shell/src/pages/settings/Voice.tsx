@@ -10,7 +10,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { AppMissing } from "./AppMissing";
-import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { MoreOptions, Room, Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { engineOptions, mergeVoiceSettings, readVoicePrefs, VOICE_APP_ID, VOICE_RATES, type VoicePrefs } from "./voiceModel";
 import { HEARD_NEEDS_LOCAL, MIC_TEST_KEPT, MIC_TEST_MS, MIC_TEST_TICK_MS, levelPercent, localRecognizer, micError, micTestLanguage, smoothLevel, type LocalRecognizer } from "./micTestModel";
 
@@ -74,12 +74,12 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
           {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(""); onReset(); }}>Reset</Button>}
         </>
       )}
-      {reads && (
+      <Room shows={reads ? "reads" : ""}>{reads && (
         <fieldset aria-label="How each platform says it" style={{ flexBasis: "100%", border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-1)" }}>
           <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>How each platform says it. Save keeps these keys; your old shortcut stays until then.</span>
           {reads.map((r) => <span key={r.platform} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.name}</span><Kbd>{r.label}</Kbd></span>)}
         </fieldset>
-      )}
+      )}</Room>
       {note && <span class="muted" role="status" style={{ flexBasis: "100%", textAlign: "right", fontSize: "var(--fs-sm)" }}>{note}</span>}
     </div>
   );
@@ -128,7 +128,7 @@ export function MicTest({ deviceId, lang, deps = realMicTestDeps }: { deviceId: 
       <Setting id="voice-test" title="Test the microphone" sub={on ? "Say something. The bar moves with your voice." : "Check the input device before you talk to Mini."}
         help={MIC_TEST_KEPT}
         control={<Button icon={on ? "stop" : "mic"} onClick={() => (on ? stop() : void start())}>{on ? "Stop test" : "Test"}</Button>} />
-      {(on || error || heard) && (
+      <Room shows={on || error || heard ? "test" : ""}>{(on || error || heard) && (
         <div data-mic-test="" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", padding: "0 0 var(--sp-3)" }}>
           {on && <ProgressLine value={level / 100} label="Microphone level" />}
           {local && (on || heard) ? (
@@ -138,7 +138,7 @@ export function MicTest({ deviceId, lang, deps = realMicTestDeps }: { deviceId: 
           ) : on && local === false ? <div class="muted" role="note" style={{ fontSize: "var(--fs-sm)" }}>{HEARD_NEEDS_LOCAL}</div> : null}
           {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{error}</div>}
         </div>
-      )}
+      )}</Room>
     </>
   );
 }
