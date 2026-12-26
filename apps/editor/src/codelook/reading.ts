@@ -1,7 +1,7 @@
 // Focus reading: everything but the part the caret is in steps back, so one function or section is read at a time. Which part that
 // is comes from the sections the path bar knows; where there are none, it is the lines up to the next empty one.
 import { type EditorState, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { chainAt, type Section } from "../wayfinding/sections";
 
 export const setReading = StateEffect.define<boolean>();
@@ -10,7 +10,7 @@ export const readingField = StateField.define<boolean>({
   update: (on, tr) => { for (const e of tr.effects) if (e.is(setReading)) return e.value; return on; },
 });
 
-/** A part longer than this fills the window: what is read of it is the lines together around the caret. */
+/** A part longer than this fills the window: what is read of it is a smaller piece around the caret. */
 export const LONG = 40;
 /** The lines, 1-based, that stay clear around `pos`. */
 export function partAt(state: EditorState, list: readonly Section[], pos: number): { from: number; to: number } {
@@ -33,7 +33,20 @@ export function partAt(state: EditorState, list: readonly Section[], pos: number
   if (empty(from)) return { from: line, to: line };
   while (from > within.from && !empty(from - 1)) from--;
   while (to < within.to && !empty(to + 1)) to++;
-  return { from: Math.min(from, line), to };
+  return to - from < LONG ? { from: Math.min(from, line), to } : blockAt(state, line);
+}
+/** In code without an empty line: the block around the line by its indents, or when that is long too, the line with what belongs under it. */
+function blockAt({ doc, tabSize }: EditorState, line: number): { from: number; to: number } {
+  const text = (n: number) => doc.line(n).text, empty = (n: number) => !text(n).trim();
+  const far = (n: number) => { let w = 0; for (const c of text(n)) { if (c === "\t") w += tabSize - (w % tabSize); else if (c === " ") w++; else break; } return w; };
+  const closes = (n: number) => /^\s*[)\]}]/.test(text(n)), end = (from: number) => { let to = from + 1; while (to <= doc.lines && (empty(to) || far(to) > far(from))) to++; if (to <= doc.lines && far(to) === far(from) && closes(to)) return to; to--; while (to > from && empty(to)) to--; return to; };
+  const mine = far(line);
+  let up = line - 1;
+  while (up > 0 && (empty(up) || far(up) >= mine)) up--;
+  if (up > 0 && end(up) - up < LONG) return { from: up, to: end(up) };
+  let from = line;
+  if (closes(line)) { from--; while (from > 1 && (empty(from) || far(from) > mine)) from--; }
+  return { from, to: Math.min(end(from), from + LONG) };
 }
 
 const AWAY = Decoration.line({ class: "cm-away" });

@@ -45,6 +45,14 @@ it("the part is the function around the caret, or the lines up to the next empty
   expect(partAt(big, [{ ...F, from: 9, start: 0, end: long.length - 1, line: 1 }], big.doc.line(4).from)).toEqual({ from: 4, to: 5 }); // too long to be one part
 });
 
+it("in long code without an empty line it is the block by its indents, or the line with what is under it", () => {
+  const doc = `f(() => {\n${"  a();\n".repeat(45)}  go: {\n    b();\n    c();\n  },\n  d();\n});`, state = EditorState.create({ doc }), at = (n: number) => partAt(state, [], state.doc.line(n).from);
+  expect(at(48)).toEqual({ from: 47, to: 50 }); // inside of it
+  expect(at(47)).toEqual({ from: 47, to: 50 }); // on its first line
+  expect(at(50)).toEqual({ from: 47, to: 50 }); // on its last one
+  expect(at(5)).toEqual({ from: 5, to: 5 });
+});
+
 it("dims what is around it while it is on, and follows the caret", () => {
   const v = new EditorView({ parent: document.body, state: EditorState.create({ doc: DOC, extensions: reading(() => [F]) }) });
   views.push(v);
