@@ -2,7 +2,7 @@
 // by the watcher's own rules and its own reading of the page (watch/core/ask.ts, `browser.watch.try.v1`), so nobody waits a day to learn
 // that a sentence was too vague. The same form changes a watch. docs/design/page-watch.md, "The screens", says where the rest goes.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, Spinner, TextArea, TimeField, useDelayed } from "@mini/kit";
+import { Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, Spinner, TextArea, TimeField, textPx, useDelayed } from "@mini/kit";
 import { displayHost, normalizeWebUrl } from "../core/url";
 import { useOcclusion } from "../tabActions";
 import { ANY_CHANGE, SAYS_START, hintFor, starters, type Hint, type PageNow, type PostsNow } from "../watch/core/ask";
@@ -183,7 +183,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
             <span class="lbl" aria-hidden="true">Check every</span>
             <Segmented kind="choice" label="Check every" value={every} onChange={setEvery} items={paces.map(([value, label]) => ({ value, label }))} />
           </div>
-          {slow && <TimeField label="At (optional)" value={at} onInput={setAt} step={60} width={118} />}
+          {slow && <TimeField label="At (optional)" value={at} onInput={setAt} step={60} width={textPx(118)} />}
         </div>
 
         <Disclosure title="More options" sub={`Tells you ${heardWords(rightAway)}, ${tellOnce ? "once" : "every time"}. Stops ${dayWords(end, Date.now())}`}>
