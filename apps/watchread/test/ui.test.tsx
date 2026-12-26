@@ -9,13 +9,14 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
-const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), send: vi.fn(async (_: unknown) => ({ ok: true })), view: { params: {} as Record<string, unknown> } }));
+const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], linkable: [] as unknown[], showLinked: 0, open: undefined as ((key: string) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async (_: unknown) => ({ ok: true })), view: { params: {} as Record<string, unknown> } }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.watchread" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, intents: { send: (i: unknown) => shell.send(i) }, typed: () => ({ call }), call,
     onViewParams: (fn: Listener) => { fn(shell.view.params); const set = shell.listeners.get("params") ?? new Set(); shell.listeners.set("params", set.add(fn)); return () => set.delete(fn); },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, showLinked: () => { shell.showLinked++; }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => { shell.open = undefined; }; } },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
 });
@@ -64,7 +65,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 20) });
   restore = host.clock.install();
   shell.call = (action, input) => run(action, input);
-  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); wide = false;
+  shell.listeners.clear(); shell.ticks.length = 0; shell.linkable.length = 0; shell.showLinked = 0; shell.setTitle.mockClear(); wide = false;
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
   root = document.createElement("div"); document.body.append(root);
 });
@@ -252,6 +253,19 @@ describe("staying true", () => {
     const aside = root.querySelector("aside"); expect(aside?.getAttribute("aria-label")).toBe("Dune"); await key(aside, "Escape"); await settle(30);
     expect(root.querySelector("aside")).toBeNull(); expect(document.activeElement?.closest("li")?.getAttribute("data-id")).toBe(id);
     await send("params", { title: await idOf("Heat") }); expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe("Heat");
+  });
+  it("says which title is open for its links, opens one from a link, and says so when it is gone", async () => {
+    wide = true; await seed("Dune book\nHeat film"); await mount();
+    const id = await idOf("Dune");
+    expect(shell.linkable.at(-1)).toBeNull();
+    await act(async () => { shell.open?.(`mine:${id}`); }); await settle(80);
+    expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe("Dune");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Dune" });
+    await press("More for Dune"); await press("Linked items…");
+    expect(shell.showLinked).toBe(1);
+    await act(async () => { shell.open?.("mine:nope"); }); await settle(80);
+    expect(text()).toContain("That title is gone, or you can’t open it.");
+    expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe("Dune");
   });
   it("moves with the arrow keys between rows, and one Tab stop holds a list", async () => {
     await seed("Dune book\nHeat film\nEmma book"); await mount();

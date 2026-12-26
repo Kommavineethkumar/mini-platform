@@ -192,3 +192,13 @@ describe("a look of its own", () => {
     expect(made.text).toBe("https://example.com"); expect(made).not.toHaveProperty("design");
   });
 });
+
+describe("qrcodes.linked.items.v1", () => {
+  const ask = (input: Actions["qrcodes.linked.items.v1"]["input"], appId = "dev.mini.platform") => host.run<Actions["qrcodes.linked.items.v1"]["output"]>(worker, "qrcodes.linked.items.v1", input, { actor: { kind: "app", appId } as never });
+  it("names a saved code and its kind, never what is in it, and answers no other app", async () => {
+    const { code } = await run("qrcodes.save.v1", { name: "Guest", ...wifi });
+    expect(await ask({ query: "guest" })).toEqual({ items: [{ key: `mine:${code.id}`, title: "Guest", kind: "QR code", detail: "Wi-Fi" }] });
+    expect((await ask({ query: "correct" })).items).toEqual([]);
+    await expect(ask({ query: "guest" }, "dev.acme.spy")).rejects.toBeTruthy();
+  });
+});

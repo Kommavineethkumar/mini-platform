@@ -11,7 +11,7 @@
 .item-picker-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: 0 var(--sp-2); }
 .item-picker-note > .item-picker-hint { padding: 0 var(--sp-1); }
 .item-picker-wait { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); }
-.item-picker-wait span { height: 36px; border-radius: var(--r-md); background: var(--raised); animation: item-wait 1.2s ease-in-out infinite alternate; }
+.item-picker-wait span { height: 36px; border-radius: var(--r-md); background: var(--raised); animation: item-wait var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
 @keyframes item-wait { from { opacity: .45; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .item-picker-wait span { animation: none; } }
 

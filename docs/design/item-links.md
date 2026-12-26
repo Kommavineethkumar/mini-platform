@@ -3,7 +3,8 @@
 A bill, the note about it and the day it is paid are one thing to a person and three things in three apps. A link puts them together:
 open one and the others are a press away, and an assistant that is asked about the bill finds the note.
 
-There is one kind of link. It has no name, no direction and no type.
+There is one kind of link. It has no name and no type, and it leads both ways. Mini remembers which of the two it was made at, only to say
+"Linked from" at the other.
 
 ## How an item is named
 
@@ -28,7 +29,7 @@ show the item with its app's answer below, and open it with the link or `mini.sh
 ## What is kept, and where
 
 Platform tools keeps pairs of `{ app, key }` in its own storage, for each workspace, on this computer (`apps/platform/src/linkedItems.ts`).
-No title, no text. The items are not touched, and their apps are not told that they were linked.
+No title, no text; the first of a pair is the item the link was made at. The items are not touched, and their apps are not told that they were linked.
 
 These links are the person's own. A teammate does not see them, also not between two items of the team. To give a teammate a link, there is
 "Copy link".
@@ -40,7 +41,11 @@ Its own app is asked, each time, through one read-only action, `<ns>.linked.item
 
 - **Deleted, or not this reader's to see:** "This item is gone, or you can’t open it." The same words for both, with the app's name and
   nothing else: no key, no title. An app must leave out a key it will not name, never say why.
-- **The app did not answer in 4 seconds, or is not here:** it says that, since the item may be fine.
+- **The app did not answer in 4 seconds, or is not here:** it says that, since the item may be fine. With `late: true` for one that was
+  slow, and "Try again" in the sheet.
+- **Renamed:** the name is asked for each time, and again when something is done in that app while the sheet is open.
+- **The preview** is how it stands (`state`) and up to four plain things (`facts`), as its app says them. An app that gives none has its name,
+  its kind and its `detail` shown, as before.
 - **The link stays** until the person takes it away, so an item that is put back from Trash is linked again.
 
 An assistant stays an assistant on the way: the host calls each app as the agent that asked, and the app gives it no more than its other
@@ -51,9 +56,14 @@ Another app gets no answer from `platform.items.*` or from a provider: it would 
 ## For people
 
 - **Linked items** in a view's options, and "Linked items of Rent" in the command bar, for an item its app named with
-  `mini.shared.linkable`. Beside the view's name a small count shows once something is linked.
-- The sheet lists them: a press opens one in its app, and the cross takes the link away, with Undo. **Link an item** finds one by its name.
-- Code: `ui/shell/src/state/linkedItems.ts`, `ui/shell/src/frame/LinkedItems.tsx`, `LinkedButton.tsx`.
+  `mini.shared.linkable`. An app's own button opens the same sheet with `mini.shared.showLinked()`, and hears nothing of what is in it.
+  Beside the view's name a small count shows once something is linked.
+- The sheet lists them: a press opens one in its app, and the cross takes the link away, with Undo, and "Details" folds out its preview.
+  **Linked from** has those whose link was made at the other item.
+- **Link an item** is the picker: it searches every app that takes part, groups what it found by app, shows a preview of the row the keyboard
+  or the pointer is on, and says which apps did not answer. Before anything is typed it tries the longest word of the item's own name.
+- Code: `ui/shell/src/state/linkedItems.ts`, `ui/shell/src/frame/LinkedItems.tsx`, `LinkedButton.tsx`, and for any other place that has to choose or show an
+  item, `ItemPicker.tsx` and `ItemPreview.tsx`.
 
 ## For agents
 
@@ -87,8 +97,12 @@ Any `mini://open?app=…&item=…` link in a note does too.
 | Reader, Articles | Documents, saved articles | All of them |
 | Tables | The tables a team shares, not files on this computer | All of them |
 | Habits, Flashcards, Recipes | Habits, decks, recipes with their routines and results, also a team's | A team's |
+| Watch and read | Titles: films, series, books, podcasts and games | |
+| QR codes | Saved codes, by name and kind, never what is in one | |
 | Shared costs | Groups, and costs of the person's own groups | |
 | Spending, Invoices, Countdowns, Vehicles, Workouts, Keep in touch | The person's own | |
+
+Bills, Board, Chores, Countdowns, Schedule, Trips and Watch and read give a preview too.
 
 An app gives an assistant no more here than its other actions do, which is why some give it nothing.
 

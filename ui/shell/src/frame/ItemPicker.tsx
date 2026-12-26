@@ -82,8 +82,7 @@ export function ItemPicker({ verb, find, version, suggest, onPick, onDone }: Ite
     else if (e.key === "Enter") { e.preventDefault(); if (chosen && !stale) void pick(chosen); }
   };
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the box inside
-    <div class="item-picker" role="search" aria-label={`${verb} an item`} onKeyDown={onKey}>
+    <search class="item-picker" aria-label={`${verb} an item`} onKeyDown={onKey}>
       <div class="item-picker-field">
         <span class="item-picker-glass" aria-hidden="true"><Icon name="search" size={14} /></span>
         <input ref={field} class="inp" type="search" maxLength={200} role="combobox" aria-label="Find an item by its name" aria-autocomplete="list" aria-expanded={rows.length > 0} aria-controls={`${id}-list`}
@@ -93,7 +92,6 @@ export function ItemPicker({ verb, find, version, suggest, onPick, onDone }: Ite
       {failed && <div class="item-picker-note"><ErrorNote error={failed} />{!found && <Button size="sm" onClick={() => setAgain((n) => n + 1)}>Try again</Button>}</div>}
       {waiting && !found && <div class="item-picker-wait" aria-hidden="true">{[0, 1, 2].map((n) => <span key={n} />)}</div>}
       {!typed && rows.length > 0 && <p class="item-picker-hint">{`These have “${words}” in their name.`}</p>}
-      {/* biome-ignore lint/a11y/useFocusableInteractive: the box above keeps the keyboard and names the row it is on */}
       <div ref={list} id={`${id}-list`} class="item-picker-list" role="listbox" aria-label="Found" hidden={!rows.length} data-stale={stale || undefined}>
         {groups.map((g) => (
           // biome-ignore lint/a11y/useSemanticElements: a fieldset can't be in a listbox
@@ -112,6 +110,6 @@ export function ItemPicker({ verb, find, version, suggest, onPick, onDone }: Ite
       {found && !stale && found.silent.length > 0 && (
         <div class="item-picker-note"><p class="item-picker-hint">{`${listed(found.silent)} did not answer, so more may be there.`}</p><Button size="sm" onClick={() => setAgain((n) => n + 1)}>Try again</Button></div>
       )}
-    </div>
+    </search>
   );
 }
