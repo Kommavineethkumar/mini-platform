@@ -174,3 +174,27 @@ fn the_stream_and_the_audit_log_say_neither_who_nor_when_nor_what() {
     let log = t.p.ok(t.p.get(&format!("/orgs/{}/audit?limit=20", c.w.org), &c.w.op)).to_string();
     assert!(log.contains("time_away.add") && !log.contains("front desk"));
 }
+
+#[test]
+fn the_inbox_asks_who_covers_until_they_answer_and_says_when_they_cannot() {
+    let t = T::new();
+    let c = &t.c;
+    let mut body = t.span(3, 6);
+    body["coverId"] = json!(c.priya_id);
+    let a = t.add(&c.rahul, body);
+    let inbox = |who: &str, q: &str| t.p.ok(t.p.get(&format!("/orgs/{}/notifications{q}", c.w.org), who))["notifications"].clone();
+    let ours = |who: &str| inbox(who, "?away=1").as_array().unwrap().iter().filter(|n| n["kind"] == "time_away").cloned().collect::<Vec<_>>();
+    assert_eq!(inbox(&c.priya, "").as_array().unwrap().iter().filter(|n| n["kind"] == "time_away").count(), 0);
+    let asked = ours(&c.priya);
+    assert_eq!((asked.len(), asked[0]["asks"].clone(), asked[0]["from"].clone()), (1, json!(true), json!(t.day(3))));
+    assert!(ours(&c.rahul).is_empty() && ours(&c.outsider).is_empty());
+    // Opening it is not an answer.
+    t.p.ok(t.p.post(&format!("/orgs/{}/notifications/{}/read", c.w.org, a["id"].as_str().unwrap()), &c.priya, json!({})));
+    assert_eq!(ours(&c.priya).len(), 1);
+    t.p.ok(t.p.post(&format!("{}/cover", t.one(&a)), &c.priya, json!({"answer": "cannot"})));
+    assert!(ours(&c.priya).is_empty());
+    let told = ours(&c.rahul);
+    assert_eq!((told.len(), told[0]["asks"].clone()), (1, json!(false)));
+    t.p.ok(t.p.patch(&t.one(&a), &c.rahul, json!({"coverId": null})));
+    assert!(ours(&c.rahul).is_empty());
+}

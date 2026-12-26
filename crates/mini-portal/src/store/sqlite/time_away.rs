@@ -78,6 +78,16 @@ impl SqliteTx<'_> {
             row,
         )
     }
+    /// What waits for a word from `user`: who asks them to cover, and their own days that whoever was asked cannot cover.
+    pub fn time_away_covering(&mut self, org: &str, user: &str, since: &str) -> MiniResult<Vec<TimeAway>> {
+        self.many(
+            &format!("SELECT {COLS} FROM time_away a JOIN org_members m ON m.org_id = a.org_id AND m.user_id = a.user_id AND m.status = 'active' AND m.role <> 'guest' \
+                      WHERE a.org_id = ?1 AND a.until_day >= ?3 AND ((a.cover_id = ?2 AND a.cover_seen = 0) OR (a.user_id = ?2 AND a.cover_id IS NULL AND a.cover_declined IS NOT NULL)) \
+                      ORDER BY a.from_day, a.id LIMIT 50"),
+            params![org, user, since],
+            row,
+        )
+    }
     pub fn time_away_over(&mut self, before: &str) -> MiniResult<bool> {
         Ok(self.one("SELECT 1 FROM time_away WHERE until_day < ?1 LIMIT 1", [before], |r| r.get::<_, i64>(0))?.is_some())
     }

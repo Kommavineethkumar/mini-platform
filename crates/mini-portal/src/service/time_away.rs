@@ -347,6 +347,28 @@ pub fn answer(tx: &mut Tx<'_>, user: &User, org: &str, id: &str, input: CoverIn,
     Ok(json!({"entry": reader.json(tx, &a)?}))
 }
 
+/// The inbox rows about covering, for `GET /orgs/{org}/notifications?away=1`: who asks the caller to cover and has no answer yet
+/// (`asks`), and which of the caller's own days whoever was asked cannot cover. Each is there until it is dealt with.
+pub fn notices(tx: &mut Tx<'_>, user: &User, org: &str, now: i64) -> MiniResult<Vec<Value>> {
+    let mut out = Vec::new();
+    if !works_here(tx, org, &user.id)? {
+        return Ok(out);
+    }
+    for a in tx.time_away_covering(org, &user.id, &Days::at(now).first)? {
+        let asks = a.cover_id.is_some();
+        let Some(other) = (if asks { Some(&a.user_id) } else { a.cover_declined.as_ref() }) else { continue };
+        let Some(name) = tx.user_by_id(other)?.map(|u| u.name) else { continue };
+        out.push(json!({"id": a.id, "kind": "time_away", "asks": asks, "from": a.from_day, "until": a.until_day, "title": null, "body": "", "sender": name,
+            "workspaceId": null, "projectId": null, "createdAt": a.updated_at, "readAt": null}));
+    }
+    Ok(out)
+}
+
+/// Whether an inbox row is one of these.
+pub fn is_notice(id: &str) -> bool {
+    id.starts_with("away_")
+}
+
 /// Whether the sweep has something to delete.
 pub fn any_over(tx: &mut Tx<'_>, now: i64) -> MiniResult<bool> {
     tx.time_away_over(&kept_since(now))
