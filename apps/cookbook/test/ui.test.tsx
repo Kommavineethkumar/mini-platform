@@ -417,6 +417,28 @@ async function moving(work: () => Promise<void>): Promise<Element[]> {
   return seen;
 }
 
+describe("at home", () => {
+  it("says what can be cooked from what is there, and buys only what is missing", async () => {
+    await add("Khichdi", ["200 g rice", "100 g lentils", "Salt"]); await add("Saag", ["400 g spinach", "1 onion"]);
+    await open({ tab: "home" }); expect(h1()).toBe("What is at home?");
+    await press("Rice is at home"); await write("Add what is at home", "red lentils, 3 onions"); await press("Add");
+    expect(h1()).toBe("You can cook 1 dish now"); expect(h.title).toBe("3 things at home"); expect(text()).toContain("You have everything"); expect(text()).toContain("Missing spinach");
+    await press("Add what is missing for Saag to shopping"); expect(text()).toContain("At home already: onion."); expect((await run<{ groups: { items: { name: string }[] }[] }>("cookbook.shopping.list.v1", {})).groups.flatMap((g) => g.items.map((i) => i.name))).toEqual(["Spinach"]);
+    await press("Rice is used up"); expect(text()).toContain("Rice is used up."); expect(h1()).toBe("3 things at home".replace("3", "2")); await press("Undo"); expect(h1()).toBe("You can cook 1 dish now");
+    await press("More for Onions"); await press(/^Runs low/); expect(document.querySelector(".thing-note")?.textContent).toBe("Runs low");
+    await press("More for Onions"); await press(/^Use by a day/); await write("Use by", "2026-12-25"); await press("Save"); expect(text()).toContain("Use by tomorrow, Runs low"); expect(text()).toContain("Uses your onions");
+    await press("More for Onions"); await press(/^Always at home/); expect(document.querySelector(".always")?.textContent).toContain("Salt, Water, Oil, Onions");
+  });
+  it("takes what was bought, and asks what is used up once a dish is done", async () => {
+    const id = await add("Khichdi", ["200 g rice", "100 g lentils"]);
+    await run("cookbook.shopping.add.v1", { text: "rice, milk" }); await run("cookbook.shopping.tick.v1", { name: "rice" });
+    await open({ tab: "shopping" }); await press("Put them away at home"); expect(text()).toContain("Put 1 thing away at home."); expect(h1()).toBe("1 thing to buy");
+    await act(async () => { render(null, root); }); await open({ dish: id }); expect(text()).toContain("Missing lentils"); await press("Cook"); await press("All steps"); await press("Finish");
+    await press("Used something up"); await press("Rice"); await press("1 thing used up"); expect(text()).toContain("Rice is used up, and on the shopping list.");
+    expect(h1()).toBe("Khichdi"); expect((await run<{ things: unknown[] }>("cookbook.pantry.get.v1", {})).things).toEqual([]);
+  });
+});
+
 describe("the week", () => {
   it("shows a dish travel to its new day, also when it is the only one", async () => {
     await run("cookbook.week.plan.v1", { text: "Leftovers" });
@@ -515,7 +537,7 @@ describe("shopping", () => {
     const line = () => document.querySelector(".head-text p")?.textContent;
     expect(line()).toBe("Tick what you have.");
     await press(/^Onions2$/);
-    expect(line()).toBe("1 tickedClear ticked");
+    expect(line()).toBe("1 tickedPut them away at homeClear ticked");
     expect(items()).toEqual(["Carrots", "x Onions, 2", "Milk"]); expect(focused()).toBe("Carrots");
     expect(h.title).toBe("2 things to buy");
     await key("ArrowDown"); expect(focused()).toBe("Onions2"); await key("End"); expect(focused()).toBe("Milk");

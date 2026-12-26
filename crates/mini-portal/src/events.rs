@@ -2134,6 +2134,23 @@ impl EventHub {
         }
     }
 
+    /// `message.later` and `message.saved`: what one person keeps for themselves about messages changed. Only their own
+    /// devices are told, and only that they read the list again.
+    pub(crate) fn publish_own(&self, kind: &'static str, org: &str, user: &str) {
+        self.publish(Draft {
+            org_id: org.to_owned(),
+            kind,
+            audience: Audience::Owner { scope: Box::new(Audience::Org), owner: user.to_owned() },
+            at: now_ms(),
+            actor_id: None,
+            target_kind: std::borrow::Cow::Borrowed("org"),
+            target_id: org.to_owned(),
+            workspace_id: None,
+            project_id: None,
+            data: json!({}),
+        });
+    }
+
     /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
     pub fn publish_message_created(&self, d: MessageDraft) {
         self.publish_about_message("message.created", d);

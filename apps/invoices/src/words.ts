@@ -61,6 +61,8 @@ export interface Sheet {
   note: string;
   /** The number of the one this takes the place of. */
   corrects: string | null;
+  /** It is a quote: a price that holds until `due`, and nothing on it is owed. How to pay stands on it only with `pay`. */
+  quote?: { opening: string; terms: string; pay: boolean };
 }
 
 export const discountName = (rate: number | null): string => (rate === null ? "Discount" : `Discount ${rateWords(rate)}`);
@@ -91,13 +93,15 @@ export function invoiceText(s: Sheet, w: Writer): string {
   const money = (n: number): string => w.full(n, s.currency), left = leftOf(s);
   const lines = s.lines.map((l) => { const what = l.what || "Item"; return l.quantity === 1000 ? `${what}: ${money(l.amount)}` : `${what}: ${w.number(l.quantity / 1000)} × ${money(l.price)} = ${money(l.amount)}`; });
   const parts = [
-    [`${s.title} ${s.number}`, `Date: ${longDay(s.date)}`, `Due: ${longDay(s.due)}`, ...(s.corrects ? [`Replaces ${s.corrects}`] : [])],
+    [`${s.title} ${s.number}`, `Date: ${longDay(s.date)}`, `${s.quote ? "Holds until" : "Due"}: ${longDay(s.due)}`, ...(s.corrects ? [`Replaces ${s.corrects}`] : [])],
     s.from.name || s.from.address ? [`From: ${s.from.name}`.trim(), ...(s.from.address ? [s.from.address] : []), ...(s.from.taxNumber ? [`${s.from.taxLabel}: ${s.from.taxNumber}`] : [])] : [],
     s.client.name ? [`To: ${s.client.name}`, ...(s.client.address ? [s.client.address] : []), ...(s.client.taxNumber ? [`${s.from.taxLabel}: ${s.client.taxNumber}`] : [])] : [],
+    s.quote?.opening ? [s.quote.opening] : [],
     lines,
     [...sumRows(s).map((r) => `${r.label}: ${money(r.amount)}`), `Total: ${money(s.total)}`, ...insideRows(s).map((r) => `${r.label}: ${money(r.amount)}`),
       ...s.payments.map((p) => `Paid ${longDay(p.date)}: ${money(p.amount)}`), ...(s.payments.length ? [`Still to pay: ${money(left)}`] : [])],
-    s.from.howToPay && left > 0 ? ["How to pay:", s.from.howToPay] : [],
+    s.from.howToPay && left > 0 && (!s.quote || s.quote.pay) ? ["How to pay:", s.from.howToPay] : [],
+    s.quote?.terms ? ["Terms:", s.quote.terms] : [],
     s.note ? [s.note] : [],
   ];
   return parts.filter((p) => p.length).map((p) => p.join("\n")).join("\n\n");
