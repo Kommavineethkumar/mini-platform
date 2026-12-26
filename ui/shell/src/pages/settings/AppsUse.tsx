@@ -12,8 +12,9 @@ import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { USE_WINDOW_DAYS, holdText, holderUndoable, holdersText, type CapUse, type Holder, type RevokeApi } from "../common/touchMap";
 import { useTouchRevoke, type Notify } from "../common/touchRevoke";
+import { hereWords } from "../common/hereWords";
 import { AppIcon, ErrorState, Loading } from "../common/ui";
-import { SORTS, appUses, automaticLine, bigSize, permissionUses, reachLine, sortApps, spaceTotals, useByApp, usedLine, type AppUse, type PartId, type PermissionUse, type SortBy } from "./appsUseModel";
+import { SORTS, appUses, automaticLine, bigSize, permissionUses, reachLine, sortApps, spaceTotals, unusedLine, useByApp, usedLine, type AppUse, type PartId, type PermissionUse, type SortBy } from "./appsUseModel";
 import { LongList } from "./LongList";
 import { PutBacks, acrossAppsOf } from "./PrivacyTouch";
 import { SectionHead, SettingGroup } from "./SettingsUi";
@@ -100,6 +101,7 @@ function Space({ rows, space }: { rows: readonly AppUse[]; space: Parameters<typ
 interface RowDo { readUse: boolean; busy: boolean; onRevoke: (cap: string, h: Holder) => void }
 
 function AppLine({ a, most, onOpen, ...todo }: { a: AppUse; most: number; onOpen: () => void } & RowDo) {
+  const foot = [todo.readUse ? unusedLine(a.reaches.map((r) => r.use)) : "", automaticLine(a)].filter(Boolean).join(" ");
   return (
     <details class="au-row" data-app={a.id}>
       <summary>
@@ -110,9 +112,9 @@ function AppLine({ a, most, onOpen, ...todo }: { a: AppUse; most: number; onOpen
       </summary>
       <div class="au-in">
         <h4>May use</h4>
-        {a.reaches.length > 0 ? <ul>{a.reaches.map((r) => <ReachLine key={r.tile.id} cap={r.tile.id} capName={r.tile.name} holder={r.holder} use={r.use} lead={<span class="au-i" data-amber={r.tile.amber ? "" : undefined}><Icon name={r.tile.icon} size={14} /></span>} title={r.tile.name} sub={`${r.tile.info.sentence.replace(/[.\s]+$/, "")}.`} {...todo} />)}</ul>
+        {a.reaches.length > 0 ? <ul>{a.reaches.map((r) => <ReachLine key={r.tile.id} cap={r.tile.id} capName={r.tile.name} holder={r.holder} use={r.use} lead={<span class="au-i" data-amber={r.tile.amber ? "" : undefined}><Icon name={r.tile.icon} size={14} /></span>} title={r.tile.name} sub={`${hereWords(r.tile.info.sentence).replace(/[.\s]+$/, "")}.`} {...todo} />)}</ul>
           : <p class="au-s">Nothing outside itself.</p>}
-        {a.automatic.length > 0 && <p class="au-s">{automaticLine(a)}</p>}
+        {foot && <p class="au-s">{foot}</p>}
         {!!a.parts?.length && <><h4>Space</h4><dl class="au-parts">{a.parts.map((p) => <div key={p.id}><dt><i style={{ background: PART_COLOR[p.id] }} aria-hidden="true" />{p.label}{p.note && <span class="muted">{p.note}</span>}</dt><dd>{bytes(p.bytes)}</dd></div>)}</dl></>}
         <div class="au-end"><Button size="sm" onClick={onOpen} label={`Open ${a.name} in the Library`}>Open in the Library</Button><span class="au-s">Turn it off, change what it may use, or remove it with its data.</span></div>
       </div>
@@ -131,17 +133,18 @@ function PermissionLine({ p, onOpen, ...todo }: { p: PermissionUse; onOpen: (app
       </summary>
       <div class="au-in">
         <ul>{p.holders.map(({ holder, use }) => <ReachLine key={holder.appId} cap={p.tile.id} capName={p.tile.name} holder={holder} use={use} lead={<AppIcon appId={holder.appId} name={holder.name} size={22} />} title={holder.name} onOpen={() => onOpen(holder.appId)} {...todo} />)}</ul>
+        {todo.readUse && <p class="au-s">{unusedLine(p.holders.map((h) => h.use))}</p>}
       </div>
     </details>
   );
 }
 
 /** One access of one app: how it was given, when an agent last used it, and Revoke where Mini can put it back too. */
-function ReachLine({ cap, capName, holder, use, lead, title, sub, readUse, busy, onRevoke, onOpen }: { cap: string; capName: string; holder: Holder; use?: CapUse; lead: ComponentChildren; title: string; sub?: string; onOpen?: () => void } & RowDo) {
+function ReachLine({ cap, capName, holder, use, lead, title, sub, busy, onRevoke, onOpen }: { cap: string; capName: string; holder: Holder; use?: CapUse; lead: ComponentChildren; title: string; sub?: string; onOpen?: () => void } & Pick<RowDo, "busy" | "onRevoke">) {
   return (
     <li>
       {lead}
-      <span class="au-tx"><span class="au-t">{title}</span>{sub && <span class="au-s">{sub}</span>}<span class="au-s">{[holdText(holder), usedLine(use, readUse)].filter(Boolean).join(" ")}</span></span>
+      <span class="au-tx"><span class="au-t">{title}</span>{sub && <span class="au-s">{sub}</span>}<span class="au-s">{[holdText(holder), usedLine(use)].filter(Boolean).join(" ")}</span></span>
       {holderUndoable(holder) ? <Button size="sm" disabled={busy} onClick={() => onRevoke(cap, holder)} label={`Revoke ${capName} for ${holder.name}`}>Revoke</Button>
         : onOpen && <Button size="sm" onClick={onOpen} label={`Open ${holder.name} in the Library`}>Open</Button>}
     </li>

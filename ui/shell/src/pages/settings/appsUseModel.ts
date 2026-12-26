@@ -1,7 +1,7 @@
 // Settings › Privacy and security › Apps, the pure half: what each app may use, from the grants it holds (common/touchMap.ts, so this page
 // and an app's own page in the Library never disagree), and the space it takes, from what the host measured (`GET /api/v1/apps/storage`).
 import type { Grant } from "@mini/types";
-import { agentUse, acrossApps, andList, heldLines, holdersText, inSentence, lastUsedText, touchAreas, type AcrossApp, type AgentUse, type CapUse, type Holder, type TouchTile, type UseRow } from "../common/touchMap";
+import { USE_WINDOW_DAYS, agentUse, acrossApps, andList, heldLines, holdersText, inSentence, lastUsedText, touchAreas, type AcrossApp, type AgentUse, type CapUse, type Holder, type TouchTile, type UseRow } from "../common/touchMap";
 import { bytes } from "../common/format";
 
 /** One app's space as the host measured it, in bytes. */
@@ -80,8 +80,15 @@ export const reachLine = (a: AppUse): string => {
 };
 export const automaticLine = (a: AppUse): string => (a.automatic.length ? `Mini allows ${andList(a.automatic.map(inSentence))} without asking.` : "");
 
-/** "Last used by an agent: Today, 10:42", or that none did in the 30 days Mini looked at. Nothing when that could not be read. */
-export const usedLine = (use: CapUse | undefined, read: boolean): string => (use ? `${lastUsedText(use.last)}.` : read ? "No agent used it in 30 days." : "");
+/** "Last used by an agent: Today, 10:42." Nothing for one no agent used: the list says that once (`unusedLine`). */
+export const usedLine = (use: CapUse | undefined): string => (use ? `${lastUsedText(use.last)}.` : "");
+/** Said once under a list of accesses: none, or the rest, went without an agent's use. */
+export function unusedLine(uses: readonly (CapUse | undefined)[]): string {
+  const idle = uses.filter((u) => !u).length;
+  if (!idle) return "";
+  const when = `in the last ${USE_WINDOW_DAYS} days`;
+  return idle < uses.length ? `No agent used the ${idle === 1 ? "other one" : `other ${idle}`} ${when}.` : `No agent used ${uses.length === 1 ? "this" : "any of these"} ${when}.`;
+}
 
 /** What agents used through one app, from the calls the host logged. */
 export function useByApp(rows: readonly (UseRow & { appId?: string })[], now: number): (appId: string) => AgentUse {

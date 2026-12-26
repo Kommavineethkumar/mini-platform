@@ -50,8 +50,7 @@ describe("Settings › Apps", () => {
     const term = text('[data-app="dev.t.term"] .au-in');
     expect(term).toContain("Allowed when it asked");
     expect(term).toContain("Last used by an agent: Today");
-    expect(term).toContain("No agent used it in 30 days.");
-    expect(term).toContain("Mini allows its own storage without asking.");
+    expect(term).toContain("No agent used the other one in the last 30 days. Mini allows its own storage without asking.");
   });
 
   it("revokes only what can be put back, and puts it back", async () => {
@@ -81,6 +80,6 @@ describe("Settings › Apps", () => {
     expect(root.querySelector('[data-setting="apps-space"]')).toBeNull();
     expect(root.textContent).toContain("Mini could not measure the space.");
     expect(root.querySelector(".au-size")).toBeNull();
-    expect(root.textContent).not.toContain("No agent used it");
+    expect(root.textContent).not.toContain("No agent used");
   });
 });
