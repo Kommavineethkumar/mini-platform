@@ -46,6 +46,7 @@ import { write, type Change, type Written } from "./fitWrites";
 import { RestLine, RestPanel, toRow } from "./RestPanel";
 import { useRestOfDay } from "./useRestOfDay";
 import { NoteTodos, todosSaid } from "./NoteTodos";
+import { FIT_DAYS } from "./fitTasks";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { LandedLine } from "./LandedLine";
 import { SpentLine, SpentMore } from "./SpentLine";
@@ -116,6 +117,10 @@ import { EarlierTimes } from "./EarlierTimes";
 import { GetReady } from "./GetReadyCard";
 import { BringList, bringHost } from "./BringList";
 import { useBring } from "./useBring";
+import { useTravel } from "./useTravel";
+import { WAY_MOST, dateKey, isLeaving, isWay, keptClear, leaveSaid, leavingSaid, legsOf, sameWay, wayFor, type Leg, type Way } from "./travel";
+import { usedPlaces, whereOf } from "./where";
+import { WhereLink } from "./WhereView";
 import { ReadyForDialog } from "./ReadyForDialog";
 import { thingSent, type ReadyThing } from "./readyFor";
 import { NOTHING, isEmpty, summaryText } from "./cameOfIt";
@@ -300,7 +305,7 @@ function agendaTime({ start, end }: Span, day: number, hour12: boolean): string 
 }
 
 const matches = (e: ScheduleEvent, q: string): boolean =>
-  [e.title, e.host.name, e.notes ?? "", KIND_LABEL[e.kind], ...e.attendees.map((p) => p.name)].some((s) => s.toLowerCase().includes(q));
+  [e.title, e.host.name, e.where ?? "", e.notes ?? "", KIND_LABEL[e.kind], ...e.attendees.map((p) => p.name)].some((s) => s.toLowerCase().includes(q));
 
 /** What is special about an occurrence, in icons and in words: a repeat, "Only me", a live session. */
 /** "Thursday, December 24, 10:00 – 11:00": when an event is, said in full. */
@@ -320,16 +325,19 @@ function SearchSaid({ query, count, elsewhere }: { query: string; count: number;
 }
 
 /** `talk`: how many points are still to be talked about there (talk.ts); said only while the event is ahead or going on. */
-function Marks({ occ, who, talk, leads, now, clash }: { occ: Occurrence; who: Turnout | undefined; talk: number; /** This person leads it (turns.ts). */ leads: boolean; now: number; /** What it clashes with in another workspace. */ clash?: string | undefined }) {
+function Marks({ occ, who, talk, leads, now, leave, clash }: { occ: Occurrence; who: Turnout | undefined; talk: number; /** This person leads it (turns.ts). */ leads: boolean; now: number; /** When to set out for it (travel.ts). */ leave?: string | null; /** What it clashes with in another workspace. */ clash?: string | undefined }) {
   const repeat = repeatSaid(occ.value);
   const asks = !!who?.asks && occ.value.end > now;
   const cant = who?.mine?.answer === "no";
   const coming = who && who.coming !== null && hasOthers(who) ? who.coming : null;
   const points = occ.value.end > now ? talk : 0;
   const leading = leads && occ.value.end > now;
-  if (!repeat && !leading && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0 && !clash) return null;
+  const where = whereOf(occ.value);
+  if (!where && !leave && !repeat && !leading && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0 && !clash) return null;
   return (
     <span class="marks-text">
+      {where && <span class="mark mark-where"><Icon name="map" size={12} /><span class="sr-only">Place: </span><bdi>{where}</bdi></span>}
+      {leave && <span class="mark mark-leave"><Icon name="clock" size={12} />{leave}</span>}
       {leading && <span class="mark">{YOU_LEAD}</span>}
       {repeat && <span class="mark"><Icon name="sync" size={12} />{repeat}</span>}
       {occ.private && <span class="mark"><Icon name="lock" size={12} />Only me</span>}
@@ -994,6 +1002,15 @@ export function App() {
   // Who is coming (replies.ts): a room beside the shared schedule. An event missing from a schedule that was fully read is gone.
   const replies = useReplies({ room, stored, known, gone: room && rs.status === "live" ? (id) => room.get(id) === undefined : null, owns: ownsOverlayRoom, carried: which.carried });
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
+  // How long the way to each event takes (travel.ts): this person's own, kept on this device. An event they said they can't come to has none.
+  const travel = useTravel(room !== null);
+  const travelOf = (o: Occurrence): Way | null => { const way = wayFor(travel.ways, o); return way && whoOf(o)?.mine?.answer !== "no" ? way : null; };
+  const goer: Person = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
+  /** The person's own events around a stretch of time, for what the way to them takes of it. */
+  const goesTo = (range: Span): Occurrence[] => expandEvents(stored, { start: range.start - WAY_MOST * MINUTE, end: range.end + WAY_MOST * MINUTE })
+    .filter((o) => (room?.scope.kind === "personal" || o.private || takesTimeOf(o, goer, goer)) && !isWholeDays(o.value) && whoOf(o)?.mine?.answer !== "no");
+  const legsIn = (range: Span): Leg[] => (travel.ways.size === 0 ? [] : goesTo(range).flatMap((o) => legsOf(o, travelOf(o))));
+  const usedBefore = useMemo(() => (open?.mode === "new" || open?.mode === "edit" ? usedPlaces(stored, (id) => travel.ways.get(id)) : []), [stored, travel.ways, open?.mode]);
   // What to talk about (talk.ts): another room beside it, with an agenda for each time of each shared event.
   const talk = useTalk({ room, read: rs.status === "live" || rs.status === "offline", stored, known, now, owns: ownsOverlayRoom, shown: !!open || stepsOpen || catching || labs.getReady || isBeside(mini.view) });
   const share = useSharePoint(talk, room !== null);
@@ -1083,7 +1100,8 @@ export function App() {
     schedule: room && ownsOverlayRoom() ? room.scope.key : null, first: firstDay, last: days[days.length - 1] ?? firstDay,
     ahead: sharing ? { start: todayStart, end: addDays(todayStart, 16) } : fit.open ? { start: todayStart, end: addDays(todayStart, 42) } : looking ?? (ask && daysOfAsk(ask)),
   });
-  alsoTaken.current = others.shown;
+  // Tasks are placed at most this far ahead.
+  alsoTaken.current = [...others.shown, ...legsIn({ start: todayStart, end: addDays(Math.max(todayStart, firstDay), FIT_DAYS) })];
   const drawnDays: Span = { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) };
   const keptShown = useMemo(() => keptSpans(kept.times, drawnDays), [kept.times, drawnDays.start, drawnDays.end]);
   const awayHere = awayIn(others.shown, drawnDays), away = only ? [] : q ? awayHere.filter((i) => awayMatches(i, q)) : awayHere;
@@ -1094,7 +1112,7 @@ export function App() {
   // "Move the rest of the day" (Labs, useRestOfDay.ts): written where Fit my tasks writes, around what is on in the other workspaces too.
   const rest = useRestOfDay({
     on: labs.restOfDay, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
-    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" }, turnout: replies.turnout, away: others.shown, hours: hours ?? undefined,
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" }, turnout: replies.turnout, away: travel.ways.size === 0 ? others.shown : [...others.shown, ...legsIn({ start: todayStart, end: addDays(todayStart, FIT_DAYS) })], hours: hours ?? undefined,
     ready: !!room && rs.status !== "loading" && (room.scope.kind === "personal" || (privateRoom ? ps.status !== "loading" : privateRecovery !== null && privateRecovery !== "loading")),
     canWrite: fitWhere !== null, focusHere: !!apps?.some((x) => x.id === FOCUS_APP && x.enabled),
     roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
@@ -1860,7 +1878,7 @@ export function App() {
   const onlyThisNow = onlyThis && roomFor(onlyThis.private) === onlyThis.room && !onlyThis.room.readOnly &&
     (onlyThis.private ? ps : rs).entries.some((e) => e.id === onlyThis.id && e.seq === onlyThis.seq) ? onlyThis : null;
   /** One date of a series becomes an event by itself, and the message about it can take both back. */
-  const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent; from?: Origin | undefined; /** Set when every later date goes along: the series without them. */ rest?: ScheduleEvent }) => {
+  const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent; from?: Origin | undefined; /** The way to it that the form says, when that is another one now. */ way?: Way | null; /** Set when every later date goes along: the series without them. */ rest?: ScheduleEvent }) => {
     wantsOnline(o.room, o.rest ? "You can change this and later dates" : "You can change one date");
     const newId = crypto.randomUUID();
     const there = { event: o.id, day: dayKey(o.at) };
@@ -1871,6 +1889,7 @@ export function App() {
     const kept = turned && await turns.follow({ event: o.id, series: o.series, at: o.at }, { id: newId, value: o.value, later: !!o.rest }).catch(() => false);
     const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: keptIn(o.room, o.value), newId, ...(o.rest ? { rest: o.rest } : {}) });
     if (done.queued) throw new Error("The change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+    await keepWay([newId], o.way ?? wayFor(travel.ways, { eventId: o.id, day: dayKey(o.at), value: o.value }));
     if (o.room.scope.kind !== "personal") keepOrigin(newId, o.from);
     // A date of a series in the project is an event of its own from here on: it stays in sight with the rest.
     if (project.has({ eventId: o.id, private: o.private })) project.made({ id: newId, private: o.private, title: o.value.title });
@@ -1893,9 +1912,9 @@ export function App() {
   /** Save in the form with only the date that was opened chosen. */
   const saveOne = async (s: Stored, seq: number, at: Span, value: ScheduleEvent) => {
     const source = reviewedRoom(s, seq);
-    // Nothing was changed: the date stays part of the series.
-    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(oneOf(s.value, at))) return;
-    await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, from: value.from });
+    // Nothing was changed: the date stays part of the series. Its own travel time does not take it out of there.
+    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(oneOf(s.value, at))) { await keepWay([dateKey(s.id, dayKey(at.start))]); return; }
+    await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, from: value.from, way: askedWay.current });
   };
   /** Save in the form with "This and later" chosen: the series ends before this date, and another goes on from it. */
   const saveLater = async (s: Stored, seq: number, at: Span, value: ScheduleEvent, on = "", days: DayKept[] | undefined = undefined) => {
@@ -1903,8 +1922,9 @@ export function App() {
     if (days || on.length > 1) { await saveLaterDays(s, source, days ?? [{ id: s.id, seq, value: s.value }], at, value, on); return; }
     const [rest, from] = [endBefore(s.value, dayKey(at.start)), fromDate(s.value, at)];
     if (!rest || !from) throw new Error("This date cannot be changed together with the later ones. Change every time instead.");
-    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(from)) return;
-    await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, from: value.from, rest });
+    // With nothing else changed the event stays one, and its travel time is that of every date.
+    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(from)) { await keepWayOf([s.id]); return; }
+    await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, from: value.from, way: askedWay.current, rest });
   };
   /** A new form like the one that is open, which closes without saving. */
   const duplicate = (s: Stored, at: Span) => (draft: Draft) => setOpen({
@@ -1939,6 +1959,7 @@ export function App() {
     createAttempts.current.set(request, target);
     const saved = await target.update(request.id, value, { ifSeq: 0 });
     project.made({ id: request.id, private: target !== room, title: value.title });
+    await keepWay([request.id]);
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
     if (saved?.pending) throw new Error(awaitingSync);
     daysAway.added(request.id, value);
@@ -1963,6 +1984,23 @@ export function App() {
     setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
   };
 
+  // The travel time in the form (travel.ts) is kept once the event is saved, for the events that came of it. Null: it was not changed.
+  const askedWay = useRef<Way | null>(null);
+  const keepWay = async (ids: readonly string[], way: Way | null = askedWay.current): Promise<void> => {
+    if (!way || ids.every((id) => sameWay(travel.ways.get(id), way) && (isWay(way) || !id.includes("@")))) return;
+    // The event is saved either way, so this is said beside it and does not hold the form open.
+    await travel.keep(ids, way).catch((e) => toast(explain(e), true));
+  };
+  /** The same for every time of an event. The date that was opened may have had a way of its own. */
+  const keepWayOf = async (ids: readonly string[]): Promise<void> => {
+    const way = askedWay.current, own = open?.mode === "edit" ? ids.map((id) => dateKey(id, open.day)).filter((k) => travel.ways.has(k)) : [];
+    await keepWay(ids, way);
+    if (way && own.length) await travel.keep(own, null).catch(() => {});
+  };
+  const travelIn: EventDialogProps["travel"] = { asked: (way) => { askedWay.current = way; }, keep: (way) => { askedWay.current = way; if (open?.mode === "edit") void keepWayOf([open.reviewed.id]); } };
+  /** The form of an event that is there, with the person's own way to it on that day. */
+  const withTravelOf = (s: Stored, day: string, draft: Draft): Draft => { const way = wayFor(travel.ways, { eventId: s.id, day, value: s.value }); return way ? { ...draft, ...way } : draft; };
+
   const reviewedRoom = (s: Stored, seq: number) => {
     const source = roomFor(s.private);
     if (!source) throw new Error("This schedule changed. Reopen the event.");
@@ -1985,12 +2023,15 @@ export function App() {
     const value = !toPrivate ? keptIn(room, edited) : s.private ? edited : withoutAbout(edited);
     // Where it was made from is on the event only while nobody else sees it; else this device keeps it.
     const remember = () => keepOrigin(s.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined);
+    // Only the travel time is another one: that is this person's own, so the event stays as it is and nobody hears of a change.
+    if (toPrivate === s.private && askedWay.current && eventFingerprint(value) === eventFingerprint(s.value)) { await keepWayOf([s.id]); setSpoken(`Saved “${value.title}”.`); return; }
     if (toPrivate === s.private) {
       const currentEdit = () => !!check && check.id === s.id && timingWatch.current?.edit === check &&
         timingWatch.current.room === source && roomFor(false) === source && timingScope() === check.scope &&
         source.capabilities.canRead && !source.readOnly;
       const comparable = visibility === "everyone" && !s.private && oneOff(s.value) && oneOff(value) && currentEdit();
       const saved = await source.update(s.id, value, { ifSeq: seq });
+      await keepWayOf([s.id]);
       remember();
       if (!saved?.pending) {
         otherDays();
@@ -2021,6 +2062,7 @@ export function App() {
     if (!delivered || delivered.pending || delivered.seq !== written.seq || roomFor(toPrivate) !== destination || roomFor(s.private) !== source) {
       throw new Error("The destination copy could not be confirmed. The original event was kept.");
     }
+    await keepWayOf([s.id]);
     remember();
     let removed = false;
     try {
@@ -2069,6 +2111,7 @@ export function App() {
     createAttempts.current.set(request, target);
     const written = await writeDays(target, target !== room, rows.filter((_, i) => !there[i]).map((r) => ({ id: r.id, before: null, after: r.value, ifSeq: 0 })));
     project.made({ id: request.id, private: target !== room, title: value.title });
+    await keepWay(rows.map((r) => r.id));
     if (target.scope.kind !== "personal") keepOrigins(rows.map((r) => [r.id, request.draft.from]));
     daysAway.added(request.id, value);
     remindOffer.made(value);
@@ -2088,9 +2131,10 @@ export function App() {
     const value = !toPrivate ? keptIn(room, edited) : s.private ? edited : withoutAbout(edited);
     const changes = changeDays(days, value, on, weekStart, (id) => !!source.get(id) || !!target.get(id));
     if (source === target) {
-      if (changes.length === 0) return;
+      if (changes.length === 0) { await keepWayOf(days.map((d) => d.id)); return; }
       if (changes.some((c) => !c.before || !c.after)) wantsOnline(source, "You can change the days it is on");
       const written = await writeDays(source, s.private, changes);
+      await keepWayOf([...new Set([...days.map((d) => d.id), ...changes.flatMap((c) => (c.after ? [c.id] : []))])]);
       if (!s.private && room.scope.kind !== "personal") keepOrigins(changes.map((c) => [c.id, c.after ? edited.from : undefined]));
       if (edited.start !== first.value.start || edited.end !== first.value.end) daysAway.added(first.id, edited);
       offerDays(source, s.private, written, savedSaid(first.value, value, Date.now(), hour12), `Saved “${value.title}”.`);
@@ -2104,6 +2148,7 @@ export function App() {
     if (rows.some((r) => target.get(r.id))) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
     await writeDays(target, toPrivate, rows.map((r) => ({ id: r.id, before: null, after: r.value, ifSeq: 0 })));
     if (roomFor(toPrivate) !== target || roomFor(s.private) !== source) throw new Error("The destination copy could not be confirmed. The original event was kept.");
+    await keepWayOf(rows.map((r) => r.id));
     keepOrigins(rows.map((r) => [r.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined]));
     const { written, error } = await write(source, deleteAll(days));
     if (error !== undefined) throw new Error(`The event was copied, but the old one could not be removed: ${explain(error)}`);
@@ -2118,7 +2163,7 @@ export function App() {
   const saveLaterDays = async (s: Stored, source: Room, days: DayKept[], at: Span, edited: ScheduleEvent, on: string) => {
     reviewedDays(s, days);
     const value = keptIn(source, edited), before = laterAsOne(days, s.value, at), day = dayKey(at.start);
-    if (before && on === onOfDays(days) && eventFingerprint(value) === eventFingerprint(before)) return;
+    if (before && on === onOfDays(days) && eventFingerprint(value) === eventFingerprint(before)) { await keepWayOf(days.map((d) => d.id)); return; }
     wantsOnline(source, "You can change this and later dates");
     const newId = crypto.randomUUID(), { changes, moved } = changeLater(days, day, value, on, weekStart, newId);
     const made = new Map(changes.map((c) => [c.id, c.after]));
@@ -2129,6 +2174,7 @@ export function App() {
       if (to && turns.series(m.from.id)?.kept && !await turns.follow({ event: m.from.id, series: m.from.value, at: m.at }, { id: m.to, value: to, later: true }).catch(() => false)) behind = true;
     }
     const written = await writeDays(source, s.private, changes);
+    await keepWay(changes.flatMap((c) => (!c.before && c.after ? [c.id] : [])), askedWay.current ?? wayFor(travel.ways, { eventId: s.id, day, value: s.value }));
     if (source.scope.kind !== "personal") keepOrigins(changes.filter((c) => !c.before).map((c) => [c.id, edited.from]));
     if (project.has({ eventId: s.id, private: s.private })) project.made({ id: newId, private: s.private, title: value.title });
     const said = laterChangedSaid(at.start, Date.now());
@@ -2321,7 +2367,7 @@ export function App() {
     finally { finishing.current = false; }
   };
   const mineIn = (span: Span) => expandEvents(stored, span).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me));
-  const mineBusy = (span: Span): Span[] => mineIn(span).map((o) => o.value);
+  const mineBusy = (span: Span): Span[] => [...mineIn(span).map((o) => o.value), ...legsIn(span)];
   const menuItem = dateMenu && (labs.dateTime || labs.dateDone) ? appDates.items.find((i) => i.id === dateMenu.id) : undefined;
   const timesFor = (it: OverlayItem) => asideTimes(it, mineBusy({ start: todayStart, end: addDays(Math.max(todayStart, dayFromKey(it.day) ?? todayStart), 1) }), now, hours ?? undefined);
   const menuTimes = menuItem && offersTime(menuItem) ? timesFor(menuItem) : null;
@@ -2755,7 +2801,7 @@ export function App() {
   /** What is planned then, of the person's own. An answer is given only once everything that takes their time has been read. */
   const askedTaken = !ask || !eventsRead || onlyMeRead === "opening" ? null : [
     ...mineIn(daysOfAsk(ask)).filter((o) => whoOf(o)?.mine?.answer !== "no").map((o) => ({ title: o.value.title, start: o.value.start, end: o.value.end })),
-    ...others.shown,
+    ...others.shown, ...legsIn(daysOfAsk(ask)),
     ...(awayOn(teamAway.all, dayKey(ask.day)).some((a) => samePerson(a.person, me)) ? [{ title: "You are away", start: ask.day, end: addDays(ask.day, 1) }] : []),
   ];
   // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
@@ -2898,13 +2944,20 @@ export function App() {
   };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   // Without it the form still says when someone on the event shares that they are busy then.
-  const freeTimes = (id: string, folded: boolean): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
-    <FindTime folded={folded} value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} shared={busy.shared} sharedMissing={busy.state === "failed"} also={others.on ? others.shown : undefined}
+  /** What the person's other events keep clear of this one, by the way to each and back. Nothing where nobody travels. */
+  const clearOf = (id: string, value: Span, own: Way | null) => {
+    if (!own && travel.ways.size === 0) return undefined;
+    const from = Math.max(todayStart, Math.min(startOfDay(value.start), addDays(todayStart, 366)));
+    return goesTo({ start: from, end: addDays(from, 2 * LOOK_DAYS) }).filter((o) => o.eventId !== id && (own || travelOf(o)))
+      .map((o) => ({ ...keptClear(o.value, travelOf(o), own), title: o.value.title, event: { start: o.value.start, end: o.value.end } }));
+  };
+  const freeTimes = (id: string, folded: boolean): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series, _onlyMe, way) => (
+    <FindTime folded={folded} value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} shared={busy.shared} sharedMissing={busy.state === "failed"} also={others.on ? others.shown : undefined} travel={clearOf(id, value, way ?? null)}
       away={teamAway.all} kept={kept.times} offline={rs.status === "offline"} now={now} hour12={hour12} hours={hours ?? undefined} hoursWords={hoursWords} onPick={onPick} />
   ) : busy.shared.length > 0 ? (value) => (busyOf(busy.shared, value.attendees).length > 0 ? <BusyThen value={value} shared={busy.shared} me={me} now={now} /> : null) : undefined;
   // What the person already has at the time the form says. "Find a time" says it for everyone on the event, this person included.
-  const alongsideFor = (id: string): EventDialogProps["alongside"] => !eventsRead ? undefined : (value, onPick) => (labs.findTime && value.attendees.length > 0 ? null
-    : <SameTimeLine found={sameTime({ stored, except: id, me, allMine: scope.kind === "personal", span: value, now, declined: (o) => whoOf(o)?.mine?.answer === "no" })} itself={sameEvent({ stored, except: id, span: value }, value.title)} hour12={hour12} onPick={onPick} />);
+  const alongsideFor = (id: string): EventDialogProps["alongside"] => !eventsRead ? undefined : (value, onPick, way) => (labs.findTime && value.attendees.length > 0 ? null
+    : <SameTimeLine found={sameTime({ stored, except: id, me, allMine: scope.kind === "personal", span: value, now, declined: (o) => whoOf(o)?.mine?.answer === "no", holds: (o) => keptClear(o.value, travelOf(o), way ?? null) })} span={value} itself={sameEvent({ stored, except: id, span: value }, value.title)} hour12={hour12} onPick={onPick} />);
   // Whoever is on it and said that they are away that day comes first. `at`: the date of a series that is open, which is not its first.
   const today = dayKey(now), awayAhead = teamAway.all.filter((a) => a.to >= today);
   const finderFor = (id: string, at?: Span, folded = false): EventDialogProps["finder"] => {
@@ -3069,7 +3122,7 @@ export function App() {
     });
     return { ready, all, before: event ? lastEnded(event.value, o.day) : null };
   };
-  const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming" || o.id === readyNow?.id);
+  const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming" || o.id === readyNow?.id || isLeaving(o.value, travelOf(o), now));
 
   if (beside) {
     const about = besideOf(running, next, isMine, now, addDays(startOfDay(now), 1)), live = !!about && about.value.start <= now, v = about?.value;
@@ -3222,18 +3275,21 @@ export function App() {
         <section class="next" aria-label="Up next">
           {nextShown.map((o) => {
             const v = o.value;
+            const way = travelOf(o), leaving = isLeaving(v, way, now) ? leavingSaid(v, way, now, hour12) : null, where = whereOf(v);
             const status = statusOf(v, now), prep = readyOf(o), helps = !!prep && hasReady(prep.ready), on = runningOf(o);
             return (
               <article key={o.id} class={`card ${helps || on ? "prep " : ""}${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={kindSaid(v)}><Icon name={iconFor(v)} size={14} /></span><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
-                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} />
+                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} leave={leaving || status === "live" ? null : leaveSaid(v, way, hour12)} />
                 </button>
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
+                    : leaving ? <Pill kind="warn" dot={leaving.now}>{leaving.said}</Pill>
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   {status !== "upcoming" && lateOf(o)}
+                  {where && <WhereLink where={where} small />}
                   {stripActs(o)}
                 </div>
                 {on}
@@ -3315,12 +3371,13 @@ export function App() {
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                       <button type="button" class="row-open" data-event={o.eventId} data-occ={o.id} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={iconFor(v)} size={14} /><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} clash={clash.get(o.id)} /></span>
+                        <span class="row-title"><Icon name={iconFor(v)} size={14} /><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} leave={status === "past" || status === "live" ? null : leaveSaid(v, travelOf(o), hour12)} clash={clash.get(o.id)} /></span>
                         {v.end - v.start < DAY_MS && !isWholeDays(v) && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         {!(scope.kind === "personal" && v.attendees.length === 0) && <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>}
                       </button>
                       {status === "live" && !isWholeDays(v) && <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>}
                       {o.id === agendaNextId && g.day === startOfDay(v.start) && <Pill kind="progress">{startsIn(v.start - now)}</Pill>}
+                      {whereOf(v) && status !== "past" && <WhereLink where={whereOf(v)} small />}
                       {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
                     </li>
                   );
@@ -3364,7 +3421,7 @@ export function App() {
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && !blocksNow && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
-              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={aboveGrid} hours={hours ?? undefined} kept={kept.times} />
+              othersSeeBusy={busyShown} now={now} hour12={hour12} also={legsIn({ start: startOfWeek(firstDay, weekStart), end: addDays(startOfWeek(firstDay, weekStart), 7) })} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={aboveGrid} hours={hours ?? undefined} kept={kept.times} />
           )}
           {!holdShown && !blocksNow && aboveGrid}
           <div class="grid-side">
@@ -3396,6 +3453,7 @@ export function App() {
             planned={blocksNow ? ghostsOf(blocksNow, days) : undefined}
             turnout={whoOf}
             leads={leadsOf}
+            travel={travel.ways.size > 0 ? travelOf : undefined}
             whoIsAway={awayLine}
             kept={keptShown}
             readOnly={!canCreate}
@@ -3431,7 +3489,7 @@ export function App() {
 
       {eventMenu.at && menuOn && (
         <EventMenu at={eventMenu.at} occ={menuOn} now={now} onOpen={() => openOccurrence(menuOn)} onClose={eventMenu.close}
-          onDuplicate={canCreate && storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) { setNotice(null); duplicate(s, menuOn.value)(draftOf(withFrom(s), s.private ? "me" : "everyone")); } } : undefined}
+          onDuplicate={canCreate && storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) { setNotice(null); duplicate(s, menuOn.value)(withTravelOf(s, menuOn.day, draftOf(withFrom(s), s.private ? "me" : "everyone"))); } } : undefined}
           onMove={menuOn.readOnly || menuOn.repeating ? undefined : (to) => change(menuOn.id, to)}
           onDelete={mayDelete(menuOn) ? () => deleteHere(menuOn.id) : undefined} />
       )}
@@ -3439,7 +3497,7 @@ export function App() {
       {clockDialog}
       {hoursOpen && labs.workHours && <WorkHoursDialog hours={hours} hour12={hour12} weekStart={weekStart} onSave={keepHours} onClose={() => setHoursOpen(false)} />}
       {sharing && labs.shareFree && (
-        <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} also={others.on ? others.shown : undefined} kept={kept.times} away={teamAway.all} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords}
+        <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} also={others.on ? others.shown : undefined} travel={legsIn({ start: todayStart, end: addDays(todayStart, 24) })} kept={kept.times} away={teamAway.all} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords}
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
       )}
       {copyingWeek && eventsRead && (
@@ -3500,7 +3558,7 @@ export function App() {
       {open?.mode === "new" && (
         <EventDialog
           key={open.id}
-          mode="new" initial={open.draft} blank={open.blank} host={me} known={nameable} team={team} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
+          mode="new" initial={open.draft} blank={open.blank} host={me} known={nameable} places={usedBefore} travel={travelIn} team={team} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
           titleReads={readsEnglish(homeDates()) ? weekStart : undefined}
           weekStart={weekStart}
           onSave={(value, visibility, on) => saveNew(open, value, visibility, on)}
@@ -3526,7 +3584,7 @@ export function App() {
           onOne={open.page ? undefined : () => openSent(open.key, open.sent, open.many, true)} onClose={() => { settleArrival(open.key); setOpen(null); }} />
       )}
       {open?.mode === "ask" && (
-        <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} away={teamAway.all} kept={kept.times} now={now} hour12={hour12} hours={hours ?? undefined} busyThen={busyThen}
+        <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} away={teamAway.all} kept={kept.times} travel={legsIn({ start: todayStart, end: addDays(todayStart, 3 * LOOK_DAYS) })} now={now} hour12={hour12} hours={hours ?? undefined} busyThen={busyThen}
           onAsk={async (value) => {
             await which.ask(open.from.id, value);
             setOpen(null);
@@ -3552,7 +3610,7 @@ export function App() {
       {open?.mode === "edit" && editing && (
         <EventDialog
           key={`${editing.private ? "me:" : ""}${editing.id}`}
-          mode="edit" initial={open.days?.[0] ? { ...draftOf(withFrom({ ...editing, value: asOne(open.days, open.days[0].value) }), editing.private ? "me" : "everyone"), on: onOfDays(open.days) } : draftOf(withFrom(editing), editing.private ? "me" : "everyone")} host={editing.value.host} known={nameable} team={editing.private ? undefined : team} onNaming={() => setNaming(true)}
+          mode="edit" places={usedBefore} travel={travelIn} initial={withTravelOf(editing, open.day, open.days?.[0] ? { ...draftOf(withFrom({ ...editing, value: asOne(open.days, open.days[0].value) }), editing.private ? "me" : "everyone"), on: onOfDays(open.days) } : draftOf(withFrom(editing), editing.private ? "me" : "everyone"))} host={editing.value.host} known={nameable} team={editing.private ? undefined : team} onNaming={() => setNaming(true)}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
           weekStart={weekStart} weekdays={open.days?.[0] ? { first: open.days[0].value, earlier: hasBefore(open.days, open.day), left: timesLeft(open.days, open.day) } : undefined}
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}

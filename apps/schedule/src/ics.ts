@@ -11,6 +11,7 @@ import {
   KINDS, LIMITS, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
   type EventKind, type Person, type ScheduleEvent,
 } from "./model";
+import { cleanWhere, splitWhere } from "./where";
 import { ianaZone } from "./zoneNames";
 import { zonedInstant } from "./zoneTime";
 
@@ -123,7 +124,9 @@ export function toIcs(events: IcsEvent[], o: { now: number }): string {
       }
     }
     lines.push(`SUMMARY:${escapeText(e.title)}`);
-    if (e.notes) lines.push(`DESCRIPTION:${escapeText(e.notes)}`);
+    const { where, notes } = splitWhere(e);
+    if (where) lines.push(`LOCATION:${escapeText(where)}`);
+    if (notes) lines.push(`DESCRIPTION:${escapeText(notes)}`);
     if (e.link) lines.push(`URL:${e.link}`);
     lines.push(personLine("ORGANIZER", e.host), ...e.attendees.map((p) => personLine("ATTENDEE", p)), `X-MINI-KIND:${e.kind}`, "END:VEVENT");
   }
@@ -433,7 +436,9 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     // Calendars put the video call where they have room for it: Google beside the event, many people in the place.
     const link = [url, one("X-GOOGLE-CONFERENCE")?.value.trim(), place].find(isJoinLink);
     let notes = text("DESCRIPTION").trim();
-    if (place && place !== link) notes = notes ? `Where: ${place}\n${notes}` : `Where: ${place}`;
+    const where = place === link ? "" : cleanWhere(place);
+    // A place that is longer than its field is whole in the notes.
+    if (where && where.length < place.length) notes = notes ? `${place}\n${notes}` : place;
     // A link Schedule cannot use as a join link (not https) is kept where it can still be read.
     if (url && url !== link) notes = notes ? `${notes}\n${url}` : url;
     if (notes.length > LIMITS.notes) { notes = notes.slice(0, LIMITS.notes); shortened = true; }
@@ -445,7 +450,7 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     const kind = one("X-MINI-KIND")?.value.trim().toLowerCase();
     const value: ScheduleEvent = {
       title, kind: (KINDS as readonly string[]).includes(kind ?? "") ? kind as EventKind : "meeting", start: start.ts, end, host: eventHost, attendees: [...attendees.values()],
-      ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...rule, ...(skipped.size ? { skipped: [...skipped].sort() } : {}),
+      ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...(where ? { where } : {}), ...rule, ...(skipped.size ? { skipped: [...skipped].sort() } : {}),
     };
     const problem = eventProblem(value);
     if (problem) return { reason: problem };

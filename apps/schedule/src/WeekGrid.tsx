@@ -31,6 +31,9 @@ import { daySaid as keptSaid, keptOn, type KeptSpan } from "./kept";
 import { awayOnDay, type AwayItem } from "./otherPlaces";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
 import { YOU_LEAD } from "./turns";
+import { waySaid, withTravel, type Way } from "./travel";
+import { whereOf } from "./where";
+import { TravelStretch } from "./WhereView";
 import { useTextScale } from "./textScale";
 
 export const HOUR_PX = 56;
@@ -50,7 +53,7 @@ type Gesture = { pointerId: number } & (
   | { kind: "draw"; day: number; anchor: number; x: number; y: number; live: boolean; from: number; to: number });
 
 /** What the grid lays out in a day: an event's occurrence, or an item from another app that has a time. */
-interface Cell extends Span { occ?: Occurrence; item?: OverlayItem; mark?: TimeMark; away?: AwayItem }
+interface Cell extends Span { occ?: Occurrence; item?: OverlayItem; mark?: TimeMark; away?: AwayItem; /** The way to it and back, which the span then holds as well. */ way?: Way }
 
 export interface WeekGridProps {
   /** Start of each day shown, in order. */
@@ -99,6 +102,8 @@ export interface WeekGridProps {
   planned?: readonly Ghost[] | undefined;
   /** This person leads it (turns.ts). */
   leads?: ((o: Occurrence) => boolean) | undefined;
+  /** How long the person's own way to it takes (travel.ts): a lighter stretch before and after it. */
+  travel?: ((o: Occurrence) => Way | null) | undefined;
   /** Who is away on these days (AwayView.tsx), under the day heads. */
   whoIsAway?: ComponentChildren;
   /** The times the team keeps free of meetings (kept.ts), behind the events. */
@@ -141,7 +146,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, travel, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -313,14 +318,21 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
   const anyAllDay = bars.length > 0 || !!sharedMilestones?.length || allDay.some(x => x.length > 0);
   const scale = useTextScale();
   const layouts = useMemo(() => {
-    const shownCells: Entry<Cell>[] = shown.filter((o) => !isWholeDays(o.value)).map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } }));
+    const shownCells: Entry<Cell>[] = shown.filter((o) => !isWholeDays(o.value)).map((o) => {
+      const way = proposed.has(o.id) ? null : travel?.(o) ?? null;
+      return { id: o.id, value: { ...withTravel({ start: o.value.start, end: o.value.end }, way), occ: o, ...(way ? { way } : {}) } };
+    });
     const markCells: Entry<Cell>[] = (marks ?? []).map((m) => ({ id: m.id, value: { start: m.start, end: m.end, mark: m } }));
     return days.map((d, i) => {
       const timedCells: Entry<Cell>[] = (overlaysByDay[i]?.timed ?? []).map((it) => ({ id: it.id, value: { start: it.start, end: it.end, item: it } }));
       const awayCells: Entry<Cell>[] = awayOnDay(away ?? [], d).map((a) => ({ id: a.key, value: { start: a.start, end: a.end, away: a } }));
-      return layoutDay([...shownCells, ...timedCells, ...markCells, ...awayCells], d);
+      // The way to an event keeps its lane free, and the block itself is as long as the event. On a day it only sets out or comes home, nothing is drawn.
+      return layoutDay([...shownCells, ...timedCells, ...markCells, ...awayCells], d).flatMap((b) => {
+        const own = b.value.way && b.value.occ?.value, span = own ? spanInDay(own, d) : null;
+        return !own ? [b] : !span ? [] : [{ ...b, ...span, lead: span.from - b.from, tail: b.to - span.to, continuesBefore: own.start < d, continuesAfter: own.end > addDays(d, 1) }];
+      });
     });
-  }, [days, shown, overlaysByDay, marks, away]);
+  }, [days, shown, overlaysByDay, marks, away, travel, proposed]);
 
   const other = secondClock?.choice ?? null;
   const plan = useMemo(() => (other ? planColumn(days, other.zone, hour12) : null), [days, other, hour12]);
@@ -417,7 +429,7 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     if (minute >= 0 && minute < DAY_MINUTES) onChange(entry.id, moved(v, day, minute, STEP));
   };
 
-  const block = (b: Block<Cell>, day: number) => {
+  const block = (b: Block<Cell> & { lead?: number; tail?: number }, day: number) => {
     if (b.value.item) return itemBlock(b as Block<Cell> & { value: Cell & { item: OverlayItem } }, day);
     if (b.value.mark) return markBlock(b, b.value.mark, day);
     if (b.value.away) return awayBlock(b, b.value.away, day);
@@ -440,7 +452,8 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     const coming = who && who.coming !== null && hasOthers(who) ? `${who.coming} coming` : null;
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
     const leading = status !== "past" && !!leads?.(occ);
-    const said = [leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null, clashes ? `${clashes.charAt(0).toLowerCase()}${clashes.slice(1)}` : null].filter(Boolean);
+    const { way } = b.value, where = whereOf(v);
+    const said = [where ? `at ${where}` : null, way ? waySaid(v, way, hour12) : null, leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null, clashes ? `${clashes.charAt(0).toLowerCase()}${clashes.slice(1)}` : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
@@ -492,8 +505,10 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
           {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={12} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">{goes ? "Not moved yet" : "Proposed"}</span>}
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
+          {size === "md" && !ghost && where && <span class="ev-meta ev-where"><Icon name="map" size={11} /><span class="t">{where}</span></span>}
           {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
         </button>
+        {way && <TravelStretch span={v} way={way} lead={px(b.lead ?? 0)} tail={px(b.tail ?? 0)} scale={scale} hour12={hour12} onOpen={() => onOpen(occ.id)} />}
         {/* A short event, or one beside another, has no room for its hours, and they are what a drag is about. */}
         {dragging && (size === "xs" || b.columns > 1) && <span class="drag-time" aria-hidden="true">{time}</span>}
         {!locked && !ghost && !b.continuesAfter && (
