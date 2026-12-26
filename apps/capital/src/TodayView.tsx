@@ -146,11 +146,11 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  const repeatItems = (h: Row): MoreItem[] => {
   if (!movable(h) || String(h.date) < day) return [];
   const rule = ruleOf(h);
-  if (!rule) return [{label:"Repeat", sub:"On the weekdays you pick", onSelect:()=>{ setRepeating(String(h.id)); setEditing(h.id); }}];
+  if (!rule) return [{label:"Repeat", onSelect:()=>{ setRepeating(String(h.id)); setEditing(h.id); }}];
   const later = stillToCome(hours, rule.id, day).filter(x=>x.id !== h.id && slotOf(x) >= slotOf(h)).length;
   return [
    {label:"Change this and later ones", onSelect:()=>{ setRepeating(String(h.id)); setEditing(h.id); }},
-   {label:"Stop repeating", sub:later ? `Takes this one and ${later} later ${later === 1 ? "one" : "ones"} off` : "This is the last one", danger:true, onSelect:()=>void stopRepeat(h)},
+   {label:"Stop repeating", sub:later ? `Takes ${later + 1} off` : "This is the last one", danger:true, onSelect:()=>void stopRepeat(h)},
   ];
  };
  const editItem = (h: Row): MoreItem => ({label:"Edit", ...(ruleOf(h) ? {sub:"Only this one"} : {}), onSelect:()=>{ setRepeating(""); setEditing(h.id); }});
