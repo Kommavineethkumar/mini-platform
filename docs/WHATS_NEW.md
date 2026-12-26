@@ -94,6 +94,8 @@ In Labs, off until you turn them on:
 ### Search and command bar
 
 - **An Actions menu for every result:** Press Cmd+K or Ctrl+K on a selected row to see everything you can do with it.
+- **Make your own commands:** Add an event, a note or a task straight from the command bar, or chain several actions into one press, such as an event with a note for it. Open Your commands to build one, start from a ready-made one, and take a whole chain back with one Undo.
+- **Your words and shortcuts in one place:** Give any command, app or setting a short word or a keyboard shortcut under Your commands, Names and shortcuts. Mini says when one is taken and lets you choose.
 - **Several things at once:** Type or paste "Buy milk, call Sam tomorrow 3pm, spent 12 on lunch" and each part goes to the right app, with a way to move or undo it.
 - **Ask about your team's work:** Type a question such as "what did we decide about pricing" or "who knows about the launch plan" to find it.
 - **Find what the team said:** Search your team's decisions, comments, shared items and tasks from the command bar, and narrow it to one person or one app.
@@ -750,11 +752,20 @@ New app. Add it from the Library.
 
 - **Send an invoice:** Write an invoice in a minute, print it or save it as a PDF, and see who still has to pay.
 
+### Countdowns
+
+- **A page for each day:** See the time left, how far along it is, your own steps on the way and a cover you choose.
+- **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
+
 ### Watch and read
 
 New app. Add it from the Library.
 
 - **One list:** Keep the films, series, books, podcasts and games people tell you about, and pick something for tonight.
+- **Under way as covers:** See how far you are with each book, series and podcast, how much is left, and around when you finish.
+- **Goals for the year:** Say how many books, films or titles you want to finish. What you finish counts by itself, also in a widget.
+- **Not out yet:** Write “out 9 Jan” after a title. It waits by itself until that day, and goes to Schedule in one press.
+- **Your year:** Look back month by month, on what you loved and what stood out, and copy it to send to someone.
 
 ### Workouts
 
