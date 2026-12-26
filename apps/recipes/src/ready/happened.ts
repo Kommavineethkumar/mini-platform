@@ -1,5 +1,5 @@
 // Ready-made routines for what happens in the everyday apps (../events.ts, docs/design/recipes-app-events.md): a trip, a birthday,
-// a bill, the month's limit. The recipes stand in the gallery with the other built-in ones and also run by hand; `HAPPENED` says
+// a bill, the month's budget. The recipes stand in the gallery with the other built-in ones and also run by hand; `HAPPENED` says
 // which one suits which event, and ui/RoutineOffers.tsx offers them. Data only. They need no AI model, and each only reads and
 // writes a note: nothing is paid, sent or booked.
 import type { Recipe } from "../core";
@@ -52,7 +52,7 @@ export const HAPPENED: readonly Happened[] = [
   { id: "trip-over", title: "Look back when a trip is over", event: "trips.trip.ended", app: "dev.mini.trips", eventInputs: { title: "title" }, recipe: recipe("after-my-trip") },
   { id: "trip-near", title: "Get ready a week before each trip", event: "trips.trip.soon", app: "dev.mini.trips", eventInputs: {}, recipe: recipe("before-my-trip") },
   { id: "birthday-near", title: "Think of a present before each birthday", event: "keepintouch.birthday.soon", app: "dev.mini.keepintouch", eventInputs: { name: "name", date: "date" }, recipe: recipe("birthday-present") },
-  { id: "limit-passed", title: "Look at my money when I pass my limit", event: "spending.limit.passed", app: "dev.mini.spending", eventInputs: {}, recipe: recipe("money-this-month") },
+  { id: "limit-passed", title: "Look at my money when I pass my budget", event: "spending.limit.passed", app: "dev.mini.spending", eventInputs: {}, recipe: recipe("money-this-month") },
   { id: "bill-new", title: "Start a note for each new bill", event: "bills.bill.added", app: "dev.mini.bills", eventInputs: { title: "title" }, recipe: recipe("new-bill-note") },
 ];
 

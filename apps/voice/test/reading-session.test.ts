@@ -32,7 +32,7 @@ const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve();
 
 it("writes down what is said for Voice's own view only", async () => {
   const r = rig(), asked: unknown[] = [];
-  Object.assign(r.ctl, { dictate: (from: string) => { asked.push(from); return { n: 3 }; }, takeWritten: (n: unknown) => (n === 3 ? "Hello there" : "") });
+  Object.assign(r.ctl, { dictate: (from: string) => { asked.push(from); return { n: 3 }; }, takeWritten: (n: unknown) => ({ text: n === 3 ? "Hello there" : "" }) });
   expect(await r.call("dictate", null)).toEqual({ n: 3 }); expect(await r.call("dictated", { n: 3 })).toEqual({ text: "Hello there" }); expect(await r.call("dictated", {})).toEqual({ text: "" });
   for (const name of ["dictate", "dictated"]) await expect(r.call(name, { n: 3 }, "dev.mini.island")).rejects.toThrow();
   expect(asked).toEqual(["view"]);

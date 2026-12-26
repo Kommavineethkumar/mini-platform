@@ -147,9 +147,9 @@ describe("the person's own", () => {
     apps.value = ["Spending", "Notes", "Focus"].map(app) as never;
     settings = { [COLLECTIONS_KEY]: { v: 1, items: [{ id: "c-aaaa", name: "Work", icon: "star", tone: "blue", apps: ["dev.mini.reader"] }] } };
     await open({ tab: "installed" });
-    await press("Pick apps for a collection");
+    await press("Select apps");
     for (const n of ["Notes", "Focus"]) await act(async () => { ([...env.root.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes(n)) as HTMLElement).click(); });
-    expect(text()).toContain("2 apps picked");
+    expect(text()).toContain("2 selected");
     await press("Add to a collection");
     await press("Add to “Work”");
     expect(mine()[0]?.apps.slice().sort()).toEqual(["dev.mini.focus", "dev.mini.notes", "dev.mini.reader"]);

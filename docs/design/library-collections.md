@@ -13,7 +13,7 @@ together for one such thing. Eight come with Mini, and a person can make their o
 * **All of them on one page** (`library/collections`): from "See all", the Library's ⋯ menu and the command bar. Here a person makes a
   collection, pastes one, and moves theirs earlier or later (also with Alt and an arrow key).
 * **Adding an app to a collection**: ⋯ or a right press on a card (the menu key on the keyboard), the app's details, its menu in Installed, and
-  **Pick** in Installed for several at once.
+  **Select** in Installed for several at once.
 * **Installed** can show the apps of one collection.
 
 ## Rules

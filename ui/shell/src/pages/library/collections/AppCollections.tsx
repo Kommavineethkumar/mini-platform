@@ -1,5 +1,5 @@
 // "Add to a collection" for one app or several: the person's own collections with a tick at those that have it, and a new one. Opened
-// from a card, from an app's details and from what is picked in Installed.
+// from a card, from an app's details and from what is selected in Installed.
 import { useState } from "preact/hooks";
 import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { heldWords, myCollections } from "../../../state/collections";
@@ -50,10 +50,10 @@ export function CardCollections({ id, name, onDetails, at, setAt }: { id: string
 }
 
 /** A button that opens the same menu, for one app or for several. */
-export function AddToCollection({ ids, nameOf, small, onDone }: { ids: readonly string[]; nameOf: (id: string) => string; small?: boolean; onDone?: () => void }) {
+export function AddToCollection({ ids, nameOf, small }: { ids: readonly string[]; nameOf: (id: string) => string; small?: boolean }) {
   const [at, setAt] = useState<Spot>();
   return <>
     <Button size={small ? "sm" : ""} icon="layers" haspopup="menu" expanded={!!at} disabled={!ids.length} onClick={(e) => setAt(under(e))}>Add to a collection</Button>
-    {at && <CollectionMenu ids={ids} nameOf={nameOf} at={at} onClose={() => { setAt(undefined); onDone?.(); }} />}
+    {at && <CollectionMenu ids={ids} nameOf={nameOf} at={at} onClose={() => setAt(undefined)} />}
   </>;
 }

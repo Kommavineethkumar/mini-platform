@@ -47,7 +47,6 @@
 .fix-share-note { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .voice .word-fixes { padding: var(--sp-3) 0; border-top: 1px solid var(--hair); }
 .voice .word-fixes > h4 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.voice .word-fixes h5 { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .voice .word-fixes p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .voice .word-fixes .fix-said:not(:empty) { margin-top: var(--sp-15); }
 .voice .word-fixes ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; }

@@ -103,7 +103,6 @@
 .col-card-more { position: absolute; inset-block-end: var(--sp-2); inset-inline-end: var(--sp-2); border-radius: var(--r-md); background: var(--c-card-c, var(--raised)); }
 .lib-grid.is-list .col-card-more { inset-inline-end: var(--sp-25); inset-block-end: var(--sp-05); background: none; }
 .col-menu-note { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
-.col-pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-xl); background: var(--sel); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the forms */
 .col-preview { display: flex; flex-direction: column; justify-content: space-between; gap: var(--sp-3); min-height: 104px; box-sizing: border-box; padding: var(--sp-3) var(--sp-35); border-radius: var(--r-2xl); } /* style-ok: a cover as the shelf draws it, a little lower */

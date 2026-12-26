@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkManifest } from "@mini/sdk/vite";
-import { CAPABILITY_GUIDE, LAUNCHER_LIST, LAUNCHER_PROMPT_MAX, LAUNCHER_ROW_MAX, LAUNCHER_STEPS_MAX, LAUNCHER_STEPS_MIN, PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION, launcherListProblem, launcherOwnProblem, type LauncherOwnCommand, type LauncherShownList } from "@mini/types";
+import { CAPABILITY_GUIDE, LAUNCHER_LIST, LAUNCHER_ASKS_MAX, LAUNCHER_ASK_OPTIONS_MAX, LAUNCHER_PROMPT_MAX, LAUNCHER_ROW_MAX, LAUNCHER_STEPS_MAX, LAUNCHER_STEPS_MIN, PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION, launcherListProblem, launcherOwnProblem, type LauncherOwnCommand, type LauncherShownList } from "@mini/types";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { COMMANDS, MAX_TIMEOUT_MS, PROJECT_COMMANDS, REMINDER_ACTION, STACKS, newProject, projectPackages, projectRun, projectTry, trialReady } from "../src/core";
@@ -101,16 +101,19 @@ describe("manifest", () => {
     expect(command.madeBy, "the host says who made a command").toBeUndefined();
     const samples: LauncherOwnCommand[] = [
       { id: "a", title: "A", subtitle: "S", icon: "plus", keywords: ["k"], do: "ask", prompt: "{input}" },
-      { id: "a", title: "A", do: "run", action: "x.v1", input: {} },
+      { id: "a", title: "A", asks: [{ key: "day", title: "Day", kind: "day", optional: true }, { key: "size", title: "Size", options: ["S", "L"] }], do: "run", action: "x.v1", input: { day: "{day}" } },
       { id: "a", title: "A", do: "open", app: "x", view: "v", params: {} },
       { id: "a", title: "A", do: "link", url: "https://example.com" },
     ];
-    const steps = samples.map(({ id: _i, title: _t, subtitle: _s, icon: _c, keywords: _k, ...step }) => step).reverse();
+    const steps = samples.map(({ id: _i, title: _t, subtitle: _s, icon: _c, keywords: _k, asks: _a, ...step }) => step).reverse();
     samples.push({ id: "a", title: "A", do: "steps", steps } as LauncherOwnCommand);
     expect([...new Set(steps.flatMap((s) => Object.keys(s)))].sort()).toEqual(Object.keys(command.steps?.items?.properties ?? {}).sort());
     for (const s of samples) expect(launcherOwnProblem(s)).toBeNull();
     expect([...new Set(samples.flatMap((s) => Object.keys(s)))].sort()).toEqual(Object.keys(command).sort());
-    for (const said of ["{input}", "asks them", "ask (", "run (", "open (", "link (", "steps ("]) expect(action?.description).toContain(said);
+    const asks = command.asks?.items?.properties ?? {};
+    expect([command.asks?.maxItems, asks.options?.maxItems]).toEqual([LAUNCHER_ASKS_MAX, LAUNCHER_ASK_OPTIONS_MAX]);
+    expect([...new Set(samples.flatMap((s) => (s.asks ?? []).flatMap((a) => Object.keys(a))))].sort()).toEqual(Object.keys(asks).sort());
+    for (const said of ["{input}", "{today}", "{step1.id}", "asks them", "ask (", "run (", "open (", "link (", "steps ("]) expect(action?.description).toContain(said);
   });
   it("tells an agent everything a list to pick from may hold, with the host's own limits", () => {
     const action = manifest.actions.find((a) => a.id === "platform.launcher.show.v1");
