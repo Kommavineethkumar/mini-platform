@@ -118,13 +118,13 @@ function AddLine({ label, placeholder, reads, splits, keep, quiet, onAdd, onClos
 }
 
 /** A heading with "Add" beside it, what is under it, and the line that Add opens there. */
-export function AddSection({ title, spoken = title, aside, add, placeholder, reads, splits, keep, onAdd, open = false, fresh, children }: { title: string; /** The title in full, for a screen reader. */ spoken?: string; aside?: ComponentChildren; add: string; placeholder: string; /** What is read in the line while it is typed, to show under it. */ reads?: (text: string) => string; /** Left out where nothing can be added. */ onAdd?: (text: string) => Promise<unknown>; splits?: (text: string) => string[]; keep?: string; open?: boolean; /** Made just now, by a press. */ fresh?: boolean; children?: ComponentChildren }) {
+export function AddSection({ title, spoken = title, aside, add, placeholder, reads, splits, keep, onAdd, open = false, fresh, drop, over, children }: { /** The day that something dragged here goes to, "" for none. */ drop?: string; /** It is held over this part now. */ over?: boolean; title: string; /** The title in full, for a screen reader. */ spoken?: string; aside?: ComponentChildren; add: string; placeholder: string; /** What is read in the line while it is typed, to show under it. */ reads?: (text: string) => string; /** Left out where nothing can be added. */ onAdd?: (text: string) => Promise<unknown>; splits?: (text: string) => string[]; keep?: string; open?: boolean; /** Made just now, by a press. */ fresh?: boolean; children?: ComponentChildren }) {
   const waits = useRef(!open && !!keep && unsent.has(keep)), [adding, setAdding] = useState(open || waits.current);
   const button = useRef<HTMLSpanElement>(null), part = useRef<HTMLElement>(null);
   useLineOpens(part, adding);
   const close = (back: boolean) => { setAdding(false); if (back) button.current?.querySelector("button")?.focus(); };
   return (
-    <section ref={part} class={fresh ? "tr-part mini-settle-sm" : "tr-part"} aria-label={spoken}>
+    <section ref={part} class={fresh ? "tr-part mini-settle-sm" : "tr-part"} aria-label={spoken} data-drop={drop} data-over={over ? "" : undefined}>
       <header class="tr-part-head">
         <h2 aria-label={spoken === title ? undefined : spoken}>{title}</h2>{aside}<span class="tr-grow" />
         {onAdd && <span ref={button}><Button size="sm" kind="ghost" icon="plus" label={add} expanded={adding} onClick={() => { waits.current = false; setAdding(!adding); }}>Add</Button></span>}

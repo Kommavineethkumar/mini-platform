@@ -375,7 +375,7 @@ export function plainLine(line: string): string {
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
     .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
-    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, (_, title: string, shown?: string) => (shown ?? title).trim())
+    .replace(/(!?)\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, (_, live: string, title: string, shown?: string) => (shown ?? (live ? title.replace("#", " › ") : title)).trim())
     .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"]*")?\)/g, "$1")
     .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, "$2")
     .replace(/(^|[^\p{L}\p{N}_*])([*_])(?=[^\s*_])([^*_]*[^\s*_])\2(?![\p{L}\p{N}_*])/gu, "$1$3")
@@ -1349,7 +1349,7 @@ export function backlinksFor<T extends Note>(note: Pick<Note, "id" | "text">, no
     const n = notes[i]!;
     if (n.id === note.id || isTrashed(n) || n.text.indexOf("[[") < 0) continue;
     if (loweredNote(n).lower.indexOf(written) < 0) continue;
-    if (extractWikiLinks(n.text).some((l) => l.trim().toLowerCase() === needle)) out.push(n);
+    if (extractWikiLinks(n.text).some((l) => { const to = l.trim().toLowerCase(); return to === needle || (to.startsWith(`${needle}#`) && !/\s/.test(to[needle.length + 1] ?? " ")); })) out.push(n);
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }
