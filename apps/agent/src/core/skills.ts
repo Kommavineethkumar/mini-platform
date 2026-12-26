@@ -4,6 +4,7 @@
 //
 // Skill text is guidance, not authority: it reaches the model fenced as data and cannot widen what the agent may do,
 // because every tool call still goes through the dispatcher.
+import { snippet, type LibraryPrompt } from "./promptLibrary";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, expandPromptTemplate, findTemplate } from "./templates";
 import type { ContextAttachment, PromptTemplate, RunContext, SkillBody, SkillInfo, SkillScope } from "./types";
 
@@ -198,18 +199,18 @@ const TEAM_FIRST = 6;
  * name starts with what was typed (any word of the name, for the team's and the library's). A name already taken by an earlier entry is not listed twice.
  * With `library` (core/promptLibrary.ts `slashLibrary`), those are the saved prompts to list, and the ones that come with Mini.
  */
-export function slashSuggestions(text: string, skills: SkillInfo[], templates: readonly PromptTemplate[] = [], limit = 12, team: readonly { name: string; description: string }[] = [], library?: readonly { name: string; title: string; words: string; ready?: true }[]): SlashSuggestion[] {
+export function slashSuggestions(text: string, skills: SkillInfo[], templates: readonly PromptTemplate[] = [], limit = 12, team: readonly { name: string; description: string }[] = [], library?: readonly LibraryPrompt[]): SlashSuggestion[] {
   const m = /^\/([a-z0-9_-]*)$/i.exec(text);
   if (!m) return [];
   const p = m[1].toLowerCase();
   const all: SlashSuggestion[] = [
-    ...(library ? library.filter((l) => !l.ready).map((l) => ({ name: l.name, title: l.title, description: l.words.replace(/\s+/g, " ").slice(0, 120), kind: "saved" as const }))
+    ...(library ? library.filter((l) => !l.ready).map((l) => ({ name: l.name, title: l.title, description: snippet(l), kind: "saved" as const }))
       : templates.filter((t) => t.saved).map((t) => ({ name: t.name, description: t.description, kind: "saved" as const }))),
     ...(p ? team : team.slice(0, TEAM_FIRST)).map((t) => ({ name: t.name, description: t.description, kind: "team" as const })),
     ...UI_SLASH_COMMANDS.map((c) => ({ name: c.name, description: c.description, kind: "command" as const, ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}) })),
     ...[...templates.filter((t) => !t.saved), ...BUILTIN_TEMPLATES].map((t) => ({ name: t.name, description: t.description, kind: "template" as const, ...(t.argumentHint ? { argumentHint: t.argumentHint } : {}) })),
     ...usable(skills).map((s) => ({ name: s.name, description: s.description, kind: "skill" as const })),
-    ...(library ?? []).filter((l) => l.ready).map((l) => ({ name: l.name, title: l.title, description: l.words.replace(/\s+/g, " ").slice(0, 120), kind: "ready" as const })),
+    ...(library ?? []).filter((l) => l.ready).map((l) => ({ name: l.name, title: l.title, description: snippet(l), kind: "ready" as const })),
   ];
   const seen = new Set<string>();
   // A team's prompt goes by a name someone else chose, so any word of it will do.

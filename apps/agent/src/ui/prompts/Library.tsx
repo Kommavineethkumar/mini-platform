@@ -68,6 +68,9 @@ export function PromptLibrary({ c, s }: { c: Controller; s: UiState }) {
     (main.current?.querySelector<HTMLElement>(".pl-note button") ?? main.current?.querySelector<HTMLElement>("input"))?.focus();
   });
 
+  /** News of what was done goes once the person looks elsewhere. One that can still be undone stays. */
+  const look = (to: Place) => { setPlace(to); setAllReady(false); setNote((n) => (n?.undo ? n : undefined)); };
+
   const act = async (work: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -126,7 +129,7 @@ export function PromptLibrary({ c, s }: { c: Controller; s: UiState }) {
     </article>
   );
   const rail = (to: Place, icon: string, label: string, count: number) => (
-    <button key={`${to.kind}:${label}`} type="button" class="pl-place" aria-current={samePlace(to, at) ? "true" : undefined} onClick={() => { setPlace(to); setAllReady(false); }}>
+    <button key={`${to.kind}:${label}`} type="button" class="pl-place" aria-current={samePlace(to, at) ? "true" : undefined} onClick={() => look(to)}>
       <Icon name={icon} size={15} /><span class="t">{label}</span><span class="num">{count}</span>
     </button>
   );
@@ -170,7 +173,7 @@ export function PromptLibrary({ c, s }: { c: Controller; s: UiState }) {
           </nav>
           <div ref={main} class="pl-main">
             <div class="pl-top">
-              <div style={{ flex: 1, minWidth: 0 }}><SearchField label="Search prompts" placeholder="Search by name or words" value={query} onInput={setQuery} onEnter={() => { const first = cards[0]; if (first && q) c.prompts.use(first); }} /></div>
+              <div style={{ flex: 1, minWidth: 0 }}><SearchField label="Search prompts" placeholder="Search by name or words" value={query} onInput={(v) => { setQuery(v); look(place); }} onEnter={() => { const first = cards[0]; if (first && q) c.prompts.use(first); }} /></div>
               <Button kind="primary" icon="plus" onClick={startNew}>New prompt</Button>
               <IconButton icon="more" label="More" title="Import or export" haspopup="menu" expanded={!!menu && !menu.id} onClick={(e) => openMenu(e)} />
               <input ref={picker} type="file" accept={ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} data-prompts-picker onChange={(e) => { const files = Array.from(e.currentTarget.files ?? []); e.currentTarget.value = ""; bring(files); }} />

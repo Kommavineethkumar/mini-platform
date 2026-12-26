@@ -182,6 +182,12 @@ export function foldersOf(list: readonly LibraryPrompt[]): { name: string; count
 /** How many saved prompts "/" alone lists: the rest are a word, or the library, away. */
 export const SLASH_FIRST = 6;
 
+/** The first words of a prompt on one line, a blank as its name in brackets. */
+export function snippet(p: { words: string; blanks: readonly PromptBlank[] }, max = 84): string {
+  const flat = (p.blanks.length ? p.words.replace(BLANK, (_all, inside: string) => `[${readBlank(inside).name}]`) : p.words).replace(/\s+/g, " ").trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max).replace(/\s+\S*$/, "")}…`;
+}
+
 /** What "/" lists of the library for the letters typed after it. The ones that come with Mini wait for a word. */
 export function slashLibrary(own: readonly LibraryPrompt[], ready: readonly LibraryPrompt[], typed: string): LibraryPrompt[] {
   const q = typed.toLowerCase(), list = byUse(own);

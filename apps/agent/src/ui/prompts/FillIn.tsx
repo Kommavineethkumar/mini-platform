@@ -100,8 +100,9 @@ export function PromptFillIn({ c, fill, running }: { c: Controller; fill: Prompt
   };
 
   const typed = Object.values(values).map((v) => v.text);
+  // Escape in a list of things to pick from closes that list first.
   return (
-    <Dialog class="pl-dialog pl-filling" width={820} title={prompt.title} sub="Fill in the blanks. You can still change the message before it goes." label={prompt.title} typed={busy ? undefined : typed} onClose={() => c.prompts.closeFill()}
+    <Dialog class="pl-dialog pl-filling" width={820} title={prompt.title} sub="Fill in the blanks. You can still change the message before it goes." label={prompt.title} typed={busy ? undefined : typed} canEscape={() => !root.current?.querySelector('[role="combobox"][aria-expanded="true"]')} onClose={() => c.prompts.closeFill()}
       footer={<>
         <span class="pl-left" role="status">{left.length ? `${left.length} left to fill in` : "All filled in"}</span>
         <span style={{ flex: 1 }} />
