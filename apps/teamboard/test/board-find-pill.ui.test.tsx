@@ -148,3 +148,29 @@ it("takes a held card from the moment it comes over a column, and keeps an empty
   await drag(card, "DragEnd");
   expect(doing?.classList.contains("over")).toBe(false);
 });
+
+it("takes a card let go under a short column, and not beside the columns", async () => {
+  await mount([task("a", "todo")]);
+  const card = root.querySelector<HTMLElement>("[data-task]"), columns = root.querySelector<HTMLElement>(".tb-cols"), todo = root.querySelector<HTMLElement>('[data-col="todo"]'), doing = root.querySelector<HTMLElement>('[data-col="doing"]');
+  if (!card || !columns || !todo || !doing) throw new Error("Missing the board");
+  // The two columns stand side by side and end long before the page does.
+  todo.getBoundingClientRect = () => new DOMRect(0, 0, 200, 120);
+  doing.getBoundingClientRect = () => new DOMRect(220, 0, 200, 120);
+  // happy-dom has no hit test: the room under the columns is the row they stand in.
+  document.elementFromPoint = () => columns;
+  const data = { effectAllowed: "all", dropEffect: "none", setData: () => {}, types: [] as string[] };
+  const send = async (on: Element, type: string, clientX = 0, clientY = 0) => {
+    const e = Object.assign(new Event(`on${type.toLowerCase()}` in card ? type.toLowerCase() : type, { bubbles: true, cancelable: true }), { dataTransfer: data, clientX, clientY });
+    await act(async () => { on.dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  await send(card, "DragStart");
+  expect(await send(columns, "DragOver", 600, 400)).toBe(false);
+  expect(await send(columns, "DragOver", 300, 400)).toBe(true);
+  await vi.waitFor(() => expect(doing.classList.contains("over")).toBe(true));
+  request.mockClear();
+  request.mockImplementation(async () => ({ task: { ...task("a", "doing"), updatedAt: 2 } }));
+  await send(columns, "Drop", 300, 400);
+  await vi.waitFor(() => expect(JSON.stringify(request.mock.calls)).toContain('"doing"'));
+  delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+});
