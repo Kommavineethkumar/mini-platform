@@ -218,6 +218,8 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const hideSidebarOnCollapse = signal(ls.get<boolean>("mini.hideSidebarOnCollapse", true) !== false);
+/** Too narrow for the whole sidebar, the window keeps the icons beside the page all the same: the person chose so (state/bars.ts). */
+export const narrowRail = signal(false);
 export type SidebarToggleStyle = "instant" | "overlay" | "slide";
 const VALID_TOGGLE_STYLES = new Set<SidebarToggleStyle>(["instant", "overlay", "slide"]);
 const savedToggleStyle = ls.get<string>("mini.sidebarToggleStyle", "overlay") as SidebarToggleStyle;
@@ -276,7 +278,7 @@ export const phoneMode = computed(() => phoneModeFor({ on: labPhoneShell.value, 
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
 export const sidebarMode = computed<SidebarMode>(() => {
   if (layoutMode.value !== "shell" || phoneMode.value || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value) return "hidden";
-  if (winW.value < 1100) return hideSidebarOnCollapse.value ? "hidden" : "rail";
+  if (winW.value < 1100) return hideSidebarOnCollapse.value && !narrowRail.value ? "hidden" : "rail";
   return sidebarCollapsed.value ? "rail" : "full";
 });
 /** The window has room for the sidebar beside the page: the ordinary shell, and wide enough that it would not fold on its own. */

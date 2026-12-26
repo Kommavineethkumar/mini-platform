@@ -35,12 +35,20 @@ const START: readonly [string, readonly Row[]] = ["From place to place", [
   ["Start page", ["Alt+Home"], "home overview"],
 ]];
 
+/** While folder views are on in Labs (views/). */
+const VIEWS: readonly [string, readonly Row[]] = ["Views of a folder", [
+  ["List", ["Alt+1"], "view rows"],
+  ["Icons", ["Alt+2"], "view grid thumbnails tiles"],
+  ["Columns", ["Alt+3"], "view miller"],
+  ["In columns: into a folder, and back out", ["ArrowRight", "ArrowLeft"], "next previous"],
+]];
+
 /** Quick look and details (Labs: look/), and what Space does for picking while that is on. */
 const LOOK: readonly Row[] = [["Quick look", ["Space", "Mod+Y"], "preview large see peek"], ["Show or hide details", ["Alt+Enter"], "info size facts properties get info"]];
 const PICK: Row = ["Pick a file, or let it go", ["Ctrl+Space"], "select several"];
 
-export function KeysDialog({ onClose, start, look, picks }: { onClose: () => void; start?: boolean; look?: boolean; picks?: boolean }) {
+export function KeysDialog({ onClose, start, views, look, picks }: { onClose: () => void; views?: boolean; start?: boolean; look?: boolean; picks?: boolean }) {
   const all = look ? GROUPS.map(([name, rows], i) => [name, i ? rows : [...rows.slice(0, 3), ...LOOK, ...(picks ? [PICK] : []), ...rows.slice(3)]] as const) : GROUPS;
-  const groups: KeyListGroup[] = (start ? [...all.slice(0, 2), START, ...all.slice(2)] : all).map(([name, rows]) => [name, rows.map(([does, keys, words]) => ({ does, keys: keys.map((k) => formatShortcut(k)), ...(words ? { words } : {}) }))]);
+  const groups: KeyListGroup[] = [...all.slice(0, 2), ...(start ? [START] : []), ...(views ? [VIEWS] : []), ...all.slice(2)].map(([name, rows]) => [name, rows.map(([does, keys, words]) => ({ does, keys: keys.map((k) => formatShortcut(k)), ...(words ? { words } : {}) }))]);
   return <Dialog title="Keyboard shortcuts" width={480} onClose={onClose}><KeyList groups={groups} /></Dialog>;
 }

@@ -11,6 +11,7 @@ import { CountdownPage } from "./CountdownPage";
 import { localDay, plural } from "./days";
 import { PastedForm } from "./PastedForm";
 import type { Line } from "./pasted";
+import { standingOf } from "./runs";
 import { sentLine } from "./sent";
 import { toSchedule } from "./toSchedule";
 import { counts, explain, useCountdowns } from "./useCountdowns";
@@ -29,7 +30,7 @@ const asked = (params: unknown): string => { const id = (params as { countdown?:
 
 /** `folded`: the row is under Passed and not on screen, so nothing travels to it. */
 function CountRow({ row, folded, onOpen, onDelete }: { row: Row; folded?: boolean; onOpen: (row: Row) => void; onDelete: (row: Row) => void }) {
-  const today = localDay(Date.now()), far = farText(row, today), along = row.group === "coming" ? alongOf(row, today, Date.now()) : null, next = nextStep(row, today);
+  const today = localDay(Date.now()), far = farText(row, today), along = row.group === "coming" ? alongOf(row, today, Date.now()) : null, next = nextStep(row, today) || (row.group === "since" ? standingOf(row, today)?.line : undefined);
   // The key in a Mac's corner says "delete" and is Backspace.
   const key = (e: KeyboardEvent) => { if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); onDelete(row); } };
   return (
@@ -128,6 +129,11 @@ export function App() {
     try { const r = await counts.call("countdowns.update.v1", { id: row.id, ...f }); await reload(); if (told) say(told, [r.undo]); }
     catch (e) { if (told) throw e; failed(e); await reload(); }
   }
+  async function again(row: Row, on: string, note: string) {
+    const r = await counts.call("countdowns.restart.v1", { id: row.id, on, ...(note ? { note } : {}) });
+    await reload();
+    say(`Started again: ${row.name}`, [r.undo]);
+  }
   async function schedule(row: Row) { try { await toSchedule(row.id, allFields({ ...row, v: 1 })); } catch (e) { failed(e); } }
   async function copy(row: Row) { if (await copyText(row.text)) say("Copied"); else failed(new Error("This window cannot copy.")); }
   async function remove(row: Row) { const r = await counts.call("countdowns.delete.v1", { id: row.id }); await done(`Deleted: ${row.name}`, r.undo); }
@@ -147,7 +153,7 @@ export function App() {
       <h1 class="sr-only">{TITLE}</h1>
       <div ref={column} class="cd-main" onKeyDown={moveRows}>
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
-          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
+          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>

@@ -1,6 +1,6 @@
 // Making or changing one button: what it does (one step or several, from any app), and how it looks. A new one starts with choosing what
 // it does, and takes its name, picture and colour from that, so most people only press Save.
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Checkbox, Dialog, Field, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, Select } from "@mini/kit";
 import { FieldInput } from "../ui/ActionSheet";
 import { AppGlyph } from "../ui/bits";
@@ -53,6 +53,14 @@ export function ButtonEditor({ ctl, pages, page, button, onClose, onDelete }: { 
   });
   const [menu, setMenu] = useState<{ x: number; y: number; key: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [said, setSaid] = useState("");
+  // A Save that found something wrong goes to the first field that needs a change.
+  const wrongAt = useRef(false), form = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bad = wrongAt.current && form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    wrongAt.current = false;
+    if (bad) bad.focus();
+  }, [drafts, open]);
   // What was opened, so leaving asks only when something was changed.
   const typed = [look?.label, look?.icon, look?.tone, drafts.map((d) => [d.step, d.values])];
 
@@ -62,15 +70,16 @@ export function ButtonEditor({ ctl, pages, page, button, onClose, onDelete }: { 
     if (!look) { const { steps: _s, ...rest } = buttonOf([step]); setLook(rest); }
     const now = stepNow(step, ctl.snapshot.apps);
     setOpen(step.kind === "action" && now.ok && schemaFields(now.action?.input).length ? d.key : null);
+    if (look) setSaid(at.swap ? `Step ${at.at + 1} is now ${stepTitle(step)}.` : `${stepTitle(step)} is step ${at.at + 1} of ${drafts.length + 1}.`);
     setPicking(null);
   };
   const setDraft = (key: number, fn: (d: Draft) => Draft) => setDrafts((l) => l.map((d) => (d.key === key ? fn(d) : d)));
-  const move = (i: number, to: number) => setDrafts((l) => { const n = [...l], [d] = n.splice(i, 1); n.splice(to, 0, d); return n; });
+  const move = (i: number, to: number) => { setSaid(`${stepTitle(drafts[i].step)} is now step ${to + 1} of ${drafts.length}.`); setDrafts((l) => { const n = [...l], [d] = n.splice(i, 1); n.splice(to, 0, d); return n; }); };
 
   const save = async () => {
     if (!look || !drafts.length || saving) return;
     const read = drafts.map((d) => readDraft(ctl, d)), wrong = read.findIndex((r) => Object.keys(r.errors).length > 0);
-    if (wrong >= 0) { setDrafts((l) => l.map((d, i) => ({ ...d, errors: read[i].errors }))); setOpen(drafts[wrong].key); return; }
+    if (wrong >= 0) { wrongAt.current = true; setDrafts((l) => l.map((d, i) => ({ ...d, errors: read[i].errors }))); setOpen(drafts[wrong].key); return; }
     const next: PageButton = { ...look, label: look.label.replace(/\s+/g, " ").trim() || stepTitle(drafts[0].step).slice(0, NAME_MAX), steps: read.map((r) => r.step) };
     setSaving(true);
     pages.runs.close(next.id);
@@ -98,7 +107,7 @@ export function ButtonEditor({ ctl, pages, page, button, onClose, onDelete }: { 
         <Button kind="ghost" onClick={onClose}>Cancel</Button>
         <Button kind="primary" disabled={saving} onClick={() => void save()}>{button ? "Save" : "Add button"}</Button>
       </>}>
-      <div class="pg-edit">
+      <div class="pg-edit" ref={form}>
         <div class="pg-edit-look">
           <div class="pg-preview pg-hue" data-tone={look.tone} aria-hidden="true"><Tile b={shown} ctl={ctl} /></div>
           <div class="pg-name"><Field label="Name" value={look.label} onInput={(v) => setLook({ ...look, label: [...v].slice(0, NAME_MAX).join("") })} onEnter={() => void save()} /></div>
@@ -119,6 +128,7 @@ export function ButtonEditor({ ctl, pages, page, button, onClose, onDelete }: { 
             ? <Button size="sm" icon="plus" onClick={() => setPicking({ at: drafts.length, swap: false })}>Add a step</Button>
             : <p class="pg-lead">A button holds {MAX_STEPS} steps.</p>}
           {drafts.length > 1 && <p class="pg-lead">If a step does not work, the ones after it are not run.</p>}
+          <p class="sr-only" role="status">{said}</p>
         </div>
       </div>
       {menu && at >= 0 && (
@@ -126,7 +136,7 @@ export function ButtonEditor({ ctl, pages, page, button, onClose, onDelete }: { 
           {at > 0 && <MenuItem icon="up" onClick={() => { setMenu(null); move(at, at - 1); }}>Move up</MenuItem>}
           {at < drafts.length - 1 && <MenuItem icon="down" onClick={() => { setMenu(null); move(at, at + 1); }}>Move down</MenuItem>}
           <MenuItem icon="sync" onClick={() => { setMenu(null); setPicking({ at, swap: true }); }}>Choose another action…</MenuItem>
-          {drafts.length > 1 && <><MenuSep /><MenuItem icon="trash" danger onClick={() => { setMenu(null); setDrafts((l) => l.filter((_, i) => i !== at)); }}>Take out</MenuItem></>}
+          {drafts.length > 1 && <><MenuSep /><MenuItem icon="trash" danger onClick={() => { const n = drafts.length - 1; setMenu(null); setSaid(`${stepTitle(drafts[at].step)} was taken out. ${n === 1 ? "1 step is" : `${n} steps are`} left.`); setDrafts((l) => l.filter((_, i) => i !== at)); }}>Take out</MenuItem></>}
         </Popover>
       )}
     </Dialog>

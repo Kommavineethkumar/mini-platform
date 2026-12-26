@@ -172,6 +172,8 @@ export function findIn<T extends Pick<ReadyApp, "name" | "find" | "has"> & { gro
 const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   meeting: () => import("./pages/meeting"), mood: () => import("./pages/mood"), price: () => import("./pages/price"), quiz: () => import("./pages/quiz"),
   retro: () => import("./pages/retro"), score: () => import("./pages/score"), wheel: () => import("./pages/wheel"), workout: () => import("./pages/workout"),
+  till: () => import("./pages/till"), register: () => import("./pages/register"), sums: () => import("./pages/sums"),
+  room: () => import("./pages/room"), kitchen: () => import("./pages/kitchen"), palette: () => import("./pages/palette"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {
   const page = PAGES[id];
