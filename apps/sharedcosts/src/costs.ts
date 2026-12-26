@@ -3,6 +3,7 @@
 import { isCurrency } from "@mini/types/currencies";
 import { isDay } from "./days";
 import { type Cost, find, type Group, ME, NOTE_MAX, oneLine, type Payment, type Person, sameName, type Share, type Split, SPLITS, worthOf, WHAT_MAX } from "./group";
+import { isKind, isStoredKind, KINDS } from "./kinds";
 import { type Item, ITEM_MAX, ITEMS_MAX, sharesOf, sumOf } from "./items";
 import { decimalsToShow, MAX_MINOR, plainMoney, readAmount, readRate, toDecimal } from "./money";
 import { comesOn } from "./monthly";
@@ -28,6 +29,8 @@ export interface CostFields {
   /** The rate says how much of the cost's currency one unit of the group's currency buys. */
   rateOtherWay?: boolean;
   note?: string;
+  /** What kind of cost it is (kinds.ts). An empty one leaves that to its words. */
+  category?: string;
   /** It comes every month: the next one can be added from it. A number is the day it comes on, for one that came earlier in a short month. */
   monthly?: boolean | number;
 }
@@ -62,6 +65,11 @@ function note(given: unknown): { note?: string } {
   const t = typeof given === "string" ? given.trim() : wrong("note", "The note must be text.");
   if (t.length > NOTE_MAX) wrong("note", `The note can be up to ${NOTE_MAX} characters.`);
   return t ? { note: t } : {};
+}
+/** `was`: one from a later version of the app stays as long as nobody chooses another. */
+function category(given: unknown, was?: string): { category?: string } {
+  if (given === undefined || given === "") return {};
+  return isKind(given) || (given === was && isStoredKind(given)) ? { category: given } : wrong("note", `category is one of: ${KINDS.join(", ")}.`);
 }
 const day = (given: string | undefined, today: string): string => (given === undefined ? today : isDay(given) ? given : wrong("date", "Choose a real day, written like 2026-12-03."));
 
@@ -147,11 +155,11 @@ export function itemsTotal(items: NonNullable<CostFields["items"]>, code: string
   return "ok" in r && r.ok.length && sumOf(r.ok) <= MAX_MINOR ? sumOf(r.ok) : null;
 }
 
-type Kept = Pick<Cost, "id" | "at" | "by" | "spent" | "monthly">;
+type Kept = Pick<Cost, "id" | "at" | "by" | "spent" | "monthly" | "category">;
 type Within = Pick<Group, "people" | "currency">;
 
 /** A cost from its fields. */
-export const costFrom = (f: CostFields, group: Within, today: string, { monthly: cameOn, ...kept }: Kept): { ok: Cost } | Problem => reading(() => {
+export const costFrom = (f: CostFields, group: Within, today: string, { monthly: cameOn, category: was, ...kept }: Kept): { ok: Cost } | Problem => reading(() => {
   const { people, currency: home } = group;
   const code = f.currency === undefined ? home : f.currency.trim().toUpperCase();
   if (!isCurrency(code)) wrong("rate", "The currency is a three-letter code in use today, like INR, EUR or USD.");
@@ -173,14 +181,14 @@ export const costFrom = (f: CostFields, group: Within, today: string, { monthly:
   const date = day(f.date, today);
   if (!what) wrong("what", "Write what it was for, like dinner.");
   if (what.length > WHAT_MAX) wrong("what", `What it was for can be up to ${WHAT_MAX} characters.`);
-  return { ...kept, date, what, amount, paid, ...shared, ...(other ? { other } : {}), ...note(f.note), ...(f.monthly ? { monthly: comesOn(date, f.monthly === true ? cameOn : f.monthly) } : {}) };
+  return { ...kept, date, what, amount, paid, ...shared, ...(other ? { other } : {}), ...note(f.note), ...category(f.category, was), ...(f.monthly ? { monthly: comesOn(date, f.monthly === true ? cameOn : f.monthly) } : {}) };
 });
 
 /** The fields a cost came from, amounts as decimals. All of them, so that giving them again takes away what came since. People are named by id, so a later change of name does not matter. */
 export function fieldsOf(c: Cost, home: string): CostFields {
   const dec = (n: number): number => toDecimal(n, c.other?.currency ?? home), [first] = c.paid;
   return {
-    what: c.what, amount: dec(c.amount), date: c.date, note: c.note ?? "", monthly: c.monthly ?? false,
+    what: c.what, amount: dec(c.amount), date: c.date, note: c.note ?? "", category: c.category ?? "", monthly: c.monthly ?? false,
     ...(c.paid.length === 1 && first ? { paidBy: first[0] } : { paid: c.paid.map(([person, n]) => ({ person, amount: dec(n) })) }),
     ...(c.items ? { items: c.items.map((i) => ({ what: i.what, amount: dec(i.amount), for: [...i.for] })) } : c.split === "equally" ? { for: c.of.map(([id]) => id) } : { split: c.split, shares: c.of.map(([person, n]) => ({ person, value: c.split === "percent" ? n / 100 : c.split === "amounts" ? dec(n) : n })) }),
     currency: c.other?.currency ?? home, ...(c.other ? { rate: c.other.rate, rateOtherWay: !!c.other.flipped } : {}),

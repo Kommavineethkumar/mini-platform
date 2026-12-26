@@ -43,6 +43,7 @@ await mini.ready({ standalone: { hostUrl: "http://127.0.0.1:7410", token: "<an a
 | `context` | `Context` | The active context. |
 | `theme` | `Theme` | `light` or `dark`. |
 | `material?` | `"liquid"` | `"liquid"` while the shell shows Liquid Glass; absent under Classic and from older shells. |
+| `appKeys?` | `AppKeyMove[]` | The keys of this app the person moved in Settings; absent with none, and from older shells. |
 | `settings` | `Record<string, unknown>` | Saved settings merged over defaults. |
 | `desktop?` | `boolean` | True inside a native Mini desktop window; false when the shell runs in an external browser. |
 | `collab?` | `CollabScope` | Collab scope and the person's role in it. Absent from shells that predate `mini.collab`. |
@@ -541,6 +542,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `parentId?` | `string` | Opener (lineage); agent tabs nest under their chat. |
 | `from?` | `KinLink[]` | Where this entry came from (Kin): at most 3 links, newest first, the opener first when there is one. Ids only. Never published for a private row. Additive: a shell without Kin ignores it. See `checkEntryKin`. |
 | `pinned?` | `boolean` | Show among favourites. |
+| `archived?` | `boolean` | The app put it away for good, as an archived session (added 2026-12-26, additive): the sidebar and the home page leave the row out, and Mini's search still finds it. The open row shows whatever this says. Never put on a row that needs the person. |
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |

@@ -22,6 +22,8 @@ import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, labelPad, textPx, wrapLines, type TextMeasure } from "./textLayout";
+import { familyOf, type inFace, laidHere, layWords, type Measure } from "./wordLayout";
+import { readLook, wordLook, type WordLook } from "./wordStyle";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
 import { TABLE_ROUND, tableInk, tableParts } from "./tableDraw";
@@ -158,11 +160,27 @@ function centred(lines: readonly string[], x: number, y: number, cx: SvgContext,
   return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="${anchor}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
 }
 
+/** The words of a shape as `drawWords` in render.ts draws them: a piece for each look on each line, cut off at the box. */
+function worded(s: BoxShape, box: Rect, cx: SvgContext, look: WordLook | null): string[] {
+  const px = textPx(s), pal = cx.palette, width: Measure = Object.assign((t: string) => cx.text.width(t, px), { as: (f: Parameters<typeof inFace>[1]): Measure => (t) => cx.text.width(t, px, f) });
+  const words = layWords(s.kind, s.text ?? "", s.w, s.h, look, width, px), ascent = (look?.font && cx.text.ascentIn?.(look.font)) || cx.text.ascent;
+  const base = s.kind === "text" ? ascent * px : words.step / 2 + (ascent - 0.5) * px, usual = isSourceLine(s) ? pal.muted : pal.ink;
+  const spans = words.lines.flatMap((line, i) => (line.sign ? [line.sign, ...line.segs] : line.segs).map((seg) => {
+    const l = readLook(seg.look), sign = seg === line.sign, ink = l.ink && shown(pal.inks?.[l.ink]), struck = sign ? "" : [l.u ? "underline" : "", l.s ? "line-through" : ""].filter(Boolean).join(" ");
+    return `<tspan x="${num(box.x + seg.x)}" y="${num(box.y + words.top + i * words.step + base)}"${l.b ? ' font-weight="700"' : ""}${l.i && !sign ? ' font-style="italic"' : ""}${struck ? ` text-decoration="${struck}"` : ""}${ink ? ` ${paint("fill", ink)}` : ""}>${xmlText(seg.text)}</tspan>`;
+  })).join("");
+  if (!spans) return [];
+  const clip = cx.uid("clip");
+  return [`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(familyOf(look?.font, pal.font)))}" font-size="${px}" ${paint("fill", usual)} xml:space="preserve">${spans}</text>`];
+}
+
 /** A writer that also writes the shape's text in its middle, wrapped to its width less a margin and cut off at its box. */
 function labelled(body: ShapeWriter): ShapeWriter {
   return (s, box, cx, id) => {
     const out = body(s, box, cx, id);
     if (!s.text) return out;
+    const look = wordLook(s);
+    if (laidHere(s.kind, s.text, look)) return [...out, ...worded(s, box, cx, look)];
     const pad = labelPad(box.w), px = textPx(s), clip = cx.uid("clip");
     const list = checkText(s), width = (t: string) => cx.text.width(t, px), middle = box.x + box.w / 2;
     const lines = wrapLines(list ?? s.text, Math.max(1, box.w - pad * 2), width, box.w);
@@ -191,6 +209,8 @@ const outlined = (write: ShapeWriter): ShapeWriter => withPicture(labelled(write
 const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
   if (!s.text) return out;
+  const look = wordLook(s);
+  if (laidHere(s.kind, s.text, look)) return [...out, ...worded(s, box, cx, look)];
   const px = textPx(s), base = cx.text.ascent * px;
   const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, px), s.w)
     .map((line, i) => (line ? `<tspan x="${num(box.x)}" y="${num(box.y + i * px * LINE + base)}">${xmlText(line)}</tspan>` : ""))

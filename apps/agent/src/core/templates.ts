@@ -32,6 +32,7 @@ export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "bot", description: "Hand this message to a bot", argumentHint: "<bot> [message]", category: "workspace" },
   { name: "memory", description: "Show or search what the agent remembers", argumentHint: "[query]", category: "context" },
   { name: "tasks", description: "Open the Tasks view", category: "workspace" },
+  { name: "prompts", description: "Open your prompts: write one, change one or bring some in", category: "workspace" },
   { name: "pin", description: "Pin context so it survives compaction", argumentHint: "<text or @mention>", category: "context" },
   { name: "export", description: "Export this chat as Markdown", argumentHint: "[file name]", category: "session" },
 ];

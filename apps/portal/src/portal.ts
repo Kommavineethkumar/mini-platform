@@ -10,6 +10,7 @@ import type { BundleStatus } from "./catalogbundle";
 // every failure is a PortalError with words for people (see host.ts).
 import { botLookOf, parseAddress, parseMessage, type Address, type ExternalReview, type Message, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
+import { foundBy } from "./profile";
 import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
@@ -1005,10 +1006,12 @@ export function normMember(r: any): Member {
     transferTo: r?.transferTo ?? undefined,
     title: typeof r?.title === "string" && r.title ? r.title : null,
     managerUserId: typeof r?.managerUserId === "string" && r.managerUserId ? r.managerUserId : null,
+    ...(r?.found && { found: foundBy(r.found) }),
   };
 }
-export async function members(o: string, f: { q?: string; role?: string } = {}): Promise<Member[]> {
-  return asList(await req("GET", `/orgs/${enc(o)}/members${qs({ q: f.q, role: f.role })}`), "members").map(normMember);
+/** `within: "profile"` also finds people by their title, what they can help with and the languages they speak. */
+export async function members(o: string, f: { q?: string; role?: string; within?: "profile" } = {}): Promise<Member[]> {
+  return asList(await req("GET", `/orgs/${enc(o)}/members${qs({ q: f.q, role: f.role, within: f.q ? f.within : undefined })}`), "members").map(normMember);
 }
 export async function memberPage(o: string, f: { q?: string; role?: string; status?: "removed"; cursor?: string }) {
   const r = await req<{ nextCursor?: string | null } | undefined>("GET", `/orgs/${enc(o)}/members${qs({ ...f, limit: 50 })}`);
