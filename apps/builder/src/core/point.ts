@@ -339,6 +339,9 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
   const key = (e: KeyboardEvent) => {
     if (!on) return;
     if (e.key === "Escape") { e.preventDefault(); post({ type: "point-off" }); return; }
+    // The picked part is arranged from the keyboard here too: Builder's panel does it.
+    const move = hand && last?.isConnected && e.target === last ? (e.altKey && !e.ctrlKey && !e.metaKey ? ({ ArrowUp: "up", ArrowLeft: "up", ArrowDown: "down", ArrowRight: "down" } as Record<string, string>)[e.key] : e.key === "Delete" || e.key === "Backspace" ? "remove" : undefined) : undefined;
+    if (move) { e.preventDefault(); e.stopPropagation(); post({ type: "hand-key", way: move }); return; }
     // The arrows go from a part to the one around it, the first inside it and those beside it.
     const way = hand && !e.ctrlKey && !e.metaKey && !e.altKey ? ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "prev", ArrowRight: "next" } as Record<string, string>)[e.key] : undefined;
     if (hand && way) {
@@ -378,9 +381,10 @@ export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHe
     } else if (d.type === "step" && hand && last?.isConnected && typeof d.way === "string") {
       const to = hand.step(last, d.way, can);
       if (to) { to.scrollIntoView({ block: "nearest" }); point(to, false); }
-    } else if (d.type === "pick" && typeof d.path === "string") {
-      const el = find(d.path);
-      if (el) point(el, false, { key: d.key === true, typing: false });
+    } else if (d.type === "pick" && (typeof d.path === "string" || typeof d.src === "number")) {
+      const el = typeof d.src === "number" ? hand?.at(d.src) ?? null : find(d.path);
+      if (el && typeof d.src === "number") el.scrollIntoView({ block: "nearest" });
+      if (el) point(el, false, { key: d.key === true, typing: d.typing === true });
     } else if (d.type === "lift" && typeof d.room === "number") {
       // A panel stands over the foot of the page: there is room under it to scroll, and the part comes above the panel.
       doc.body.style.paddingBottom = d.room > 0 ? `${Math.min(900, d.room)}px` : "";

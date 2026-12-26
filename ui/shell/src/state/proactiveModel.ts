@@ -8,11 +8,11 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** Mini's one Do Not Disturb: `dnd.enabled` (a switch) and `dnd.until` (a time, for "for an hour"). The native notifications read the same two. */
 export const DND_KEY = "dnd.enabled";
 export const DND_UNTIL_KEY = "dnd.until";
-/** `{ "<appId>": { muted?, urgent?, off?: ["<activity>/<trigger>"] } }`. */
+/** `{ "<appId>": { muted?, urgent?, live?, off?: ["<activity>/<trigger>"] } }`. `live: false`: its live activities show nowhere in Mini. */
 export const ALERTS_KEY = "topbar.alerts";
 
-export interface AppAlerts { muted: boolean; urgent: boolean; off: string[] }
-export const NO_PREFS: AppAlerts = { muted: false, urgent: false, off: [] };
+export interface AppAlerts { muted: boolean; urgent: boolean; /** It may show live activities. */ live: boolean; off: string[] }
+export const NO_PREFS: AppAlerts = { muted: false, urgent: false, live: true, off: [] };
 
 export function dndOn(settings: unknown, now: number): boolean {
   if (!isObj(settings)) return false;
@@ -92,7 +92,7 @@ export function alertsOf(settings: unknown): Record<string, AppAlerts> {
   if (!isObj(raw)) return out;
   for (const [id, v] of Object.entries(raw)) {
     if (!isObj(v)) continue;
-    out[id] = { muted: v.muted === true, urgent: v.urgent === true, off: Array.isArray(v.off) ? v.off.filter((x): x is string => typeof x === "string") : [] };
+    out[id] = { muted: v.muted === true, urgent: v.urgent === true, live: v.live !== false, off: Array.isArray(v.off) ? v.off.filter((x): x is string => typeof x === "string") : [] };
   }
   return out;
 }
@@ -102,8 +102,8 @@ export function patchApp(all: Record<string, AppAlerts>, appId: string, patch: P
   const next: Record<string, AppAlerts> = { ...all, [appId]: { ...(all[appId] ?? NO_PREFS), ...patch } };
   const out: Record<string, Record<string, unknown>> = {};
   for (const [id, p] of Object.entries(next)) {
-    if (!p.muted && !p.urgent && !p.off.length) continue;
-    out[id] = { ...(p.muted ? { muted: true } : {}), ...(p.urgent ? { urgent: true } : {}), ...(p.off.length ? { off: [...new Set(p.off)].sort() } : {}) };
+    if (!p.muted && !p.urgent && p.live && !p.off.length) continue;
+    out[id] = { ...(p.muted ? { muted: true } : {}), ...(p.urgent ? { urgent: true } : {}), ...(p.live ? {} : { live: false }), ...(p.off.length ? { off: [...new Set(p.off)].sort() } : {}) };
   }
   return out;
 }
