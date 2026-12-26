@@ -90,7 +90,6 @@ function Part({ title, rows, onOpen }: { title: string; rows: { id: string; titl
     <section class="repeat-part">
       <h3 class="group mini-home-label">{title}</h3>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: the arrow keys only move between the buttons inside */}
       <ul class="card mini-home-list" role="list" onKeyDown={moveRows}>{(all ? rows : rows.slice(0, SHOWN)).map((r) => (
         <li key={r.id} data-id={r.id}><ListRow title={r.title} sub={r.sub} data-col="open" onClick={() => onOpen(r.id)} actions={<span class="money" aria-hidden="true">{r.money}</span>} aria-label={[r.title, r.sub, r.money].filter(Boolean).join(", ")} /></li>
       ))}</ul>

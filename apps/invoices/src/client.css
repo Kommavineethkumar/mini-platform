@@ -1,6 +1,8 @@
 /* A client in the Clients window is a row that opens their page. */
 .person:has(> .mini-lr) { padding-block: 0; }
 /* The page of a client and their statement. The head, the lists and the paper are those of invoices (styles.css). */
+/* The name beside the number of an invoice or a quote leads to the client. */
+.page-name h2 .btn.mini-linkbtn.mini-linkbtn-inline { font-weight: var(--fw-regular); }
 .client-facts { display: grid; gap: var(--sp-15); margin: 0; padding-inline: var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .client-facts > div { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 3fr); gap: var(--sp-3); }
 .client-facts :is(dt, dd) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
